@@ -99,6 +99,7 @@ def test_terraform_and_python_resolve_the_same_values(
         "tenant_id",
         "profile",
         "subscriptions",
+        "control_plane_subscription_id",
         "contacts",
         "tags",
     ):

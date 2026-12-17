@@ -1,7 +1,7 @@
 # 文書
 
 基盤の要件・設計・運用手順と、利用者向けのガイドをここで管理する。
-同じ内容をセルフサービスポータルでも閲覧できるようにする（フェーズ 5）。
+同じ内容をセルフサービスポータルでも閲覧できるようにする（フェーズ 6）。
 
 ## 文書一覧
 
@@ -21,6 +21,13 @@
 | ADR-0011 | [エージェントが読める範囲を、Azure の権限とポータルの絞り込みで強制する](adr/ADR-0011-agent-read-scope.md) | 基盤管理者 | 承認済み | 2026-12-17 |
 | ADR-0012 | [AI ワークロードは既存の管理グループ階層に載せる](adr/ADR-0012-ai-workloads.md) | 基盤管理者 | 承認済み | 2026-12-17 |
 | ADR-0013 | [文書はリポジトリで管理し、ポータルで見せる](adr/ADR-0013-documentation.md) | 基盤管理者 | 承認済み | 2026-12-17 |
+| ADR-0014 | [常設部分を基盤の外に置き、基盤は作って消せるようにする](adr/ADR-0014-control-plane-outside-landing-zone.md) | 基盤管理者 | 作成中 | 2026-12-17 |
+| ADR-0015 | [基盤の費用を、利用者の費用に比例して配賦する](adr/ADR-0015-platform-cost-allocation.md) | 基盤管理者 | 作成中 | 2026-12-17 |
+| ADR-0016 | [Defender for Cloud は無料の基本機能を全体で使い、適用除外は申請と PR で管理する](adr/ADR-0016-defender-for-cloud.md) | 基盤管理者 | 作成中 | 2026-12-17 |
+| ADR-0017 | [費用と準拠のダッシュボード、定期通知は、ポータルが Azure から読んで作る](adr/ADR-0017-dashboards-and-notifications.md) | 基盤管理者 | 作成中 | 2026-12-17 |
+| ADR-0018 | [同じ要件を満たせるなら安い方式を選ぶ](adr/ADR-0018-cost-efficiency.md) | 基盤管理者 | 作成中 | 2026-12-17 |
+| ADR-0019 | [模擬利用者とサンプルアプリで、申請から利用までを通しで確認する](adr/ADR-0019-mock-users-and-sample-apps.md) | 基盤管理者 | 作成中 | 2026-12-17 |
+| ADR-0020 | [構成図は、実環境と実行状況から毎回描く](adr/ADR-0020-live-architecture-diagram.md) | 基盤管理者 | 作成中 | 2026-12-17 |
 | DES-001 | [基本設計書（全体方式）](design/DES-001-architecture.md) | 基盤管理者 | 作成中 | 2026-12-17 |
 | REQ-001 | [要件定義書](requirements/REQ-001-requirements.md) | 基盤管理者 | 作成中 | 2026-12-17 |
 <!-- generated:index:end -->

@@ -12,11 +12,13 @@ REAL_IDS = {
     "identity": "44444444-4444-4444-4444-444444444444",
     "security": "55555555-5555-5555-5555-555555555555",
 }
+CONTROL_PLANE_ID = "66666666-6666-6666-6666-666666666666"
 
 
 def _fill_real_values(data: dict) -> None:
     data["tenant_id"] = "11111111-1111-1111-1111-111111111111"
     data["subscriptions"] = dict(REAL_IDS)
+    data["control_plane"] = {"subscription_id": CONTROL_PLANE_ID}
     data["contacts"] = {"security": ["sec@contoso.co.jp"], "platform_alerts": ["ops@contoso.co.jp"]}
 
 
@@ -24,6 +26,7 @@ def _fill_placeholders(data: dict) -> None:
     zero = "00000000-0000-0000-0000-000000000000"
     data["tenant_id"] = zero
     data["subscriptions"] = dict.fromkeys(REAL_IDS, zero)
+    data["control_plane"] = {"subscription_id": zero}
     data["contacts"] = {
         "security": ["security@example.invalid"],
         "platform_alerts": ["platform@example.invalid"],
@@ -56,6 +59,7 @@ def test_placeholders_are_warnings_by_default_and_errors_when_strict(
         "/subscriptions/connectivity",
         "/subscriptions/identity",
         "/subscriptions/security",
+        "/control_plane/subscription_id",
         "/contacts/security/0",
         "/contacts/platform_alerts/0",
     }
@@ -87,6 +91,19 @@ def test_subscription_ids_are_distinct(scratch_repo: RepoPaths, edit_platform) -
         data["subscriptions"]["security"] = REAL_IDS["management"]
 
     edit_platform(duplicate)
+    assert any("複数の用途" in message for message in _messages(scratch_repo))
+
+
+def test_control_plane_subscription_is_not_a_platform_subscription(
+    scratch_repo: RepoPaths, edit_platform
+) -> None:
+    """常設部分は基盤の外に置く。基盤のサブスクリプションと兼用しない。"""
+
+    def reuse(data: dict) -> None:
+        _fill_real_values(data)
+        data["control_plane"]["subscription_id"] = REAL_IDS["management"]
+
+    edit_platform(reuse)
     assert any("複数の用途" in message for message in _messages(scratch_repo))
 
 

@@ -56,6 +56,7 @@ class Platform:
     tenant_id: str
     profile: str
     subscriptions: Mapping[str, str]
+    control_plane_subscription_id: str
     regions: Mapping[str, Region]
     toggles: Mapping[str, Any]
     contacts: Mapping[str, list[str]]
@@ -105,6 +106,7 @@ def resolve(platform: Mapping[str, Any], profile: Mapping[str, Any], keys: Toggl
         tenant_id=platform["tenant_id"],
         profile=platform["profile"],
         subscriptions=dict(platform["subscriptions"]),
+        control_plane_subscription_id=platform["control_plane"]["subscription_id"],
         regions=regions,
         toggles=toggles,
         contacts={name: list(emails) for name, emails in platform["contacts"].items()},

@@ -11,6 +11,7 @@
     "tenant_id",
     "profile",
     "subscriptions",
+    "control_plane",
     "regions",
     "contacts",
     "tags"
@@ -47,6 +48,20 @@
         "connectivity": { "title": "接続用", "$ref": "#/$defs/guid" },
         "identity": { "title": "ID 用", "$ref": "#/$defs/guid" },
         "security": { "title": "セキュリティ用", "$ref": "#/$defs/guid" }
+      }
+    },
+    "control_plane": {
+      "title": "常設部分",
+      "description": "基盤を削除しても残す部分（ポータル、state、CI 用の ID）の置き場所。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["subscription_id"],
+      "properties": {
+        "subscription_id": {
+          "title": "常設部分用のサブスクリプション",
+          "description": "管理グループ階層の外に置く。基盤のサブスクリプションとは別にする。",
+          "$ref": "#/$defs/guid"
+        }
       }
     },
     "regions": {

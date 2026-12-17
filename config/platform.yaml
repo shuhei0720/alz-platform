@@ -16,6 +16,11 @@ subscriptions:
   identity: 77041c75-af20-40df-a399-e0b3ce0611c9
   security: 0ed31f59-fa75-43d3-abe7-6a78d4bb2e84
 
+# 常設部分（ポータル、state、CI 用の ID）を置くサブスクリプション。
+# 管理グループ階層の外に置く。基盤を削除しても残る。
+control_plane:
+  subscription_id: 16f2437f-af14-436d-837d-a927ad1b43e9
+
 regions:
   japaneast:
     role: primary
