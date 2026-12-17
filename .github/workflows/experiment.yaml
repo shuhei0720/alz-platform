@@ -1,0 +1,37 @@
+# 使い捨ての確認用。main には入れない。
+name: Experiment
+
+on:
+  push:
+    branches:
+      - claude/exp-governance-permissions
+
+permissions: {}
+
+jobs:
+  experiment:
+    name: governance permissions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: governance
+    permissions:
+      contents: read # リポジトリを読む
+      id-token: write # Azure へ OIDC でサインインする
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up tools
+        uses: $/.github/actions/setup
+      - name: Run
+        env:
+          AZURE_CLIENT_ID: 989d6144-a3f3-41ca-9e30-8cd007c99d1b
+          AZURE_TENANT_ID: d6dbddb8-cd0c-4335-baa7-12ad416687d9
+        run: uv run python tools/experiment.py
+      - name: Cleanup
+        if: always()
+        env:
+          AZURE_CLIENT_ID: 989d6144-a3f3-41ca-9e30-8cd007c99d1b
+          AZURE_TENANT_ID: d6dbddb8-cd0c-4335-baa7-12ad416687d9
+        run: uv run python tools/experiment.py cleanup
