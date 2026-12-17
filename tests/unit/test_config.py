@@ -18,6 +18,7 @@ def _platform(**overrides: object) -> dict:
         "tenant_id": "t",
         "profile": "free",
         "subscriptions": {"management": "m"},
+        "control_plane": {"subscription_id": "c"},
         "regions": {
             "japaneast": {"role": "primary", "short_name": "jpe"},
             "japanwest": {"role": "secondary", "short_name": "jpw"},
@@ -81,4 +82,5 @@ def test_repository_config_loads(repo: RepoPaths) -> None:
     assert platform.root_id == "alz"
     assert platform.primary_region.name == "japaneast"
     assert set(platform.subscriptions) == {"management", "connectivity", "identity", "security"}
+    assert platform.control_plane_subscription_id not in platform.subscriptions.values()
     assert set(platform.toggles) == set(config.read_toggle_keys(repo.schemas).all)

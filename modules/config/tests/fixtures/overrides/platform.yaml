@@ -10,6 +10,9 @@ subscriptions:
   identity: 44444444-4444-4444-4444-444444444444
   security: 55555555-5555-5555-5555-555555555555
 
+control_plane:
+  subscription_id: 66666666-6666-6666-6666-666666666666
+
 regions:
   japaneast:
     role: primary

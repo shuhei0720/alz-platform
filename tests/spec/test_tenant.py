@@ -23,3 +23,13 @@ def test_platform_subscription_is_enabled(arm: ArmClient, platform: Platform, pu
 
     assert subscription["state"] == "Enabled"
     assert subscription["tenantId"] == platform.tenant_id
+
+
+@pytest.mark.req("NFR-TST-02")
+def test_control_plane_subscription_is_enabled(arm: ArmClient, platform: Platform) -> None:
+    subscription = arm.get(
+        f"/subscriptions/{platform.control_plane_subscription_id}", SUBSCRIPTIONS_API
+    )
+
+    assert subscription["state"] == "Enabled"
+    assert subscription["tenantId"] == platform.tenant_id

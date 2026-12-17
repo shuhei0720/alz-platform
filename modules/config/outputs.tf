@@ -23,6 +23,11 @@ output "subscriptions" {
   value       = local.platform.subscriptions
 }
 
+output "control_plane_subscription_id" {
+  description = "常設部分（ポータル、state、CI 用の ID）を置くサブスクリプション ID。"
+  value       = local.platform.control_plane.subscription_id
+}
+
 output "regions" {
   description = "リージョンごとの役割・短縮名・解決済みの切り替え項目。"
   value       = local.regions

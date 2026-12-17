@@ -21,10 +21,15 @@ flowchart TB
     docs["docs/"]
   end
 
-  subgraph platform["基盤"]
+  subgraph control["常設部分（基盤を消しても残る）"]
+    portal["ポータル / エージェント"]
+    state["state / CI 用の ID"]
+  end
+
+  subgraph platform["基盤（作って消せる）"]
     mg["管理グループ / ポリシー"]
     mgmt["管理: ログ基盤"]
-    sec["セキュリティ: Sentinel"]
+    sec["セキュリティ: Defender for Cloud"]
     conn["接続: AVNM / ハブ / DNS"]
   end
 
@@ -33,14 +38,24 @@ flowchart TB
     lz2["ワークロード B"]
   end
 
-  user["利用者"] --> portal["ポータル / エージェント"]
-  portal -- "申請を PR にする" --> repo
-  admin["基盤管理者"] -- "レビューと承認" --> repo
+  user["利用者"] -- "申請、費用と準拠の確認、相談" --> portal
+  admin["基盤管理者"] -- "基盤のデプロイと削除の起動" --> portal
+  portal -- "申請を PR にする / ワークフローを起動する" --> repo
+  admin -- "レビューと承認" --> repo
   repo -- "CI/CD (OIDC)" --> platform
   repo -- "CI/CD (OIDC)" --> lz
+  portal -. "読み取りだけ" .-> platform
+  portal -. "読み取りだけ" .-> lz
   conn -- "接続・ルート・DNS" --> lz
   mg -- "ポリシー" --> lz
 ```
+
+全体を 2 つに分ける（[ADR-0014](../adr/ADR-0014-control-plane-outside-landing-zone.md)）。
+
+| 区分 | 含むもの | 置き場所 | 寿命 |
+|:--|:--|:--|:--|
+| 常設部分 | ポータル、問い合わせエージェント、state、CI 用の ID | 常設部分用のサブスクリプション。管理グループ階層の外 | 基盤を消しても残る |
+| 基盤 | 管理グループ、ポリシー、ログ基盤、ハブのネットワーク、払い出し | 基盤用のサブスクリプション 4 つと、払い出したサブスクリプション | まとめて作り、まとめて消せる |
 
 ## 2. リポジトリの構成
 
@@ -50,12 +65,13 @@ flowchart TB
 | `schemas/` | 入力と文書の見出し情報の JSON Schema。ポータルのフォームもここから作る |
 | `modules/config/` | 設定を読み、切り替え項目を解決する Terraform モジュール。全スタックが使う |
 | `stacks/` | Terraform のスタック（フェーズ 1 以降で追加） |
-| `lib/` | ALZ のポリシーライブラリへの上書き（フェーズ 1 で追加） |
+| `lib/` | ALZ のポリシーライブラリへの上書き（フェーズ 2 で追加） |
 | `src/alzkit/` | Python のツール。設定と文書の検証、plan の検査、実環境テスト用のクライアント |
 | `tests/unit/` | Azure に接続しない単体テスト |
 | `tests/plan/` | plan の検査 |
 | `tests/spec/` | 実環境テスト |
-| `portal/` | セルフサービスポータル（フェーズ 5 で追加） |
+| `portal/` | セルフサービスポータル（フェーズ 6 で追加） |
+| `samples/` | 通しの確認に使うサンプルアプリ（フェーズ 7 で追加）。基盤の一部ではない |
 | `docs/` | 文書 |
 
 ## 3. 設定とプロファイル
@@ -99,18 +115,20 @@ Terraform はデプロイに、Python は検証・テスト・ポータルに使
 
 state はスタックごとに分ける。あるスタックの失敗や誤操作が、ほかのスタックに及ばないようにするため。
 
-| スタック | 内容 | apply 用の ID |
-|:--|:--|:--|
-| `bootstrap` | state 用のストレージ、CI 用の ID とフェデレーション、ロール割り当て、ポータルのアプリ登録 | bootstrap |
-| `management-groups` | 管理グループ階層、既定の配置先、AVNM 用のリソースプロバイダー登録 | governance |
-| `policy` | ALZ と AMBA のポリシー。検証用の階層、本番の階層の順に適用 | governance |
-| `management` | 運用ログ用のワークスペース、データ収集ルール、Azure Monitor エージェント用の ID | management |
-| `security` | Sentinel 用のワークスペース、管理グループと Entra ID の診断設定 | management |
-| `connectivity-global` | AVNM（IPAM プール、接続・ルーティング・セキュリティ管理の構成）、Private DNS ゾーン | connectivity |
-| `connectivity-<リージョン>` | ハブ VNet、Azure Firewall、Bastion、ゲートウェイ、DNS Private Resolver | connectivity |
-| `firewall-rules-<リージョン>` | ファイアウォールのルール。変更が多いので state を分ける | connectivity |
-| `landing-zones` | 払い出し。1 件につき state 1 つ | vending |
-| `portal` | ポータル、問い合わせエージェント | management |
+| スタック | 区分 | 内容 | apply 用の ID |
+|:--|:--|:--|:--|
+| `bootstrap` | 常設部分 | スタックごとの state の置き場所、CI 用の ID とフェデレーション、ロール割り当て | bootstrap |
+| `portal` | 常設部分 | ポータル、問い合わせエージェント、定期ジョブ、メール送信 | portal |
+| `management-groups` | 基盤 | 管理グループ階層、基盤用サブスクリプションの配置、既定の配置先 | governance |
+| `policy` | 基盤 | ALZ と AMBA のポリシー。検証用の階層、本番の階層の順に適用 | governance |
+| `management` | 基盤 | 運用ログ用のワークスペース、データ収集ルール、Azure Monitor エージェント用の ID | management |
+| `security` | 基盤 | Defender for Cloud の設定、Sentinel 用のワークスペース、管理グループと Entra ID の診断設定 | management |
+| `connectivity-global` | 基盤 | AVNM（IPAM プール、接続・ルーティング・セキュリティ管理の構成）、Private DNS ゾーン | connectivity |
+| `connectivity-<リージョン>` | 基盤 | ハブ VNet、Azure Firewall、Bastion、ゲートウェイ、DNS Private Resolver | connectivity |
+| `firewall-rules-<リージョン>` | 基盤 | ファイアウォールのルール。変更が多いので state を分ける | connectivity |
+| `landing-zones` | 基盤 | 払い出し。1 件につき state 1 つ | vending |
+
+state 用のストレージと最初の ID は、スタックではなく種まき（人が 1 回実行する処理）で作る。
 
 スタック間の値の受け渡しは、次の 2 つで行う。ほかのスタックの state は読まない。
 
@@ -121,17 +139,19 @@ state はスタックごとに分ける。あるスタックの失敗や誤操�
 
 | ID | 使う場面 | 権限の概要 |
 |:--|:--|:--|
-| plan | すべてのスタックの plan（PR） | 最上位の管理グループの閲覧者と、state の読み書き |
-| bootstrap | `bootstrap` の apply | ロール割り当ての作成（割り当てられるロールを条件で制限）、管理用サブスクリプションでのリソース作成 |
-| governance | `management-groups`・`policy` の apply | 管理グループとポリシーの管理、ポリシーのマネージド ID へのロール割り当て（条件で制限） |
-| management | `management`・`security`・`portal` の apply | 管理用・セキュリティ用サブスクリプションでのリソース管理 |
+| plan | すべてのスタックの plan（PR）、実環境テスト | 最上位の管理グループの閲覧者と、state の読み取り。state のロックは取らない |
+| bootstrap | `bootstrap` の apply | ロール割り当ての作成（割り当て先をサービスプリンシパルに制限）、常設部分での ID と state の置き場所の作成 |
+| portal | `portal` の apply | 常設部分用サブスクリプションの、ポータル用リソースグループでのリソース管理 |
+| governance | `management-groups`・`policy` の apply | 管理グループとポリシーの管理、ポリシーのマネージド ID へのロール割り当て（割り当て先とロールを条件で制限） |
+| management | `management`・`security` の apply | 管理用・セキュリティ用サブスクリプションでのリソース管理 |
 | connectivity | 接続系スタックの apply | 接続用サブスクリプションでのリソース管理 |
 | vending | `landing-zones` の apply | サブスクリプションの作成、払い出したサブスクリプションの初期構成 |
 
 - どの ID もシークレットを持たず、GitHub Actions の OIDC で認証する。
 - apply 用の ID のフェデレーションは、承認者を設定した GitHub の環境に結び付ける。PR のワークフローからは使えない。
-- 人が行うのは種まきだけ。最初の ID（bootstrap）とそのフェデレーション、ロール割り当てを 1 回作る。
-  それより後の `bootstrap` スタックはパイプラインが適用する。
+- 人が行うのは種まきだけ。state 用のストレージ、最初の ID（plan と bootstrap）とそのフェデレーション、
+  ロール割り当てを 1 回作る。それより後の `bootstrap` スタックはパイプラインが適用する。
+- plan 用以外の ID のクライアント ID は、ワークフローが実行のたびに Azure から読む。設定ファイルには書かない。
 - ロール割り当てを作れる ID（bootstrap、governance）は権限昇格の経路になる。
   割り当てられるロールを条件で絞り、承認つきの環境からしか使えないようにする。危険がなくなるわけではない。
 
@@ -158,12 +178,16 @@ state はスタックごとに分ける。あるスタックの失敗や誤操�
 
 | 項目 | 方式 |
 |:--|:--|
-| ワークスペース | 運用ログ用（管理用サブスクリプション）と Sentinel 用（セキュリティ用サブスクリプション）の 2 つ |
+| ワークスペース | 運用ログ用（管理用サブスクリプション）。Sentinel 用（セキュリティ用サブスクリプション）は Sentinel が有効なときだけ置く |
+| 集めるログ | アクティビティログは全サブスクリプションから集める（取り込み無料）。リソースの診断ログは監査のカテゴリだけを既定にする |
+| ログの歯止め | 分析用の保持は 30 日。ワークスペースに 1 日あたりの取り込み上限を設定し、近づいたら通知する |
 | 長期保管 | テーブルの合計保持期間。不変ストレージへの書き出しは切り替え項目 |
 | アラート | AMBA。通知先は `platform.yaml` の `contacts` |
 | 診断ログ | 管理グループと Entra ID の診断設定を Sentinel 用のワークスペースへ |
-| Defender for Cloud | 無料の基本機能は常に有効。有料プランは切り替え項目 |
-| 基盤の PaaS | 公開アクセスを閉じる。state 用のストレージは例外で、公開エンドポイントと Entra 認証で使い、適用除外を記録する |
+| Defender for Cloud | 無料の基本機能（ベンチマークによる評価、推奨事項、セキュアスコア）を全サブスクリプションで使う。有料プランは切り替え項目。適用除外は申請と PR で管理する |
+| 予算 | 基盤用と常設部分用のサブスクリプションに予算を設定し、超過の見込みを通知する |
+| 基盤の PaaS | 公開アクセスを閉じる |
+| 常設部分の PaaS | 基盤のネットワークにつながないので、公開エンドポイントのまま使う。共有キーを無効にし、Entra ID の認証とマネージド ID だけを通す |
 
 ## 8. ガバナンス
 
@@ -244,6 +268,56 @@ ARM MCP サーバーは Foundry のプロジェクトのマネージド ID で�
 組み込みの閲覧者ロールはワークスペースのログも検索できる。
 利用者向けの ID には、ログの検索を除いた読み取りロールを付ける。
 
+### 10.4 管理者用の画面
+
+基盤管理者だけが使える。基盤全体のデプロイと削除を起動し、スタックごとの進み具合と結果を表示する。
+
+```mermaid
+sequenceDiagram
+  actor A as 基盤管理者
+  participant P as ポータル
+  participant G as GitHub Actions
+  participant Z as Azure
+
+  A->>P: デプロイ（または削除。削除は確認の入力が必要）
+  P->>G: ワークフローを起動
+  G->>G: スタックごとに plan
+  G-->>P: 進み具合（ポータルが読みに行く）
+  A->>G: 環境の承認
+  G->>Z: 依存の順に apply（削除は逆順）
+  G->>Z: 実環境テスト
+  G-->>P: 結果
+```
+
+- ポータルが行うのは、ワークフローの起動と、実行状況の読み取りだけ。Azure を変更するのは GitHub Actions。
+- apply と削除は、GitHub の環境の承認で止まる。ポータルが乗っ取られても、承認なしには何も変わらない。
+- 基盤がない間、ポータルは「基盤なし」と表示し、申請の受け付けを止める。文書の閲覧と過去の記録は使える。
+- 削除は、払い出したサブスクリプションと利用者のワークロードを消さない。基盤が作ったものだけを外す。
+
+### 10.5 費用と準拠のダッシュボード
+
+利用者が、自分のサブスクリプションについて次を 1 か所で見られる
+（[ADR-0017](../adr/ADR-0017-dashboards-and-notifications.md)）。
+
+| 画面 | 内容 | 読む先 |
+|:--|:--|:--|
+| 費用 | 期間の推移、サービス別・リソースグループ別・リソース別・タグ別の内訳、前月との比較、予算との比較、月末の見込み、基盤の費用の配賦額 | Cost Management |
+| セキュリティ | セキュアスコアと推移、推奨事項（重大度、該当リソース、対策の手順、スコアへの寄与）、適用除外の状況 | Azure Resource Graph |
+| 準拠 | ポリシーの非準拠（割り当て、該当リソース、理由、対処の方法）、適用除外の状況と期限 | Azure Resource Graph |
+| 推奨事項 | Azure Advisor の推奨事項（費用、信頼性、性能、運用、セキュリティ）と対策の手順 | Azure Resource Graph |
+
+- ポータルのマネージド ID が読む。権限は、これらの読み取りだけを持つカスタムロール。
+- 利用者に見せるのは、その利用者がロールを持つサブスクリプションの分だけ。基盤管理者は全体を見られる。
+- 各項目から、エージェントへの相談と、適用除外の申請に進める。
+
+基盤の費用は、利用者の費用に比例して配賦する（[ADR-0015](../adr/ADR-0015-platform-cost-allocation.md)）。
+
+### 10.6 定期通知
+
+週に 1 回、サブスクリプションの担当者に、リスクの高い項目の要約をメールで送る。
+対象は、Defender for Cloud の重大度「高」の未対応の推奨事項と、設定で「重要」と定めたポリシーの非準拠。
+同じ内容をポータルの「お知らせ」にも残す。送信には Azure Communication Services を使い、マネージド ID で認証する。
+
 ## 11. CI/CD とテスト
 
 | 段階 | 内容 | 実行の契機 |
@@ -254,8 +328,14 @@ ARM MCP サーバーは Foundry のプロジェクトのマネージド ID で�
 | apply | 承認を経て適用する。ポリシーは検証用の階層が先 | `main` へのマージ後 |
 | 実環境テスト | `tests/spec`（pytest）。Azure Resource Manager を直接読む | apply の後、日次 |
 | 差分検知 | スタックごとに plan を作り、差分があれば知らせる | 日次 |
+| 基盤全体のデプロイ | 基盤のスタックを依存の順に plan、承認、apply、実環境テスト | 手動（ポータルの管理者用の画面） |
+| 基盤全体の削除 | 基盤のスタックを逆順に削除。確認の入力と承認が要る | 手動（ポータルの管理者用の画面） |
 
 各フェーズは、実環境テストを先に書き、実装し、テストが実環境で通ることを確認して完了とする。
+
+PR の plan は plan 用の ID で作る。apply のジョブは apply 用の ID で plan を作り直し、
+変更の内容が承認前に表示したものと同じであることを確かめてから適用する。
+plan のファイルは成果物として保存しない（公開リポジトリでは誰でも取得できるため）。
 
 ## 12. 文書
 
@@ -266,9 +346,10 @@ ARM MCP サーバーは Foundry のプロジェクトのマネージド ID で�
 | フェーズ | 内容 |
 |:--|:--|
 | 0 | リポジトリの骨格、設定とスキーマ、検証ツール、テストの枠組み、静的検査の CI、文書の枠組み |
-| 1 | `bootstrap`、`management-groups`、`policy` |
-| 2 | `management`、`security` |
-| 3 | `connectivity-global`、`connectivity-<リージョン>`、`firewall-rules-<リージョン>` |
-| 4 | `landing-zones` |
-| 5 | `portal`（ポータル、エージェント、文書の閲覧）、利用者ガイド |
-| 6 | 運用（差分検知、修復、期限の監視）、運用手順書、障害時の手順書 |
+| 1 | 常設部分の土台: 種まき、`bootstrap`、デプロイと削除のワークフロー |
+| 2 | `management-groups`、`policy` |
+| 3 | `management`、`security` |
+| 4 | `connectivity-global`、`connectivity-<リージョン>`、`firewall-rules-<リージョン>` |
+| 5 | `landing-zones` |
+| 6 | `portal`（申請、文書の閲覧、管理者用の画面、費用と準拠のダッシュボード、エージェント、定期通知）、利用者ガイド |
+| 7 | 模擬利用者とサンプルアプリでの通しの確認、運用（差分検知、修復、期限の監視）、運用手順書、障害時の手順書 |

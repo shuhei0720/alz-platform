@@ -93,8 +93,8 @@ def _check_regions(platform: Mapping[str, Any], source: str) -> list[Problem]:
 
 
 def _check_subscriptions(platform: Mapping[str, Any], source: str) -> list[Problem]:
-    subscriptions: Mapping[str, str] = platform["subscriptions"]
-    real_ids = Counter(value for value in subscriptions.values() if value != PLACEHOLDER_GUID)
+    values = [*platform["subscriptions"].values(), platform["control_plane"]["subscription_id"]]
+    real_ids = Counter(value for value in values if value != PLACEHOLDER_GUID)
     return [
         Problem(
             source,
@@ -127,6 +127,10 @@ def _check_placeholders(platform: Mapping[str, Any], source: str, *, strict: boo
     for name, value in platform["subscriptions"].items():
         if value == PLACEHOLDER_GUID:
             problems.append(Problem(source, f"/subscriptions/{name}", "仮の値のままです", level))
+    if platform["control_plane"]["subscription_id"] == PLACEHOLDER_GUID:
+        problems.append(
+            Problem(source, "/control_plane/subscription_id", "仮の値のままです", level)
+        )
     for name, emails in platform["contacts"].items():
         for index, email in enumerate(emails):
             if is_placeholder_email(email):
