@@ -1,4 +1,4 @@
-"""governance の ID で、権限の境界を実環境で確かめる（使い捨て。main には入れない）。"""
+"""governance の ID で、権限の境界を実環境で確かめる（使い捨て。main には入れない）。第 3 回。"""
 
 from __future__ import annotations
 
@@ -16,72 +16,60 @@ MG_API = "2023-04-01"
 RA_API = "2022-04-01"
 PA_API = "2024-04-01"
 MG = "/providers/Microsoft.Management/managementGroups"
+OWNER = "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
+GOVERNANCE = "9e078c28-f612-423a-b672-2eb381429875"
 
 platform = config.load(Path("config"), Path("schemas"))
 arm = ArmWriter(default_credential(platform.tenant_id), poll_timeout=600)
 canary = f"{platform.root_id}-canary"
-x1, x2 = f"{canary}-x1", f"{canary}-x2"
-identity_sub = platform.subscriptions["identity"]
-security_sub = platform.subscriptions["security"]
+x1 = f"{canary}-x1"
 results: dict[str, str] = {}
+start = time.time()
 
 
 def step(name: str, action) -> object:
     try:
         value = action()
         results[name] = "OK"
-        print(f"[OK]   {name}", flush=True)
+        print(f"[OK]   +{time.time() - start:5.0f}s {name}", flush=True)
         return value
     except (ArmError, ArmOperationFailed, TimeoutError) as error:
-        results[name] = f"FAIL {error}"
-        print(f"[FAIL] {name}: {error}", flush=True)
+        message = str(error).split("&c=")[0][-400:] if "&c=" in str(error) else str(error)[-500:]
+        results[name] = f"FAIL {message}"
+        print(f"[FAIL] +{time.time() - start:5.0f}s {name}: {str(error)[:120]} ... {str(error)[-300:]}", flush=True)
         return None
 
 
-def mg_body(display: str, parent: str) -> dict:
-    return {"properties": {"displayName": display, "details": {"parent": {"id": f"{MG}/{parent}"}}}}
+def mg_body(display: str) -> dict:
+    return {"properties": {"displayName": display, "details": {"parent": {"id": f"{MG}/{canary}"}}}}
 
 
-def parent_of(subscription_id: str) -> str:
-    for anchor in (platform.root_id, canary):
-        try:
-            for item in arm.list(f"{MG}/{anchor}/descendants", MG_API):
-                if item["name"] == subscription_id:
-                    return item["properties"]["parent"]["id"].split("/")[-1]
-        except ArmError as error:
-            print(f"   descendants of {anchor}: {error.status_code} {error.code}")
-    return "(outside the anchors)"
+def at_scope(scope: str) -> list[dict]:
+    return list(arm.list(f"{scope}/providers/Microsoft.Authorization/roleAssignments", RA_API, **{"$filter": "atScope()"}))
 
 
-def show_assignments(scope: str) -> None:
-    rows = list(arm.list(f"{scope}/providers/Microsoft.Authorization/roleAssignments", RA_API, **{"$filter": "atScope()"}))
-    for row in rows:
+def drop_creator_owner() -> int:
+    dropped = 0
+    for row in at_scope(f"{MG}/{x1}"):
         p = row["properties"]
-        print("   ", p["scope"], p["roleDefinitionId"].split("/")[-1], p["principalId"], p.get("principalType"), "cond" if p.get("condition") else "", flush=True)
+        if p["principalId"] == GOVERNANCE and p["scope"].lower().endswith(x1) and p["roleDefinitionId"].endswith(OWNER):
+            arm.delete(row["id"], RA_API)
+            dropped += 1
+    return dropped
 
 
-me = None
-mode = sys.argv[1] if len(sys.argv) > 1 else "run"
-
-if mode == "cleanup":
-    step("cleanup: unlink identity", lambda: arm.delete(f"{MG}/{x1}/subscriptions/{identity_sub}", MG_API))
-    step("cleanup: unlink security", lambda: arm.delete(f"{MG}/{x1}/subscriptions/{security_sub}", MG_API))
-    step("cleanup: delete x2", lambda: arm.delete(f"{MG}/{x2}", MG_API))
+if len(sys.argv) > 1 and sys.argv[1] == "cleanup":
     step("cleanup: delete x1", lambda: arm.delete(f"{MG}/{x1}", MG_API))
     sys.exit(0)
 
-# E1: 子の管理グループを作れるか（requireAuthorizationForGroupCreation = true の下で）
-step("E1 create child MG under canary anchor", lambda: arm.put(f"{MG}/{x1}", MG_API, mg_body("experiment 1", canary)))
-# E2: 作成者に Owner が付くか
-print("E2 role assignments at x1 (atScope, includes inherited):")
-step("E2 list role assignments", lambda: show_assignments(f"{MG}/{x1}"))
-# E7: 孫を作れるか
-step("E7 create grandchild MG", lambda: arm.put(f"{MG}/{x2}", MG_API, mg_body("experiment 2", x1)))
+step("A1 create x1", lambda: arm.put(f"{MG}/{x1}", MG_API, mg_body("experiment")))
+print("dropped:", step("A2 drop creator Owner", drop_creator_owner))
+time.sleep(60)
+print("own direct assignments on x1:", [r["properties"]["roleDefinitionId"].split("/")[-1] for r in at_scope(f"{MG}/{x1}") if r["properties"]["principalId"] == GOVERNANCE and r["properties"]["scope"].lower().endswith(x1)])
 
-# E8: ポリシーの ID へのロール割り当て（条件の確認）
 assignment_id = f"{MG}/{x1}/providers/Microsoft.Authorization/policyAssignments/exp-identity"
 assignment = step(
-    "E8a create policy assignment with identity",
+    "B1 create policy assignment with identity",
     lambda: arm.put(
         assignment_id,
         PA_API,
@@ -90,24 +78,26 @@ assignment = step(
             "identity": {"type": "SystemAssigned"},
             "properties": {
                 "displayName": "experiment",
-                # Audit VMs that do not use managed disks
                 "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/06a78e20-9358-41c9-923c-fb736d382a4d",
                 "enforcementMode": "DoNotEnforce",
             },
         },
     ),
 )
+created: list[str] = []
 if assignment:
     principal = assignment["identity"]["principalId"]
-    governance = "9e078c28-f612-423a-b672-2eb381429875"
 
-    def assign(role: str, principal_id: str, scope: str = f"{MG}/{x1}"):
-        name = str(uuid.uuid4())
-        path = f"{scope}/providers/Microsoft.Authorization/roleAssignments/{name}"
+    def assign(role: str, principal_id: str, principal_type: str | None = "ServicePrincipal") -> str:
+        path = f"{MG}/{x1}/providers/Microsoft.Authorization/roleAssignments/{uuid.uuid4()}"
+        properties = {"roleDefinitionId": f"/providers/Microsoft.Authorization/roleDefinitions/{role}", "principalId": principal_id}
+        if principal_type:
+            properties["principalType"] = principal_type
         last = None
-        for _ in range(6):
+        for _ in range(8):
             try:
-                arm.put(path, RA_API, {"properties": {"roleDefinitionId": f"/providers/Microsoft.Authorization/roleDefinitions/{role}", "principalId": principal_id, "principalType": "ServicePrincipal"}})
+                arm.put(path, RA_API, {"properties": properties})
+                created.append(path)
                 return path
             except ArmError as error:
                 last = error
@@ -116,42 +106,25 @@ if assignment:
                 time.sleep(10)
         raise last
 
-    allowed = step("E8b allowed role (Log Analytics Contributor) to policy identity", lambda: assign("92aaf0da-9dab-42b6-94a3-d43ce8d16293", principal))
-    step("E8c role outside allow-list (Key Vault Administrator) to policy identity -> expect FAIL", lambda: assign("00482a5a-887f-4fb3-b363-3b7fe8e74483", principal))
-    step("E8d allowed role to a CI identity (governance itself) -> expect FAIL", lambda: assign("92aaf0da-9dab-42b6-94a3-d43ce8d16293", governance))
-    step("E8e allowed role without principalType -> ?", lambda: arm.put(f"{MG}/{x1}/providers/Microsoft.Authorization/roleAssignments/{uuid.uuid4()}", RA_API, {"properties": {"roleDefinitionId": "/providers/Microsoft.Authorization/roleDefinitions/b24988ac-6180-42a0-ab88-20f7382dd24c", "principalId": principal}}))
-    step("E8f allowed role at subscription scope (identity sub, under alz)", lambda: assign("92aaf0da-9dab-42b6-94a3-d43ce8d16293", principal, f"/subscriptions/{identity_sub}"))
-    print("role assignments at x1 now:")
-    step("E8g list", lambda: show_assignments(f"{MG}/{x1}"))
-    for row in list(arm.list(f"{MG}/{x1}/providers/Microsoft.Authorization/roleAssignments", RA_API, **{"$filter": f"principalId eq '{principal}'"})) + list(arm.list(f"/subscriptions/{identity_sub}/providers/Microsoft.Authorization/roleAssignments", RA_API, **{"$filter": f"principalId eq '{principal}'"})):
-        step(f"E8h delete role assignment {row['name']}", lambda row=row: arm.delete(row["id"], RA_API))
-    step("E8i delete policy assignment", lambda: arm.delete(assignment_id, PA_API))
+    step("B2 allowed role (Log Analytics Contributor) to policy identity -> expect OK", lambda: assign("92aaf0da-9dab-42b6-94a3-d43ce8d16293", principal))
+    step("B3 role outside allow-list (Key Vault Administrator) to policy identity -> expect FAIL", lambda: assign("00482a5a-887f-4fb3-b363-3b7fe8e74483", principal))
+    step("B4 allowed role to a CI identity (governance itself) -> expect FAIL", lambda: assign("92aaf0da-9dab-42b6-94a3-d43ce8d16293", GOVERNANCE))
+    step("B5 Owner to governance itself -> expect FAIL", lambda: assign(OWNER, GOVERNANCE))
+    step("B6 allowed role without principalType -> ?", lambda: assign("b24988ac-6180-42a0-ab88-20f7382dd24c", principal, None))
+    step("B7 Owner (in allow-list) to policy identity -> expect OK", lambda: assign(OWNER, principal))
+    for path in list(created):
+        step(f"B8 delete role assignment {path[-36:]} -> expect OK", lambda path=path: arm.delete(path, RA_API))
+    step("B9 delete policy assignment", lambda: arm.delete(assignment_id, PA_API))
 
-# E10: 作成者に付いた Owner を、自分で消せるか
-for row in list(arm.list(f"{MG}/{x1}/providers/Microsoft.Authorization/roleAssignments", RA_API, **{"$filter": "atScope()"})):
-    p = row["properties"]
-    if p["principalId"] == "9e078c28-f612-423a-b672-2eb381429875" and p["scope"].endswith(x1) and p["roleDefinitionId"].endswith("8e3af657-a8ff-443c-a75c-2fe8c4bcb635"):
-        step("E10a delete creator Owner on x1", lambda row=row: arm.delete(row["id"], RA_API))
-time.sleep(20)
-print("role assignments at x1 after dropping creator Owner:")
-step("E10b list", lambda: show_assignments(f"{MG}/{x1}"))
-step("E10c create policy definition at x1 after dropping Owner", lambda: arm.put(f"{MG}/{x1}/providers/Microsoft.Authorization/policyDefinitions/exp-def", "2023-04-01", {"properties": {"displayName": "exp", "mode": "All", "policyRule": {"if": {"field": "type", "equals": "Microsoft.Compute/disks"}, "then": {"effect": "audit"}}}}))
-step("E10d delete policy definition", lambda: arm.delete(f"{MG}/{x1}/providers/Microsoft.Authorization/policyDefinitions/exp-def", "2023-04-01"))
-
-# E9: 役割の定義（カスタムロール）は作れないはず
-step(
-    "E9 create custom role definition at canary -> expect FAIL",
-    lambda: arm.put(
-        f"{MG}/{canary}/providers/Microsoft.Authorization/roleDefinitions/{uuid.uuid5(uuid.NAMESPACE_URL, 'alz-exp-role')}",
-        "2022-04-01",
-        {"properties": {"roleName": "alz-exp-role", "description": "experiment", "type": "CustomRole", "permissions": [{"actions": ["Microsoft.Resources/subscriptions/resourceGroups/read"]}], "assignableScopes": [f"{MG}/{canary}"]}},
-    ),
-)
-
-# E6: 削除と、同じ名前での作り直し
-step("E6a delete grandchild", lambda: arm.delete(f"{MG}/{x2}", MG_API))
-step("E6b delete child", lambda: arm.delete(f"{MG}/{x1}", MG_API))
-step("E6c recreate same name immediately", lambda: arm.put(f"{MG}/{x1}", MG_API, mg_body("experiment 1 again", canary)))
-step("E6d delete again", lambda: arm.delete(f"{MG}/{x1}", MG_API))
-
+step("C1 delete x1", lambda: arm.delete(f"{MG}/{x1}", MG_API))
+deleted_at = time.time()
+for attempt in range(1, 31):
+    done = step(f"C2 recreate x1 (attempt {attempt}, {time.time() - deleted_at:.0f}s after delete)", lambda: arm.put(f"{MG}/{x1}", MG_API, mg_body("experiment again")))
+    if done:
+        break
+    state = arm.get_or_none(f"{MG}/{x1}", MG_API)
+    print("   exists after failure:", state is not None, flush=True)
+    time.sleep(30)
+print("dropped:", step("C3 drop creator Owner", drop_creator_owner))
+step("C4 delete x1", lambda: arm.delete(f"{MG}/{x1}", MG_API))
 print(json.dumps(results, indent=2, ensure_ascii=False))
