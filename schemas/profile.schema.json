@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "profile.schema.json",
+  "title": "プロファイル",
+  "description": "切り替え項目の既定値をまとめたもの。config/profiles/<名前>.yaml に置く。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["description", "toggles"],
+  "properties": {
+    "description": {
+      "title": "説明",
+      "type": "string",
+      "minLength": 1
+    },
+    "toggles": {
+      "title": "切り替え項目の既定値",
+      "$ref": "toggles.schema.json#/$defs/all_required"
+    }
+  }
+}

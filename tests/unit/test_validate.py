@@ -1,0 +1,126 @@
+from __future__ import annotations
+
+import pytest
+
+from alzkit.paths import RepoPaths
+from alzkit.problems import has_errors
+from alzkit.validate import is_placeholder_email, validate_config
+
+REAL_IDS = {
+    "management": "22222222-2222-2222-2222-222222222222",
+    "connectivity": "33333333-3333-3333-3333-333333333333",
+    "identity": "44444444-4444-4444-4444-444444444444",
+    "security": "55555555-5555-5555-5555-555555555555",
+}
+
+
+def _fill_real_values(data: dict) -> None:
+    data["tenant_id"] = "11111111-1111-1111-1111-111111111111"
+    data["subscriptions"] = dict(REAL_IDS)
+    data["contacts"] = {"security": ["sec@contoso.co.jp"], "platform_alerts": ["ops@contoso.co.jp"]}
+
+
+def _messages(paths: RepoPaths, *, strict: bool = False) -> list[str]:
+    return [str(problem) for problem in validate_config(paths, strict=strict)]
+
+
+@pytest.mark.req("NFR-MNT-03")
+def test_repository_config_has_no_errors(repo: RepoPaths) -> None:
+    assert not has_errors(validate_config(repo))
+
+
+@pytest.mark.req("FR-MGT-03")
+def test_placeholders_are_warnings_by_default_and_errors_when_strict(
+    scratch_repo: RepoPaths,
+) -> None:
+    relaxed = validate_config(scratch_repo)
+    strict = validate_config(scratch_repo, strict=True)
+
+    assert relaxed and not has_errors(relaxed)
+    assert has_errors(strict)
+    assert {problem.location for problem in strict} == {
+        "/tenant_id",
+        "/subscriptions/management",
+        "/subscriptions/connectivity",
+        "/subscriptions/identity",
+        "/subscriptions/security",
+        "/contacts/security/0",
+        "/contacts/platform_alerts/0",
+    }
+
+
+def test_real_values_pass_strict(scratch_repo: RepoPaths, edit_platform) -> None:
+    edit_platform(_fill_real_values)
+    assert validate_config(scratch_repo, strict=True) == []
+
+
+def test_exactly_one_primary_region(scratch_repo: RepoPaths, edit_platform) -> None:
+    edit_platform(lambda data: data["regions"]["japanwest"].update(role="primary"))
+    assert any("ちょうど 1 つ" in message for message in _messages(scratch_repo))
+
+    edit_platform(
+        lambda data: [region.update(role="secondary") for region in data["regions"].values()]
+    )
+    assert any("ちょうど 1 つ" in message for message in _messages(scratch_repo))
+
+
+def test_region_short_names_are_unique(scratch_repo: RepoPaths, edit_platform) -> None:
+    edit_platform(lambda data: data["regions"]["japanwest"].update(short_name="jpe"))
+    assert any("short_name 'jpe' が重複" in message for message in _messages(scratch_repo))
+
+
+def test_subscription_ids_are_distinct(scratch_repo: RepoPaths, edit_platform) -> None:
+    def duplicate(data: dict) -> None:
+        _fill_real_values(data)
+        data["subscriptions"]["security"] = REAL_IDS["management"]
+
+    edit_platform(duplicate)
+    assert any("複数の用途" in message for message in _messages(scratch_repo))
+
+
+def test_agent_requires_portal(scratch_repo: RepoPaths, edit_platform) -> None:
+    edit_platform(lambda data: data.update(toggle_overrides={"portal": False}))
+    assert any("portal も有効" in message for message in _messages(scratch_repo))
+
+    edit_platform(
+        lambda data: data.update(toggle_overrides={"portal": False, "portal_agent": False})
+    )
+    assert not has_errors(validate_config(scratch_repo))
+
+
+def test_selected_profile_file_must_exist(scratch_repo: RepoPaths) -> None:
+    (scratch_repo.config / "profiles" / "free.yaml").unlink()
+    assert any("free.yaml がありません" in message for message in _messages(scratch_repo))
+
+
+def test_broken_profile_is_reported_even_if_not_selected(scratch_repo: RepoPaths) -> None:
+    path = scratch_repo.config / "profiles" / "production.yaml"
+    path.write_text(
+        path.read_text(encoding="utf-8").replace("firewall: true", "firewall: maybe"),
+        encoding="utf-8",
+    )
+
+    problems = validate_config(scratch_repo)
+
+    assert has_errors(problems)
+    assert problems[0].source == "config/profiles/production.yaml"
+
+
+def test_missing_platform_file(scratch_repo: RepoPaths) -> None:
+    (scratch_repo.config / "platform.yaml").unlink()
+    assert has_errors(validate_config(scratch_repo))
+
+
+@pytest.mark.parametrize(
+    ("email", "expected"),
+    [
+        ("a@example.com", True),
+        ("a@mail.example.org", True),
+        ("a@example.invalid", True),
+        ("a@corp.test", True),
+        ("a@contoso.co.jp", False),
+        ("a@examplecorp.com", False),
+    ],
+)
+def test_placeholder_email(email: str, expected: bool) -> None:
+    assert is_placeholder_email(email) is expected

@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "platform.schema.json",
+  "title": "基盤設定",
+  "description": "基盤全体の入力。config/platform.yaml に置く。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "root_id",
+    "root_display_name",
+    "tenant_id",
+    "profile",
+    "subscriptions",
+    "regions",
+    "contacts",
+    "tags"
+  ],
+  "properties": {
+    "root_id": {
+      "title": "ルート ID",
+      "description": "最上位の管理グループ ID。管理グループ ID とリソース名の接頭辞になる。デプロイ後は変更できない。",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]{1,9}$"
+    },
+    "root_display_name": {
+      "title": "最上位の管理グループの表示名",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 90
+    },
+    "tenant_id": {
+      "title": "テナント ID",
+      "$ref": "#/$defs/guid"
+    },
+    "profile": {
+      "title": "プロファイル",
+      "description": "切り替え項目の既定値。free は高額な部品を置かない。production はすべて置く。",
+      "enum": ["free", "production"]
+    },
+    "subscriptions": {
+      "title": "基盤のサブスクリプション",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["management", "connectivity", "identity", "security"],
+      "properties": {
+        "management": { "title": "管理用", "$ref": "#/$defs/guid" },
+        "connectivity": { "title": "接続用", "$ref": "#/$defs/guid" },
+        "identity": { "title": "ID 用", "$ref": "#/$defs/guid" },
+        "security": { "title": "セキュリティ用", "$ref": "#/$defs/guid" }
+      }
+    },
+    "regions": {
+      "title": "リージョン",
+      "description": "キーは Azure のリージョン名（例: japaneast）。primary をちょうど 1 つ指定する。",
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "pattern": "^[a-z][a-z0-9]+$" },
+      "additionalProperties": { "$ref": "#/$defs/region" }
+    },
+    "toggle_overrides": {
+      "title": "切り替え項目の上書き（全体）",
+      "description": "プロファイルの既定値を上書きする項目だけを書く。",
+      "$ref": "toggles.schema.json#/$defs/all_partial"
+    },
+    "contacts": {
+      "title": "通知先",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["security", "platform_alerts"],
+      "properties": {
+        "security": {
+          "title": "セキュリティ連絡先",
+          "description": "Defender for Cloud の通知先。",
+          "$ref": "#/$defs/emails"
+        },
+        "platform_alerts": {
+          "title": "基盤アラートの通知先",
+          "$ref": "#/$defs/emails"
+        }
+      }
+    },
+    "tags": {
+      "title": "共通タグ",
+      "description": "全リソースに付けるタグ。deployed_by は IaC 管理外のリソースを検出するために使う。",
+      "type": "object",
+      "required": ["deployed_by"],
+      "maxProperties": 15,
+      "properties": {
+        "deployed_by": { "const": "terraform" }
+      },
+      "additionalProperties": { "type": "string", "maxLength": 256 }
+    }
+  },
+  "$defs": {
+    "guid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "emails": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+      }
+    },
+    "region": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["role", "short_name"],
+      "properties": {
+        "role": {
+          "title": "役割",
+          "enum": ["primary", "secondary"]
+        },
+        "short_name": {
+          "title": "短縮名",
+          "description": "リソース名に使う短い名前（例: jpe）。",
+          "type": "string",
+          "pattern": "^[a-z]{3,4}$"
+        },
+        "toggle_overrides": {
+          "title": "切り替え項目の上書き（このリージョンだけ）",
+          "$ref": "toggles.schema.json#/$defs/regional_partial"
+        }
+      }
+    }
+  }
+}
