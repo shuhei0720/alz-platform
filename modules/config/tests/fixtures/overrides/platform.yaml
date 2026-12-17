@@ -13,6 +13,12 @@ subscriptions:
 control_plane:
   subscription_id: 66666666-6666-6666-6666-666666666666
 
+github:
+  owner: contoso
+  owner_id: 1001
+  repository: platform
+  repository_id: 2002
+
 regions:
   japaneast:
     role: primary

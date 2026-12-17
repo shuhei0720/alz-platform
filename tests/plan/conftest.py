@@ -4,6 +4,9 @@
     uv run pytest tests/plan --plan-json tfplan.json
 
 `--plan-json` は複数回指定できる。指定がなければ全テストをスキップする。
+
+- `--stack <名前>`: plan を作ったスタック。スタックごとの検査は、これで対象を決める。
+- `--destroy`: 基盤の削除の plan。削除を止める検査は行わない。
 """
 
 from __future__ import annotations
@@ -12,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from alzkit import plan
+from alzkit import config, plan
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -25,6 +28,8 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         type=Path,
         help="terraform show -json の出力ファイル（複数回指定できる）",
     )
+    parser.addoption("--stack", default=None, help="plan を作ったスタックの名前")
+    parser.addoption("--destroy", action="store_true", help="基盤の削除の plan として検査する")
 
 
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
@@ -43,3 +48,18 @@ def changes(request: pytest.FixtureRequest) -> list[plan.Change]:
 @pytest.fixture(scope="session")
 def allowlist() -> list[plan.Allowance]:
     return plan.load_allowlist(REPO_ROOT / "config" / "destroy-allowlist.yaml")
+
+
+@pytest.fixture(scope="session")
+def stack(request: pytest.FixtureRequest) -> str | None:
+    return request.config.getoption("--stack")
+
+
+@pytest.fixture(scope="session")
+def destroying(request: pytest.FixtureRequest) -> bool:
+    return request.config.getoption("--destroy")
+
+
+@pytest.fixture(scope="session")
+def policy_roles() -> dict[str, str]:
+    return config.load_policy_roles(REPO_ROOT / "config")

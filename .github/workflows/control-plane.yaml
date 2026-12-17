@@ -1,0 +1,53 @@
+# 常設部分（state の置き場所、CI 用の ID）のパイプライン。
+#
+# - PR: plan と plan の検査だけ
+# - main へのマージ: apply と実環境テスト
+#
+# 基盤（管理グループ、ポリシー、ネットワークなど）は、別のワークフローでデプロイ・削除する。
+name: Control plane
+
+on:
+  pull_request:
+    paths: &paths
+      - stacks/bootstrap/**
+      - modules/**
+      - config/**
+      - schemas/**
+      - src/**
+      - tests/plan/**
+      - tests/spec/**
+      - pyproject.toml
+      - uv.lock
+      - .github/actions/**
+      - .github/workflows/control-plane.yaml
+      - .github/workflows/terraform.yaml
+  push:
+    branches:
+      - main
+    paths: *paths
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  # apply の途中で止めると state が中途半端になる。止めずに順番に実行する。
+  group: control-plane-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  bootstrap:
+    name: bootstrap
+    # フォークと Dependabot の PR には、Azure を読む ID を使わせない。
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+       github.actor != 'dependabot[bot]')
+    uses: $/.github/workflows/terraform.yaml
+    permissions:
+      contents: read # リポジトリを読む
+      id-token: write # Azure へ OIDC でサインインする
+    with:
+      stack: bootstrap
+      identity: bootstrap
+      # apply するのは main だけ。ほかのブランチからの手動実行は plan になる。
+      mode: ${{ (github.event_name != 'pull_request' && github.ref == 'refs/heads/main') && 'apply' || 'plan' }}

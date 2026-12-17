@@ -21,6 +21,14 @@ subscriptions:
 control_plane:
   subscription_id: 16f2437f-af14-436d-837d-a927ad1b43e9
 
+# このリポジトリ。CI 用の ID は、ここに書いたリポジトリの GitHub Actions だけを信頼する。
+# ID は https://api.github.com/repos/<owner>/<repository> の id と owner.id。
+github:
+  owner: shuhei0720
+  owner_id: 155175491
+  repository: alz-platform
+  repository_id: 1500841674
+
 regions:
   japaneast:
     role: primary

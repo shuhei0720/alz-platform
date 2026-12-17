@@ -52,7 +52,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-GOV-02 | ALZ と Azure Monitor Baseline Alerts（AMBA）のポリシーを、バージョンを固定したライブラリから適用する |
 | FR-GOV-03 | ポリシーの変更は、検証用の管理グループ階層に適用して確認してから、本番の階層に適用する |
 | FR-GOV-04 | ポリシーの適用除外は期限を必須にし、期限の 30 日前に警告する |
-| FR-GOV-05 | 管理グループを指定せずに作られたサブスクリプションが、ポリシーの効かない場所に置かれないようにする |
+| FR-GOV-05 | 管理グループを指定せずに作られたサブスクリプションが、階層の外に置かれないようにする。既定の配置先を基盤の最上位の管理グループにし、管理グループの作成には権限を求める |
 | FR-GOV-06 | Terraform で管理していないリソースを、共通タグ `deployed_by` で検出する |
 | FR-GOV-07 | 自動修復型のポリシーの非準拠を、修復タスクで解消する手段を持つ |
 | FR-GOV-08 | AI サービス向けのガードレール（OpenAI、Cognitive Services、Machine Learning）を適用し、利用を許可するモデルとリージョンを設定で決める |
@@ -66,7 +66,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-IAM-02 | plan 用と apply 用の ID を分け、PR では plan 用の ID だけを使う |
 | FR-IAM-03 | apply 用の ID を、信頼境界（ガバナンス、管理・セキュリティ、接続、払い出し）ごとに分ける |
 | FR-IAM-04 | 人にもパイプラインにも、テナントルートの所有者ロールを常設しない。ロール割り当てを作れる ID は、割り当てられるロールを条件で絞る |
-| FR-IAM-05 | apply 用の ID は、承認者を設定した GitHub の環境と `main` ブランチからしか使えないようにする |
+| FR-IAM-05 | apply 用の ID は、その ID 専用の GitHub の環境で動くジョブからしか使えないようにする。apply は `main` ブランチからだけ行う。環境に承認者を設定すれば、apply の前に承認を挟める |
 | FR-IAM-06 | 人が行う初期作業は、最初の ID・フェデレーション・ロール割り当ての作成（種まき）に限る。それ以降の初期構築はパイプラインで行う |
 
 ### 4.3 ネットワーク
@@ -181,10 +181,10 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 |:--|:--|
 | FR-CICD-01 | PR で、静的検査（書式、構文、lint、設定と文書の検証、ワークフローの検査）と単体テストを実行する |
 | FR-CICD-02 | PR で plan を作り、plan を検査する |
-| FR-CICD-03 | `main` へのマージ後、承認を経て apply する |
+| FR-CICD-03 | `main` へのマージ後に apply する。GitHub の環境に承認者を設定している場合は、承認を経てから apply する |
 | FR-CICD-04 | apply の後に実環境テストを実行する |
 | FR-CICD-05 | スタックごとに、日次で設定と実環境の差分を検知する |
-| FR-CICD-06 | 基盤全体のデプロイと削除は、専用のワークフローで行う。削除は手動の起動だけで動き、確認の入力と承認を必要とする。通常の変更のパイプラインには含めない |
+| FR-CICD-06 | 基盤全体のデプロイと削除は、専用のワークフローで行う。削除は手動の起動だけで動き、確認の入力を必要とする（環境に承認者を設定している場合は承認も）。通常の変更のパイプラインには含めない |
 | FR-CICD-07 | GitHub Actions のアクションは、コミットのハッシュで固定する |
 | FR-CICD-08 | 基盤全体を削除した後、同じ設定で再デプロイできる。名前の再利用や論理削除が原因で失敗しない |
 | FR-CICD-09 | 基盤の削除は、常設部分（ポータル、state、CI 用の ID）と、利用者のワークロードのデータに手を付けない。払い出したサブスクリプションは削除せず、階層の外へ戻す |
@@ -198,6 +198,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | NFR-SEC-01 | 認証はマネージド ID と OIDC で行い、シークレットを持たない。例外は、ポータルが GitHub に申請の到着を知らせるための鍵 1 つだけで、Key Vault から取り出せない形で持つ |
 | NFR-SEC-02 | フォークからの PR に、Azure の資格情報を渡さない |
 | NFR-SEC-03 | セルフホストランナーを使わない |
+| NFR-SEC-04 | Terraform の state は、Entra ID の認証だけで読み書きする。ストレージのアクセスキーと匿名アクセスは無効にする |
 
 ### 5.2 可用性
 
@@ -214,6 +215,8 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | NFR-OPS-02 | スタック間の受け渡しは、命名規則から組み立てたリソース ID と、実環境の読み取りで行う。ほかのスタックの state を読まない |
 | NFR-OPS-03 | 作り直すと影響が大きいリソースの削除・作り直しは、期限つきの許可がない限り plan の検査で止める |
 | NFR-OPS-04 | 利用するツールとライブラリのバージョンを固定し、更新を定期的に確認する |
+| NFR-OPS-05 | Terraform の state は、上書きや削除から 30 日以内なら復元できる。置き場所は、誤って削除できないようにする |
+| NFR-OPS-06 | state はスタックごとに分ける。apply 用の ID は、自分が担当するスタックの state だけを書ける |
 
 ### 5.4 費用
 
@@ -253,7 +256,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 - Azure Resource Manager の MCP サーバーは、Foundry のプロジェクトのマネージド ID でしか認証できない。利用者ごとの権限で読ませることはできない。
 - ログのリージョン複製は、VM Insights・Container Insights と併用できない。`production` でも無効にしている。
 - エージェントのモデルは Global Standard で提供されるため、処理が日本以外のリージョンで行われる可能性がある。
-- GitHub の「環境の承認者必須」は、無料プランでは公開リポジトリでだけ使える。
+- GitHub の「環境の承認者必須」は、無料プランでは公開リポジトリでだけ使える。承認者と、環境を使えるブランチの制限は、リポジトリの設定画面で設定する（手順は運用手順書）。設定しなくてもパイプラインは動く。
 - 請求が Microsoft Customer Agreement のサブスクリプションでは、管理グループ単位の費用の照会ができない。費用はサブスクリプション単位で照会して集計する。
 - Cost Management の配賦ルールは、割合が作成時に固定され、作成に請求アカウントの管理者権限が要る。毎月の費用に比例した配賦には使えない。
 - 検証用テナントには Entra ID P1/P2 のライセンスがない。Privileged Identity Management、条件付きアクセス、サインインログの書き出しは使えない。
@@ -303,16 +306,27 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 テストのない要件は、対応するフェーズで実環境テストを先に書いて追加する。
 
 <!-- generated:traceability:start -->
-テストが対応している要件: 8 / 119
+テストが対応している要件: 19 / 122
 
 | 要件 | テスト |
 |:--|:--|
 | FR-DOC-02 | `tests/unit/test_docs.py::test_repository_documents_pass` |
 | FR-DOC-03 | `tests/unit/test_docs.py::test_generated_toggles_table_follows_schema_and_profiles` |
+| FR-GOV-05 | `tests/spec/test_bootstrap.py::test_new_subscriptions_land_inside_the_hierarchy`, `tests/unit/test_seed.py::test_new_subscriptions_default_into_the_hierarchy` |
+| FR-IAM-01 | `tests/spec/test_bootstrap.py::test_identities_trust_only_their_own_github_environment`, `tests/unit/test_ci.py::test_sign_in_environment_uses_oidc_and_carries_no_secret`, `tests/unit/test_seed.py::test_identities_trust_only_their_own_github_environment` |
+| FR-IAM-02 | `tests/spec/test_bootstrap.py::test_plan_identity_cannot_change_anything`, `tests/unit/test_seed.py::test_plan_identity_can_only_read` |
+| FR-IAM-03 | `tests/spec/test_bootstrap.py::test_governance_identity_has_exactly_the_designed_roles` |
+| FR-IAM-04 | `tests/plan/test_role_assignments.py::test_cicd_identities_do_not_get_owner_like_roles`, `tests/plan/test_role_assignments.py::test_policy_identities_get_only_allowed_roles`, `tests/plan/test_role_assignments.py::test_role_delegation_is_always_conditional`, `tests/spec/test_bootstrap.py::test_anchor_management_groups_sit_under_the_tenant_root`, `tests/spec/test_bootstrap.py::test_role_delegation_is_limited_by_condition`, `tests/spec/test_bootstrap.py::test_seeded_identities_have_exactly_the_designed_roles`, `tests/unit/test_plan.py::test_role_assignment_rules`, `tests/unit/test_plan.py::test_role_assignments_are_read_from_the_plan`, `tests/unit/test_seed.py::test_bootstrap_identity_can_assign_roles_only_to_service_principals` |
+| FR-IAM-05 | `tests/spec/test_bootstrap.py::test_identities_trust_only_their_own_github_environment`, `tests/unit/test_seed.py::test_identities_trust_only_their_own_github_environment` |
+| FR-IAM-06 | `tests/spec/test_bootstrap.py::test_seeded_identities_have_exactly_the_designed_roles`, `tests/unit/test_seed.py::test_apply_is_idempotent`, `tests/unit/test_seed.py::test_plan_reads_only_and_lists_everything_to_create` |
 | FR-MGT-03 | `tests/unit/test_validate.py::test_placeholders_are_warnings_by_default_and_errors_when_strict` |
 | NFR-CST-03 | `tests/unit/test_config.py::test_overrides_apply_in_order_profile_global_region` |
 | NFR-MNT-03 | `tests/unit/test_validate.py::test_repository_config_passes_strict` |
 | NFR-OPS-03 | `tests/plan/test_destroy_guard.py::test_protected_resources_are_not_destroyed` |
+| NFR-OPS-05 | `tests/spec/test_bootstrap.py::test_state_can_be_recovered_after_overwrite_or_deletion`, `tests/unit/test_seed.py::test_state_storage_accepts_only_entra_id_and_keeps_history` |
+| NFR-OPS-06 | `tests/spec/test_bootstrap.py::test_every_stack_has_its_own_private_state_container`, `tests/spec/test_bootstrap.py::test_governance_identity_has_exactly_the_designed_roles` |
+| NFR-SEC-01 | `tests/unit/test_ci.py::test_sign_in_environment_uses_oidc_and_carries_no_secret` |
+| NFR-SEC-04 | `tests/spec/test_bootstrap.py::test_state_storage_accepts_only_entra_id_over_tls`, `tests/unit/test_seed.py::test_state_storage_accepts_only_entra_id_and_keeps_history` |
 | NFR-TST-02 | `tests/spec/test_tenant.py::test_control_plane_subscription_is_enabled`, `tests/spec/test_tenant.py::test_credential_can_see_the_configured_tenant`, `tests/spec/test_tenant.py::test_platform_subscription_is_enabled` |
 | NFR-TST-04 | `tests/unit/test_terraform_parity.py::test_terraform_and_python_resolve_the_same_values` |
 <!-- generated:traceability:end -->

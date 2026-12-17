@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "seed.schema.json",
+  "title": "種まきの結果",
+  "description": "`alzkit seed apply` が config/seed.yaml に書く。パイプラインが最初に Azure へサインインするときに使う。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["plan_client_id"],
+  "properties": {
+    "plan_client_id": {
+      "title": "plan 用の ID のクライアント ID",
+      "description": "秘密ではない。この ID を使えるのは、このリポジトリの GitHub Actions の環境 plan だけ。",
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    }
+  }
+}

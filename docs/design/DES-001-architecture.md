@@ -61,12 +61,12 @@ flowchart TB
 
 | 場所 | 内容 |
 |:--|:--|
-| `config/` | 入力のすべて。`platform.yaml`、`profiles/`、払い出しの定義 |
+| `config/` | 入力のすべて。`platform.yaml`、`profiles/`、スタックの一覧、ポリシー用のロールの一覧、払い出しの定義 |
 | `schemas/` | 入力と文書の見出し情報の JSON Schema。ポータルのフォームもここから作る |
 | `modules/config/` | 設定を読み、切り替え項目を解決する Terraform モジュール。全スタックが使う |
-| `stacks/` | Terraform のスタック（フェーズ 1 以降で追加） |
+| `stacks/` | Terraform のスタック。一覧は `config/stacks.yaml` |
 | `lib/` | ALZ のポリシーライブラリへの上書き（フェーズ 2 で追加） |
-| `src/alzkit/` | Python のツール。設定と文書の検証、plan の検査、実環境テスト用のクライアント |
+| `src/alzkit/` | Python のツール。設定と文書の検証、種まき、plan の検査、パイプラインの補助、実環境テスト用のクライアント |
 | `tests/unit/` | Azure に接続しない単体テスト |
 | `tests/plan/` | plan の検査 |
 | `tests/spec/` | 実環境テスト |
@@ -119,7 +119,7 @@ state はスタックごとに分ける。あるスタックの失敗や誤操�
 |:--|:--|:--|:--|
 | `bootstrap` | 常設部分 | スタックごとの state の置き場所、CI 用の ID とフェデレーション、ロール割り当て | bootstrap |
 | `portal` | 常設部分 | ポータル、問い合わせエージェント、定期ジョブ、メール送信 | portal |
-| `management-groups` | 基盤 | 管理グループ階層、基盤用サブスクリプションの配置、既定の配置先 | governance |
+| `management-groups` | 基盤 | 最上位の管理グループより下の階層、基盤用サブスクリプションの配置 | governance |
 | `policy` | 基盤 | ALZ と AMBA のポリシー。検証用の階層、本番の階層の順に適用 | governance |
 | `management` | 基盤 | 運用ログ用のワークスペース、データ収集ルール、Azure Monitor エージェント用の ID | management |
 | `security` | 基盤 | Defender for Cloud の設定、Sentinel 用のワークスペース、管理グループと Entra ID の診断設定 | management |
@@ -128,7 +128,9 @@ state はスタックごとに分ける。あるスタックの失敗や誤操�
 | `firewall-rules-<リージョン>` | 基盤 | ファイアウォールのルール。変更が多いので state を分ける | connectivity |
 | `landing-zones` | 基盤 | 払い出し。1 件につき state 1 つ | vending |
 
-state 用のストレージと最初の ID は、スタックではなく種まき（人が 1 回実行する処理）で作る。
+state 用のストレージ、最初の ID、最上位の管理グループ（基盤の置き場所）は、スタックではなく種まき
+（人が 1 回実行する処理）で作る。スタックの一覧は `config/stacks.yaml` にあり、上から順にデプロイする。
+詳細は [DES-002](DES-002-control-plane.md)。
 
 スタック間の値の受け渡しは、次の 2 つで行う。ほかのスタックの state は読まない。
 
@@ -148,12 +150,13 @@ state 用のストレージと最初の ID は、スタックではなく種ま�
 | vending | `landing-zones` の apply | サブスクリプションの作成、払い出したサブスクリプションの初期構成 |
 
 - どの ID もシークレットを持たず、GitHub Actions の OIDC で認証する。
-- apply 用の ID のフェデレーションは、承認者を設定した GitHub の環境に結び付ける。PR のワークフローからは使えない。
+- apply 用の ID のフェデレーションは、その ID 専用の GitHub の環境に結び付ける。apply は `main` からだけ行う。
+  環境に承認者を設定すると、apply の前に承認で止まる（[OPS-001](../operations/OPS-001-initial-setup.md)）。
 - 人が行うのは種まきだけ。state 用のストレージ、最初の ID（plan と bootstrap）とそのフェデレーション、
   ロール割り当てを 1 回作る。それより後の `bootstrap` スタックはパイプラインが適用する。
 - plan 用以外の ID のクライアント ID は、ワークフローが実行のたびに Azure から読む。設定ファイルには書かない。
 - ロール割り当てを作れる ID（bootstrap、governance）は権限昇格の経路になる。
-  割り当てられるロールを条件で絞り、承認つきの環境からしか使えないようにする。危険がなくなるわけではない。
+  割り当て先とロールを条件で絞る。危険がなくなるわけではない（[DES-002](DES-002-control-plane.md) の「残る危険」）。
 
 ## 6. ネットワーク
 
@@ -369,16 +372,16 @@ flowchart LR
 | 静的検査 | 書式、構文、lint、設定と文書の検証、ワークフローの検査 | PR、`main` への push |
 | 単体テスト | `tests/unit`（pytest）と、モジュールの `terraform test` | 同上 |
 | plan と検査 | plan を作り、`tests/plan`（pytest）で検査する。保護対象の削除・作り直しを止める | PR |
-| apply | 承認を経て適用する。ポリシーは検証用の階層が先 | `main` へのマージ後 |
+| apply | 適用する（環境に承認者を設定していれば承認の後）。ポリシーは検証用の階層が先 | `main` へのマージ後 |
 | 実環境テスト | `tests/spec`（pytest）。Azure Resource Manager を直接読む | apply の後、日次 |
 | 差分検知 | スタックごとに plan を作り、差分があれば知らせる | 日次 |
-| 基盤全体のデプロイ | 基盤のスタックを依存の順に plan、承認、apply、実環境テスト | 手動（ポータルの管理者用の画面） |
-| 基盤全体の削除 | 基盤のスタックを逆順に削除。確認の入力と承認が要る | 手動（ポータルの管理者用の画面） |
+| 基盤全体のデプロイ | 基盤のスタックを依存の順に plan、apply、実環境テスト | 手動（ポータルの管理者用の画面） |
+| 基盤全体の削除 | 基盤のスタックを逆順に削除。確認の入力が要る | 手動（ポータルの管理者用の画面） |
 
 各フェーズは、実環境テストを先に書き、実装し、テストが実環境で通ることを確認して完了とする。
 
 PR の plan は plan 用の ID で作る。apply のジョブは apply 用の ID で plan を作り直し、
-変更の内容が承認前に表示したものと同じであることを確かめてから適用する。
+同じ検査を通してから、その plan を適用する。検査を通っていない変更は適用されない。
 plan のファイルは成果物として保存しない（公開リポジトリでは誰でも取得できるため）。
 
 ## 12. 文書

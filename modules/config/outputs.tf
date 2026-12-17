@@ -23,9 +23,59 @@ output "subscriptions" {
   value       = local.platform.subscriptions
 }
 
-output "control_plane_subscription_id" {
-  description = "常設部分（ポータル、state、CI 用の ID）を置くサブスクリプション ID。"
-  value       = local.platform.control_plane.subscription_id
+output "control_plane" {
+  description = "常設部分（ポータル、state、CI 用の ID）の置き場所と、そこに置くリソースの名前。"
+  value = {
+    subscription_id            = local.control_plane_subscription_id
+    location                   = one(local.primary_regions)
+    resource_group_name        = local.control_plane_resource_group
+    resource_group_id          = local.control_plane_resource_group_id
+    state_storage_account_name = local.state_storage_account
+    state_storage_account_id = join("/", [
+      local.control_plane_resource_group_id,
+      "providers/Microsoft.Storage/storageAccounts", local.state_storage_account,
+    ])
+    cicd_identity_id_prefix = join("/", [
+      local.control_plane_resource_group_id,
+      "providers/Microsoft.ManagedIdentity/userAssignedIdentities", "id-${local.root_id}-cicd-",
+    ])
+  }
+}
+
+output "github" {
+  description = "このリポジトリの所有者・名前と、それぞれの ID。"
+  value       = local.github
+}
+
+output "oidc_subject_prefix" {
+  description = "GitHub Actions の OIDC トークンの subject のうち、環境名の手前まで。後ろに GitHub の環境名を付けて使う。"
+  value = join("", [
+    "repo:${local.github.owner}@${local.github.owner_id}/",
+    "${local.github.repository}@${local.github.repository_id}:environment:",
+  ])
+}
+
+output "management_group_ids" {
+  description = "最上位の管理グループ ID。root は本番の階層、canary は検証用の階層。"
+  value = {
+    root   = local.root_id
+    canary = "${local.root_id}-canary"
+  }
+}
+
+output "state_container_prefix" {
+  description = "state を置くコンテナーの名前の接頭辞。後ろにスタック名を付けて使う。"
+  value       = "tfstate-"
+}
+
+output "stacks" {
+  description = "スタックの一覧（name、identity、layer）。デプロイする順に並んでいる。"
+  value       = local.stacks
+}
+
+output "policy_role_ids" {
+  description = "ポリシーのマネージド ID に割り当ててよいロール定義の ID（GUID）。"
+  value       = local.policy_role_ids
 }
 
 output "regions" {

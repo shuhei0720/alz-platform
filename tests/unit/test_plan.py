@@ -4,6 +4,8 @@ import datetime
 import json
 from pathlib import Path
 
+import pytest
+
 from alzkit import plan
 
 TODAY = datetime.date(2026, 12, 17)
@@ -93,3 +95,78 @@ def test_load_changes_reads_terraform_show_json(tmp_path: Path) -> None:
     path.write_text(json.dumps(PLAN), encoding="utf-8")
     assert len(plan.load_changes(path)) == 6
     assert plan.read_changes({}) == []
+
+
+def _assignment(address: str, body: object, unknown: object = None, actions=("create",)) -> dict:
+    return {
+        "address": address,
+        "type": "azapi_resource",
+        "change": {
+            "actions": list(actions),
+            "before": None,
+            "after": {"type": "Microsoft.Authorization/roleAssignments@2022-04-01", "body": body},
+            "after_unknown": {"body": unknown} if unknown is not None else {},
+        },
+    }
+
+
+def _role(guid: str) -> str:
+    return f"/providers/Microsoft.Authorization/roleDefinitions/{guid}"
+
+
+@pytest.mark.req("FR-IAM-04")
+def test_role_assignments_are_read_from_the_plan() -> None:
+    from alzkit import roles
+
+    changes = plan.read_changes(
+        {
+            "resource_changes": [
+                _assignment("a", {"properties": {"roleDefinitionId": _role(roles.READER.upper())}}),
+                _assignment(
+                    "b",
+                    {"properties": {"roleDefinitionId": _role(roles.RBAC_ADMINISTRATOR)}},
+                    {"properties": {"condition": True}},
+                ),
+                _assignment("c", None, True),
+                _assignment("gone", {"properties": {}}, actions=("delete",)),
+                {
+                    "address": "other",
+                    "type": "azapi_resource",
+                    "change": {
+                        "actions": ["create"],
+                        "before": None,
+                        "after": {"type": "Microsoft.Storage/storageAccounts@2023-05-01"},
+                    },
+                },
+            ]
+        }
+    )
+
+    found = {item.address: item for item in plan.role_assignments(changes)}
+
+    assert set(found) == {"a", "b", "c"}
+    assert found["a"].role == roles.READER and found["a"].has_condition is False
+    assert found["b"].has_condition is True
+    assert found["c"].role is None and found["c"].has_condition is True
+
+
+@pytest.mark.req("FR-IAM-04")
+def test_role_assignment_rules() -> None:
+    from alzkit import roles
+
+    reader = plan.PlannedRoleAssignment("reader", roles.READER, False)
+    owner = plan.PlannedRoleAssignment("owner", roles.OWNER, False)
+    access_admin = plan.PlannedRoleAssignment("uaa", roles.USER_ACCESS_ADMINISTRATOR, True)
+    undecided = plan.PlannedRoleAssignment("undecided", None, True)
+    open_delegation = plan.PlannedRoleAssignment("open", roles.RBAC_ADMINISTRATOR, False)
+    limited_delegation = plan.PlannedRoleAssignment("limited", roles.RBAC_ADMINISTRATOR, True)
+    everything = [reader, owner, access_admin, undecided, open_delegation, limited_delegation]
+
+    assert plan.owner_like(everything) == [owner, access_admin, undecided]
+    assert plan.unconditional_delegations(everything) == [open_delegation]
+    assert plan.outside_allowlist(everything, {roles.READER, roles.OWNER}) == [
+        access_admin,
+        undecided,
+        open_delegation,
+        limited_delegation,
+    ]

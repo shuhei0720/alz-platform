@@ -1,7 +1,8 @@
-"""実環境テスト用の、Azure Resource Manager の読み取りクライアント。
+"""Azure Resource Manager のクライアント。
 
-Terraform を通さずに Azure の実際の状態を見るために使う。読み取り（GET と
-Resource Graph の検索）だけを行い、変更はしない。
+- `ArmClient`: 読み取りだけ（GET と Resource Graph の検索）。実環境テストはこれを使う。
+  Terraform を通さずに Azure の実際の状態を見るため。
+- `ArmWriter`: 変更もできる。種まき（`alzkit seed`）だけが使う。
 """
 
 from __future__ import annotations
@@ -15,7 +16,9 @@ import httpx
 ARM_ENDPOINT = "https://management.azure.com"
 ARM_SCOPE = "https://management.azure.com/.default"
 RESOURCE_GRAPH_API_VERSION = "2024-04-01"
+PROVIDER_API_VERSION = "2022-12-01"
 RETRY_STATUS = {429, 500, 502, 503, 504}
+LONG_RUNNING_DONE = {"succeeded", "failed", "canceled"}
 
 
 class AccessToken(Protocol):
@@ -31,12 +34,15 @@ class ArmError(Exception):
     def __init__(self, response: httpx.Response) -> None:
         self.status_code = response.status_code
         try:
-            self.code = response.json()["error"]["code"]
+            error = response.json()["error"]
+            self.code = error["code"]
+            self.message = error.get("message", "")
         except (ValueError, KeyError, TypeError):
             self.code = ""
+            self.message = ""
         super().__init__(
             f"{response.request.method} {response.request.url} -> "
-            f"{response.status_code} {self.code}".rstrip()
+            f"{response.status_code} {self.code} {self.message}".rstrip()
         )
 
 
@@ -144,3 +150,94 @@ def _retry_delay(response: httpx.Response, attempt: int) -> float:
     if retry_after.isdigit():
         return min(float(retry_after), 60.0)
     return min(2.0**attempt, 60.0)
+
+
+class ArmWriter(ArmClient):
+    """変更もできるクライアント。完了まで時間のかかる操作は、終わるまで待つ。"""
+
+    def __init__(
+        self,
+        credential: TokenCredential,
+        *,
+        transport: httpx.BaseTransport | None = None,
+        max_attempts: int = 5,
+        sleep: Any = time.sleep,
+        poll_interval: float = 5.0,
+        poll_timeout: float = 1800.0,
+    ) -> None:
+        super().__init__(credential, transport=transport, max_attempts=max_attempts, sleep=sleep)
+        self._poll_interval = poll_interval
+        self._poll_timeout = poll_timeout
+
+    def put(self, path: str, api_version: str, body: dict[str, Any]) -> dict[str, Any]:
+        """リソースを作成または更新し、完了後の状態を返す。"""
+        response = self._request("PUT", path, params={"api-version": api_version}, json=body)
+        self._wait(response)
+        return self.get(path, api_version)
+
+    def post(
+        self, path: str, api_version: str, body: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        """操作（リソースプロバイダーの登録など）を実行する。"""
+        response = self._request("POST", path, params={"api-version": api_version}, json=body)
+        self._wait(response)
+        return response.json() if response.content else {}
+
+    def delete(self, path: str, api_version: str) -> None:
+        """リソースを削除する。すでになければ何もしない。"""
+        try:
+            response = self._request("DELETE", path, params={"api-version": api_version})
+        except ArmError as error:
+            if error.status_code == 404:
+                return
+            raise
+        self._wait(response)
+
+    def register_provider(self, subscription_id: str, namespace: str) -> None:
+        """リソースプロバイダーを登録し、登録が終わるまで待つ。"""
+        path = f"/subscriptions/{subscription_id}/providers/{namespace}"
+        self._request("POST", f"{path}/register", params={"api-version": PROVIDER_API_VERSION})
+        waited = 0.0
+        while self.get(path, PROVIDER_API_VERSION).get("registrationState") != "Registered":
+            if waited >= self._poll_timeout:
+                raise TimeoutError(f"{namespace} の登録が完了しませんでした")
+            self._sleep(self._poll_interval)
+            waited += self._poll_interval
+
+    def _wait(self, response: httpx.Response) -> None:
+        """時間のかかる操作の完了を待つ。失敗で終わったら例外にする。"""
+        status_url = response.headers.get("Azure-AsyncOperation")
+        location = response.headers.get("Location")
+        if status_url:
+            self._poll(status_url, by_status_field=True)
+        elif response.status_code == 202 and location:
+            self._poll(location, by_status_field=False)
+
+    def _poll(self, url: str, *, by_status_field: bool) -> None:
+        waited = 0.0
+        while True:
+            response = self._request("GET", url)
+            if by_status_field:
+                body = response.json() if response.content else {}
+                status = str(body.get("status", "")).lower()
+                if status in LONG_RUNNING_DONE:
+                    if status != "succeeded":
+                        raise ArmOperationFailed(url, body)
+                    return
+            elif response.status_code != 202:
+                return
+            if waited >= self._poll_timeout:
+                raise TimeoutError(f"{url} が {self._poll_timeout:.0f} 秒で完了しませんでした")
+            delay = _retry_delay(response, 1) if "Retry-After" in response.headers else None
+            delay = min(delay or self._poll_interval, self._poll_interval)
+            self._sleep(delay)
+            waited += delay
+
+
+class ArmOperationFailed(Exception):
+    def __init__(self, url: str, body: dict[str, Any]) -> None:
+        error = body.get("error") or {}
+        self.code = error.get("code", "")
+        super().__init__(
+            f"{url} -> {body.get('status')} {self.code} {error.get('message', '')}".rstrip()
+        )

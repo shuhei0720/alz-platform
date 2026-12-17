@@ -1,0 +1,19 @@
+# スタックの一覧。上から順にデプロイし、下から順に削除する。
+#
+# identity: apply に使う CI 用の ID の名前。GitHub の環境の名前と同じ
+# layer:    control-plane = 常設部分（基盤を削除しても残す）
+#           landing-zone  = 基盤（まとめてデプロイ・削除する）
+#
+# bootstrap スタックが、ここにあるスタックの state の置き場所と ID を作る。
+# スタックを足すときは、ここに 1 行足し、stacks/<名前>/ を作る。
+
+stacks:
+  - name: bootstrap
+    identity: bootstrap
+    layer: control-plane
+  - name: management-groups
+    identity: governance
+    layer: landing-zone
+  - name: policy
+    identity: governance
+    layer: landing-zone

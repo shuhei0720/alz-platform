@@ -45,6 +45,8 @@ def validate_config(paths: RepoPaths, *, strict: bool = False) -> list[Problem]:
             profile, "profile.schema.json", paths.schemas, paths.relative(profile_path)
         )
 
+    problems += _check_optional_files(paths)
+
     # 形が正しくないと以降の規則を評価できない。
     if has_errors(problems):
         return problems
@@ -66,6 +68,55 @@ def validate_config(paths: RepoPaths, *, strict: bool = False) -> list[Problem]:
     problems += _check_subscriptions(platform, platform_source)
     problems += _check_toggles(resolved.toggles, platform_source)
     problems += _check_placeholders(platform, platform_source, strict=strict)
+    return problems
+
+
+def _check_optional_files(paths: RepoPaths) -> list[Problem]:
+    """platform.yaml 以外の設定ファイル。あれば検証する。"""
+    problems: list[Problem] = []
+
+    roles_path = paths.config / "policy-roles.yaml"
+    if roles_path.is_file():
+        source = paths.relative(roles_path)
+        data = config.read_yaml(roles_path)
+        found = schema.validate(data, "policy-roles.schema.json", paths.schemas, source)
+        if not found:
+            ids = Counter(role["id"] for role in data["roles"])
+            found = [
+                Problem(source, "/roles", f"ロール {role_id} が重複しています")
+                for role_id, count in ids.items()
+                if count > 1
+            ]
+        problems += found
+
+    stacks_path = paths.config / "stacks.yaml"
+    if stacks_path.is_file():
+        source = paths.relative(stacks_path)
+        data = config.read_yaml(stacks_path)
+        found = schema.validate(data, "stacks.schema.json", paths.schemas, source)
+        if not found:
+            names = Counter(stack["name"] for stack in data["stacks"])
+            found = [
+                Problem(source, "/stacks", f"スタック {name} が重複しています")
+                for name, count in names.items()
+                if count > 1
+            ]
+            # plan は読み取り専用の ID。apply には使わない。
+            found += [
+                Problem(source, f"/stacks/{index}/identity", "plan は apply 用の ID に使えません")
+                for index, stack in enumerate(data["stacks"])
+                if stack["identity"] == "plan"
+            ]
+        problems += found
+
+    seed_path = paths.config / "seed.yaml"
+    if seed_path.is_file():
+        problems += schema.validate(
+            config.read_yaml(seed_path),
+            "seed.schema.json",
+            paths.schemas,
+            paths.relative(seed_path),
+        )
     return problems
 
 

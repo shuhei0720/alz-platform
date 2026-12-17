@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import httpx
 import pytest
 
-from alzkit.arm import ArmClient, ArmError
+from alzkit.arm import ArmClient, ArmError, ArmOperationFailed, ArmWriter
 
 
 @dataclass
@@ -154,3 +154,108 @@ def test_token_is_reused_until_close_to_expiry() -> None:
     client.get("/x", "2020-01-01")
     client.get("/x", "2020-01-01")
     assert expiring.calls == 2
+
+
+def _writer(handler, sleeps: list[float] | None = None, **kwargs) -> ArmWriter:
+    return ArmWriter(
+        Credential(),
+        transport=httpx.MockTransport(handler),
+        sleep=(sleeps if sleeps is not None else []).append,
+        **kwargs,
+    )
+
+
+def test_put_waits_for_the_async_operation_then_returns_the_resource() -> None:
+    status_url = "https://management.azure.com/operations/1?api-version=2020-01-01"
+    statuses = ["InProgress", "InProgress", "Succeeded"]
+    calls: list[str] = []
+    sleeps: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(f"{request.method} {request.url.path}")
+        if request.method == "PUT":
+            assert json.loads(request.content) == {"location": "japaneast"}
+            return httpx.Response(201, json={}, headers={"Azure-AsyncOperation": status_url})
+        if request.url.path == "/operations/1":
+            return httpx.Response(200, json={"status": statuses.pop(0)})
+        return httpx.Response(200, json={"name": "done"})
+
+    result = _writer(handler, sleeps).put("/x", "2020-01-01", {"location": "japaneast"})
+
+    assert result == {"name": "done"}
+    assert calls == [
+        "PUT /x",
+        "GET /operations/1",
+        "GET /operations/1",
+        "GET /operations/1",
+        "GET /x",
+    ]
+    assert sleeps == [5.0, 5.0]
+
+
+def test_failed_async_operation_raises_with_the_error_code() -> None:
+    status_url = "https://management.azure.com/operations/1?api-version=2020-01-01"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "PUT":
+            return httpx.Response(202, headers={"Azure-AsyncOperation": status_url})
+        return httpx.Response(
+            200, json={"status": "Failed", "error": {"code": "Denied", "message": "no"}}
+        )
+
+    with pytest.raises(ArmOperationFailed) as raised:
+        _writer(handler).put("/x", "2020-01-01", {})
+    assert raised.value.code == "Denied"
+
+
+def test_accepted_request_without_status_url_polls_the_location() -> None:
+    location = "https://management.azure.com/operationresults/1?api-version=2020-01-01"
+    pending = [202, 202, 200]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "DELETE":
+            return httpx.Response(202, headers={"Location": location})
+        return httpx.Response(pending.pop(0), headers={"Location": location})
+
+    sleeps: list[float] = []
+    _writer(handler, sleeps).delete("/x", "2020-01-01")
+
+    assert pending == []
+    assert len(sleeps) == 2
+
+
+def test_delete_of_a_missing_resource_is_not_an_error() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(404, json={"error": {"code": "ResourceNotFound"}})
+
+    _writer(handler).delete("/x", "2020-01-01")
+
+
+def test_polling_gives_up_after_the_timeout() -> None:
+    status_url = "https://management.azure.com/operations/1?api-version=2020-01-01"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "PUT":
+            return httpx.Response(202, headers={"Azure-AsyncOperation": status_url})
+        return httpx.Response(200, json={"status": "InProgress"})
+
+    with pytest.raises(TimeoutError):
+        _writer(handler, poll_interval=5, poll_timeout=20).put("/x", "2020-01-01", {})
+
+
+def test_register_provider_waits_until_registered() -> None:
+    states = ["Registering", "Registering", "Registered"]
+    posted: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            posted.append(request.url.path)
+            return httpx.Response(200, json={})
+        return httpx.Response(200, json={"registrationState": states.pop(0)})
+
+    sleeps: list[float] = []
+    _writer(handler, sleeps).register_provider("sub", "Microsoft.Storage")
+
+    assert posted == ["/subscriptions/sub/providers/Microsoft.Storage/register"]
+    assert states == []
+    assert len(sleeps) == 2

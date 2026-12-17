@@ -3,7 +3,7 @@
     uv run pytest tests/spec --live
 
 - `--live` を付けないと全テストをスキップする（誤って実環境に接続しないため）。
-- 認証は azure-identity の DefaultAzureCredential（CI では OIDC、手元では az login）。
+- 認証は alzkit.credential（CI では GitHub Actions の OIDC、手元では az login）。
 - 読み取りしか行わない。
 - 引数に `region` を取るテストは、設定のリージョンごとに 1 回ずつ実行する。
 - `@pytest.mark.requires_toggle("firewall")` を付けたテストは、その項目が無効なら
@@ -12,13 +12,17 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import time
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from alzkit import config
 from alzkit.arm import ArmClient
+from alzkit.credential import default_credential
 from alzkit.paths import RepoPaths
 from alzkit.problems import has_errors
 from alzkit.validate import validate_config
@@ -53,11 +57,74 @@ def platform() -> config.Platform:
 
 
 @pytest.fixture(scope="session")
-def arm() -> Iterator[ArmClient]:
-    from azure.identity import DefaultAzureCredential
-
-    with ArmClient(DefaultAzureCredential()) as client:
+def arm(platform: config.Platform) -> Iterator[ArmClient]:
+    with ArmClient(default_credential(platform.tenant_id)) as client:
         yield client
+
+
+@pytest.fixture(scope="session")
+def stacks() -> list[config.Stack]:
+    return config.load_stacks(PATHS.config)
+
+
+@pytest.fixture(scope="session")
+def policy_roles() -> dict[str, str]:
+    return config.load_policy_roles(PATHS.config)
+
+
+@dataclass(frozen=True)
+class Granted:
+    """実環境にあるロール割り当て。"""
+
+    scope: str
+    role: str
+    condition: str | None
+
+    @property
+    def key(self) -> tuple[str, str]:
+        return (self.scope.lower(), self.role)
+
+
+@pytest.fixture(scope="session")
+def granted(arm: ArmClient, platform: config.Platform) -> Callable[[str], list[Granted]]:
+    """プリンシパルが持つロール割り当てを、テナント全体から探して返す。"""
+
+    def find(principal_id: str) -> list[Granted]:
+        rows = arm.graph(
+            "authorizationresources"
+            " | where type =~ 'microsoft.authorization/roleassignments'"
+            f" | where properties.principalId =~ '{principal_id}'"
+            " | project scope = tostring(properties.scope),"
+            " role = tostring(properties.roleDefinitionId),"
+            " condition = tostring(properties.condition)",
+            management_groups=[platform.tenant_id],
+        )
+        return [
+            Granted(row["scope"], row["role"].rsplit("/", 1)[-1].lower(), row["condition"] or None)
+            for row in rows
+        ]
+
+    return find
+
+
+@pytest.fixture(scope="session")
+def eventually() -> Callable[..., Any]:
+    """条件が満たされるまで、間隔を空けて繰り返す。
+
+    作った直後のリソースは、検索（Resource Graph）に出てくるまで時間がかかることがある。
+    """
+
+    def wait(check: Callable[[], Any], *, timeout: float = 300, interval: float = 15) -> Any:
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                return check()
+            except AssertionError:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(interval)
+
+    return wait
 
 
 @pytest.fixture(autouse=True)

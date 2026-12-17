@@ -1,0 +1,95 @@
+# 常設部分の土台。基盤を削除しても残す。
+#
+# - スタックごとの state の置き場所
+# - スタックを apply する CI 用の ID と、GitHub Actions の環境への信頼
+# - その ID へのロール割り当て
+#
+# plan 用と bootstrap 用の ID、state 用のストレージアカウント、最上位の管理グループは、
+# 種まき（uv run alzkit seed apply）が作る。このスタックはそれらを変更しない。
+
+module "config" {
+  source     = "../../modules/config"
+  config_dir = "${path.root}/../../config"
+}
+
+locals {
+  control = module.config.control_plane
+  tags    = module.config.tags
+
+  # 種まきが作った ID。このスタックは読むだけ。
+  seed_identities = toset(["plan", "bootstrap"])
+
+  # スタックと、それを apply する ID（config/stacks.yaml）。ID の名前は、GitHub の環境の名前と同じ。
+  # このスタック自身の state の置き場所と ID は種まきが作るので、ここでは作らない。
+  stacks = {
+    for stack in module.config.stacks : stack.name => stack.identity if stack.name != "bootstrap"
+  }
+  identities = setsubtract(toset(values(local.stacks)), local.seed_identities)
+
+  anchors = {
+    for key, id in module.config.management_group_ids :
+    key => "/providers/Microsoft.Management/managementGroups/${id}"
+  }
+  platform_subscriptions = {
+    for name, id in module.config.subscriptions : name => "/subscriptions/${id}"
+  }
+  state_containers_parent = "${local.control.state_storage_account_id}/blobServices/default"
+}
+
+# --- state の置き場所 ---------------------------------------------------------
+
+resource "azapi_resource" "state_container" {
+  for_each = local.stacks
+
+  type      = "Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01"
+  parent_id = local.state_containers_parent
+  name      = "${module.config.state_container_prefix}${each.key}"
+
+  body = {
+    properties = {
+      publicAccess = "None"
+    }
+  }
+}
+
+# --- CI 用の ID ---------------------------------------------------------------
+
+resource "azapi_resource" "identity" {
+  for_each = local.identities
+
+  type      = "Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31"
+  parent_id = local.control.resource_group_id
+  name      = "id-${module.config.root_id}-cicd-${each.key}"
+  location  = local.control.location
+  tags      = local.tags
+
+  body = {}
+
+  response_export_values = ["properties.principalId", "properties.clientId"]
+}
+
+# このリポジトリの、同じ名前の環境で動くジョブだけを信頼する。シークレットは発行しない。
+resource "azapi_resource" "federated_credential" {
+  for_each = local.identities
+
+  type      = "Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials@2023-01-31"
+  parent_id = azapi_resource.identity[each.key].id
+  name      = "github"
+
+  body = {
+    properties = {
+      issuer    = "https://token.actions.githubusercontent.com"
+      subject   = "${module.config.oidc_subject_prefix}${each.key}"
+      audiences = ["api://AzureADTokenExchange"]
+    }
+  }
+}
+
+data "azapi_resource" "seed_identity" {
+  for_each = local.seed_identities
+
+  type        = "Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31"
+  resource_id = "${local.control.cicd_identity_id_prefix}${each.key}"
+
+  response_export_values = ["properties.principalId"]
+}

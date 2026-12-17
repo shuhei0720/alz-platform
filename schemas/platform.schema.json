@@ -12,6 +12,7 @@
     "profile",
     "subscriptions",
     "control_plane",
+    "github",
     "regions",
     "contacts",
     "tags"
@@ -61,6 +62,35 @@
           "title": "常設部分用のサブスクリプション",
           "description": "管理グループ階層の外に置く。基盤のサブスクリプションとは別にする。",
           "$ref": "#/$defs/guid"
+        }
+      }
+    },
+    "github": {
+      "title": "このリポジトリ",
+      "description": "CI 用の ID が信頼する GitHub Actions の発行元。名前と ID の両方がトークンの subject に入る。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["owner", "owner_id", "repository", "repository_id"],
+      "properties": {
+        "owner": {
+          "title": "所有者（ユーザーまたは組織）",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$"
+        },
+        "owner_id": {
+          "title": "所有者の ID",
+          "type": "integer",
+          "minimum": 1
+        },
+        "repository": {
+          "title": "リポジトリ名",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,100}$"
+        },
+        "repository_id": {
+          "title": "リポジトリの ID",
+          "type": "integer",
+          "minimum": 1
         }
       }
     },

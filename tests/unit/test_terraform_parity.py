@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from alzkit import config
+from alzkit import config, naming
 from alzkit.paths import RepoPaths
 
 TERRAFORM = shutil.which("terraform")
@@ -99,8 +99,18 @@ def test_terraform_and_python_resolve_the_same_values(
         "tenant_id",
         "profile",
         "subscriptions",
-        "control_plane_subscription_id",
         "contacts",
         "tags",
     ):
         assert from_terraform[key] == getattr(from_python, key), key
+
+    # 命名規則も両方に実装がある。
+    assert from_terraform["control_plane"] == asdict(naming.control_plane(from_python))
+    assert from_terraform["github"] == asdict(from_python.github)
+    assert from_terraform["oidc_subject_prefix"] == naming.oidc_subject_prefix(from_python)
+    assert from_terraform["management_group_ids"] == naming.management_group_ids(from_python)
+    assert from_terraform["state_container_prefix"] + "x" == naming.state_container("x")
+    assert from_terraform["stacks"] == [
+        asdict(stack) for stack in config.load_stacks(scratch_repo.config)
+    ]
+    assert from_terraform["policy_role_ids"] == list(config.load_policy_roles(scratch_repo.config))
