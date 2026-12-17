@@ -74,3 +74,38 @@ def test_env_command_prints_key_value_lines(
     lines = capsys.readouterr().out.splitlines()
     assert "ARM_CLIENT_ID=11111111-1111-1111-1111-111111111111" in lines
     assert all("=" in line for line in lines)
+
+
+@pytest.mark.parametrize(("status", "expected"), [(200, True), (404, False)])
+def test_state_exists_asks_the_blob_endpoint_with_an_entra_token(
+    platform: config.Platform, status: int, expected: bool
+) -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(status)
+
+    class Credential:
+        def get_token(self, *scopes: str):
+            assert scopes == ("https://storage.azure.com/.default",)
+            return type("Token", (), {"token": "storage-token", "expires_on": 2**62})()
+
+    transport = httpx.MockTransport(handler)
+    assert ci.state_exists(platform, Credential(), "policy", transport=transport) is expected
+
+    request = seen[0]
+    assert request.method == "HEAD"
+    assert request.url.host.endswith(".blob.core.windows.net")
+    assert request.url.path == "/tfstate-policy/terraform.tfstate"
+    assert request.headers["Authorization"] == "Bearer storage-token"
+
+
+def test_state_exists_does_not_hide_other_failures(platform: config.Platform) -> None:
+    class Credential:
+        def get_token(self, *scopes: str):
+            return type("Token", (), {"token": "t", "expires_on": 2**62})()
+
+    transport = httpx.MockTransport(lambda request: httpx.Response(403))
+    with pytest.raises(httpx.HTTPStatusError):
+        ci.state_exists(platform, Credential(), "policy", transport=transport)

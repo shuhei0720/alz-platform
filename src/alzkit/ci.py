@@ -7,11 +7,16 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import httpx
+
 from alzkit import config, naming
-from alzkit.arm import ArmClient
+from alzkit.arm import ArmClient, TokenCredential
 from alzkit.config import Platform
 
 IDENTITY_API = "2023-01-31"
+STATE_KEY = "terraform.tfstate"
+STORAGE_SCOPE = "https://storage.azure.com/.default"
+STORAGE_API_VERSION = "2023-11-03"
 
 
 class SeedMissing(Exception):
@@ -59,6 +64,35 @@ def backend_config(platform: Platform, stack: str) -> str:
     settings = {
         "storage_account_name": control.state_storage_account_name,
         "container_name": naming.state_container(stack),
-        "key": "terraform.tfstate",
+        "key": STATE_KEY,
     }
     return "".join(f'{key} = "{value}"\n' for key, value in settings.items())
+
+
+def state_exists(
+    platform: Platform,
+    credential: TokenCredential,
+    stack: str,
+    *,
+    transport: httpx.BaseTransport | None = None,
+) -> bool:
+    """スタックの state が、もう置かれているか。
+
+    state がないとき、`terraform init` は空の state を書き込もうとする。読み取り専用の ID では
+    失敗するので、plan のジョブは先にこれで確かめ、なければ空の状態から plan を作る。
+    """
+    control = naming.control_plane(platform)
+    url = (
+        f"https://{control.state_storage_account_name}.blob.core.windows.net/"
+        f"{naming.state_container(stack)}/{STATE_KEY}"
+    )
+    headers = {
+        "Authorization": f"Bearer {credential.get_token(STORAGE_SCOPE).token}",
+        "x-ms-version": STORAGE_API_VERSION,
+    }
+    with httpx.Client(transport=transport, timeout=30) as http:
+        response = http.head(url, headers=headers)
+    if response.status_code == 404:
+        return False
+    response.raise_for_status()
+    return True

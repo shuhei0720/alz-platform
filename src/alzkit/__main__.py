@@ -9,6 +9,7 @@ uv run alzkit seed apply            種まきを実行する
 uv run alzkit ci env                パイプライン用: Azure へのサインインに使う環境変数
 uv run alzkit ci client-id <ID 名>  パイプライン用: CI 用の ID のクライアント ID を Azure から読む
 uv run alzkit ci backend <スタック> パイプライン用: state の置き場所（terraform init に渡す）
+uv run alzkit ci state-exists <スタック>  パイプライン用: state がもう置かれているか
 """
 
 from __future__ import annotations
@@ -43,7 +44,12 @@ def _ci(paths: RepoPaths, args: argparse.Namespace) -> int:
     from alzkit.arm import ArmClient
     from alzkit.credential import default_credential
 
-    with ArmClient(default_credential(platform.tenant_id)) as arm:
+    credential = default_credential(platform.tenant_id)
+    if args.ci_command == "state-exists":
+        print("true" if ci.state_exists(platform, credential, args.stack) else "false")
+        return 0
+
+    with ArmClient(credential) as arm:
         print(ci.lookup_client_id(platform, arm, args.identity))
     return 0
 
@@ -112,6 +118,8 @@ def main(argv: list[str] | None = None) -> int:
     ci_client.add_argument("identity", help="ID の名前（GitHub の環境名と同じ）")
     ci_backend = ci_commands.add_parser("backend", help="state の置き場所を出す")
     ci_backend.add_argument("stack", help="スタックの名前")
+    ci_state = ci_commands.add_parser("state-exists", help="state があれば true、なければ false")
+    ci_state.add_argument("stack", help="スタックの名前")
 
     args = parser.parse_args(argv)
     paths = RepoPaths(args.root.resolve() if args.root else find_repo_root())
