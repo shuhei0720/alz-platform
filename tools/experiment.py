@@ -43,10 +43,14 @@ def mg_body(display: str, parent: str) -> dict:
 
 
 def parent_of(subscription_id: str) -> str:
-    for item in arm.list(f"{MG}/{platform.tenant_id}/descendants", MG_API):
-        if item["name"] == subscription_id:
-            return item["properties"]["parent"]["id"].split("/")[-1]
-    return "?"
+    for anchor in (platform.root_id, canary):
+        try:
+            for item in arm.list(f"{MG}/{anchor}/descendants", MG_API):
+                if item["name"] == subscription_id:
+                    return item["properties"]["parent"]["id"].split("/")[-1]
+        except ArmError as error:
+            print(f"   descendants of {anchor}: {error.status_code} {error.code}")
+    return "(outside the anchors)"
 
 
 def show_assignments(scope: str) -> None:
