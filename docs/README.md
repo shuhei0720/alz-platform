@@ -27,6 +27,7 @@
 | ADR-0017 | [費用と準拠のダッシュボード、定期通知は、ポータルが Azure から読んで作る](adr/ADR-0017-dashboards-and-notifications.md) | 基盤管理者 | 作成中 | 2026-12-17 |
 | ADR-0018 | [同じ要件を満たせるなら安い方式を選ぶ](adr/ADR-0018-cost-efficiency.md) | 基盤管理者 | 作成中 | 2026-12-17 |
 | ADR-0019 | [模擬利用者とサンプルアプリで、申請から利用までを通しで確認する](adr/ADR-0019-mock-users-and-sample-apps.md) | 基盤管理者 | 作成中 | 2026-12-17 |
+| ADR-0020 | [構成図は、実環境と実行状況から毎回描く](adr/ADR-0020-live-architecture-diagram.md) | 基盤管理者 | 作成中 | 2026-12-17 |
 | DES-001 | [基本設計書（全体方式）](design/DES-001-architecture.md) | 基盤管理者 | 作成中 | 2026-12-17 |
 | REQ-001 | [要件定義書](requirements/REQ-001-requirements.md) | 基盤管理者 | 作成中 | 2026-12-17 |
 <!-- generated:index:end -->
