@@ -1,7 +1,7 @@
 ---
 id: ADR-0009
 title: ポータルは申請を PR にし、Azure を直接変更しない
-status: draft
+status: approved
 audience: platform
 updated: 2026-12-17
 ---

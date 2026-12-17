@@ -16,9 +16,9 @@
 | ADR-0006 | [Private DNS のインターネットへのフォールバックを有効にする](adr/ADR-0006-dns-internet-fallback.md) | 基盤管理者 | 承認済み | 2026-12-17 |
 | ADR-0007 | [テストは pytest で書き、実環境テストを先に書く](adr/ADR-0007-testing.md) | 基盤管理者 | 承認済み | 2026-12-17 |
 | ADR-0008 | [Terraform 以外のコードは Python で書く](adr/ADR-0008-python.md) | 基盤管理者 | 承認済み | 2026-12-17 |
-| ADR-0009 | [ポータルは申請を PR にし、Azure を直接変更しない](adr/ADR-0009-portal-requests-become-pull-requests.md) | 基盤管理者 | 作成中 | 2026-12-17 |
+| ADR-0009 | [ポータルは申請を PR にし、Azure を直接変更しない](adr/ADR-0009-portal-requests-become-pull-requests.md) | 基盤管理者 | 承認済み | 2026-12-17 |
 | ADR-0010 | [認証はマネージド ID と OIDC で行い、シークレットを持たない](adr/ADR-0010-no-secrets.md) | 基盤管理者 | 承認済み | 2026-12-17 |
-| ADR-0011 | [エージェントが読める範囲を、Azure の権限とポータルの絞り込みで強制する](adr/ADR-0011-agent-read-scope.md) | 基盤管理者 | 作成中 | 2026-12-17 |
+| ADR-0011 | [エージェントが読める範囲を、Azure の権限とポータルの絞り込みで強制する](adr/ADR-0011-agent-read-scope.md) | 基盤管理者 | 承認済み | 2026-12-17 |
 | ADR-0012 | [AI ワークロードは既存の管理グループ階層に載せる](adr/ADR-0012-ai-workloads.md) | 基盤管理者 | 承認済み | 2026-12-17 |
 | ADR-0013 | [文書はリポジトリで管理し、ポータルで見せる](adr/ADR-0013-documentation.md) | 基盤管理者 | 承認済み | 2026-12-17 |
 | DES-001 | [基本設計書（全体方式）](design/DES-001-architecture.md) | 基盤管理者 | 作成中 | 2026-12-17 |

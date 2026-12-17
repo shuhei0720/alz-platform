@@ -1,7 +1,7 @@
 ---
 id: ADR-0011
 title: エージェントが読める範囲を、Azure の権限とポータルの絞り込みで強制する
-status: draft
+status: approved
 audience: platform
 updated: 2026-12-17
 ---
