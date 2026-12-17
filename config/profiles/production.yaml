@@ -1,0 +1,20 @@
+description: すべての部品を置く構成。
+
+toggles:
+  firewall: true
+  firewall_sku: Premium
+  bastion: true
+  bastion_sku: Premium
+  dns_private_resolver: true
+  expressroute_gateway: true
+  vpn_gateway: true
+  ddos_protection: network
+  sentinel: true
+  defender_paid_plans: true
+  # ログの複製は VM Insights・Container Insights と併用できないため、ここだけ無効にしている。
+  log_replication: false
+  log_immutable_export: true
+  network_security_perimeter: true
+  traffic_analytics: true
+  portal: true
+  portal_agent: true

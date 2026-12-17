@@ -1,0 +1,11 @@
+# 削除・作り直しを意図して行うリソースを、期限つきで書く。
+#
+# plan の検査（tests/plan）は、作り直すと影響が大きい種類のリソースの削除・作り直しを
+# 失敗にする。意図した変更は、その変更を含む PR でここに 1 行足す。期限を過ぎた行は無効。
+#
+#   allow:
+#     - address: module.hub.azapi_resource.virtual_network["japaneast"]
+#       until: 2027-01-31
+#       reason: アドレス空間の変更
+
+allow: []

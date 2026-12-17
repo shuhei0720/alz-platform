@@ -1,0 +1,38 @@
+# 基盤全体の入力。項目の意味と制約は schemas/platform.schema.json にある。
+# 検証: uv run alzkit validate（デプロイ前は --strict を付ける）
+#
+# 00000000-... の ID と example.invalid のメールアドレスは仮の値。
+# --strict を付けた検証は、仮の値が残っていると失敗する。
+
+root_id: alz
+root_display_name: Azure Landing Zones
+tenant_id: 00000000-0000-0000-0000-000000000000
+
+# free: 高額な部品を置かない / production: すべて置く
+profile: free
+
+subscriptions:
+  management: 00000000-0000-0000-0000-000000000000
+  connectivity: 00000000-0000-0000-0000-000000000000
+  identity: 00000000-0000-0000-0000-000000000000
+  security: 00000000-0000-0000-0000-000000000000
+
+regions:
+  japaneast:
+    role: primary
+    short_name: jpe
+  japanwest:
+    role: secondary
+    short_name: jpw
+
+# プロファイルの既定値を全体で上書きする項目だけを書く。
+toggle_overrides: {}
+
+contacts:
+  security:
+    - security@example.invalid
+  platform_alerts:
+    - platform@example.invalid
+
+tags:
+  deployed_by: terraform

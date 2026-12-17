@@ -1,0 +1,49 @@
+[project]
+name = "alzkit"
+version = "0.1.0"
+description = "alz-platform の設定検証・文書管理・テスト補助ツール"
+requires-python = ">=3.12"
+dependencies = [
+  "azure-identity>=1.19",
+  "httpx>=0.27",
+  "jsonschema>=4.23",
+  "pyyaml>=6.0.2",
+  "referencing>=0.35",
+]
+
+[project.scripts]
+alzkit = "alzkit.__main__:main"
+
+[dependency-groups]
+dev = [
+  "actionlint-py>=1.7",
+  "pytest>=8.3",
+  "ruff>=0.9",
+  "zizmor>=1.5",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/alzkit"]
+
+[tool.pytest.ini_options]
+# 既定は Azure に接続しない単体テストだけを実行する。
+# plan の検査は tests/plan、実環境テストは tests/spec を明示して実行する。
+testpaths = ["tests/unit"]
+addopts = "-ra --strict-markers --import-mode=importlib"
+markers = [
+  "requires_toggle(name): 指定した切り替え項目が有効なときだけ実行する実環境テスト",
+  "req(*ids): 対応する要件 ID（docs/requirements の ID）",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["B", "E", "F", "I", "PTH", "RUF", "SIM", "UP"]
+# 日本語の全角記号を「紛らわしい文字」として検出するルールは使わない。
+ignore = ["RUF001", "RUF002", "RUF003"]
