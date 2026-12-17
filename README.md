@@ -40,7 +40,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 ## 設定
 
 `config/platform.yaml` に、テナント、基盤用のサブスクリプション、リージョン、プロファイルを書く。
-**いま入っているテナント ID、サブスクリプション ID、通知先は仮の値**で、デプロイの前に実際の値に置き換える。
+リポジトリを公開しているので、ここに書いた ID とメールアドレスは誰でも読める。
 
 プロファイルは 2 つある。部品ごとの違いは[基本設計書の 3 章](docs/design/DES-001-architecture.md)にある。
 
@@ -62,7 +62,7 @@ uv run ruff format --check . && uv run ruff check .
 ```
 
 ```bash
-uv run alzkit validate
+uv run alzkit validate --strict
 ```
 
 ```bash
@@ -82,10 +82,6 @@ CI（`.github/workflows/ci.yaml`）は、同じコマンドに加えてワーク
 デプロイ後に使うもの（フェーズ 1 以降）:
 
 ```bash
-uv run alzkit validate --strict
-```
-
-```bash
 uv run pytest tests/plan --plan-json tfplan.json
 ```
 
@@ -93,6 +89,6 @@ uv run pytest tests/plan --plan-json tfplan.json
 uv run pytest tests/spec --live
 ```
 
-- `validate --strict` は、仮の値が残っていると失敗する。
+- `validate --strict` は、仮の値（`00000000-...` の ID、`example.invalid` のアドレス）が残っていると失敗する。
 - `tests/plan` は、`terraform show -json` の出力を検査する。
 - `tests/spec --live` は、設定したテナントに読み取りで接続する。`--live` を付けなければ接続しない。

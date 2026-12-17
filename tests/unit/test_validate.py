@@ -20,19 +20,31 @@ def _fill_real_values(data: dict) -> None:
     data["contacts"] = {"security": ["sec@contoso.co.jp"], "platform_alerts": ["ops@contoso.co.jp"]}
 
 
+def _fill_placeholders(data: dict) -> None:
+    zero = "00000000-0000-0000-0000-000000000000"
+    data["tenant_id"] = zero
+    data["subscriptions"] = dict.fromkeys(REAL_IDS, zero)
+    data["contacts"] = {
+        "security": ["security@example.invalid"],
+        "platform_alerts": ["platform@example.invalid"],
+    }
+
+
 def _messages(paths: RepoPaths, *, strict: bool = False) -> list[str]:
     return [str(problem) for problem in validate_config(paths, strict=strict)]
 
 
 @pytest.mark.req("NFR-MNT-03")
-def test_repository_config_has_no_errors(repo: RepoPaths) -> None:
-    assert not has_errors(validate_config(repo))
+def test_repository_config_passes_strict(repo: RepoPaths) -> None:
+    """リポジトリの設定に、誤りも仮の値も残っていないこと。"""
+    assert [str(problem) for problem in validate_config(repo, strict=True)] == []
 
 
 @pytest.mark.req("FR-MGT-03")
 def test_placeholders_are_warnings_by_default_and_errors_when_strict(
-    scratch_repo: RepoPaths,
+    scratch_repo: RepoPaths, edit_platform
 ) -> None:
+    edit_platform(_fill_placeholders)
     relaxed = validate_config(scratch_repo)
     strict = validate_config(scratch_repo, strict=True)
 

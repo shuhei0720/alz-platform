@@ -262,7 +262,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-DOC-03 | `tests/unit/test_docs.py::test_generated_toggles_table_follows_schema_and_profiles` |
 | FR-MGT-03 | `tests/unit/test_validate.py::test_placeholders_are_warnings_by_default_and_errors_when_strict` |
 | NFR-CST-03 | `tests/unit/test_config.py::test_overrides_apply_in_order_profile_global_region` |
-| NFR-MNT-03 | `tests/unit/test_validate.py::test_repository_config_has_no_errors` |
+| NFR-MNT-03 | `tests/unit/test_validate.py::test_repository_config_passes_strict` |
 | NFR-OPS-03 | `tests/plan/test_destroy_guard.py::test_protected_resources_are_not_destroyed` |
 | NFR-TST-02 | `tests/spec/test_tenant.py::test_credential_can_see_the_configured_tenant`, `tests/spec/test_tenant.py::test_platform_subscription_is_enabled` |
 | NFR-TST-04 | `tests/unit/test_terraform_parity.py::test_terraform_and_python_resolve_the_same_values` |

@@ -1,21 +1,20 @@
 # 基盤全体の入力。項目の意味と制約は schemas/platform.schema.json にある。
-# 検証: uv run alzkit validate（デプロイ前は --strict を付ける）
+# 検証: uv run alzkit validate --strict
 #
-# 00000000-... の ID と example.invalid のメールアドレスは仮の値。
-# --strict を付けた検証は、仮の値が残っていると失敗する。
+# このリポジトリは公開している。ここに書いた ID とメールアドレスは誰でも読める。
 
 root_id: alz
 root_display_name: Azure Landing Zones
-tenant_id: 00000000-0000-0000-0000-000000000000
+tenant_id: d6dbddb8-cd0c-4335-baa7-12ad416687d9
 
 # free: 高額な部品を置かない / production: すべて置く
 profile: free
 
 subscriptions:
-  management: 00000000-0000-0000-0000-000000000000
-  connectivity: 00000000-0000-0000-0000-000000000000
-  identity: 00000000-0000-0000-0000-000000000000
-  security: 00000000-0000-0000-0000-000000000000
+  management: 5f1b809c-f59f-4489-8211-4bef16a0463a
+  connectivity: bfda36ec-1aed-4b0c-a907-4d4809c63888
+  identity: 77041c75-af20-40df-a399-e0b3ce0611c9
+  security: 0ed31f59-fa75-43d3-abe7-6a78d4bb2e84
 
 regions:
   japaneast:
@@ -30,9 +29,9 @@ toggle_overrides: {}
 
 contacts:
   security:
-    - security@example.invalid
+    - shuhei@testcojp596.onmicrosoft.com
   platform_alerts:
-    - platform@example.invalid
+    - shuhei@testcojp596.onmicrosoft.com
 
 tags:
   deployed_by: terraform
