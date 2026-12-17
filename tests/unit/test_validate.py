@@ -153,3 +153,34 @@ def test_missing_platform_file(scratch_repo: RepoPaths) -> None:
 )
 def test_placeholder_email(email: str, expected: bool) -> None:
     assert is_placeholder_email(email) is expected
+
+
+def test_stacks_must_be_unique_and_never_apply_with_the_plan_identity(
+    scratch_repo: RepoPaths,
+) -> None:
+    path = scratch_repo.config / "stacks.yaml"
+    path.write_text(
+        "stacks:\n"
+        "  - {name: policy, identity: governance, layer: landing-zone}\n"
+        "  - {name: policy, identity: plan, layer: landing-zone}\n",
+        encoding="utf-8",
+    )
+
+    messages = [problem.message for problem in validate_config(scratch_repo)]
+
+    assert any("重複" in message for message in messages)
+    assert any("plan は apply 用の ID に使えません" in message for message in messages)
+
+
+def test_policy_roles_must_be_unique(scratch_repo: RepoPaths) -> None:
+    path = scratch_repo.config / "policy-roles.yaml"
+    role = "  - {id: acdd72a7-3385-48ef-bd42-f606fba81ae7, name: Reader}\n"
+    path.write_text(f"roles:\n{role}{role}", encoding="utf-8")
+
+    assert any("重複" in problem.message for problem in validate_config(scratch_repo))
+
+
+def test_seed_file_is_validated_when_present(scratch_repo: RepoPaths) -> None:
+    (scratch_repo.config / "seed.yaml").write_text("plan_client_id: nope\n", encoding="utf-8")
+
+    assert has_errors(validate_config(scratch_repo))

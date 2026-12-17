@@ -18,3 +18,6 @@ __pycache__/
 .vscode/
 .idea/
 .DS_Store
+
+# 手元の確認用の上書き（backend をローカルにするなど）
+*_override.tf

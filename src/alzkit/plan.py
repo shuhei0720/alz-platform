@@ -1,7 +1,8 @@
 """Terraform の plan（`terraform show -json` の出力）の検査。
 
-作り直すと影響が大きい種類のリソースが、意図せず削除・作り直しになるのを止める。
-意図した削除は `config/destroy-allowlist.yaml` に期限つきで書く。
+- 作り直すと影響が大きい種類のリソースが、意図せず削除・作り直しになるのを止める。
+  意図した削除は `config/destroy-allowlist.yaml` に期限つきで書く。
+- ロール割り当てが、決めた範囲に収まっていることを確かめる。
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from alzkit import roles
 from alzkit.config import read_yaml
 
 # 削除・作り直しを既定で禁止する ARM のリソース種類。
@@ -40,6 +42,12 @@ class Change:
     actions: tuple[str, ...]
     before: Mapping[str, Any] | None
     after: Mapping[str, Any] | None
+    after_unknown: Mapping[str, Any] | None = None
+
+    @property
+    def writes(self) -> bool:
+        """作成、更新、または作り直し。"""
+        return "create" in self.actions or "update" in self.actions
 
     @property
     def arm_type(self) -> str | None:
@@ -63,6 +71,7 @@ def read_changes(plan: Mapping[str, Any]) -> list[Change]:
             actions=tuple(item["change"]["actions"]),
             before=item["change"].get("before"),
             after=item["change"].get("after"),
+            after_unknown=item["change"].get("after_unknown"),
         )
         for item in plan.get("resource_changes", [])
     ]
@@ -103,3 +112,72 @@ def unexpected_destroys(
         for change in changes
         if change.destroys and change.arm_type in PROTECTED_TYPES and change.address not in allowed
     ]
+
+
+# --- ロール割り当て ---------------------------------------------------------
+
+ROLE_ASSIGNMENT_TYPE = "Microsoft.Authorization/roleAssignments"
+# 自分で自分の権限を広げられるロール。CI 用の ID には与えない。
+OWNER_LIKE_ROLES = frozenset({roles.OWNER, roles.USER_ACCESS_ADMINISTRATOR})
+
+
+@dataclass(frozen=True)
+class PlannedRoleAssignment:
+    address: str
+    role: str | None
+    """ロール定義の ID（GUID）。plan の時点で決まっていなければ None。"""
+    has_condition: bool
+
+
+def _mapping(value: Any) -> Mapping[str, Any]:
+    return value if isinstance(value, Mapping) else {}
+
+
+def role_assignments(changes: list[Change]) -> list[PlannedRoleAssignment]:
+    """plan が作成・更新するロール割り当て。"""
+    found: list[PlannedRoleAssignment] = []
+    for change in changes:
+        if change.arm_type != ROLE_ASSIGNMENT_TYPE or not change.writes:
+            continue
+        properties = _mapping(_mapping(_mapping(change.after).get("body")).get("properties"))
+        unknown_body = _mapping(change.after_unknown).get("body")
+        unknown = _mapping(_mapping(unknown_body).get("properties"))
+        role_definition_id = properties.get("roleDefinitionId")
+        found.append(
+            PlannedRoleAssignment(
+                address=change.address,
+                role=(
+                    role_definition_id.rsplit("/", 1)[-1].lower()
+                    if isinstance(role_definition_id, str)
+                    else None
+                ),
+                # 条件の中身が apply の後に決まる場合も、条件があるものとして扱う。
+                has_condition=bool(properties.get("condition"))
+                or unknown.get("condition") is True
+                or unknown_body is True,
+            )
+        )
+    return found
+
+
+def owner_like(assignments: list[PlannedRoleAssignment]) -> list[PlannedRoleAssignment]:
+    """所有者に相当するロールの割り当て。ロールが決まっていないものも含める。"""
+    return [item for item in assignments if item.role is None or item.role in OWNER_LIKE_ROLES]
+
+
+def unconditional_delegations(
+    assignments: list[PlannedRoleAssignment],
+) -> list[PlannedRoleAssignment]:
+    """ロールを割り当てる権限を、条件なしで与えるもの。"""
+    return [
+        item
+        for item in assignments
+        if item.role == roles.RBAC_ADMINISTRATOR and not item.has_condition
+    ]
+
+
+def outside_allowlist(
+    assignments: list[PlannedRoleAssignment], allowed: frozenset[str] | set[str]
+) -> list[PlannedRoleAssignment]:
+    """許可したロール以外の割り当て。ロールが決まっていないものも含める。"""
+    return [item for item in assignments if item.role is None or item.role not in allowed]

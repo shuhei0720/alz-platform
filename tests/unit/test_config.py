@@ -19,6 +19,7 @@ def _platform(**overrides: object) -> dict:
         "profile": "free",
         "subscriptions": {"management": "m"},
         "control_plane": {"subscription_id": "c"},
+        "github": {"owner": "o", "owner_id": 1, "repository": "r", "repository_id": 2},
         "regions": {
             "japaneast": {"role": "primary", "short_name": "jpe"},
             "japanwest": {"role": "secondary", "short_name": "jpw"},

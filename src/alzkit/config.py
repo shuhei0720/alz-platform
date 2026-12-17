@@ -50,6 +50,14 @@ class Region:
 
 
 @dataclass(frozen=True)
+class GitHubRepository:
+    owner: str
+    owner_id: int
+    repository: str
+    repository_id: int
+
+
+@dataclass(frozen=True)
 class Platform:
     root_id: str
     root_display_name: str
@@ -57,6 +65,7 @@ class Platform:
     profile: str
     subscriptions: Mapping[str, str]
     control_plane_subscription_id: str
+    github: GitHubRepository
     regions: Mapping[str, Region]
     toggles: Mapping[str, Any]
     contacts: Mapping[str, list[str]]
@@ -107,6 +116,7 @@ def resolve(platform: Mapping[str, Any], profile: Mapping[str, Any], keys: Toggl
         profile=platform["profile"],
         subscriptions=dict(platform["subscriptions"]),
         control_plane_subscription_id=platform["control_plane"]["subscription_id"],
+        github=GitHubRepository(**platform["github"]),
         regions=regions,
         toggles=toggles,
         contacts={name: list(emails) for name, emails in platform["contacts"].items()},
@@ -119,3 +129,29 @@ def load(config_dir: Path, schemas_dir: Path) -> Platform:
     platform = read_yaml(config_dir / "platform.yaml")
     profile = read_yaml(config_dir / "profiles" / f"{platform['profile']}.yaml")
     return resolve(platform, profile, read_toggle_keys(schemas_dir))
+
+
+def load_policy_roles(config_dir: Path) -> dict[str, str]:
+    """ポリシーのマネージド ID に割り当ててよいロール。ID から名前への対応。"""
+    data = read_yaml(config_dir / "policy-roles.yaml")
+    return {role["id"]: role["name"] for role in data["roles"]}
+
+
+def load_plan_client_id(config_dir: Path) -> str | None:
+    """plan 用の ID のクライアント ID。種まきがまだなら None。"""
+    path = config_dir / "seed.yaml"
+    if not path.is_file():
+        return None
+    return read_yaml(path)["plan_client_id"]
+
+
+@dataclass(frozen=True)
+class Stack:
+    name: str
+    identity: str
+    layer: str
+
+
+def load_stacks(config_dir: Path) -> list[Stack]:
+    """スタックの一覧。デプロイする順に並んでいる。"""
+    return [Stack(**stack) for stack in read_yaml(config_dir / "stacks.yaml")["stacks"]]

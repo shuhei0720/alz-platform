@@ -1,0 +1,93 @@
+---
+id: OPS-001
+title: 初期構築の手順（種まき）
+status: draft
+audience: platform
+updated: 2026-12-17
+---
+
+# 初期構築の手順（種まき）
+
+パイプラインが自分で動けるようになるまでの最小限を、人の権限で作る手順。
+新しいテナントで最初に 1 回行う。作るものと設計は [DES-002](../design/DES-002-control-plane.md) にある。
+
+## 前提
+
+| 必要なもの | 確認の方法 |
+|:--|:--|
+| テナントルート（`/`）の所有者、またはユーザー アクセス管理者と共同作成者 | Azure ポータルの「管理グループ」→ テナントルート →「アクセス制御」 |
+| 設定の 5 つのサブスクリプション（基盤用 4 つ、常設部分 1 つ）が有効 | `uv run pytest tests/spec/test_tenant.py --live` |
+| `uv`、Azure CLI | `uv --version`、`az version` |
+| `config/platform.yaml` に実際の値が入っている | `uv run alzkit validate --strict` |
+
+グローバル管理者は、Entra ID の「プロパティ」→「Azure リソースのアクセス管理」を有効にすると、
+テナントルートのユーザー アクセス管理者になれる。種まきが終わったら無効に戻してよい。
+
+## 手順
+
+### 1. サインインする
+
+```bash
+az login --tenant <テナント ID>
+```
+
+### 2. 何が作られるかを確かめる
+
+```bash
+uv run alzkit seed plan
+```
+
+読み取りだけを行い、作成・変更するものを一覧で表示する。
+
+### 3. 実行する
+
+```bash
+uv run alzkit seed apply
+```
+
+数分かかる。途中で失敗したら、原因を直してもう一度実行する。できているものはそのまま残る。
+
+### 4. 結果をコミットする
+
+`config/seed.yaml` ができる。plan 用の ID のクライアント ID が入っている。秘密ではない。
+PR を出して `main` にマージする。
+
+### 5. パイプラインを動かす
+
+`main` へのマージで、ワークフロー「Control plane」が動く。`bootstrap` スタックが、
+残りのスタックの state の置き場所と ID を作る。最初の実行で、GitHub の環境
+（`plan`、`bootstrap`）が自動で作られる。
+
+### 6. GitHub の環境を保護する（推奨）
+
+リポジトリの Settings → Environments で、apply 用の環境（`plan` 以外）に次を設定する。
+
+| 設定 | 値 | 効果 |
+|:--|:--|:--|
+| Required reviewers | 基盤管理者 | apply の前に承認で止まる |
+| Deployment branches and tags | Selected branches: `main` | `main` 以外のブランチから ID を使えない |
+
+設定しなくてもパイプラインは動く。その場合、リポジトリに書き込める人は、
+承認なしで apply でき、ブランチからも ID を使える。
+
+## 確かめる
+
+```bash
+uv run alzkit seed plan                                   # 変更が必要なもの: 0 件
+uv run pytest --live tests/spec/test_tenant.py tests/spec/test_bootstrap.py
+```
+
+## やり直す、設定を変える
+
+種まきは何度実行してもよい。手で変えられた設定は、あるべき値に戻る。
+`config/platform.yaml` のサブスクリプションやリポジトリを変えたときも、もう一度実行する。
+
+## 取り除く
+
+常設部分ごとやめるときだけ行う。基盤（管理グループ、ポリシーなど）を先に削除しておく。
+
+1. state 用ストレージの削除ロックを外す。
+2. リソースグループ `rg-<root_id>-control-<リージョン>` を削除する。ID と、ID へのロール割り当ても消える
+   （管理グループとサブスクリプションに残った割り当ては「不明な ID」と表示されるので、削除する）。
+3. 管理グループ `<root_id>`、`<root_id>-canary` を削除する。
+4. 管理グループの設定を既定に戻す（テナントルートの管理グループ →「設定」）。
