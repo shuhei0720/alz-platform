@@ -210,6 +210,8 @@ def create_app(services: Services) -> FastAPI:
                 "repository": f"{platform.github.owner}/{platform.github.repository}",
                 # 初期設定（GitHub App）が済んでいるか。済むまで、申請と基盤のデプロイは使えない。
                 "github_app": services.github.status().state,
+                # main が保護されているか。基盤管理者にだけ知らせる。
+                "main_protected": services.github.status().protected if principal.admin else None,
                 # 基盤のデプロイか削除が動いている間は、その種類。申請は止める。
                 "operation": operation(),
             },
@@ -387,6 +389,14 @@ def create_app(services: Services) -> FastAPI:
         def demo_install_app(slug: str) -> RedirectResponse:
             demo.github.installed = True
             return RedirectResponse("/admin?setup_action=install", 303)
+
+        @app.get(
+            f"{demo_data.GITHUB_WEB}/{{owner}}/{{repository}}/settings/rules",
+            include_in_schema=False,
+        )
+        def demo_protect_main(owner: str, repository: str) -> RedirectResponse:
+            demo.github.protected = True
+            return RedirectResponse("/admin", 303)
 
     @app.get("/api/{rest:path}", include_in_schema=False)
     def unknown_api(rest: str) -> None:

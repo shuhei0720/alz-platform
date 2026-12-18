@@ -46,6 +46,9 @@ PERMISSIONS = {
     "pull_requests": ("write", "申請を PR にする"),
 }
 
+REQUIRED_CHECK = "Static checks"
+"""`main` に入れる前に、合格が要る検査（.github/workflows/ci.yaml のジョブの名前）。"""
+
 NONE = "none"
 """App がまだない。"""
 CREATED = "created"
@@ -85,6 +88,10 @@ class AppStatus:
     """GitHub での、App のページ。"""
     install_url: str = ""
     """App をリポジトリにインストールする、GitHub のページ。"""
+    protected: bool | None = None
+    """`main` が、PR と検査の合格を必須にしているか。確かめられないときは None。"""
+    rules_url: str = ""
+    """GitHub での、リポジトリのルールのページ。"""
 
 
 class GitHubApp:
@@ -247,7 +254,14 @@ class GitHubApp:
             "install_url": f"{self._web_url}/apps/{slug}/installations/new",
         }
         if response.status_code == 200:
-            return AppStatus(INSTALLED, slug, **urls)
+            rules = f"{self._web_url}/{self._repository.owner}/{self._repository.repository}"
+            return AppStatus(
+                INSTALLED,
+                slug,
+                **urls,
+                protected=self._protected(),
+                rules_url=f"{rules}/settings/rules",
+            )
         if response.status_code == 404:
             return AppStatus(CREATED, slug, **urls)
         if response.status_code == 401:
@@ -255,6 +269,24 @@ class GitHubApp:
             return AppStatus(LOST, slug)
         log.warning("GitHub App の状態を確かめられない: GitHub の答えが %s", response.status_code)
         return AppStatus(UNKNOWN)
+
+    def _protected(self) -> bool | None:
+        """`main` に入れるのに、PR と、検査（`REQUIRED_CHECK`）の合格が要るか。
+
+        ポータルが関わった変更を、払い出しの定義だけに限る検査は、これがあって、はじめて効く。
+        設定は、リポジトリの管理者が行う。ポータルには、変える権限がない。
+        """
+        try:
+            rules = self.request("GET", "/rules/branches/main", params={"per_page": "100"})
+        except GitHubError:
+            return None
+        checks = {
+            check["context"]
+            for rule in rules
+            if rule["type"] == "required_status_checks"
+            for check in rule["parameters"]["required_status_checks"]
+        }
+        return REQUIRED_CHECK in checks and any(rule["type"] == "pull_request" for rule in rules)
 
     # --- 認証 ---------------------------------------------------------------
 

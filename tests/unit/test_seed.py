@@ -126,19 +126,34 @@ def test_state_storage_is_protected_from_deletion_by_policy(
     }
 
 
-@pytest.mark.req("FR-IAM-01", "FR-IAM-05")
+@pytest.mark.req("FR-IAM-01", "FR-IAM-05", "NFR-SEC-06")
 def test_identities_trust_only_their_own_github_environment(
     platform: config.Platform, arm_writer: ArmWriter, graph: GraphClient, fake_arm
 ) -> None:
+    """読み取りだけの ID は、環境を信頼する。変更用の ID は、main の apply のジョブだけ。"""
     seed.run(platform, arm_writer, graph, apply=True)
 
-    for name in seed.IDENTITIES:
-        credential = fake_arm.find(f"id-alz-cicd-{name}/federatedIdentityCredentials/github")
-        assert credential["properties"] == {
-            "issuer": "https://token.actions.githubusercontent.com",
-            "subject": naming.oidc_subject(platform, name),
-            "audiences": ["api://AzureADTokenExchange"],
-        }
+    plan = fake_arm.find("id-alz-cicd-plan/federatedIdentityCredentials/github")
+    assert plan["properties"] == {
+        "issuer": "https://token.actions.githubusercontent.com",
+        "subject": naming.oidc_subject(platform, "plan"),
+        "audiences": ["api://AzureADTokenExchange"],
+    }
+    bootstrap = fake_arm.find("id-alz-cicd-bootstrap/federatedIdentityCredentials/github")
+    github = platform.github
+    assert bootstrap["properties"] == {
+        "issuer": "https://token.actions.githubusercontent.com",
+        "audiences": ["api://AzureADTokenExchange"],
+        "claimsMatchingExpression": {
+            "languageVersion": 1,
+            "value": (
+                f"claims['sub'] eq '{naming.oidc_subject(platform, 'bootstrap')}'"
+                f" and claims['repository_id'] eq '{github.repository_id}'"
+                f" and claims['job_workflow_ref'] eq '{github.owner}/{github.repository}"
+                "/.github/workflows/terraform.yaml@refs/heads/main'"
+            ),
+        },
+    }
 
 
 @pytest.mark.req("FR-IAM-02")

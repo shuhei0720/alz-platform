@@ -64,19 +64,27 @@ resource "azapi_resource" "identity" {
   response_export_values = ["properties.principalId", "properties.clientId"]
 }
 
-# このリポジトリの、同じ名前の環境で動くジョブだけを信頼する。シークレットは発行しない。
+# このリポジトリの、同じ名前の環境で、main の内容で動く apply のジョブだけを信頼する。
+# ブランチに置いたコードやワークフローからは、ID を使えない。シークレットは発行しない。
+# 条件を式で書く形（柔軟なフェデレーション資格情報）は、プレビュー版の API にしかない。
 resource "azapi_resource" "federated_credential" {
   for_each = local.identities
 
-  type      = "Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials@2024-11-30"
+  type      = "Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials@2025-05-31-preview"
   parent_id = azapi_resource.identity[each.key].id
   name      = "github"
 
   body = {
     properties = {
       issuer    = "https://token.actions.githubusercontent.com"
-      subject   = "${module.config.oidc_subject_prefix}${each.key}"
       audiences = ["api://AzureADTokenExchange"]
+      claimsMatchingExpression = {
+        languageVersion = 1
+        value = join(" and ", [
+          "claims['sub'] eq '${module.config.oidc_subject_prefix}${each.key}'",
+          module.config.oidc_main_only,
+        ])
+      }
     }
   }
 }

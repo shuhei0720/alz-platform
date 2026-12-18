@@ -38,6 +38,8 @@ from alzkit.graph import GraphClient
 RESOURCE_GROUP_API = "2025-04-01"
 STORAGE_API = "2026-09-01"
 IDENTITY_API = "2024-11-30"
+# 柔軟なフェデレーション資格情報（claimsMatchingExpression）は、プレビュー版にしかない。
+FEDERATED_CREDENTIAL_API = "2025-05-31-preview"
 MANAGEMENT_GROUP_API = "2023-04-01"
 ROLE_ASSIGNMENT_API = "2022-04-01"
 POLICY_DEFINITION_API = "2026-07-01"
@@ -492,15 +494,25 @@ def identity(platform: Platform, name: str) -> Resource:
 
 
 def federated_credential(platform: Platform, name: str) -> Resource:
+    """GitHub Actions への信頼。
+
+    読み取りだけの ID は、このリポジトリの、同じ名前の環境で動くジョブを信頼する（PR からも使う）。
+    変更用の ID は、さらに、`main` の内容で動く apply のジョブだけに絞る。
+    """
+    if name == naming.READ_ONLY_IDENTITY:
+        trusted: dict[str, Any] = {"subject": naming.oidc_subject(platform, name)}
+    else:
+        expression = {"languageVersion": 1, "value": naming.oidc_main_only(platform, name)}
+        trusted = {"claimsMatchingExpression": expression}
     return Resource(
         title=f"GitHub Actions の環境 {name} への信頼",
         path=f"{naming.cicd_identity_id(platform, name)}/federatedIdentityCredentials/github",
-        api_version=IDENTITY_API,
+        api_version=FEDERATED_CREDENTIAL_API,
         body={
             "properties": {
                 "issuer": naming.GITHUB_OIDC_ISSUER,
-                "subject": naming.oidc_subject(platform, name),
                 "audiences": [naming.ENTRA_TOKEN_EXCHANGE_AUDIENCE],
+                **trusted,
             }
         },
     )

@@ -10,6 +10,8 @@ export type Session = {
     deployed: boolean;
     repository: string;
     github_app: AppState;
+    /** main が保護されているか。基盤管理者にだけ届く。確かめられないときは null。 */
+    main_protected: boolean | null;
     /** 基盤のデプロイか削除が動いている間だけある。 */
     operation: { action: "deploy" | "destroy"; state: RunState } | null;
   };
@@ -24,6 +26,9 @@ export type Setup = {
   slug: string;
   app_url: string;
   install_url: string;
+  /** main が、PR と検査の合格を必須にしているか。確かめられないときは null。 */
+  protected: boolean | null;
+  rules_url: string;
   permissions: { name: string; access: "read" | "write"; purpose: string }[];
 };
 

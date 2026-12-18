@@ -16,6 +16,10 @@ from alzkit.config import Hierarchy, Platform, Region
 
 GITHUB_OIDC_ISSUER = "https://token.actions.githubusercontent.com"
 ENTRA_TOKEN_EXCHANGE_AUDIENCE = "api://AzureADTokenExchange"
+APPLY_WORKFLOW = "terraform.yaml"
+"""apply のジョブがあるワークフロー。変更用の ID は、`main` の、このワークフローだけを信頼する。"""
+READ_ONLY_IDENTITY = "plan"
+"""読み取りだけの ID。PR からも使うので、信頼を `main` に絞らない。"""
 
 
 @dataclass(frozen=True)
@@ -196,6 +200,27 @@ def oidc_subject_prefix(platform: Platform) -> str:
 
 def oidc_subject(platform: Platform, environment: str) -> str:
     return f"{oidc_subject_prefix(platform)}{environment}"
+
+
+def apply_workflow_ref(platform: Platform) -> str:
+    """apply のジョブがある、`main` のワークフロー。OIDC トークンの `job_workflow_ref` の値。"""
+    github = platform.github
+    return f"{github.owner}/{github.repository}/.github/workflows/{APPLY_WORKFLOW}@refs/heads/main"
+
+
+def oidc_main_only(platform: Platform, environment: str) -> str:
+    """変更用の ID が受け付ける OIDC トークンの条件（柔軟なフェデレーション資格情報の式）。
+
+    環境名に加えて、`main` の内容で動く apply のジョブだけ、に絞る。
+    ブランチに置いたコードやワークフローからは、ID を使えない。
+    """
+    return " and ".join(
+        [
+            f"claims['sub'] eq '{oidc_subject(platform, environment)}'",
+            f"claims['repository_id'] eq '{platform.github.repository_id}'",
+            f"claims['job_workflow_ref'] eq '{apply_workflow_ref(platform)}'",
+        ]
+    )
 
 
 def management_group_ids(platform: Platform) -> dict[str, str]:

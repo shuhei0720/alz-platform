@@ -112,12 +112,23 @@ def test_administrator_sets_up_github_from_the_portal(
 
     # 2. リポジトリにインストールする。
     page.get_by_role("link", name="GitHub でインストールする").click()
-    expect(page.get_by_text("初期設定は済んでいます")).to_be_visible()
     expect(page.get_by_text("済み", exact=True)).to_have_count(2)
+
+    # 3. main を保護する。GitHub の画面で、リポジトリの管理者が行う（見本では、開くだけで済む）。
+    unprotected = page.get_by_text("main が保護されていません")
+    expect(unprotected).to_be_visible()
+    with page.expect_popup() as opened:
+        page.get_by_role("link", name="GitHub のルールの画面を開く").click()
+    opened.value.close()
+    page.get_by_role("button", name="確かめ直す").click()
+    expect(page.get_by_text("初期設定は済んでいます")).to_be_visible()
+    expect(page.get_by_text("済み", exact=True)).to_have_count(3)
+    expect(unprotected).to_have_count(0)
 
     page.get_by_role("link", name="ホーム", exact=True).click()
     expect(page.get_by_role("heading", level=1)).to_contain_text("こんにちは")
     expect(notice).to_have_count(0)
+    expect(unprotected).to_have_count(0)
 
 
 @pytest.mark.req("FR-PRT-26")

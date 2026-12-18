@@ -84,6 +84,14 @@ output "oidc_subject_prefix" {
   ])
 }
 
+output "oidc_main_only" {
+  description = "変更用の ID が受け付ける OIDC トークンの条件のうち、subject のほか。main の内容で動く apply のジョブだけに絞る。"
+  value = join(" and ", [
+    "claims['repository_id'] eq '${local.github.repository_id}'",
+    "claims['job_workflow_ref'] eq '${local.github.owner}/${local.github.repository}/.github/workflows/terraform.yaml@refs/heads/main'",
+  ])
+}
+
 output "hierarchies" {
   description = "管理グループの階層。root は本番、canary は検証用。groups は、最上位の下に作る管理グループ（キーは名前）。"
   value       = local.hierarchies

@@ -51,6 +51,14 @@ export function Home({ session }: { session: Session }) {
           </p>
         </Callout>
       )}
+      {user.admin && platform.github_app === "installed" && platform.main_protected === false && (
+        <Callout tone="warn" title="main が保護されていません">
+          <p>
+            ポータルが乗っ取られたときの守りが、まだ効いていません。
+            <Link to="/admin">管理の画面</Link>の、初期設定の 3 つ目の手順を済ませてください。
+          </p>
+        </Callout>
+      )}
       {platform.operation ? (
         <Callout
           title={

@@ -89,14 +89,18 @@ function SetupSteps({ platform }: { platform: Session["platform"] }) {
   // ここで確かめ直した結果が、枠（ホームやメニュー）の持っている状態と違えば、枠も読み直す。
   const found = setup.data?.state;
   const known = platform.github_app;
+  const guarded = setup.data?.protected;
+  const knownGuarded = platform.main_protected;
   useEffect(() => {
-    if (found && found !== known) client.invalidateQueries({ queryKey: ["session"] });
-  }, [found, known, client]);
+    const differs = (found && found !== known) || (guarded != null && guarded !== knownGuarded);
+    if (differs) client.invalidateQueries({ queryKey: ["session"] });
+  }, [found, known, guarded, knownGuarded, client]);
 
   if (setup.isPending) return <Loading label="初期設定の状態を確かめています" rows={2} />;
   if (setup.isError) return <ErrorState error={setup.error} onRetry={() => setup.refetch()} />;
 
-  const { state, slug, app_url, install_url } = setup.data;
+  const { state, slug, app_url, install_url, rules_url } = setup.data;
+  const installed = state === "installed";
   const again = (
     <button type="button" className="button button--ghost" onClick={() => setup.refetch()}>
       <RotateCw size={15} aria-hidden="true" />
@@ -127,7 +131,15 @@ function SetupSteps({ platform }: { platform: Session["platform"] }) {
           </p>
         </Callout>
       )}
-      {state === "installed" && (
+      {installed && setup.data.protected === false && (
+        <Callout tone="warn" title="main が保護されていません">
+          <p>
+            申請と、基盤のデプロイは使えます。ただし、ポータルが乗っ取られたときの守りが、まだ効いていません。3
+            つ目の手順を済ませてください。
+          </p>
+        </Callout>
+      )}
+      {installed && setup.data.protected !== false && (
         <Callout title="初期設定は済んでいます">
           <p>
             ポータルは、GitHub App（
@@ -190,6 +202,55 @@ function SetupSteps({ platform }: { platform: Session["platform"] }) {
           )}
           {!created && <p>1 つ目の手順が済むと、進められます。</p>}
           {state === "installed" && <p>{repository} にインストールされています。</p>}
+        </Step>
+        <Step
+          number={3}
+          title="main を保護する"
+          done={installed && setup.data.protected === true}
+          waiting={!installed}
+        >
+          {!installed && <p>2 つ目の手順が済むと、進められます。</p>}
+          {installed && setup.data.protected === true && (
+            <p>main に入れるには、PR と、検査（Static checks）の合格が要ります。</p>
+          )}
+          {installed && setup.data.protected !== true && (
+            <>
+              <p>
+                ポータルが関わった変更は、払い出しの定義のほかを変えていると、検査（Static
+                checks）が失敗します。この守りは、main に入れる前に、PR
+                と、この検査の合格を必須にして、はじめて効きます。
+              </p>
+              <p>
+                設定できるのは、リポジトリの管理者だけです。ポータルには、設定を変える権限を与えていません（乗っ取られたポータルに、外させないため）。
+              </p>
+              <ol>
+                <li>
+                  リポジトリの <code>.github/rulesets/main.json</code> を、手元に保存します。
+                </li>
+                <li>
+                  GitHub のルールの画面で「New ruleset」→「Import a
+                  ruleset」を選び、保存したファイルを選んで「Create」を押します。
+                </li>
+                <li>この画面に戻り、「確かめ直す」を押します。</li>
+              </ol>
+              {setup.data.protected === null && (
+                <p>
+                  <strong>いまは、設定を確かめられません。</strong>
+                  少し待って、「確かめ直す」を押してください。
+                </p>
+              )}
+              <p className="steps__actions">
+                <a className="button" href={rules_url} target="_blank" rel="noreferrer">
+                  GitHub のルールの画面を開く
+                  <ArrowUpRight size={15} aria-hidden="true" />
+                </a>
+                {again}
+              </p>
+              <p>
+                くわしい手順は、<Link to="/docs/OPS-001">初期構築の手順</Link>にあります。
+              </p>
+            </>
+          )}
         </Step>
       </ol>
     </>

@@ -21,7 +21,7 @@ export function Admin({ session }: { session: Session }) {
   }
   const { platform } = session;
   // 初期設定が済むまでは、それを先に出す。済んだら、ふだん使う、基盤のデプロイと削除を先に出す。
-  const ready = platform.github_app === "installed";
+  const ready = platform.github_app === "installed" && platform.main_protected !== false;
   return (
     <>
       <header className="entry">
