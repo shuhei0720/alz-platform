@@ -14,10 +14,15 @@ from alzkit.arm import ArmClient
 from alzkit.config import Platform
 
 ROLE_ASSIGNMENT_API = "2022-04-01"
-DIAGNOSTIC_API = "2021-05-01-preview"
 DNS_ZONE_API = "2024-06-01"
-# ログの保存先へ送る設定を、修復で作る割り当て（最上位の管理グループにある）。
-SENDS_TO_WORKSPACE = ("Deploy-AzActivity-Log",)
+
+
+def _sends_to_workspace(platform: Platform) -> list[tuple[str, str]]:
+    """ログの保存先へ送る設定を、修復で作る割り当て（管理グループの名前、割り当ての名前）。"""
+    logs = (
+        "Deploy-Diag-LogsCat" if platform.toggles["resource_logs_all"] else "Deploy-Diag-LogsAudit"
+    )
+    return [("", logs), ("landingzones", "Deploy-AzSqlDb-Auditing")]
 
 
 class TestPolicy(PolicySpec):
@@ -55,7 +60,7 @@ def test_remediation_identities_can_use_the_log_workspace(
     """
     workspace = naming.platform_resources(platform)["log_analytics_workspace_id"]
     assigned = {item.key: item for item in list_assigned(arm, hierarchies["root"])}
-    principals = {name: assigned[("", name)].principal_id for name in SENDS_TO_WORKSPACE}
+    principals = {key: assigned[key].principal_id for key in _sends_to_workspace(platform)}
     assert all(principals.values()), principals
 
     def check() -> None:
@@ -68,33 +73,10 @@ def test_remediation_identities_can_use_the_log_workspace(
             )
             if item["properties"]["scope"].lower() == workspace.lower()
         }
-        missing = [name for name, value in principals.items() if value.lower() not in on_workspace]
+        missing = [key for key, value in principals.items() if value.lower() not in on_workspace]
         assert missing == []
 
     eventually(check)
-
-
-@pytest.mark.req("FR-GOV-07", "FR-MGT-06")
-def test_platform_subscriptions_send_the_activity_log_to_the_workspace(
-    arm: ArmClient, platform: Platform
-) -> None:
-    """修復で、基盤用サブスクリプションのアクティビティログが保存先へ送られていること。
-
-    サブスクリプションは割り当てより前からあるので、修復タスクを作らないと設定されない。
-    """
-    workspace = naming.platform_resources(platform)["log_analytics_workspace_id"].lower()
-    missing = [
-        name
-        for name, subscription_id in platform.subscriptions.items()
-        if not any(
-            (setting["properties"].get("workspaceId") or "").lower() == workspace
-            for setting in arm.list(
-                f"/subscriptions/{subscription_id}/providers/Microsoft.Insights/diagnosticSettings",
-                DIAGNOSTIC_API,
-            )
-        )
-    ]
-    assert missing == []
 
 
 @pytest.mark.req("FR-SEC-02", "NFR-CST-01")

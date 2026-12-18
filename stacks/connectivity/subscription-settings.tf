@@ -1,4 +1,5 @@
-# サブスクリプションごとの共通の設定（Defender for Cloud のプランと通知先）。接続用サブスクリプションに設定する。
+# サブスクリプションごとの共通の設定（Defender for Cloud、アクティビティログの送信、サービス正常性の通知）。
+# 接続用サブスクリプションに設定する。
 
 module "subscription_settings" {
   source          = "../../modules/subscription-settings"

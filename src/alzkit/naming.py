@@ -269,7 +269,12 @@ def platform_resources(platform: Platform) -> dict[str, Any]:
             f"{connectivity}/resourceGroups/{network_group}/providers/Microsoft.Network/"
             f"ddosProtectionPlans/ddos-{root}-{short}"
         ),
-        "service_health_resource_group_name": f"rg-{root}-service-health",
+        "subscription_settings": {
+            "activity_log_setting_name": f"to-{workspace}",
+            "service_health_resource_group_name": f"rg-{root}-service-health-{short}",
+            "service_health_action_group_name": f"ag-{root}-service-health",
+            "service_health_alert_name": f"alert-{root}-service-health",
+        },
     }
 
 
@@ -352,6 +357,47 @@ def defender_contacts(platform: Platform, definition: Mapping[str, Any] | None =
     """Defender for Cloud の通知先。基盤のセキュリティ担当と、払い出しなら、その責任者。"""
     extra = [definition["owner"]] if definition else []
     return list(dict.fromkeys([*platform.contacts["security"], *extra]))
+
+
+# サブスクリプションのアクティビティログの種類。すべて送る。
+ACTIVITY_LOG_CATEGORIES = (
+    "Administrative",
+    "Security",
+    "ServiceHealth",
+    "Alert",
+    "Recommendation",
+    "Policy",
+    "Autoscale",
+    "ResourceHealth",
+)
+
+
+def subscription_settings(platform: Platform, subscription_id: str) -> dict[str, str]:
+    """サブスクリプションごとに置く設定の ID。modules/subscription-settings と同じ規則。"""
+    names = platform_resources(platform)["subscription_settings"]
+    subscription = f"/subscriptions/{subscription_id}"
+    group_id = f"{subscription}/resourceGroups/{names['service_health_resource_group_name']}"
+    insights = f"{group_id}/providers/Microsoft.Insights"
+    return {
+        "activity_log_setting_id": (
+            f"{subscription}/providers/Microsoft.Insights/diagnosticSettings/"
+            f"{names['activity_log_setting_name']}"
+        ),
+        "service_health_resource_group_id": group_id,
+        "service_health_action_group_id": (
+            f"{insights}/actionGroups/{names['service_health_action_group_name']}"
+        ),
+        "service_health_alert_id": (
+            f"{insights}/activityLogAlerts/{names['service_health_alert_name']}"
+        ),
+    }
+
+
+def service_health_contacts(
+    platform: Platform, definition: Mapping[str, Any] | None = None
+) -> list[str]:
+    """サービス正常性の通知先。基盤用サブスクリプションは基盤の担当、払い出しは、その責任者。"""
+    return [definition["owner"]] if definition else list(platform.contacts["platform_alerts"])
 
 
 def landing_zone_subscription_name(platform: Platform, name: str) -> str:

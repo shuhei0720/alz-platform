@@ -138,7 +138,6 @@ ALZ の割り当ては、ログの保存先などを仮の値で持っている�
 | 監視エージェントの ID、データ収集ルール | `id-<root_id>-ama-<リージョン>`、`dcr-<root_id>-<用途>-<リージョン>` |
 | Private DNS ゾーンの置き場所 | 接続用サブスクリプションの `rg-<root_id>-dns-<リージョン>`。ゾーンごとの ID は渡さない（ポリシーが置き場所から組み立てる） |
 | DDoS 保護プラン | プランがあるとき（`ddos_protection: network`）だけ渡す。ないときは、VNet を関連付けるポリシーを無効にする |
-| サービス正常性の通知先 | `config/platform.yaml` の `contacts` |
 
 仮の値が残っていないことは、plan の検査と実環境テストの両方で確かめる。
 
@@ -217,9 +216,11 @@ ALZ のガードレール（`Enforce-GR-*`、`Enforce-Encrypt-CMK0` など）は
 - 評価と修復に要るリソースプロバイダー（`Microsoft.PolicyInsights`）は、`policy` スタックが
   基盤用サブスクリプションのすべてに登録する（[ADR-0023](../adr/ADR-0023-resource-providers-declared-per-stack.md)）。
 - 手元からも同じコマンドで実行できる（`uv run alzkit policy remediate`）。
-- 修復が作るもの（サブスクリプションのアクティビティログを送る設定、サービス正常性のアラート）は、
-  Terraform の state に入らない。基盤を削除しても残る
-  （[OPS-002](../operations/OPS-002-landing-zone-lifecycle.md)）。
+- 修復が作るものは、Terraform の state に入らない。基盤を削除しても残る。
+  そこで、サブスクリプションそのものに置く設定（アクティビティログの送信、サービス正常性の通知、
+  Defender for Cloud）は、修復に任せず、Terraform が置く
+  （[ADR-0029](../adr/ADR-0029-subscription-settings-by-terraform.md)）。
+  修復が作るのは、利用者のリソースに付く設定（診断設定、Private DNS ゾーンへの登録など）だけになる。
 
 ## 4. デプロイと削除
 
@@ -263,7 +264,7 @@ flowchart LR
 
 | 項目 | 時期 |
 |:--|:--|
-| AMBA（Azure Monitor Baseline Alerts）のポリシー。アラートのほとんどが従量課金なので `production` だけの部品にし、まだ作っていない。`free` のサービス正常性の通知は、ALZ の `Deploy-SvcHealth-BuiltIn` が作る | `free` の完成後 |
+| AMBA（Azure Monitor Baseline Alerts）のポリシー。アラートのほとんどが従量課金なので `production` だけの部品にし、まだ作っていない。サービス正常性の通知は、どのプロファイルでも Terraform が置く（[ADR-0029](../adr/ADR-0029-subscription-settings-by-terraform.md)） | `free` の完成後 |
 | 払い出したサブスクリプションの修復。本番の階層の下に置けば、毎日の修復の対象になる。払い出しの直後に実行するかを決める | フェーズ 5 |
 | Private DNS ゾーンを対象にしたロール割り当て | フェーズ 4 |
 | AI サービスで許可するモデルとリージョン | フェーズ 5 |

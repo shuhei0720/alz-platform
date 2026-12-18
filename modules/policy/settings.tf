@@ -3,7 +3,6 @@
 locals {
   resources = module.config.platform_resources
   toggles   = module.config.toggles
-  contacts  = module.config.contacts
 
   # このスタックより先にできているリソースグループ。修復用の ID に、この中のリソースを対象にした
   # ロールを割り当てる。config/stacks.yaml で、ポリシーより上にあるスタックが作るものだけを書く。
@@ -27,9 +26,6 @@ locals {
     private_dns_zone_region              = local.location
     # DDoS 保護プラン
     ddos_protection_plan_id = local.resources.ddos_protection_plan_id
-    # ポリシーが各サブスクリプションに作るリソースグループ
-    resource_group_location                   = local.location
-    resource_group_name_service_health_alerts = local.resources.service_health_resource_group_name
   }
   policy_default_values = {
     for name, value in local.default_values : name => jsonencode({ value = value })
@@ -78,22 +74,6 @@ locals {
         "Deploy-Diag-LogsAudit" = {
           parameters = {
             logAnalytics = jsonencode({ value = local.resources.log_analytics_workspace_id })
-          }
-        }
-        # サービス正常性のアラートの通知先
-        "Deploy-SvcHealth-BuiltIn" = {
-          parameters = {
-            actionGroupResources = jsonencode({
-              value = {
-                actionGroupEmail    = local.contacts.platform_alerts
-                webhookServiceUri   = []
-                eventHubResourceId  = []
-                logicappResourceId  = ""
-                logicappCallbackUrl = ""
-                functionResourceId  = ""
-                functionTriggerUrl  = ""
-              }
-            })
           }
         }
       }

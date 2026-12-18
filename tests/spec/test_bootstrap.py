@@ -26,6 +26,29 @@ def _identity(arm: ArmClient, platform: Platform, name: str) -> dict[str, Any]:
     return arm.get(naming.cicd_identity_id(platform, name), IDENTITY_API)
 
 
+def _log_destination_role(arm: ArmClient, platform: Platform) -> dict[str, Any]:
+    """診断設定の送り先に、運用ログのワークスペースを指定するためのロール。ログは読めないこと。"""
+    root = naming.management_group_resource_id(naming.management_group_ids(platform)["root"])
+    (role,) = arm.list(
+        f"{root}/providers/Microsoft.Authorization/roleDefinitions",
+        ROLE_DEFINITION_API,
+        **{"$filter": f"roleName eq '{platform.root_id}-log-destination'"},
+    )
+    assert role["properties"]["assignableScopes"] == [root]
+    assert role["properties"]["permissions"] == [
+        {
+            "actions": [
+                "Microsoft.OperationalInsights/workspaces/read",
+                "Microsoft.OperationalInsights/workspaces/sharedKeys/action",
+            ],
+            "notActions": [],
+            "dataActions": [],
+            "notDataActions": [],
+        }
+    ]
+    return role
+
+
 def _identity_names(stacks: list[Stack]) -> list[str]:
     return sorted({"plan", *(stack.identity for stack in stacks)})
 
@@ -311,10 +334,16 @@ def test_connectivity_identity_has_exactly_the_designed_roles(
             "notDataActions": [],
         }
     ]
+    log_role = _log_destination_role(arm, platform)
     # 接続用サブスクリプションにリソースを作る。ロールの割り当てはできない。
+    # 管理用サブスクリプションでは、ワークスペースをログの送り先に指定できるだけ。
     expected = {
         (f"/subscriptions/{platform.subscriptions['connectivity']}".lower(), roles.CONTRIBUTOR),
         (root.lower(), scope_role["name"].lower()),
+        (
+            f"/subscriptions/{platform.subscriptions['management']}".lower(),
+            log_role["name"].lower(),
+        ),
         *((scope.lower(), roles.STORAGE_BLOB_DATA_CONTRIBUTOR) for scope in containers),
     }
 
@@ -361,12 +390,18 @@ def test_vending_identity_has_exactly_the_designed_roles(
                 "Microsoft.Network/privateDnsZones/",
             )
         ), action
-    # サブスクリプションを本番の階層の管理グループに置く。共有のリソースには、上のロールだけ。
+    log_role = _log_destination_role(arm, platform)
+    # サブスクリプションを本番の階層の管理グループに置く。共有のリソースには、上のロールと、
+    # ワークスペースをログの送り先に指定するロールだけ。
     expected = {
         (root.lower(), roles.MANAGEMENT_GROUP_CONTRIBUTOR),
         (
             f"/subscriptions/{platform.subscriptions['connectivity']}".lower(),
             network_role["name"].lower(),
+        ),
+        (
+            f"/subscriptions/{platform.subscriptions['management']}".lower(),
+            log_role["name"].lower(),
         ),
         *((scope.lower(), roles.STORAGE_BLOB_DATA_CONTRIBUTOR) for scope in containers),
     }

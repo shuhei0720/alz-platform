@@ -51,7 +51,8 @@ stacks:
     resource_types: *hierarchy_resource_types
 
   # 運用ログの保存先、仮想マシンの監視に使うデータ収集ルール、基盤管理者への通知、予算、
-  # 管理用とセキュリティ用のサブスクリプションの Defender for Cloud の設定。
+  # 管理用とセキュリティ用のサブスクリプションの共通の設定（Defender for Cloud、アクティビティログの送信、
+  # サービス正常性の通知）。
   # ポリシーより先に置く。ポリシーは、ここで作るリソースを参照し、削除から守る。
   - name: management
     identity: management
@@ -66,6 +67,7 @@ stacks:
     resource_types:
       - Microsoft.Consumption/budgets
       - Microsoft.Insights/actionGroups
+      - Microsoft.Insights/activityLogAlerts
       - Microsoft.Insights/dataCollectionRules
       - Microsoft.Insights/diagnosticSettings
       - Microsoft.Insights/scheduledQueryRules
@@ -78,14 +80,19 @@ stacks:
       - Microsoft.Security/securityContacts
 
   # ネットワークの土台。ネットワークの管理（AVNM）、アドレスのプール、ハブ VNet、Private DNS ゾーン。
+  # 接続用サブスクリプションの共通の設定。
   # ポリシーより先に置く。ポリシーは、ここで作るゾーンを対象に、修復用の ID へロールを割り当てる。
   - name: connectivity
     identity: connectivity
     layer: landing-zone
     resource_providers:
+      - Microsoft.Insights
       - Microsoft.Network
       - Microsoft.Security
     resource_types:
+      - Microsoft.Insights/actionGroups
+      - Microsoft.Insights/activityLogAlerts
+      - Microsoft.Insights/diagnosticSettings
       - Microsoft.Network/networkManagers
       - Microsoft.Network/networkManagers/connectivityConfigurations
       - Microsoft.Network/networkManagers/ipamPools
@@ -123,6 +130,9 @@ stacks:
     resource_types:
       - Microsoft.Authorization/roleAssignments
       - Microsoft.Consumption/budgets
+      - Microsoft.Insights/actionGroups
+      - Microsoft.Insights/activityLogAlerts
+      - Microsoft.Insights/diagnosticSettings
       - Microsoft.Management/managementGroups/subscriptions
       - Microsoft.Network/networkManagers/networkGroups/staticMembers
       - Microsoft.Network/networkSecurityGroups

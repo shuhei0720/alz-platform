@@ -14,6 +14,7 @@ from typing import Any
 
 import defender_checks
 import pytest
+import subscription_checks
 
 from alzkit import naming
 from alzkit.arm import ArmClient
@@ -140,6 +141,29 @@ def test_no_defender_setting_is_left(arm: ArmClient, platform: Platform) -> None
         for name, subscription_id in platform.subscriptions.items()
     }
     assert {name: found for name, found in left.items() if found} == {}
+
+
+@pytest.mark.req("FR-CICD-09", "FR-VND-07")
+def test_no_subscription_setting_is_left(
+    arm: ArmClient,
+    platform: Platform,
+    landing_zone_subscriptions: dict[str, str],
+    eventually: Callable[..., Any],
+) -> None:
+    """アクティビティログを送る設定と、サービス正常性の通知が、どのサブスクリプションにも残っていないこと。
+
+    基盤用と、払い出したものの両方を確かめる。
+    """
+    subscriptions = {**landing_zone_subscriptions, **platform.subscriptions}
+
+    def check() -> None:
+        left = {
+            name: subscription_checks.leftovers(arm, platform, subscription_id)
+            for name, subscription_id in subscriptions.items()
+        }
+        assert {name: found for name, found in left.items() if found} == {}
+
+    eventually(check, timeout=subscription_checks.SETTLES_WITHIN, interval=60)
 
 
 @pytest.mark.req("FR-CICD-09", "FR-VND-07")

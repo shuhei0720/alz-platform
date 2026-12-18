@@ -213,8 +213,13 @@ locals {
     }
     # DDoS ネットワーク保護プラン（ddos_protection が network のときだけ作る）
     ddos_protection_plan_id = "${local.connectivity_subscription}/resourceGroups/${local.network_resource_group}/providers/Microsoft.Network/ddosProtectionPlans/ddos-${local.root_id}-${local.primary_short}"
-    # ポリシーが、各サブスクリプションに作るリソースグループ
-    service_health_resource_group_name = "rg-${local.root_id}-service-health"
+    # サブスクリプションごとに 1 つずつ置く設定（modules/subscription-settings）。名前は、どのサブスクリプションでも同じ
+    subscription_settings = {
+      activity_log_setting_name          = "to-law-${local.root_id}-${local.primary_short}"
+      service_health_resource_group_name = "rg-${local.root_id}-service-health-${local.primary_short}"
+      service_health_action_group_name   = "ag-${local.root_id}-service-health"
+      service_health_alert_name          = "alert-${local.root_id}-service-health"
+    }
   }
 }
 

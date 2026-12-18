@@ -130,9 +130,11 @@ subject に所有者とリポジトリの ID を含むので、名前を取り�
 | management | ストレージ BLOB データ共同作成者 | `tfstate-management` | |
 | connectivity | 共同作成者 | 接続用のサブスクリプション | |
 | connectivity | `alz-network-manager-scope`（このスタックが作るロール） | `alz` | 操作は「仮想ネットワークへの書き込み」だけ。下の説明 |
+| connectivity | `alz-log-destination`（このスタックが作るロール） | 管理用のサブスクリプション | 操作は 2 個。アクティビティログの送り先に、運用ログのワークスペースを指定する。ログは読めない |
 | connectivity | ストレージ BLOB データ共同作成者 | `tfstate-connectivity` | |
 | vending | 管理グループ共同作成者 | `alz` | サブスクリプションを、管理グループの間で動かすため |
 | vending | `alz-vending-network`（このスタックが作るロール） | 接続用のサブスクリプション | 操作は 8 個。プールからの割り当て、ネットワークグループの所属、DNS のリンク（[DES-006](DES-006-vending.md) の 9 章） |
+| vending | `alz-log-destination`（このスタックが作るロール） | 管理用のサブスクリプション | 同上 |
 | vending | ストレージ BLOB データ共同作成者 | `tfstate-landing-zones` | |
 | vending | 所有者 | 払い出したサブスクリプション | このスタックは与えない。新しく作ったものは作成者として得る。既存のものは、人が割り当てる |
 
@@ -174,7 +176,7 @@ governance がロールを割り当て・削除できるのは、次をすべて
   作るロールは、操作を 1 つずつ列挙する。ワイルドカードと権限の管理（`Microsoft.Authorization`）を
   含むロールは、plan の検査が止める。
 - 払い出し用の ID（vending）は、基盤のほかの ID と分ける。払い出したサブスクリプションでは所有者になるが、
-  基盤用と常設部分のサブスクリプションでは、接続用の `alz-vending-network` のほかに権限を持たない
+  基盤用と常設部分のサブスクリプションでは、接続用の `alz-vending-network` と、管理用の `alz-log-destination` のほかに権限を持たない
   （[ADR-0026](../adr/ADR-0026-one-run-per-landing-zone.md)）。
 - スタックが使うリソースプロバイダーは、スタックが自分で登録する。登録してよいものは
   `config/stacks.yaml` の `resource_providers` に書く

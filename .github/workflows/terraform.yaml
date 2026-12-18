@@ -200,7 +200,7 @@ jobs:
       (needs.apply.result == 'success' ||
        (needs.apply.result == 'skipped' && needs.plan.outputs.deployed == 'true'))
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     environment: plan
     permissions:
       contents: read # リポジトリを読む

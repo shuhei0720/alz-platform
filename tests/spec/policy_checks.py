@@ -25,9 +25,7 @@ DEFINITION_API = "2026-07-01"
 EXPECTED: Mapping[str, tuple[str, ...]] = {
     "": (
         "Deny-Classic-Resources",
-        "Deploy-AzActivity-Log",
         "Deploy-MCSB2-Monitoring",
-        "Deploy-SvcHealth-BuiltIn",
     ),
     "platform": ("Audit-Tag-DeployedBy", "Audit-Tag-DeployedBy-Rg", "DenyAction-DeleteUAMIAMA"),
     "landingzones": (
@@ -159,13 +157,18 @@ class PolicySpec:
     def test_assignments_the_platform_does_not_use_are_absent(
         self, assigned: dict[tuple[str, str], Assigned]
     ) -> None:
-        """使わないと決めた割り当て（Defender for Cloud を自動で有効にするもの）が、1 つもないこと。
+        """使わないと決めた割り当て（サブスクリプションの設定を自動で変えるもの）がないこと。
 
-        Defender for Cloud のプランと通知先は、Terraform が設定する。ポリシーには設定させない。
+        Defender for Cloud のプランと通知先、アクティビティログの送信、サービス正常性の通知は、
+        Terraform が設定する。ポリシーには設定させない。
         """
         removed = set(config.load_removed_policy_assignments(CONFIG_DIR))
 
-        assert "Deploy-MDFC-Config-H224" in removed
+        assert {
+            "Deploy-MDFC-Config-H224",
+            "Deploy-AzActivity-Log",
+            "Deploy-SvcHealth-BuiltIn",
+        } <= removed
         assert sorted(key for key in assigned if key[1] in removed) == []
 
     @pytest.mark.req("FR-GOV-02")
@@ -191,22 +194,13 @@ class PolicySpec:
         resources = naming.platform_resources(platform)
         workspace = resources["log_analytics_workspace_id"]
 
-        assert assigned[("", "Deploy-AzActivity-Log")].parameter("logAnalytics") == workspace
+        sql_auditing = assigned[("landingzones", "Deploy-AzSqlDb-Auditing")]
+        assert sql_auditing.parameter("logAnalyticsWorkspaceId") == workspace
 
         dns = assigned[("corp", "Deploy-Private-DNS-Zones")]
         assert dns.parameter("dnsZoneSubscriptionId") == platform.subscriptions["connectivity"]
         assert dns.parameter("dnsZoneResourceGroupName") == resources["dns_resource_group_name"]
         assert dns.parameter("dnsZoneRegion") == platform.primary_region.name
-
-        health = assigned[("", "Deploy-SvcHealth-BuiltIn")]
-        assert (
-            health.parameter("actionGroupResources")["actionGroupEmail"]
-            == (platform.contacts["platform_alerts"])
-        )
-        assert (
-            health.parameter("resourceGroupName")
-            == (resources["service_health_resource_group_name"])
-        )
 
     @pytest.mark.req("FR-NET-03")
     def test_landing_zone_networks_must_use_the_address_pools(

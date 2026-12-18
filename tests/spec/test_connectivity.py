@@ -6,10 +6,12 @@ uv run pytest tests/spec/test_connectivity.py --live
 from __future__ import annotations
 
 import ipaddress
+from collections.abc import Callable
 from typing import Any
 
 import defender_checks
 import pytest
+import subscription_checks
 
 from alzkit import naming
 from alzkit.arm import ArmClient
@@ -133,6 +135,19 @@ def test_defender_plans_and_contacts_follow_the_config(arm: ArmClient, platform:
     assert defender_checks.problems(arm, platform, subscription_id) == []
 
 
+@pytest.mark.req("FR-MGT-03", "FR-MGT-06")
+def test_activity_log_and_service_health_are_set_up(
+    arm: ArmClient, platform: Platform, eventually: Callable[..., Any]
+) -> None:
+    """アクティビティログを運用ログの保存先へ送り、サービス正常性の知らせが基盤の担当に届くこと。"""
+    subscription_id = platform.subscriptions["connectivity"]
+
+    def check() -> None:
+        assert subscription_checks.problems(arm, platform, subscription_id) == []
+
+    eventually(check, timeout=subscription_checks.SETTLES_WITHIN, interval=60)
+
+
 @pytest.mark.req("FR-NET-01", "FR-NET-04")
 def test_corp_spokes_connect_only_to_the_hub_of_their_region(
     arm: ArmClient, platform: Platform, resources: dict[str, Any]
@@ -216,10 +231,16 @@ def test_management_ports_are_denied_from_the_internet_on_every_spoke(
 def test_private_dns_zones_are_in_one_place(arm: ArmClient, resources: dict[str, Any]) -> None:
     """Private Link 用のゾーンは 1 組だけ。DNS 用のリソースグループにあり、ほかの種類のものはない。
 
+    ゾーンのほかにあってよいのは、払い出した VNet へのリンクだけ（払い出しのスタックが作る）。
     ポリシーが登録先にするゾーンがすべてあることは、ポリシーの仕様（test_policy.py）で確かめる。
     """
     group = resources["dns_resource_group_id"]
-    found = list(arm.list(f"{group}/resources", RESOURCES_API))
+    links = "microsoft.network/privatednszones/virtualnetworklinks"
+    found = [
+        item
+        for item in arm.list(f"{group}/resources", RESOURCES_API)
+        if item["type"].lower() != links
+    ]
     assert {item["type"].lower() for item in found} == {"microsoft.network/privatednszones"}
     zones = list(arm.list(f"{group}/providers/Microsoft.Network/privateDnsZones", DNS_ZONE_API))
     assert len(zones) == len(found)

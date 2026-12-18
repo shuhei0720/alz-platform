@@ -89,6 +89,8 @@ ALZ のライブラリは、プランと通知先を、ポリシーの修復で�
   常設部分での扱いは、ポータルの設計で決める。
 - 通知先は、「置く」操作で設定する（すでに設定のあるサブスクリプションでも、そのまま置き換えられる）。
   手で変えられても、plan の差分には出ない。設定どおりかは、実環境テストが確かめる。
+  置き直すには、`modules/subscription-settings/main.tf` の置き直しの番号（`placement`）を 1 つ上げる
+  （[ADR-0029](ADR-0029-subscription-settings-by-terraform.md)）。
 - 警告をログの保存先へ書き出す設定は、置かない。警告は、Defender for Cloud の画面とメールで見る。
   Sentinel を使う構成での取り込みは、`production` の見直しで決める。
 - 仮想マシン上の SQL Server のプラン（`sql_on_vm`）が、エージェントやリソースを自動で作るかは、確かめていない。
