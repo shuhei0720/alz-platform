@@ -2,7 +2,7 @@
 
 サインインは Container Apps の組み込み認証が行う。アプリには、認証済みの人の情報が
 `X-MS-CLIENT-PRINCIPAL` ヘッダー（JSON を Base64 にしたもの）で届く。外からこのヘッダーを付けても、
-組み込み認証が取り除く。
+組み込み認証が取り除く。組み込み認証を通らずに届いたリクエストのヘッダーは、信じない（`from_sign_in`）。
 """
 
 from __future__ import annotations
@@ -10,19 +10,10 @@ from __future__ import annotations
 import base64
 import binascii
 import json
-import logging
 import re
-import time
-from collections.abc import Callable
+from collections.abc import Mapping
 from dataclasses import dataclass
-
-import httpx
-
-from alzkit import naming
-from alzkit.arm import ArmClient, ArmError
-from alzkit.config import Platform
-
-log = logging.getLogger("alzportal")
+from typing import Any
 
 PRINCIPAL_HEADER = "x-ms-client-principal"
 ADMIN_ROLE = "admin"
@@ -97,44 +88,16 @@ def _first(claims: dict[str, list[str]], names: tuple[str, ...]) -> str:
     return ""
 
 
-AUTH_CONFIG_API = "2026-07-01"
-# 確かめた結果を覚えておく秒数。有効でなければ、すぐに確かめ直す。
-CONFIRMED_FOR = 60
-RECHECK_AFTER = 10
+def from_sign_in(scope: Mapping[str, Any], headers: Mapping[str, str]) -> str | None:
+    """サインインした人の情報のヘッダー。組み込み認証を通ってきたリクエストのものだけを返す。
 
-
-class SignInGuard:
-    """組み込み認証が、サインインしていないリクエストを止めているかを、Azure から読んで確かめる。
-
-    アプリは、組み込み認証が付けるヘッダーを信じて、だれであるかを決める。組み込み認証が無効だと、
-    外から同じヘッダーを付けて、別の人になりすませる。設定がまだないとき（最初のデプロイの途中）、
-    適用に失敗したとき、だれかが無効にしたときに、アプリが応えないようにする。
+    組み込み認証は、同じレプリカの中の別のコンテナー（サイドカー）で動き、検証を済ませたリクエストを
+    アプリへ渡す。そのとき、外から付けられた同じ名前のヘッダーは取り除かれている。
+    サイドカーからの接続は、相手のアドレスが自分のアドレスと同じになる。違うものは、サイドカーを
+    通らずに届いたリクエスト（組み込み認証がまだない・外された、同じ環境のほかのアプリから直接）なので、
+    ヘッダーを信じない。
     """
-
-    def __init__(
-        self, platform: Platform, arm: ArmClient, *, clock: Callable[[], float] = time.monotonic
-    ) -> None:
-        self._path = f"{naming.portal(platform).app_id}/authConfigs/current"
-        self._arm = arm
-        self._clock = clock
-        self._enforced = False
-        self._until: float | None = None
-
-    def enforced(self) -> bool:
-        now = self._clock()
-        if self._until is None or now >= self._until:
-            self._enforced = self._read()
-            self._until = now + (CONFIRMED_FOR if self._enforced else RECHECK_AFTER)
-        return self._enforced
-
-    def _read(self) -> bool:
-        try:
-            found = self._arm.get_or_none(self._path, AUTH_CONFIG_API)
-        except (ArmError, httpx.HTTPError) as error:
-            # 読めないときも、確かめられていないので、応えない。
-            log.error("サインインの設定を読めない: %s", error)
-            return False
-        properties = (found or {}).get("properties", {})
-        enabled = properties.get("platform", {}).get("enabled") is True
-        action = properties.get("globalValidation", {}).get("unauthenticatedClientAction")
-        return enabled and action == "RedirectToLoginPage"
+    client, server = scope.get("client"), scope.get("server")
+    if not client or not server or client[0] != server[0]:
+        return None
+    return headers.get(PRINCIPAL_HEADER)

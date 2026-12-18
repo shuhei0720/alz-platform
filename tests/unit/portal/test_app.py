@@ -10,8 +10,8 @@ from fastapi.testclient import TestClient
 from alzkit.arm import ArmClient
 from alzkit.config import Platform
 from alzportal import demo
-from alzportal.app import PRINCIPAL_HEADER, Services, create_app
-from alzportal.auth import encode_principal
+from alzportal.app import Services, create_app
+from alzportal.auth import PRINCIPAL_HEADER, encode_principal
 from alzportal.directory import Directory
 
 from .conftest import sign_in
@@ -44,10 +44,18 @@ def test_subscriptions_follow_the_person(client: TestClient) -> None:
     assert yamada == []
 
 
+def _deployed(services: Services, *, through_sign_in: bool) -> TestClient:
+    """デプロイ先と同じ組み立て。サインインした人の情報を、組み込み認証のヘッダーから読む。
+
+    組み込み認証（同じレプリカの中のサイドカー）からの接続は、相手のアドレスが、自分のアドレスと同じ。
+    """
+    app = create_app(replace(services, principal_header=Services.principal_header))
+    return TestClient(app, client=("testserver" if through_sign_in else "203.0.113.7", 50000))
+
+
 @pytest.mark.req("FR-PRT-01")
 def test_without_sign_in_nothing_is_answered(services: Services) -> None:
-    """デプロイ先では、サインインした人の情報を、組み込み認証のヘッダーから読む。"""
-    client = TestClient(create_app(replace(services, principal_header=Services.principal_header)))
+    client = _deployed(services, through_sign_in=True)
 
     for path in ("/api/session", "/api/subscriptions", "/api/docs", "/api/docs/DES-007"):
         assert client.get(path).status_code == 401
@@ -56,8 +64,22 @@ def test_without_sign_in_nothing_is_answered(services: Services) -> None:
     assert client.get("/api/session", headers={PRINCIPAL_HEADER: header}).status_code == 200
 
 
+@pytest.mark.req("FR-PRT-01", "NFR-SEC-01")
+def test_identity_header_is_ignored_unless_it_came_through_sign_in(services: Services) -> None:
+    """組み込み認証を通らずに届いたリクエストは、ヘッダーを付けていても、だれでもない。
+
+    組み込み認証がまだない・外されたときや、同じ環境のほかのアプリから直接届いたときに、
+    ヘッダーを偽って別の人（基盤管理者を含む）になりすませないこと。
+    """
+    client = _deployed(services, through_sign_in=False)
+    header = encode_principal(demo.BY_KEY["tanaka"].principal)
+
+    for path in ("/api/session", "/api/subscriptions", "/api/docs"):
+        assert client.get(path, headers={PRINCIPAL_HEADER: header}).status_code == 401
+
+
 def test_health_needs_no_sign_in(services: Services) -> None:
-    client = TestClient(create_app(replace(services, principal_header=Services.principal_header)))
+    client = _deployed(services, through_sign_in=False)
 
     assert client.get("/healthz").json() == {"status": "ok"}
 

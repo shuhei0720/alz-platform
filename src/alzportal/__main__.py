@@ -28,7 +28,7 @@ from alzkit.arm import ArmClient
 from alzkit.paths import RepoPaths, find_repo_root
 from alzportal import demo
 from alzportal.app import Services, create_app
-from alzportal.auth import Principal, SignInGuard, encode_principal
+from alzportal.auth import Principal, encode_principal
 from alzportal.directory import Directory
 from alzportal.documents import Library
 
@@ -79,7 +79,6 @@ def build(args: argparse.Namespace) -> Services:
         directory=Directory(platform, arm, landing_zones),
         library=library,
         static_dir=static_dir,
-        sign_in_enforced=SignInGuard(platform, arm).enforced,
     )
 
 
@@ -93,7 +92,14 @@ def main() -> None:
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
     host = "127.0.0.1" if args.demo or args.as_user else "0.0.0.0"
-    uvicorn.run(create_app(build(args)), host=host, port=int(os.environ.get("PORT", "8000")))
+    uvicorn.run(
+        create_app(build(args)),
+        host=host,
+        port=int(os.environ.get("PORT", "8000")),
+        # 接続してきた相手のアドレスを、そのまま見る（auth.py の from_sign_in が使う）。
+        # 転送元を書いたヘッダーで置き換えない。
+        proxy_headers=False,
+    )
 
 
 if __name__ == "__main__":

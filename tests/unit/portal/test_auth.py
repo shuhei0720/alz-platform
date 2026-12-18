@@ -5,7 +5,14 @@ import json
 
 import pytest
 
-from alzportal.auth import NotSignedIn, Principal, encode_principal, parse_principal
+from alzportal.auth import (
+    PRINCIPAL_HEADER,
+    NotSignedIn,
+    Principal,
+    encode_principal,
+    from_sign_in,
+    parse_principal,
+)
 
 pytestmark = pytest.mark.req("FR-PRT-01", "NFR-SEC-01")
 
@@ -74,3 +81,31 @@ def test_accepts_long_claim_names() -> None:
 def test_rejects_what_it_cannot_trust(header: str | None) -> None:
     with pytest.raises(NotSignedIn):
         parse_principal(header)
+
+
+@pytest.mark.parametrize(
+    "client",
+    [("127.0.0.1", 41000), ("10.0.0.21", 41000)],
+    ids=["ループバックで届いた", "レプリカ自身のアドレスから届いた"],
+)
+def test_header_is_read_when_the_request_came_from_inside_the_replica(
+    client: tuple[str, int],
+) -> None:
+    scope = {"client": client, "server": (client[0], 8000)}
+
+    assert from_sign_in(scope, {PRINCIPAL_HEADER: "x"}) == "x"
+    assert from_sign_in(scope, {}) is None
+
+
+@pytest.mark.parametrize(
+    "scope",
+    [
+        {"client": ("10.0.0.9", 41000), "server": ("10.0.0.21", 8000)},
+        {"client": None, "server": ("10.0.0.21", 8000)},
+        {"client": ("10.0.0.21", 41000), "server": None},
+        {},
+    ],
+    ids=["ほかのアドレスから届いた", "相手が分からない", "自分が分からない", "どちらも分からない"],
+)
+def test_header_is_not_read_when_the_request_came_from_elsewhere(scope: dict) -> None:
+    assert from_sign_in(scope, {PRINCIPAL_HEADER: "x"}) is None

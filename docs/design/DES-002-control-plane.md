@@ -141,7 +141,6 @@ subject に所有者とリポジトリの ID を含むので、名前を取り�
 | portal | マネージド ID オペレーター | ポータルの ID（`id-alz-portal`） | Container App に、この ID を持たせるため |
 | portal | ストレージ BLOB データ共同作成者 | ポータルの配布物のコンテナー（`releases`）、`tfstate-portal` | |
 | ポータルの ID（`id-alz-portal`） | 閲覧者 | `alz` | 基盤と、払い出したサブスクリプションを読む。GitHub Actions からは使えない（信頼を作らない） |
-| ポータルの ID（`id-alz-portal`） | 閲覧者 | ポータルのリソースグループ | 自分のサインインの設定が有効かを確かめる（[DES-007](DES-007-portal.md) の 4 章） |
 | ポータルの ID（`id-alz-portal`） | ストレージ BLOB データ閲覧者 | ポータルの配布物のコンテナー（`releases`） | |
 
 governance がロールを割り当て・削除できるのは、次をすべて満たす場合だけ。

@@ -454,7 +454,6 @@ def test_portal_identities_have_exactly_the_designed_roles(
     # ポータルの ID: 読むだけ。Azure を変更するロールを持たない。
     expected_app = {
         (root.lower(), roles.READER),
-        (portal.resource_group_id.lower(), roles.READER),
         (portal.releases_container_id.lower(), roles.STORAGE_BLOB_DATA_READER),
     }
 

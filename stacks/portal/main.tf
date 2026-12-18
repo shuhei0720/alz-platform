@@ -111,7 +111,7 @@ resource "azapi_resource" "app" {
 }
 
 # サインインしていないリクエストは、アプリに届く前に、Entra ID のサインイン画面へ送る。
-# アプリは、この設定が有効でなければ、どのリクエストにも応えない（src/alzportal/auth.py の SignInGuard）。
+# アプリは、ここを通ってきたリクエストだけを、サインイン済みとして扱う（src/alzportal/auth.py の from_sign_in）。
 resource "azapi_resource" "auth" {
   type      = "Microsoft.App/containerApps/authConfigs@2026-07-01"
   parent_id = azapi_resource.app.id
