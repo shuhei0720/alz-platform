@@ -1,0 +1,32 @@
+# 払い出しの定義。1 ファイルが 1 つの払い出し。ファイル名が払い出しの名前になる。
+# 書き方: docs/design/DES-006-vending.md
+#
+# これは、動作の確認に使う模擬の払い出し（営業ポータル）。
+
+display_name: 営業ポータル
+# 責任者。予算の通知を受け取る。
+owner: mock.sato@testcojp596.onmicrosoft.com
+# 置き場所。corp（社内向け。ハブにつなぐ）、online（インターネット向け）、sandbox（検証用）。
+management_group: corp
+# 既存のサブスクリプションを使う。省略すると、新しく作る。
+subscription_id: 77041c75-af20-40df-a399-e0b3ce0611c9
+# 1 か月の予算（請求の通貨）。超えそうなときに責任者へ知らせる。課金は止めない。
+budget: 3000
+
+# 使う人。Entra ID のグループ、ユーザー、サービスプリンシパルのオブジェクト ID で書く。
+access:
+  # alz-mock-sales-portal（模擬利用者のグループ）
+  - principal_id: da7c29f3-c4c8-4e7d-ba78-fb959b491bab
+    principal_type: Group
+    role: owner
+
+# VNet。リージョンごとに 1 つ。アドレスは、基盤が空いている範囲から割り当てる（size は接頭辞の長さ）。
+networks:
+  japaneast:
+    size: 24
+    # 最初に作っておくサブネット（省略できる）。追加や変更は、利用者が自分で行える。
+    subnets:
+      - name: snet-app
+        size: 26
+      - name: snet-data
+        size: 27

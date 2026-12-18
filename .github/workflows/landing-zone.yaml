@@ -9,6 +9,9 @@
 # - 手動 destroy:    すべてのスタックを、下から順に削除する。確認の入力が要る
 # - 手動 plan:       差分を表示するだけ
 #
+# 払い出しのスタック（landing-zones）は、払い出しごとに 1 回ずつ実行する（config/landing-zones/ のファイルごと）。
+# 定義を消した払い出しは、作ったものが残っている間、対象に入る（apply で消す）。
+#
 # スタックの順序と ID は config/stacks.yaml と同じにする（tests/unit/test_ci.py が一致を確かめる）。
 # スタックを足すときは、一覧と同じ位置に、デプロイのジョブと削除のジョブ（逆順）を足す。
 name: Landing zone
@@ -78,6 +81,7 @@ jobs:
       id-token: write # Azure へ OIDC でサインインする（基盤がデプロイ済みかを読む）
     outputs:
       mode: ${{ steps.mode.outputs.mode }}
+      landing_zones: ${{ steps.landing-zones.outputs.landing_zones }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -100,6 +104,11 @@ jobs:
           ACTION: ${{ inputs.action }}
           CONFIRM: ${{ inputs.confirm }}
         run: uv run alzkit ci landing-zone-mode --event "$EVENT" --ref "$REF" --action "$ACTION" --confirm "$CONFIRM" >> "$GITHUB_OUTPUT"
+
+      # 払い出しの名前の一覧（JSON の配列）。
+      - name: List landing zones
+        id: landing-zones
+        run: uv run alzkit ci landing-zones >> "$GITHUB_OUTPUT"
 
   # --- デプロイ（上から順）。plan だけのときも、この並びで実行する -----------------
 
@@ -169,10 +178,29 @@ jobs:
       mode: ${{ needs.settings.outputs.mode }}
       remediate: true
 
+  # 払い出しごとに 1 回ずつ。1 件の失敗で、ほかを止めない。
+  landing-zones:
+    name: landing-zones (${{ matrix.name }})
+    needs: [settings, policy]
+    if: needs.settings.outputs.mode != 'destroy' && needs.settings.outputs.landing_zones != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        name: ${{ fromJSON(needs.settings.outputs.landing_zones) }}
+    uses: $/.github/workflows/terraform.yaml
+    permissions:
+      contents: read # リポジトリを読む
+      id-token: write # Azure へ OIDC でサインインする
+    with:
+      stack: landing-zones
+      instance: ${{ matrix.name }}
+      identity: vending
+      mode: ${{ needs.settings.outputs.mode }}
+
   # main へのマージと定期実行の結果を、Issue で知らせる。正常なら、開いている Issue を閉じる。
   report:
     name: Report
-    needs: [management-groups, management, connectivity, policy-canary, policy]
+    needs: [management-groups, management, connectivity, policy-canary, policy, landing-zones]
     if: always() && (github.event_name == 'schedule' || github.event_name == 'push')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -187,11 +215,32 @@ jobs:
           jobs: ${{ toJSON(needs) }}
 
   # --- 削除（下から順）。手動で destroy を選び、確認の入力が合っているときだけ --------
+  #
+  # 払い出しがなければ、最初のジョブは飛ばされる。後ろのジョブは、前のジョブが飛ばされても動くように、
+  # 「失敗も中止もしていない」ことを条件にする（何も書かないと、前が飛ばされたジョブは飛ばされる）。
+
+  destroy-landing-zones:
+    name: destroy landing-zones (${{ matrix.name }})
+    needs: settings
+    if: needs.settings.outputs.mode == 'destroy' && needs.settings.outputs.landing_zones != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        name: ${{ fromJSON(needs.settings.outputs.landing_zones) }}
+    uses: $/.github/workflows/terraform.yaml
+    permissions:
+      contents: read # リポジトリを読む
+      id-token: write # Azure へ OIDC でサインインする
+    with:
+      stack: landing-zones
+      instance: ${{ matrix.name }}
+      identity: vending
+      mode: destroy
 
   destroy-policy:
     name: destroy policy
-    needs: settings
-    if: needs.settings.outputs.mode == 'destroy'
+    needs: [settings, destroy-landing-zones]
+    if: ${{ !cancelled() && !failure() && needs.settings.outputs.mode == 'destroy' }}
     uses: $/.github/workflows/terraform.yaml
     permissions:
       contents: read # リポジトリを読む
@@ -204,7 +253,7 @@ jobs:
   destroy-policy-canary:
     name: destroy policy-canary
     needs: [settings, destroy-policy]
-    if: needs.settings.outputs.mode == 'destroy'
+    if: ${{ !cancelled() && !failure() && needs.settings.outputs.mode == 'destroy' }}
     uses: $/.github/workflows/terraform.yaml
     permissions:
       contents: read # リポジトリを読む
@@ -217,7 +266,7 @@ jobs:
   destroy-connectivity:
     name: destroy connectivity
     needs: [settings, destroy-policy-canary]
-    if: needs.settings.outputs.mode == 'destroy'
+    if: ${{ !cancelled() && !failure() && needs.settings.outputs.mode == 'destroy' }}
     uses: $/.github/workflows/terraform.yaml
     permissions:
       contents: read # リポジトリを読む
@@ -230,7 +279,7 @@ jobs:
   destroy-management:
     name: destroy management
     needs: [settings, destroy-connectivity]
-    if: needs.settings.outputs.mode == 'destroy'
+    if: ${{ !cancelled() && !failure() && needs.settings.outputs.mode == 'destroy' }}
     uses: $/.github/workflows/terraform.yaml
     permissions:
       contents: read # リポジトリを読む
@@ -243,7 +292,7 @@ jobs:
   destroy-management-groups:
     name: destroy management-groups
     needs: [settings, destroy-management]
-    if: needs.settings.outputs.mode == 'destroy'
+    if: ${{ !cancelled() && !failure() && needs.settings.outputs.mode == 'destroy' }}
     uses: $/.github/workflows/terraform.yaml
     permissions:
       contents: read # リポジトリを読む
@@ -257,7 +306,7 @@ jobs:
   verify-destroyed:
     name: Verify nothing is left
     needs: [settings, destroy-management-groups]
-    if: needs.settings.outputs.mode == 'destroy'
+    if: ${{ !cancelled() && !failure() && needs.settings.outputs.mode == 'destroy' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: plan

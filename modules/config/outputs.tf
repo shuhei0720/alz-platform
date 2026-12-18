@@ -9,7 +9,7 @@ output "tenant_id" {
 }
 
 output "subscriptions" {
-  description = "基盤のサブスクリプション ID（management / connectivity / identity / security）。"
+  description = "基盤のサブスクリプション ID（management / connectivity / security。あれば identity も）。"
   value       = local.platform.subscriptions
 }
 
@@ -103,4 +103,19 @@ output "contacts" {
 output "tags" {
   description = "全リソースに付ける共通タグ。"
   value       = local.platform.tags
+}
+
+output "private_dns_zone_names" {
+  description = "Private Link 用の Private DNS ゾーンの名前。platform_resources の dns_resource_group_id に置く。"
+  value       = local.private_dns_zone_names
+}
+
+output "landing_zones" {
+  description = "払い出しの定義（config/landing-zones/<名前>.yaml の中身）。キーは払い出しの名前。"
+  value       = local.landing_zones
+}
+
+output "billing_scope" {
+  description = "サブスクリプションを新しく作るときの請求先。設定していなければ null。"
+  value       = try(local.platform.billing.scope, null)
 }

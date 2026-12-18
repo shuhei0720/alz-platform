@@ -173,3 +173,55 @@ def test_network_resources_are_named_by_convention(repo: RepoPaths) -> None:
     west = resources["network_regions"]["japanwest"]
     assert west["resource_group_id"].endswith("/resourceGroups/rg-alz-network-jpw")
     assert west["ipam_pools"]["region"]["id"] == f"{manager}/ipamPools/ipam-alz-jpw"
+
+
+@pytest.mark.req("FR-VND-03", "FR-VND-04")
+def test_landing_zone_names_follow_the_convention(repo: RepoPaths) -> None:
+    platform = _platform(repo)
+    subscription_id = "99999999-9999-9999-9999-999999999999"
+    definition = {"management_group": "corp", "networks": {"japaneast": {"size": 24}}}
+
+    zone = naming.landing_zone(platform, "sales-portal", definition, subscription_id)
+    network = zone["networks"]["japaneast"]
+    shared = naming.platform_resources(platform)["network_regions"]["japaneast"]
+
+    assert zone["management_group_id"] == "alz-corp"
+    assert zone["budget_id"] == (
+        f"/subscriptions/{subscription_id}/providers/Microsoft.Consumption/budgets/"
+        "budget-sales-portal"
+    )
+    assert network["resource_group_id"] == (
+        f"/subscriptions/{subscription_id}/resourceGroups/rg-sales-portal-network-jpe"
+    )
+    assert network["virtual_network_id"].endswith("/virtualNetworks/vnet-sales-portal-jpe")
+    assert network["security_group_id"].endswith("/networkSecurityGroups/nsg-sales-portal-jpe")
+    assert network["pool"] == shared["ipam_pools"]["landingzones"]
+    assert network["member_id"] == (
+        f"{shared['network_group_ids']['corp']}/staticMembers/sales-portal-jpe"
+    )
+    assert naming.landing_zone_subscription_name(platform, "sales-portal") == "alz-sales-portal"
+
+
+@pytest.mark.req("FR-VND-08")
+def test_decommissioned_landing_zone_moves_and_nothing_else_changes(repo: RepoPaths) -> None:
+    """廃止すると、置き場所だけが廃止用の管理グループに変わる。ネットワークの名前と所属は変わらない。"""
+    platform = _platform(repo)
+    subscription_id = "99999999-9999-9999-9999-999999999999"
+    definition = {"management_group": "online", "networks": {"japaneast": {"size": 26}}}
+    retired = {**definition, "decommissioned": True}
+
+    before = naming.landing_zone(platform, "shop", definition, subscription_id)
+    after = naming.landing_zone(platform, "shop", retired, subscription_id)
+
+    assert before["management_group_id"] == "alz-online"
+    assert after["management_group_id"] == "alz-decommissioned"
+    assert after["networks"] == before["networks"]
+
+
+def test_sandbox_landing_zone_joins_no_network_group(repo: RepoPaths) -> None:
+    platform = _platform(repo)
+    definition = {"management_group": "sandbox", "networks": {"japaneast": {"size": 26}}}
+
+    zone = naming.landing_zone(platform, "lab", definition, "9" * 8 + "-9999-9999-9999-" + "9" * 12)
+
+    assert zone["networks"]["japaneast"]["member_id"] is None

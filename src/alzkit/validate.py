@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import ipaddress
+import re
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from typing import Any
@@ -67,6 +68,7 @@ def validate_config(paths: RepoPaths, *, strict: bool = False) -> list[Problem]:
     problems += _check_subscriptions(platform, platform_source)
     problems += _check_placeholders(platform, platform_source, strict=strict)
     problems += _check_hierarchy(paths, platform)
+    problems += _check_landing_zones(paths, platform)
     return problems
 
 
@@ -216,6 +218,104 @@ def _check_hierarchy(paths: RepoPaths, platform: Mapping[str, Any]) -> list[Prob
 
     if not has_errors(problems):
         problems += library.check(paths)
+    return problems
+
+
+def fits(size: int, subnet_sizes: Iterable[int]) -> bool:
+    """大きさ（プレフィックス長）`size` の VNet に、サブネットを上から順に切り出せるか。
+
+    Terraform の cidrsubnets と同じ切り出し方（それぞれの大きさの境界にそろえて、前から詰める）。
+    """
+    used = 0
+    for subnet_size in subnet_sizes:
+        block = 2 ** (32 - subnet_size)
+        used = -(-used // block) * block + block
+    return used <= 2 ** (32 - size)
+
+
+def _check_landing_zones(paths: RepoPaths, platform: Mapping[str, Any]) -> list[Problem]:
+    """払い出しの定義（config/landing-zones/<名前>.yaml）。"""
+    problems: list[Problem] = []
+    reserved = {*platform["subscriptions"].values(), platform["control_plane"]["subscription_id"]}
+    owners: dict[str, str] = {}
+
+    for path in sorted((paths.config / "landing-zones").glob("*")):
+        source = paths.relative(path)
+        if path.suffix != ".yaml" or not re.fullmatch(config.LANDING_ZONE_NAME, path.stem):
+            problems.append(
+                Problem(
+                    source,
+                    "",
+                    "ファイル名は <名前>.yaml。名前は、英小文字で始まる 3〜30 文字"
+                    "（英小文字、数字、ハイフン）にしてください",
+                )
+            )
+            continue
+        definition = config.read_yaml(path)
+        found = schema.validate(definition, "landing-zone.schema.json", paths.schemas, source)
+        if found:
+            problems += found
+            continue
+
+        subscription_id = definition.get("subscription_id")
+        if subscription_id is None:
+            if "billing" not in platform:
+                problems.append(
+                    Problem(
+                        source,
+                        "/subscription_id",
+                        "新しく作るには、config/platform.yaml の billing が要ります。"
+                        "既存のサブスクリプションを使うなら、その ID を書いてください",
+                    )
+                )
+        elif subscription_id in reserved:
+            problems.append(
+                Problem(source, "/subscription_id", "基盤が使っているサブスクリプションです")
+            )
+        elif subscription_id in owners:
+            problems.append(
+                Problem(
+                    source,
+                    "/subscription_id",
+                    f"{owners[subscription_id]} と同じサブスクリプションです",
+                )
+            )
+        else:
+            owners[subscription_id] = source
+
+        grants = Counter((item["principal_id"], item["role"]) for item in definition["access"])
+        for (principal_id, role), count in grants.items():
+            if count > 1:
+                problems.append(
+                    Problem(source, "/access", f"{principal_id} の {role} が重複しています")
+                )
+
+        networks = definition.get("networks", {})
+        if networks and definition["management_group"] == "sandbox":
+            problems.append(Problem(source, "/networks", "sandbox には VNet を払い出せません"))
+        for region, network in networks.items():
+            pointer = f"/networks/{region}"
+            if region not in platform["regions"]:
+                problems.append(
+                    Problem(source, pointer, "config/platform.yaml の regions にないリージョンです")
+                )
+            subnets = network.get("subnets", [])
+            names = Counter(subnet["name"] for subnet in subnets)
+            for name, count in names.items():
+                if count > 1:
+                    problems.append(
+                        Problem(
+                            source, f"{pointer}/subnets", f"サブネット '{name}' が重複しています"
+                        )
+                    )
+            if not fits(network["size"], (subnet["size"] for subnet in subnets)):
+                problems.append(
+                    Problem(
+                        source,
+                        f"{pointer}/subnets",
+                        f"サブネットが /{network['size']} の VNet に収まりません",
+                    )
+                )
     return problems
 
 

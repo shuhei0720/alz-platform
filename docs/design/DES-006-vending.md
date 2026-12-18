@@ -1,0 +1,290 @@
+---
+id: DES-006
+title: 詳細設計書（払い出し）
+status: draft
+updated: 2026-12-18
+---
+
+# 詳細設計書（払い出し）
+
+利用者に渡すサブスクリプションと、その初期構成（置き場所、使う人、予算、ネットワーク）の設計。
+`landing-zones` スタックが、払い出しごとに 1 回ずつ実行されて作る。全体の方式は [DES-001](DES-001-architecture.md)、
+ID と権限は [DES-002](DES-002-control-plane.md)、ネットワークの共有部分は [DES-005](DES-005-network.md) にある。
+
+ここに書くのは `free` で作るもの。ファイアウォールのルール（FR-VND-05）と AI ワークロード用の種別（FR-VND-06）は、
+まだ作っていない（12 章）。
+
+## 1. 構成
+
+```mermaid
+flowchart LR
+  FILE[config/landing-zones/<br>sales-portal.yaml] --> RUN[landing-zones スタック<br>払い出しごとに 1 回]
+  RUN --> STATE[(state<br>sales-portal.tfstate)]
+  RUN --> SUB
+  subgraph SUB[払い出したサブスクリプション]
+    direction TB
+    MG[管理グループへの配置]
+    RBAC[使う人へのロール割り当て]
+    BUDGET[予算と通知]
+    RP[リソースプロバイダーの登録]
+    VNET[VNet、サブネット、NSG]
+  end
+  VNET -. アドレスを割り当てる .-> POOL[払い出し用のプール]
+  VNET -. 所属 .-> NG[ネットワークグループ<br>corp / online]
+  VNET -. リンク .-> DNS[Private DNS ゾーン]
+  subgraph CONN[接続用サブスクリプション]
+    POOL
+    NG
+    DNS
+  end
+```
+
+| もの | 名前 | 置き場所 |
+|:--|:--|:--|
+| 定義 | `config/landing-zones/<名前>.yaml` | リポジトリ |
+| state | `<名前>.tfstate` | state 用ストレージの `tfstate-landing-zones` |
+| サブスクリプション（新しく作るとき） | `<root_id>-<名前>` | 請求先（`config/platform.yaml` の `billing.scope`） |
+| 予算 | `budget-<名前>` | 払い出したサブスクリプション |
+| リソースグループ（ネットワーク） | `rg-<名前>-network-<リージョンの短縮名>` | 同上 |
+| VNet | `vnet-<名前>-<短縮名>` | 上のリソースグループ |
+| ネットワークセキュリティグループ | `nsg-<名前>-<短縮名>` | 同上。基盤がサブネットを作るときだけ |
+| ネットワークグループへの所属 | `<名前>-<短縮名>` | `ng-<root_id>-corp-<短縮名>` か `ng-<root_id>-online-<短縮名>` |
+| Private DNS ゾーンへのリンク | `<名前>-<短縮名>` | ゾーンごと。`corp` で、ファイアウォールがない構成のときだけ |
+
+名前は、払い出しの名前（ファイル名）から決まる。英小文字で始まる 3〜30 文字（英小文字、数字、ハイフン）。
+
+## 2. 定義
+
+1 ファイルが 1 件の払い出し。スキーマは `schemas/landing-zone.schema.json`。
+
+```yaml
+display_name: 営業ポータル
+owner: owner@example.com # 責任者。予算の通知を受け取る
+management_group: corp # corp、online、sandbox
+subscription_id: 00000000-0000-0000-0000-000000000000 # 既存のものを使うときだけ。省略すると新しく作る
+budget: 3000 # 1 か月の予算（請求の通貨）
+access:
+  - principal_id: 00000000-0000-0000-0000-000000000000 # Entra ID のオブジェクト ID
+    principal_type: Group # Group、User、ServicePrincipal
+    role: owner # owner、contributor、reader
+networks: # 省略できる
+  japaneast:
+    size: 24 # VNet の大きさ（プレフィックス長）
+    subnets: # 省略できる
+      - name: snet-app
+        size: 26
+```
+
+| 項目 | 必須 | 作った後に変えると |
+|:--|:--|:--|
+| `display_name` | ○ | ポータルの表示に使う。Azure のリソースには影響しない |
+| `owner` | ○ | 予算の通知先が変わる |
+| `management_group` | ○ | 管理グループを移し、ネットワークグループの所属と DNS のリンクを付け替える（6 章） |
+| `subscription_id` | | 変えない。別のサブスクリプションにするときは、別の払い出しとして作る |
+| `workload` | | 新しく作るときだけ使う（`Production` か `DevTest`）。作った後は反映しない |
+| `budget` | ○ | 予算の金額が変わる |
+| `access` | ○ | ロール割り当てを足し引きする |
+| `networks.<リージョン>.size` | | **反映しない**。払い出した後に広げる方法は、まだ用意していない（12 章） |
+| `networks.<リージョン>.subnets` | | 最後に足したものを作る。途中に足す、順序を変える、大きさを変えるのは不可 |
+| `decommissioned` | | `true` で、廃止用の管理グループへ移す（6 章） |
+
+設定の検査（`uv run alzkit validate`）が確かめること。
+
+- ファイル名が、払い出しの名前として使える形であること
+- 新しく作る払い出しがあるなら、請求先が設定されていること
+- 基盤用・常設部分のサブスクリプションや、ほかの払い出しと同じサブスクリプションを指していないこと
+- 同じ相手に同じロールを 2 回書いていないこと
+- `sandbox` に VNet がないこと、リージョンが `config/platform.yaml` にあること
+- サブネットの名前が重ならず、VNet の大きさに収まること
+
+## 3. 払い出しごとの実行と state
+
+スタックは 1 つ（`stacks/landing-zones`）。払い出しごとに、名前を渡して 1 回ずつ実行する
+（[ADR-0026](../adr/ADR-0026-one-run-per-landing-zone.md)）。
+
+- state は払い出しごとに分ける。ある払い出しの失敗や誤りが、ほかの払い出しに及ばない（FR-VND-07）。
+- パイプラインは、ポリシーのスタックの後に、払い出しを並行して実行する。1 件の失敗で、ほかを止めない。
+- 対象にする払い出しは、「定義があるもの」と「定義は消えたが、作ったものが state に残っているもの」。
+  パイプラインの最初のジョブが、定義のファイルと state の一覧から決める（`uv run alzkit ci landing-zones`）。
+- 定義を消して apply すると、その払い出しのために作ったものを消す（8 章）。
+- 基盤全体の削除（`destroy`）では、最初に、すべての払い出しを削除する。
+
+## 4. サブスクリプション
+
+| 使い方 | 定義 | 前提 |
+|:--|:--|:--|
+| 既存のものを使う | `subscription_id` を書く | サブスクリプションが最上位の管理グループ（`alz`）の下にあり、払い出し用の ID（vending）が、その所有者であること |
+| 新しく作る | `subscription_id` を書かない | `config/platform.yaml` の `billing.scope` に請求先があり、vending がそこでサブスクリプションを作れること |
+
+新しく作るとき。
+
+- サブスクリプションのエイリアス（`Microsoft.Subscription/aliases`）を、名前 `<root_id>-<払い出しの名前>` で作る。
+  同じ名前で作り直しても、同じサブスクリプションが返る。
+- 作る操作だけを行い、削除はしない。基盤を削除して作り直しても、同じサブスクリプションを使い続ける。
+  Azure のサブスクリプションは、取り消しても 90 日は残り、同じものを作り直すこともできないため。
+- 請求先は、Microsoft Customer Agreement では請求書セクション、Enterprise Agreement では登録アカウント。
+  どちらも、同じ項目に ID を書く。
+- vending には、請求先で「サブスクリプションの作成者」のロールが要る。請求のロールは Azure のロールとは別で、
+  請求の管理者が 1 回だけ割り当てる（[OPS-002](../operations/OPS-002-landing-zone-lifecycle.md)）。
+
+既存のものを使うとき。
+
+- 所有者のロールは、人が前もって割り当てる（[OPS-002](../operations/OPS-002-landing-zone-lifecycle.md)）。
+  基盤の ID は、階層の外や、まだ払い出していないサブスクリプションには、権限を持たない。
+
+**新しく作る流れは、実環境で確かめられていない。** 検証に使っているアカウントが、サブスクリプション数の上限
+（5 個）に達していて、作成が `SubscriptionCountReachedLimit` で断られるため
+（[OPS-001](../operations/OPS-001-initial-setup.md)）。既存のものを使う流れは、作成から変更、廃止、取り消しまで確かめた。
+
+## 5. 使う人、予算、リソースプロバイダー
+
+- **使う人**: `access` の相手に、サブスクリプションの範囲でロールを割り当てる。ロールは所有者、共同作成者、閲覧者の 3 つ。
+  相手の種類（グループ、ユーザー、サービスプリンシパル）は、定義に書く。人ではなくグループに割り当てることを勧める。
+- **予算**: 月ごとの予算を 1 つ置く。月末の見込みが 100% を超えたとき、実際の費用が 80%、100% を超えたときに、
+  責任者（`owner`）へメールで知らせる。課金は止めない。
+- **リソースプロバイダー**: `config/stacks.yaml` の `landing-zones` の `resource_providers` にあるものを登録する
+  （基盤のポリシーと、ここで作るリソースに要るもの）。ほかのリソースプロバイダーは、利用者が自分で登録する
+  （所有者と共同作成者は、登録できる）。
+
+## 6. 置き場所と廃止
+
+| `management_group` | 置く管理グループ | ネットワーク |
+|:--|:--|:--|
+| `corp` | `<root_id>-corp` | ハブにつなぐ。インターネットには直接出入りしない |
+| `online` | `<root_id>-online` | ハブにつながない |
+| `sandbox` | `<root_id>-sandbox` | VNet は払い出さない |
+
+- 置き場所を変えると、いったん最上位の管理グループへ戻してから、新しい管理グループに置く。
+  先に新しいほうへ置く方法は使えない（元の配置の削除が「その管理グループの下にない」で失敗する。実環境で確かめた）。
+  戻っている数秒の間も、最上位の管理グループのポリシーは効いている。
+- `corp` から `online` へ変えると、ネットワークグループの所属を付け替え、DNS のリンクを外す。
+  ハブとのピアリングは、AVNM が外す。
+- **廃止**は、`decommissioned: true` を書く。廃止用の管理グループへ移すだけで、リソースは消さない（FR-VND-08）。
+  廃止用の管理グループには、リソースの作成を拒否するポリシーが掛かっている（ALZ の標準）。
+  ネットワークグループの所属などは、定義どおりに残る。
+
+## 7. ネットワーク
+
+VNet は、リージョンごとに 1 つ。
+
+- アドレスは、そのリージョンの払い出し用のプール（`ipam-<root_id>-<短縮名>-landingzones`）から、大きさだけを指定して割り当てる。
+  どのアドレスになるかは IPAM が決める。定義にも state にも、アドレスは書かない。
+- `corp` と `online` の VNet は、それぞれのネットワークグループに入れる。入れると、AVNM が 1〜2 分で構成を効かせる
+  （`corp` はハブとのピアリング、どちらも組織共通の拒否ルール）。
+- ファイアウォールがない構成（`free`）では、`corp` の VNet を、すべての Private DNS ゾーンに直接リンクする。
+  ゾーンにない名前は、インターネットの DNS に問い合わせる（`NxDomainRedirect`）。
+  ファイアウォールがある構成では、リンクせず、VNet の DNS をファイアウォールに向ける（`free` の完成後）。
+- 所属は、VNet の中（サブネット、DNS のリンク）を作り終えてから入れる。サブネットの作成と同時に入れると、
+  AVNM が VNet を変更できず、所属が失敗の状態になる（実環境で確かめた）。
+
+サブネットは、基盤が最初に作っておくか、利用者が自分で作るかを選べる（FR-VND-04）。
+
+- `subnets` を書くと、上から順に、VNet の範囲の前から切り出して作る（Terraform の `cidrsubnets` と同じ切り出し方）。
+- 基盤が作るサブネットには、空のネットワークセキュリティグループを付け、既定の送信アクセスを無効にする
+  （ポリシー `Enforce-Subnet-Private` と同じ状態）。
+- 足すときは、最後に足す。途中に足すと、アドレスの計算がずれて、既存のサブネットと重なる。
+
+**利用者に任せる範囲。** VNet、サブネット、ネットワークセキュリティグループは、作った後は差分の対象にしない
+（`ignore_changes`）。利用者は、サブネットの追加、委任、サービスエンドポイント、NSG のルールを、自分で変えてよい。
+基盤が管理し続けるのは、ネットワークグループの所属と、DNS のリンク。
+
+## 8. 取り消し
+
+定義のファイルを消して `main` にマージすると、その払い出しのために作ったものを消す。
+
+| 消えるもの | 残るもの |
+|:--|:--|
+| ロール割り当て、予算 | サブスクリプションそのもの（最上位の管理グループの直下に戻る） |
+| ネットワークのリソースグループ（VNet、サブネット、NSG） | 利用者が作ったリソース |
+| ネットワークグループの所属、DNS のリンク | リソースプロバイダーの登録 |
+
+- VNet の削除は、削除ガード（[DES-002](DES-002-control-plane.md) の plan の検査）が止める。
+  定義を消す PR で、`config/destroy-allowlist.yaml` に、払い出しの名前つきで許可を書く。
+
+  ```yaml
+  allow:
+    - address: azapi_resource.network["japaneast"]
+      landing_zone: sales-portal
+      until: 2027-01-31
+      reason: 払い出しの取り消し
+  ```
+
+- VNet にリソースが残っていると、削除は失敗する。利用者のリソースを先に片付ける。
+- ふつうは、取り消しではなく廃止（6 章）を使う。取り消すのは、サブスクリプションを別の用途に回すとき。
+
+## 9. 権限
+
+払い出し用の ID（vending）が持つ権限。`bootstrap` スタックが与える（所有者だけは別）。
+
+| 範囲 | ロール | 用途 |
+|:--|:--|:--|
+| 最上位の管理グループ（`alz`） | 管理グループ共同作成者 | サブスクリプションを、管理グループの間で動かす |
+| 接続用サブスクリプション | `alz-vending-network`（`bootstrap` スタックが作るロール） | プールからの割り当て、ネットワークグループの所属、DNS のリンク |
+| `tfstate-landing-zones` | ストレージ BLOB データ共同作成者 | state の読み書き |
+| 払い出したサブスクリプション | 所有者 | 初期構成のすべて。新しく作ったものは作成者として得る。既存のものは、人が割り当てる |
+
+`alz-vending-network` の操作は、次の 8 個。この 8 個で、作成、変更、削除が通ることを、実環境で確かめた。
+
+```text
+Microsoft.Network/networkManagers/ipamPools/read
+Microsoft.Network/networkManagers/ipamPools/associateResourcesToPool/action
+Microsoft.Network/networkManagers/networkGroups/staticMembers/read
+Microsoft.Network/networkManagers/networkGroups/staticMembers/write
+Microsoft.Network/networkManagers/networkGroups/staticMembers/delete
+Microsoft.Network/privateDnsZones/virtualNetworkLinks/read
+Microsoft.Network/privateDnsZones/virtualNetworkLinks/write
+Microsoft.Network/privateDnsZones/virtualNetworkLinks/delete
+```
+
+- 所有者が要るのは、サブスクリプションを管理グループの間で動かすのに、条件のないロール割り当ての権限が要るため
+  （[ADR-0021](../adr/ADR-0021-hierarchy-is-built-by-bootstrap.md)）。使う人へのロール割り当てにも要る。
+- vending は、基盤用と常設部分のサブスクリプションには、接続用の上のロールのほかに権限を持たない。実環境テストが確かめる。
+- 残る危険は [DES-002](DES-002-control-plane.md) の 4 章にある。
+
+## 10. 費用
+
+払い出しそのものにかかる費用（2026 年 12 月の定価。実際の請求で確かめる）。
+
+| もの | 料金 |
+|:--|:--|
+| サブスクリプション、管理グループ、ロール割り当て、予算 | 無料 |
+| VNet、サブネット、NSG | 無料 |
+| AVNM | 構成が反映されている VNet 1 つあたり、月に約 15 ドル（`corp` と `online` の VNet） |
+| IPAM | 使用中の IP アドレス 1 つあたり、月に約 0.2 ドル |
+| Private DNS ゾーンへのリンク | 無料（料金はゾーンと問い合わせの数にかかる） |
+
+AVNM の料金は、基盤の費用として、利用額に比例して配分する（[ADR-0015](../adr/ADR-0015-platform-cost-allocation.md)）。
+
+## 11. テスト
+
+- 実環境テストは `tests/spec/test_landing_zones.py`。払い出しごとに、置き場所、使う人、予算、リソースプロバイダー、
+  VNet のアドレス、サブネット、ハブとの接続、DNS のリンクを確かめる。パイプラインは、apply した払い出しだけを確かめる。
+- 基盤全体を削除した後は `tests/spec/test_destroyed.py` が、払い出しのために作ったものが残っていないことを確かめる。
+- vending の権限は `tests/spec/test_bootstrap.py` が確かめる。
+- 確かめることと、要件との対応は、[要件定義書の 9 章](../requirements/REQ-001-requirements.md)（自動生成）にある。
+
+実環境で、払い出し用の ID と同じ権限のサービスプリンシパルを使って確かめたこと（2026-12-18）。
+
+| 確かめたこと | 結果 |
+|:--|:--|
+| 既存のサブスクリプションへの払い出し（83 リソース）が、1 回の apply で通る | ○ |
+| もう一度 plan して、差分がない | ○ |
+| 所属の後、AVNM がハブとのピアリングを両側に作り、`Connected` になる | ○（1〜2 分） |
+| 廃止と、その取り消し（管理グループの移動） | ○ |
+| `corp` から `online` への変更（所属の付け替え、リンクの削除、ピアリングの解除）と、サブネットの追加 | ○ |
+| 定義を消して apply（作ったものの削除、最上位の管理グループへ戻る） | ○ |
+| 新しいサブスクリプションの作成 | ×（上限のため、確かめられていない） |
+
+## 12. これから決めること
+
+| 項目 | 時期 |
+|:--|:--|
+| 新しいサブスクリプションの作成の確認（MCA）。上限の引き上げが要る | 上限が上がりしだい |
+| 請求先でのロールの割り当てを、種まきに入れる。Enterprise Agreement での確認 | 同上 |
+| プール以外からアドレスを取った VNet を、ポリシーで拒否する（FR-NET-03） | フェーズ 5 |
+| 払い出した VNet を広げる（プールから追加で割り当てる） | フェーズ 5 |
+| 利用者が自分で VNet を足せるようにするか（プールを使う権限を渡すか）。いまは、VNet は払い出しだけが作る | フェーズ 6 |
+| AI ワークロード用の種別（FR-VND-06）。申請の画面のひな型として用意する | フェーズ 6 |
+| 既存のサブスクリプションの所有者の割り当てを、ポータルの画面から行う | フェーズ 6 |
+| 払い出しごとのファイアウォールのルール（FR-VND-05） | `free` の完成後 |
+| 管理グループ共同作成者を、サブスクリプションの移動だけのロールに絞れるか | フェーズ 7 |

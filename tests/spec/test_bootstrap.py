@@ -324,6 +324,74 @@ def test_connectivity_identity_has_exactly_the_designed_roles(
     eventually(check)
 
 
+@pytest.mark.req("FR-IAM-03", "FR-VND-02")
+def test_vending_identity_has_exactly_the_designed_roles(
+    arm: ArmClient,
+    platform: Platform,
+    stacks: list[Stack],
+    granted: Callable[[str], list[Any]],
+    eventually: Callable[..., Any],
+) -> None:
+    control = naming.control_plane(platform)
+    principal_id = _identity(arm, platform, "vending")["properties"]["principalId"]
+    containers = [
+        f"{control.state_storage_account_id}/blobServices/default/containers/"
+        f"{naming.state_container(stack.name)}"
+        for stack in stacks
+        if stack.identity == "vending"
+    ]
+    root = naming.management_group_resource_id(naming.management_group_ids(platform)["root"])
+    (network_role,) = arm.list(
+        f"{root}/providers/Microsoft.Authorization/roleDefinitions",
+        ROLE_DEFINITION_API,
+        **{"$filter": f"roleName eq '{platform.root_id}-vending-network'"},
+    )
+    # 払い出した VNet を、共有のリソースに結び付ける操作だけのロール。
+    # アドレスのプール、ネットワークグループ、Private DNS ゾーンのほかには、何も触れない。
+    (permissions,) = network_role["properties"]["permissions"]
+    assert network_role["properties"]["assignableScopes"] == [root]
+    assert permissions["notActions"] == permissions["dataActions"] == []
+    assert permissions["actions"]
+    for action in permissions["actions"]:
+        assert "*" not in action
+        assert action.startswith(
+            (
+                "Microsoft.Network/networkManagers/ipamPools/",
+                "Microsoft.Network/networkManagers/networkGroups/",
+                "Microsoft.Network/privateDnsZones/",
+            )
+        ), action
+    # サブスクリプションを本番の階層の管理グループに置く。共有のリソースには、上のロールだけ。
+    expected = {
+        (root.lower(), roles.MANAGEMENT_GROUP_CONTRIBUTOR),
+        (
+            f"/subscriptions/{platform.subscriptions['connectivity']}".lower(),
+            network_role["name"].lower(),
+        ),
+        *((scope.lower(), roles.STORAGE_BLOB_DATA_CONTRIBUTOR) for scope in containers),
+    }
+    reserved = {
+        f"/subscriptions/{subscription_id}".lower()
+        for subscription_id in (
+            *platform.subscriptions.values(),
+            platform.control_plane_subscription_id,
+        )
+    }
+
+    def check() -> None:
+        found = {item.key for item in granted(principal_id)}
+        assert expected <= found
+        # ほかに持つのは、払い出したサブスクリプションの所有者だけ
+        # （作成者として得るか、人が割り当てる）。
+        # 基盤用と常設部分のサブスクリプションには、持たない。
+        for scope, role in found - expected:
+            assert role == roles.OWNER, (scope, role)
+            assert scope.count("/") == 2 and scope.startswith("/subscriptions/"), scope
+            assert scope not in reserved, scope
+
+    eventually(check)
+
+
 @pytest.mark.req("FR-IAM-04")
 def test_role_delegation_is_limited_by_condition(
     arm: ArmClient,

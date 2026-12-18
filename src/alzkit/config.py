@@ -56,6 +56,8 @@ class Platform:
     toggles: Mapping[str, Any]
     budgets: Mapping[str, int]
     """基盤用サブスクリプションごとの、1 か月の予算（請求の通貨）。"""
+    billing_scope: str | None
+    """サブスクリプションを新しく作るときの請求先。設定していなければ None。"""
     contacts: Mapping[str, list[str]]
     tags: Mapping[str, str]
 
@@ -89,6 +91,7 @@ def resolve(platform: Mapping[str, Any], profile: Mapping[str, Any]) -> Platform
         regions=regions,
         toggles=dict(profile["toggles"]),
         budgets=dict(platform["budgets"]),
+        billing_scope=platform.get("billing", {}).get("scope"),
         contacts={name: list(emails) for name, emails in platform["contacts"].items()},
         tags=dict(platform["tags"]),
     )
@@ -99,6 +102,18 @@ def load(config_dir: Path) -> Platform:
     platform = read_yaml(config_dir / "platform.yaml")
     profile = read_yaml(config_dir / "profiles" / f"{platform['profile']}.yaml")
     return resolve(platform, profile)
+
+
+LANDING_ZONE_NAME = r"^[a-z][a-z0-9-]{1,28}[a-z0-9]$"
+
+
+def read_landing_zones(config_dir: Path) -> dict[str, dict[str, Any]]:
+    """払い出しの定義（config/landing-zones/<名前>.yaml の中身）。キーは払い出しの名前。
+
+    検証は `alzkit.validate` が行う。Terraform の modules/config の landing_zones と同じ値。
+    """
+    directory = config_dir / "landing-zones"
+    return {path.stem: read_yaml(path) for path in sorted(directory.glob("*.yaml"))}
 
 
 def load_policy_roles(config_dir: Path) -> dict[str, str]:

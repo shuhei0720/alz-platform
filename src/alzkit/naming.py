@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import ipaddress
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -271,3 +272,42 @@ def platform_resources(platform: Platform) -> dict[str, Any]:
         "defender_export_resource_group_name": f"rg-{root}-defender-export",
         "service_health_resource_group_name": f"rg-{root}-service-health",
     }
+
+
+def landing_zone(
+    platform: Platform, name: str, definition: Mapping[str, Any], subscription_id: str
+) -> dict[str, Any]:
+    """払い出しのリソースの名前と ID。stacks/landing-zones と同じ規則。"""
+    shared = platform_resources(platform)["network_regions"]
+    subscription = f"/subscriptions/{subscription_id}"
+    target = definition["management_group"]
+    group = "decommissioned" if definition.get("decommissioned") else target
+    networks = {}
+    for region in definition.get("networks", {}):
+        short = platform.regions[region].short_name
+        group_id = f"{subscription}/resourceGroups/rg-{name}-network-{short}"
+        network = f"{group_id}/providers/Microsoft.Network"
+        networks[region] = {
+            "resource_group_id": group_id,
+            "virtual_network_id": f"{network}/virtualNetworks/vnet-{name}-{short}",
+            "security_group_id": f"{network}/networkSecurityGroups/nsg-{name}-{short}",
+            "pool": shared[region]["ipam_pools"]["landingzones"],
+            "hub_virtual_network_id": shared[region]["hub_virtual_network_id"],
+            # sandbox は、どのネットワークグループにも入れない。
+            "member_id": (
+                f"{shared[region]['network_group_ids'][target]}/staticMembers/{name}-{short}"
+                if target in SPOKE_GROUPS
+                else None
+            ),
+            "dns_link_name": f"{name}-{short}",
+        }
+    return {
+        "management_group_id": child_management_group_id(platform.root_id, group),
+        "budget_id": f"{subscription}/providers/Microsoft.Consumption/budgets/budget-{name}",
+        "networks": networks,
+    }
+
+
+def landing_zone_subscription_name(platform: Platform, name: str) -> str:
+    """新しく作るサブスクリプションの名前。"""
+    return f"{platform.root_id}-{name}"

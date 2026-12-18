@@ -12,6 +12,11 @@ from alzkit.arm import ArmClient
 from alzkit.paths import RepoPaths
 
 
+class FakeCredential:
+    def get_token(self, *scopes: str):
+        return type("Token", (), {"token": "t", "expires_on": 2**62})()
+
+
 @pytest.fixture
 def platform(repo: RepoPaths) -> config.Platform:
     return config.load(repo.config)
@@ -100,6 +105,67 @@ def test_state_exists_asks_the_blob_endpoint_with_an_entra_token(
     assert request.url.host.endswith(".blob.core.windows.net")
     assert request.url.path == "/tfstate-policy/terraform.tfstate"
     assert request.headers["Authorization"] == "Bearer storage-token"
+
+
+@pytest.mark.req("FR-VND-07")
+def test_each_landing_zone_keeps_its_own_state(platform: config.Platform) -> None:
+    """払い出しのスタックの state は、払い出しごとに別のファイルにする。"""
+    settings = ci.backend_config(platform, "landing-zones", "sales-portal")
+    assert 'container_name = "tfstate-landing-zones"' in settings
+    assert 'key = "sales-portal.tfstate"' in settings
+
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"resources": [{}]})
+
+    transport = httpx.MockTransport(handler)
+    assert ci.state_exists(
+        platform, FakeCredential(), "landing-zones", "sales-portal", transport=transport
+    )
+    assert ci.deployed(
+        platform, FakeCredential(), "landing-zones", "sales-portal", transport=transport
+    )
+    assert {request.url.path for request in seen} == {"/tfstate-landing-zones/sales-portal.tfstate"}
+
+
+def _blob_store(states: dict[str, dict] | None) -> httpx.MockTransport:
+    """払い出しの state を置くコンテナー。None なら、コンテナーがまだない。"""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if states is None:
+            return httpx.Response(404)
+        if request.url.params.get("comp") == "list":
+            assert request.url.path == "/tfstate-landing-zones"
+            names = "".join(f"<Blob><Name>{name}.tfstate</Name></Blob>" for name in states)
+            return httpx.Response(200, text=f"<EnumerationResults>{names}</EnumerationResults>")
+        name = request.url.path.rsplit("/", 1)[-1].removesuffix(".tfstate")
+        return httpx.Response(200, json=states[name])
+
+    return httpx.MockTransport(handler)
+
+
+@pytest.mark.req("FR-VND-07")
+def test_pipeline_handles_defined_landing_zones_and_leftovers(platform: config.Platform) -> None:
+    """定義があるものに、定義は消えたが作ったものが残っているものを足す。空の state は数えない。"""
+    states = {
+        "sales-portal": {"resources": [{}]},
+        "removed": {"resources": [{}]},
+        "cleaned-up": {"resources": []},
+    }
+    found = ci.landing_zones(
+        platform, FakeCredential(), ["sales-portal", "new-one"], transport=_blob_store(states)
+    )
+
+    assert found == ["new-one", "removed", "sales-portal"]
+
+
+def test_pipeline_lists_landing_zones_before_the_container_exists(
+    platform: config.Platform,
+) -> None:
+    assert ci.landing_zones(platform, FakeCredential(), ["a"], transport=_blob_store(None)) == ["a"]
+    assert ci.landing_zones(platform, FakeCredential(), [], transport=_blob_store(None)) == []
 
 
 def test_state_exists_does_not_hide_other_failures(platform: config.Platform) -> None:

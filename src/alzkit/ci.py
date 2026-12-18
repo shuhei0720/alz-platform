@@ -5,7 +5,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import re
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 import httpx
@@ -16,6 +17,7 @@ from alzkit.config import Platform
 
 IDENTITY_API = "2024-11-30"
 STATE_KEY = "terraform.tfstate"
+STATE_SUFFIX = ".tfstate"
 STORAGE_SCOPE = "https://storage.azure.com/.default"
 STORAGE_API_VERSION = "2023-11-03"
 
@@ -59,30 +61,32 @@ def lookup_client_id(platform: Platform, arm: ArmClient, identity: str) -> str:
     return resource["properties"]["clientId"]
 
 
-def backend_config(platform: Platform, stack: str) -> str:
+def state_key(instance: str | None = None) -> str:
+    """state のファイル名。払い出しのスタックは、払い出しごとに分ける。"""
+    return f"{instance}{STATE_SUFFIX}" if instance else STATE_KEY
+
+
+def backend_config(platform: Platform, stack: str, instance: str | None = None) -> str:
     """`terraform init -backend-config=<ファイル>` に渡す、state の置き場所。"""
     control = naming.control_plane(platform)
     settings = {
         "storage_account_name": control.state_storage_account_name,
         "container_name": naming.state_container(stack),
-        "key": STATE_KEY,
+        "key": state_key(instance),
     }
     return "".join(f'{key} = "{value}"\n' for key, value in settings.items())
 
 
-def _state(
+def _storage(
     platform: Platform,
     credential: TokenCredential,
-    stack: str,
     method: str,
+    path: str,
     transport: httpx.BaseTransport | None,
 ) -> httpx.Response | None:
-    """スタックの state のファイルを読む。なければ None。"""
+    """state 用のストレージを読む。なければ None。"""
     control = naming.control_plane(platform)
-    url = (
-        f"https://{control.state_storage_account_name}.blob.core.windows.net/"
-        f"{naming.state_container(stack)}/{STATE_KEY}"
-    )
+    url = f"https://{control.state_storage_account_name}.blob.core.windows.net/{path}"
     headers = {
         "Authorization": f"Bearer {credential.get_token(STORAGE_SCOPE).token}",
         "x-ms-version": STORAGE_API_VERSION,
@@ -99,6 +103,7 @@ def state_exists(
     platform: Platform,
     credential: TokenCredential,
     stack: str,
+    instance: str | None = None,
     *,
     transport: httpx.BaseTransport | None = None,
 ) -> bool:
@@ -107,19 +112,54 @@ def state_exists(
     state がないとき、`terraform init` は空の state を書き込もうとする。読み取り専用の ID では
     失敗するので、plan のジョブは先にこれで確かめ、なければ空の状態から plan を作る。
     """
-    return _state(platform, credential, stack, "HEAD", transport) is not None
+    path = f"{naming.state_container(stack)}/{state_key(instance)}"
+    return _storage(platform, credential, "HEAD", path, transport) is not None
 
 
 def deployed(
     platform: Platform,
     credential: TokenCredential,
     stack: str,
+    instance: str | None = None,
     *,
     transport: httpx.BaseTransport | None = None,
 ) -> bool:
     """スタックがデプロイ済みか（state にリソースがあるか）。削除の後は、空の state が残る。"""
-    response = _state(platform, credential, stack, "GET", transport)
+    path = f"{naming.state_container(stack)}/{state_key(instance)}"
+    response = _storage(platform, credential, "GET", path, transport)
     return response is not None and bool(response.json().get("resources"))
+
+
+LANDING_ZONES_STACK = "landing-zones"
+
+
+def landing_zones(
+    platform: Platform,
+    credential: TokenCredential,
+    defined: Iterable[str],
+    *,
+    transport: httpx.BaseTransport | None = None,
+) -> list[str]:
+    """パイプラインが扱う払い出しの名前。
+
+    定義（config/landing-zones/）があるものに、定義は消えたが作ったものが残っているものを足す。
+    後者は、apply で作ったものを消す。
+    """
+    names = set(defined)
+    listing = _storage(
+        platform,
+        credential,
+        "GET",
+        f"{naming.state_container(LANDING_ZONES_STACK)}?restype=container&comp=list",
+        transport,
+    )
+    stored = re.findall(
+        rf"<Name>([^<]+){re.escape(STATE_SUFFIX)}</Name>", listing.text if listing else ""
+    )
+    for name in sorted(set(stored) - names):
+        if deployed(platform, credential, LANDING_ZONES_STACK, name, transport=transport):
+            names.add(name)
+    return sorted(names)
 
 
 class Refused(Exception):

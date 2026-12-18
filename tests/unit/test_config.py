@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import dataclasses
+from pathlib import Path
 
 import pytest
 
@@ -160,3 +161,18 @@ def test_stacks_register_only_the_resource_providers_they_declare(repo: RepoPath
     assert stacks["policy-canary"].resource_providers == ()
     assert stacks["policy"].resource_providers == ("Microsoft.PolicyInsights",)
     assert "Microsoft.OperationalInsights" in stacks["management"].resource_providers
+
+
+@pytest.mark.req("FR-VND-01")
+def test_landing_zones_are_read_one_file_each(repo: RepoPaths, tmp_path: Path) -> None:
+    """払い出しの定義は、1 ファイルが 1 件。ファイル名が名前になる。"""
+    assert config.read_landing_zones(tmp_path) == {}
+
+    directory = tmp_path / "landing-zones"
+    directory.mkdir()
+    (directory / "shop.yaml").write_text("budget: 1\n", encoding="utf-8")
+    (directory / "README.md").write_text("", encoding="utf-8")
+    assert config.read_landing_zones(tmp_path) == {"shop": {"budget": 1}}
+
+    for name, definition in config.read_landing_zones(repo.config).items():
+        assert definition["management_group"] in ("corp", "online", "sandbox"), name
