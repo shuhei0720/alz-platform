@@ -68,6 +68,13 @@ def destroying(request: pytest.FixtureRequest) -> bool:
 
 
 @pytest.fixture(scope="session")
+def removing(instance: str | None) -> bool:
+    """払い出しの定義で、取り消し（removed: true）を指定しているか。"""
+    files = config.read_landing_zone_files(REPO_ROOT / "config")
+    return instance is not None and files.get(instance, {}).get("removed", False)
+
+
+@pytest.fixture(scope="session")
 def stacks() -> dict[str, config.Stack]:
     return {item.name: item for item in config.load_stacks(REPO_ROOT / "config")}
 

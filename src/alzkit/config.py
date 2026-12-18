@@ -107,13 +107,22 @@ def load(config_dir: Path) -> Platform:
 LANDING_ZONE_NAME = r"^[a-z][a-z0-9-]{1,28}[a-z0-9]$"
 
 
+def read_landing_zone_files(config_dir: Path) -> dict[str, dict[str, Any]]:
+    """払い出しの定義のファイル（config/landing-zones/<名前>.yaml）。取り消したものも含む。"""
+    directory = config_dir / "landing-zones"
+    return {path.stem: read_yaml(path) for path in sorted(directory.glob("*.yaml"))}
+
+
 def read_landing_zones(config_dir: Path) -> dict[str, dict[str, Any]]:
-    """払い出しの定義（config/landing-zones/<名前>.yaml の中身）。キーは払い出しの名前。
+    """払い出しの定義。キーは払い出しの名前。取り消したもの（removed: true）は入らない。
 
     検証は `alzkit.validate` が行う。Terraform の modules/config の landing_zones と同じ値。
     """
-    directory = config_dir / "landing-zones"
-    return {path.stem: read_yaml(path) for path in sorted(directory.glob("*.yaml"))}
+    return {
+        name: definition
+        for name, definition in read_landing_zone_files(config_dir).items()
+        if not definition.get("removed", False)
+    }
 
 
 def load_policy_roles(config_dir: Path) -> dict[str, str]:

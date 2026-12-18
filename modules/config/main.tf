@@ -274,9 +274,14 @@ locals {
 }
 
 # 払い出しの定義（config/landing-zones/<名前>.yaml）。キーは払い出しの名前。
+# 取り消した払い出し（removed: true）は、定義がないものとして扱う。作ったものは、次の apply で消える。
 locals {
-  landing_zones = {
+  landing_zone_files = {
     for file in fileset("${var.config_dir}/landing-zones", "*.yaml") :
     trimsuffix(file, ".yaml") => yamldecode(file("${var.config_dir}/landing-zones/${file}"))
+  }
+  landing_zones = {
+    for name, definition in local.landing_zone_files :
+    name => definition if !try(definition.removed, false)
   }
 }

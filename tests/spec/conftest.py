@@ -93,7 +93,8 @@ def landing_zone_subscriptions(arm: ArmClient, platform: config.Platform) -> dic
     """
     found: dict[str, str] = {}
     live: list[dict[str, Any]] | None = None
-    for name, definition in config.read_landing_zones(PATHS.config).items():
+    # 取り消した払い出しも入れる（作ったものが残っていないことを確かめるため）。
+    for name, definition in config.read_landing_zone_files(PATHS.config).items():
         if "subscription_id" in definition:
             found[name] = definition["subscription_id"]
             continue
@@ -109,6 +110,31 @@ def landing_zone_subscriptions(arm: ArmClient, platform: config.Platform) -> dic
         if ids:
             found[name] = ids[0]
     return found
+
+
+@pytest.fixture(scope="session")
+def landing_zone_leftovers(
+    arm: ArmClient, platform: config.Platform, landing_zone_subscriptions: dict[str, str]
+) -> Callable[[str], list[str]]:
+    """払い出しのために作ったもの（予算、ネットワークのリソースグループ）のうち、残っているもの。"""
+    files = config.read_landing_zone_files(PATHS.config)
+
+    def find(name: str) -> list[str]:
+        zone = naming.landing_zone(platform, name, files[name], landing_zone_subscriptions[name])
+        made = [
+            (zone["budget_id"], "2023-11-01"),
+            *(
+                (network["resource_group_id"], "2021-04-01")
+                for network in zone["networks"].values()
+            ),
+        ]
+        return [
+            resource_id
+            for resource_id, api_version in made
+            if arm.get_or_none(resource_id, api_version) is not None
+        ]
+
+    return find
 
 
 @pytest.fixture(scope="session")

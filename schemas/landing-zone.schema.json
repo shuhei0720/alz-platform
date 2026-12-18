@@ -110,6 +110,12 @@
       "description": "true にすると、廃止用の管理グループへ移す。リソースは消さない。",
       "type": "boolean",
       "default": false
+    },
+    "removed": {
+      "title": "取り消し",
+      "description": "true にすると、この払い出しのために作ったもの（ロール割り当て、予算、VNet など）を消す。サブスクリプションそのものは消さず、最上位の管理グループの直下に戻る。消し終えたら、このファイルは消してよい。",
+      "type": "boolean",
+      "default": false
     }
   },
   "$defs": {

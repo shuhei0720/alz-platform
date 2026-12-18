@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from alzkit import config, naming
+from alzkit import naming
 from alzkit.arm import ArmClient
 from alzkit.config import Platform
 from alzkit.paths import RepoPaths
@@ -130,9 +130,9 @@ def test_no_budget_is_left(arm: ArmClient, platform: Platform) -> None:
 
 @pytest.mark.req("FR-CICD-09", "FR-VND-07")
 def test_nothing_made_for_a_landing_zone_is_left(
-    arm: ArmClient,
     platform: Platform,
     landing_zone_subscriptions: dict[str, str],
+    landing_zone_leftovers: Callable[[str], list[str]],
     descendants: Callable[[str], list[dict[str, Any]]],
     eventually: Callable[..., Any],
 ) -> None:
@@ -141,7 +141,6 @@ def test_nothing_made_for_a_landing_zone_is_left(
     サブスクリプションそのものは消さない。最上位の管理グループの直下に戻る。
     """
     root = naming.management_group_ids(platform)["root"]
-    definitions = config.read_landing_zones(PATHS.config)
 
     def check() -> None:
         parents = {
@@ -150,19 +149,7 @@ def test_nothing_made_for_a_landing_zone_is_left(
             if item["type"].lower() != GROUP_TYPE
         }
         for name, subscription_id in landing_zone_subscriptions.items():
-            zone = naming.landing_zone(platform, name, definitions[name], subscription_id)
-            left = [
-                resource_id
-                for resource_id, api_version in [
-                    (zone["budget_id"], "2023-11-01"),
-                    *(
-                        (network["resource_group_id"], "2021-04-01")
-                        for network in zone["networks"].values()
-                    ),
-                ]
-                if arm.get_or_none(resource_id, api_version) is not None
-            ]
-            assert left == [], name
+            assert landing_zone_leftovers(name) == [], name
             assert parents.get(subscription_id.lower()) == root, name
 
     eventually(check)

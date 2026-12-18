@@ -415,6 +415,15 @@ def test_landing_zone_does_not_take_a_subscription_in_use(landing_zones, repo: R
     assert any("同じサブスクリプション" in message for message in found)
 
 
+@pytest.mark.req("FR-VND-07")
+def test_removed_landing_zone_frees_its_subscription(landing_zones) -> None:
+    """取り消した払い出しのサブスクリプションは、ほかの払い出しに回せる。定義の形は、同じように確かめる。"""
+    removed = _zone(removed=True)
+
+    assert landing_zones(**{"old__yaml": removed, "new__yaml": LANDING_ZONE}) == []
+    assert landing_zones(**{"old__yaml": _zone(removed="yes")})
+
+
 @pytest.mark.req("FR-VND-03")
 def test_landing_zone_access_has_no_duplicates(landing_zones) -> None:
     twice = _zone(access=LANDING_ZONE["access"] * 2)

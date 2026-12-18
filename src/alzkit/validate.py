@@ -256,6 +256,9 @@ def _check_landing_zones(paths: RepoPaths, platform: Mapping[str, Any]) -> list[
         if found:
             problems += found
             continue
+        # 取り消した払い出しは、何も作らない。サブスクリプションは、ほかの払い出しに回せる。
+        if definition.get("removed", False):
+            continue
 
         subscription_id = definition.get("subscription_id")
         if subscription_id is None:

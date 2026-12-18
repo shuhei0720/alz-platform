@@ -2,7 +2,8 @@
 
     uv run pytest tests/spec/test_landing_zones.py --live [--instance <名前>]
 
-定義（config/landing-zones/<名前>.yaml）ごとに確かめる。
+定義（config/landing-zones/<名前>.yaml）ごとに確かめる。取り消した払い出し（removed: true）は、
+作ったものが残っていないことを確かめる。
 """
 
 from __future__ import annotations
@@ -29,13 +30,16 @@ PROVIDERS_API = "2021-04-01"
 
 ROLES = {"owner": roles.OWNER, "contributor": roles.CONTRIBUTOR, "reader": roles.READER}
 DEFINITIONS = config.read_landing_zones(PATHS.config)
+REMOVED = sorted(set(config.read_landing_zone_files(PATHS.config)) - set(DEFINITIONS))
 
 
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     """払い出しごとに、同じテストを実行する。"""
+    only = metafunc.config.getoption("--instance")
     if "name" in metafunc.fixturenames:
-        only = metafunc.config.getoption("--instance")
         metafunc.parametrize("name", [name for name in DEFINITIONS if only in ("", name)])
+    if "removed" in metafunc.fixturenames:
+        metafunc.parametrize("removed", [name for name in REMOVED if only in ("", name)])
 
 
 @pytest.fixture
@@ -231,3 +235,32 @@ def test_corp_networks_resolve_private_link_names(
             )
             assert properties["registrationEnabled"] is False
             assert properties["resolutionPolicy"] == "NxDomainRedirect"
+
+
+@pytest.mark.req("FR-VND-07")
+def test_removed_landing_zone_leaves_nothing(
+    removed: str,
+    platform: Platform,
+    landing_zone_subscriptions: dict[str, str],
+    landing_zone_leftovers: Callable[[str], list[str]],
+    descendants: Callable[[str], list[dict[str, Any]]],
+    eventually: Callable[..., Any],
+) -> None:
+    """取り消した払い出しのために作ったものが、残っていないこと。
+
+    サブスクリプションそのものは消さない。最上位の管理グループの直下に戻る。
+    """
+    if removed not in landing_zone_subscriptions:
+        pytest.skip("サブスクリプションが作られる前に取り消した")
+    root = naming.management_group_ids(platform)["root"]
+    subscription_id = landing_zone_subscriptions[removed].lower()
+
+    def check() -> None:
+        parents = {
+            item["name"].lower(): item["properties"]["parent"]["id"].rsplit("/", 1)[-1].lower()
+            for item in descendants(root)
+        }
+        assert landing_zone_leftovers(removed) == []
+        assert parents.get(subscription_id) == root
+
+    eventually(check)
