@@ -17,12 +17,12 @@ def test_credential_can_see_the_configured_tenant(arm: ArmClient, platform: Plat
 
 
 @pytest.mark.req("NFR-TST-02")
-@pytest.mark.parametrize("purpose", ["management", "connectivity", "identity", "security"])
-def test_platform_subscription_is_enabled(arm: ArmClient, platform: Platform, purpose: str) -> None:
-    subscription = arm.get(f"/subscriptions/{platform.subscriptions[purpose]}", SUBSCRIPTIONS_API)
+def test_platform_subscriptions_are_enabled(arm: ArmClient, platform: Platform) -> None:
+    for purpose, subscription_id in platform.subscriptions.items():
+        subscription = arm.get(f"/subscriptions/{subscription_id}", SUBSCRIPTIONS_API)
 
-    assert subscription["state"] == "Enabled"
-    assert subscription["tenantId"] == platform.tenant_id
+        assert subscription["state"] == "Enabled", purpose
+        assert subscription["tenantId"] == platform.tenant_id, purpose
 
 
 @pytest.mark.req("NFR-TST-02")

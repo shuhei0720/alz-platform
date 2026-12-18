@@ -205,6 +205,14 @@ def _check_hierarchy(paths: RepoPaths, platform: Mapping[str, Any]) -> list[Prob
                     f"ちょうど 1 つにしてください（現在 {placed[key]} 個）",
                 )
             )
+    for key in sorted(set(placed) - set(platform["subscriptions"])):
+        problems.append(
+            Problem(
+                source,
+                "/management_groups",
+                f"基盤用サブスクリプション '{key}' が config/platform.yaml にありません",
+            )
+        )
 
     if not has_errors(problems):
         problems += library.check(paths)
@@ -254,7 +262,7 @@ def _check_regions(platform: Mapping[str, Any], source: str) -> list[Problem]:
 def _check_subscriptions(platform: Mapping[str, Any], source: str) -> list[Problem]:
     values = [*platform["subscriptions"].values(), platform["control_plane"]["subscription_id"]]
     real_ids = Counter(value for value in values if value != PLACEHOLDER_GUID)
-    return [
+    problems = [
         Problem(
             source,
             "/subscriptions",
@@ -263,6 +271,12 @@ def _check_subscriptions(platform: Mapping[str, Any], source: str) -> list[Probl
         for value, count in real_ids.items()
         if count > 1
     ]
+    # 予算は、基盤用サブスクリプションのすべてに、過不足なく書く。
+    for key in sorted(set(platform["subscriptions"]) ^ set(platform["budgets"])):
+        problems.append(
+            Problem(source, f"/budgets/{key}", "subscriptions と budgets のキーをそろえてください")
+        )
+    return problems
 
 
 def _check_profile(toggles: Mapping[str, Any], keys: Iterable[str], source: str) -> list[Problem]:

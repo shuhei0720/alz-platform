@@ -46,7 +46,7 @@ def test_repository_config_loads(repo: RepoPaths) -> None:
 
     assert platform.root_id == "alz"
     assert platform.primary_region.name == "japaneast"
-    assert set(platform.subscriptions) == {"management", "connectivity", "identity", "security"}
+    assert {"management", "connectivity", "security"} <= set(platform.subscriptions)
     assert platform.control_plane_subscription_id not in platform.subscriptions.values()
     assert set(platform.toggles) == set(config.read_toggle_definitions(repo.schemas))
 
@@ -104,7 +104,7 @@ def test_repository_hierarchy_follows_the_alz_architecture(repo: RepoPaths) -> N
     # 基盤用サブスクリプションは、同じ名前の管理グループに置く。
     assert {
         group.name: group.subscriptions for group in hierarchy.groups if group.subscriptions
-    } == {name: (name,) for name in ("management", "connectivity", "identity", "security")}
+    } == {name: (name,) for name in config.load(repo.config).subscriptions}
 
 
 @pytest.mark.req("NFR-CST-01")
