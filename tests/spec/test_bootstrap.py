@@ -403,8 +403,10 @@ def test_role_delegation_is_limited_by_condition(
 ) -> None:
     """ロールを割り当てる権限を持つ ID は、割り当て先（とロール）を条件で絞ってあること。
 
-    例外は bootstrap だけ。サブスクリプションを管理グループの間で動かすために、本番の階層で
+    例外は 2 つ。bootstrap は、サブスクリプションを管理グループの間で動かすために、本番の階層で
     条件のない権限（ユーザーアクセス管理者）を持つ。自分で作った管理グループの所有者にもなる。
+    vending は、払い出したサブスクリプションの所有者になる（使う人にロールを割り当てるため。
+    どのサブスクリプションかは、vending のロールのテストが確かめる）。
     """
     principal_ids = {
         name: _identity(arm, platform, name)["properties"]["principalId"]
@@ -419,8 +421,11 @@ def test_role_delegation_is_limited_by_condition(
     for name, principal_id in principal_ids.items():
         for item in granted(principal_id):
             if item.role in {roles.OWNER, roles.USER_ACCESS_ADMINISTRATOR}:
-                # 所有者に相当するロールは、bootstrap の決まった場所以外には与えない。
-                assert name == "bootstrap" and item.key in bootstrap_only, (name, item.scope)
+                # 所有者に相当するロールは、決まった場所以外には与えない。
+                if name == "vending":
+                    assert item.role == roles.OWNER and item.scope.count("/") == 2, item.key
+                else:
+                    assert name == "bootstrap" and item.key in bootstrap_only, (name, item.scope)
                 continue
             if item.role != roles.RBAC_ADMINISTRATOR:
                 continue
