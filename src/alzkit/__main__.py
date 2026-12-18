@@ -78,7 +78,7 @@ def _ci(paths: RepoPaths, args: argparse.Namespace) -> int:
         def platform_deployed() -> bool:
             """基盤がデプロイ済みか。払い出しの直前にデプロイするスタックで見る。
 
-            基盤のデプロイの途中と、削除を始めた後は、デプロイ済みと見ない。
+            基盤のデプロイの途中と、削除でポリシーを消した後は、デプロイ済みと見ない。
             """
             from alzkit.credential import default_credential
 
