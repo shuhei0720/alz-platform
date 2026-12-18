@@ -88,6 +88,26 @@ updated: 2026-12-18
   （書いた内容が、全体の既定の代わりになる）。行を消すと、全体の既定に戻る。
   外したプランは無料の段階に戻り、そのプランの費用は止まる。
 
+## ポリシーの適用除外を足す、延ばす、やめる
+
+基盤のポリシーに拒否されたものを通すときは、定義のファイルの `exemptions` に書く。
+書き方は [DES-006](../design/DES-006-vending.md) の 2 章、考え方は [DES-003](../design/DES-003-governance.md) の 3.8、
+利用者向けの説明は [GUIDE-002](../guide/GUIDE-002-guardrails.md)。
+
+1. 対象の割り当てと、その中のポリシーを確かめる。拒否のメッセージ（`RequestDisallowedByPolicy`）に、
+   割り当ての ID（`policyAssignment.id`）と、ポリシーの参照 ID（`policyDefinitionReferenceId`）が出る。
+2. 定義に項目を足す PR を出す。`assignment` は `<管理グループ>/<割り当ての名前>`
+   （ID の `<root_id>-landingzones` は `landingzones`、最上位は `root`）。
+   範囲は、できるだけ狭くする（リソースグループか、リソース 1 つ）。リソースグループとリソースは、先に作っておく。
+3. PR の plan で、作られる適用除外を確かめる。ない割り当てや、割り当てにないポリシーを書いていると、plan が失敗する。
+4. 理由と期限が妥当なら、マージする。ワークフロー「Vending」が、その払い出しにだけ適用する。作った直後から効く。
+
+- 延ばすときは、`expires` を書き換える PR を出す。期限は、きょうから 366 日以内。
+- やめるときは、項目を消す PR を出す。
+- 期限まで 30 日以内になると、毎日の実行が Issue（ラベル `exemptions`）で知らせる。期限を過ぎると効かなくなり、
+  次の実行で、適用除外そのものも消える。項目を延ばすか消すと、次の日の実行で Issue が閉じる。
+- 手元で確かめるには `uv run alzkit policy exemptions`。
+
 ## 廃止する
 
 定義のファイルに `decommissioned: true` を足す PR を出して、マージする。
@@ -123,6 +143,10 @@ uv run pytest --live tests/spec/test_landing_zones.py --instance <名前>    # 1
 | 配置（`placement`）が `AuthorizationFailed` で失敗し続ける | 払い出し用の ID が、そのサブスクリプションの所有者でない。上の 2 を行って、ジョブをやり直す |
 | サブスクリプションの作成が `SubscriptionCountReachedLimit` で失敗する | アカウントのサブスクリプション数の上限。Azure のサポートに引き上げを依頼するか、既存のものを使う |
 | plan の検査が「許可のない削除」で失敗する | 取り消しに、削除の許可を書いていない。上の「取り消す」の 2 |
+| plan が `Resource not found`（`data.azapi_resource.exempted_assignment`）で失敗する | 適用除外の `assignment` に、ない割り当てを書いている。管理グループと名前を、割り当ての ID と見比べる |
+| plan が `Resource precondition failed`（policies に、割り当てにない名前があります）で失敗する | `policies` に、その割り当てにない参照 ID を書いている。メッセージに、書ける名前の一覧が出る |
+| 適用除外の作成が `ResourceGroupNotFound` で失敗し続ける | `resource_group` のリソースグループが、まだない。先に作る |
+| 実環境テストが「適用除外が定義と一致しない」で失敗する | 定義を通さずに、基盤のポリシーの適用除外が作られている。消すか、定義に書く |
 | ネットワークグループへの所属が失敗の状態（`Failed`）になる | VNet をほかの操作が変更している間に入れた。ジョブをやり直す（作り直される） |
 | 利用者が VNet を作ろうとすると、`RequestDisallowedByPolicy`（`Deny-VNet-Without-Ipam`）で断られる | 正しい動作。VNet のアドレスは、基盤のプールから取る。定義の `networks` に足して、申請する |
 | VNet の削除が `InUseSubnetCannotBeDeleted` などで失敗する | 利用者のリソースが残っている。片付けてから、ジョブをやり直す |

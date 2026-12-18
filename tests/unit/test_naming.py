@@ -200,6 +200,52 @@ def test_landing_zone_names_follow_the_convention(repo: RepoPaths) -> None:
     assert naming.landing_zone_subscription_name(platform, "sales-portal") == "alz-sales-portal"
 
 
+@pytest.mark.req("FR-GOV-04")
+def test_exemptions_sit_where_the_definition_says(repo: RepoPaths) -> None:
+    platform = _platform(repo)
+    subscription = "/subscriptions/99999999-9999-9999-9999-999999999999"
+    definition = {
+        "management_group": "corp",
+        "exemptions": [
+            {"name": "whole", "assignment": "root/Deploy-ASC-Monitoring"},
+            {
+                "name": "group",
+                "assignment": "landingzones/Enforce-GR-Storage0",
+                "resource_group": "rg-web",
+            },
+            {
+                "name": "one",
+                "assignment": "corp/Deny-Public-Endpoints",
+                "resource_group": "rg-web",
+                "resource": "Microsoft.Storage/storageAccounts/stweb001",
+            },
+        ],
+    }
+
+    found = naming.landing_zone(platform, "shop", definition, subscription.rsplit("/", 1)[-1])
+    exemption = "providers/Microsoft.Authorization/policyExemptions"
+    assignment = "providers/Microsoft.Authorization/policyAssignments"
+    groups = "/providers/Microsoft.Management/managementGroups"
+
+    assert found["exemptions"] == {
+        "whole": {
+            "id": f"{subscription}/{exemption}/whole",
+            "assignment_id": f"{groups}/alz/{assignment}/Deploy-ASC-Monitoring",
+        },
+        "group": {
+            "id": f"{subscription}/resourceGroups/rg-web/{exemption}/group",
+            "assignment_id": f"{groups}/alz-landingzones/{assignment}/Enforce-GR-Storage0",
+        },
+        "one": {
+            "id": (
+                f"{subscription}/resourceGroups/rg-web/providers/Microsoft.Storage"
+                f"/storageAccounts/stweb001/{exemption}/one"
+            ),
+            "assignment_id": f"{groups}/alz-corp/{assignment}/Deny-Public-Endpoints",
+        },
+    }
+
+
 @pytest.mark.req("FR-VND-08")
 def test_decommissioned_landing_zone_moves_and_nothing_else_changes(repo: RepoPaths) -> None:
     """廃止すると、置き場所だけが廃止用の管理グループに変わる。ネットワークの名前と所属は変わらない。"""

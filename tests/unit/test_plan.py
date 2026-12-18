@@ -224,6 +224,18 @@ def test_created_roles_must_list_their_actions_one_by_one() -> None:
         {
             "resource_changes": [
                 _definition("narrow", _permissions("Microsoft.Network/virtualNetworks/write")),
+                # 適用除外を作るための 3 つだけは、権限の管理でも入れてよい。
+                _definition(
+                    "exempt",
+                    _permissions(
+                        "Microsoft.Authorization/policyAssignments/exempt/action",
+                        "Microsoft.Authorization/policyAssignments/read",
+                        "Microsoft.Authorization/policySetDefinitions/read",
+                    ),
+                ),
+                _definition(
+                    "assign", _permissions("Microsoft.Authorization/policyAssignments/write")
+                ),
                 _definition("wildcard", _permissions("Microsoft.Network/*")),
                 _definition("everything", _permissions("*")),
                 _definition(
@@ -238,6 +250,7 @@ def test_created_roles_must_list_their_actions_one_by_one() -> None:
     )
 
     assert plan.broad_role_definitions(changes) == [
+        "assign",
         "wildcard",
         "everything",
         "access",
@@ -245,6 +258,35 @@ def test_created_roles_must_list_their_actions_one_by_one() -> None:
         "empty",
         "undecided",
     ]
+
+
+def _exemption(address: str, properties: object, actions: tuple[str, ...] = ("create",)) -> dict:
+    after = {
+        "type": "Microsoft.Authorization/policyExemptions@2022-07-01-preview",
+        "body": {"properties": properties},
+    }
+    return {
+        "address": address,
+        "type": "azapi_resource",
+        "change": {"actions": list(actions), "before": None, "after": after},
+    }
+
+
+@pytest.mark.req("FR-GOV-04")
+def test_exemptions_must_expire() -> None:
+    changes = plan.read_changes(
+        {
+            "resource_changes": [
+                _exemption("dated", {"expiresOn": "2027-03-31T23:59:59Z"}),
+                _exemption("forever", {"exemptionCategory": "Waiver"}),
+                _exemption("empty", {"expiresOn": ""}),
+                _exemption("undecided", None),
+                _exemption("gone", {}, actions=("delete",)),
+            ]
+        }
+    )
+
+    assert plan.exemptions_without_expiry(changes) == ["forever", "empty", "undecided"]
 
 
 @pytest.mark.req("FR-IAM-04")

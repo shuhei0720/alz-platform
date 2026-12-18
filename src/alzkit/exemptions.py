@@ -1,0 +1,66 @@
+"""払い出しの定義に書いた、ポリシーの適用除外（config/landing-zones/<名前>.yaml の exemptions）。
+
+期限は必須。期限の日の終わり（協定世界時）まで効き、過ぎたものは、次の実行で消える。
+作るのは stacks/landing-zones。ここには、期限の規則を置く。
+"""
+
+from __future__ import annotations
+
+import datetime
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any
+
+# 期限は、申請の日からこの日数まで。
+MAX_DAYS = 366
+# 期限までこの日数以内になったら、知らせる。
+WARN_DAYS = 30
+
+
+def today() -> datetime.date:
+    """きょう（協定世界時）。期限は、協定世界時の日付で数える。"""
+    return datetime.datetime.now(datetime.UTC).date()
+
+
+def expires(item: Mapping[str, Any]) -> datetime.date:
+    return datetime.date.fromisoformat(item["expires"])
+
+
+def active(definition: Mapping[str, Any], on: datetime.date) -> list[Mapping[str, Any]]:
+    """`on` の日に効かせる適用除外。Terraform（stacks/landing-zones/exemptions.tf）と同じ規則。
+
+    廃止した払い出しには作らない（廃止用の管理グループには、元の割り当てが掛からない）。
+    """
+    if definition.get("decommissioned", False):
+        return []
+    return [item for item in definition.get("exemptions", []) if expires(item) >= on]
+
+
+@dataclass(frozen=True)
+class Due:
+    """期限が近いか、過ぎた適用除外。"""
+
+    landing_zone: str
+    name: str
+    expires: datetime.date
+    days_left: int
+    """期限までの日数。期限の日は 0。過ぎていれば負。"""
+
+    def __str__(self) -> str:
+        state = "期限切れ。もう効いていない" if self.days_left < 0 else f"あと {self.days_left} 日"
+        return f"{self.landing_zone} の {self.name}: 期限 {self.expires.isoformat()}（{state}）"
+
+
+def due(
+    definitions: Mapping[str, Mapping[str, Any]], on: datetime.date, within: int = WARN_DAYS
+) -> list[Due]:
+    """期限まで `within` 日以内か、期限を過ぎた適用除外。期限の早い順。"""
+    found = [
+        Due(name, item["name"], expires(item), (expires(item) - on).days)
+        for name, definition in definitions.items()
+        for item in definition.get("exemptions", [])
+    ]
+    return sorted(
+        (item for item in found if item.days_left <= within),
+        key=lambda item: (item.expires, item.landing_zone, item.name),
+    )

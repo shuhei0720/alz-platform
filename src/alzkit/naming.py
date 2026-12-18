@@ -377,7 +377,42 @@ def landing_zone(
         "management_group_id": child_management_group_id(platform.root_id, group),
         "budget_id": f"{subscription}/providers/Microsoft.Consumption/budgets/budget-{name}",
         "networks": networks,
+        # 定義にあるものすべて。どれが効いているかは alzkit.exemptions.active が決める。
+        "exemptions": {
+            item["name"]: {
+                "id": (
+                    subscription
+                    + (
+                        f"/resourceGroups/{item['resource_group']}"
+                        if "resource_group" in item
+                        else ""
+                    )
+                    + (f"/providers/{item['resource']}" if "resource" in item else "")
+                    + f"/providers/Microsoft.Authorization/policyExemptions/{item['name']}"
+                ),
+                "assignment_id": policy_assignment_id(platform, item["assignment"]),
+            }
+            for item in definition.get("exemptions", [])
+        },
     }
+
+
+# 適用除外の対象に書く、最上位の管理グループの名前。
+ROOT_GROUP = "root"
+
+
+def policy_assignment_id(platform: Platform, reference: str) -> str:
+    """`<管理グループ>/<割り当ての名前>` から、本番の階層の割り当ての ID。"""
+    group, name = reference.split("/")
+    group_id = (
+        platform.root_id
+        if group == ROOT_GROUP
+        else child_management_group_id(platform.root_id, group)
+    )
+    return (
+        f"{management_group_resource_id(group_id)}"
+        f"/providers/Microsoft.Authorization/policyAssignments/{name}"
+    )
 
 
 # Defender for Cloud の有料プラン。設定に書く名前 => Azure 側のプランの名前と、その中身。

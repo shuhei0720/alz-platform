@@ -16,8 +16,18 @@ import yaml
 TOGGLES_SCHEMA = "toggles.schema.json"
 
 
+class _Loader(yaml.SafeLoader):
+    """日付を、書いたとおりの文字列で読む（既定では日付の型になり、スキーマの「文字列」に合わない）。"""
+
+
+_Loader.yaml_implicit_resolvers = {
+    first: [(tag, pattern) for tag, pattern in resolvers if tag != "tag:yaml.org,2002:timestamp"]
+    for first, resolvers in yaml.SafeLoader.yaml_implicit_resolvers.items()
+}
+
+
 def read_yaml(path: Path) -> Any:
-    return yaml.safe_load(path.read_text(encoding="utf-8"))
+    return yaml.load(path.read_text(encoding="utf-8"), Loader=_Loader)
 
 
 def read_toggle_definitions(schemas_dir: Path) -> dict[str, Any]:

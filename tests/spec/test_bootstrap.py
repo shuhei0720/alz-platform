@@ -353,7 +353,7 @@ def test_connectivity_identity_has_exactly_the_designed_roles(
     eventually(check)
 
 
-@pytest.mark.req("FR-IAM-03", "FR-VND-02")
+@pytest.mark.req("FR-IAM-03", "FR-VND-02", "FR-GOV-04")
 def test_vending_identity_has_exactly_the_designed_roles(
     arm: ArmClient,
     platform: Platform,
@@ -391,10 +391,30 @@ def test_vending_identity_has_exactly_the_designed_roles(
             )
         ), action
     log_role = _log_destination_role(arm, platform)
+    # ポリシーの割り当てを、適用除外の対象に指定するロール。割り当てそのものは変えられない。
+    (exemption_role,) = arm.list(
+        f"{root}/providers/Microsoft.Authorization/roleDefinitions",
+        ROLE_DEFINITION_API,
+        **{"$filter": f"roleName eq '{platform.root_id}-policy-exemption'"},
+    )
+    assert exemption_role["properties"]["assignableScopes"] == [root]
+    assert exemption_role["properties"]["permissions"] == [
+        {
+            "actions": [
+                "Microsoft.Authorization/policyAssignments/exempt/action",
+                "Microsoft.Authorization/policyAssignments/read",
+                "Microsoft.Authorization/policySetDefinitions/read",
+            ],
+            "notActions": [],
+            "dataActions": [],
+            "notDataActions": [],
+        }
+    ]
     # サブスクリプションを本番の階層の管理グループに置く。共有のリソースには、上のロールと、
     # ワークスペースをログの送り先に指定するロールだけ。
     expected = {
         (root.lower(), roles.MANAGEMENT_GROUP_CONTRIBUTOR),
+        (root.lower(), exemption_role["name"].lower()),
         (
             f"/subscriptions/{platform.subscriptions['connectivity']}".lower(),
             network_role["name"].lower(),

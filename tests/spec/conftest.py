@@ -127,13 +127,35 @@ def landing_zone_subscriptions(arm: ArmClient, platform: config.Platform) -> dic
     return found
 
 
+POLICY_EXEMPTION_API = "2026-01-01-preview"
+
+
+def exemptions_from_platform_policies(arm: ArmClient, subscription_id: str) -> list[dict[str, Any]]:
+    """サブスクリプションの中（リソースグループ、リソースを含む）に置かれた、基盤のポリシーの適用除外。
+
+    対象が、管理グループの割り当てであるもの。利用者が自分のサブスクリプションに置いた割り当ての
+    適用除外は、利用者のものなので、入れない。
+    """
+    scope = f"/subscriptions/{subscription_id}"
+    return [
+        item
+        for item in arm.list(
+            f"{scope}/providers/Microsoft.Authorization/policyExemptions", POLICY_EXEMPTION_API
+        )
+        if item["id"].lower().startswith(f"{scope}/".lower())
+        and item["properties"]["policyAssignmentId"]
+        .lower()
+        .startswith("/providers/microsoft.management/managementgroups/")
+    ]
+
+
 @pytest.fixture(scope="session")
 def landing_zone_leftovers(
     arm: ArmClient, platform: config.Platform, landing_zone_subscriptions: dict[str, str]
 ) -> Callable[[str], list[str]]:
     """払い出しのために作ったもののうち、残っているもの。
 
-    予算、ネットワークのリソースグループ、Defender for Cloud のプランと通知先。
+    予算、ネットワークのリソースグループ、ポリシーの適用除外、Defender for Cloud のプランと通知先。
     """
     files = config.read_landing_zone_files(PATHS.config)
 
@@ -156,6 +178,7 @@ def landing_zone_leftovers(
                 for resource_id, api_version in made
                 if arm.get_or_none(resource_id, api_version) is not None
             ),
+            *(item["id"] for item in exemptions_from_platform_policies(arm, subscription_id)),
             *(
                 f"Defender for Cloud のプラン {plan}"
                 for plan in sorted(enabled & set(defender_checks.paid_plans(arm, subscription_id)))

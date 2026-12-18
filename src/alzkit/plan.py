@@ -270,12 +270,24 @@ def not_to_service_principals(
 
 ROLE_DEFINITION_TYPE = "Microsoft.Authorization/roleDefinitions"
 
+# 権限の管理（Microsoft.Authorization）のうち、作るロールに入れてよい操作。
+# ポリシーの割り当てとイニシアティブを読み、割り当てを適用除外の対象に指定する。
+# 割り当て、定義、ロールは変えられない。
+ALLOWED_AUTHORIZATION_ACTIONS = frozenset(
+    {
+        "microsoft.authorization/policyassignments/exempt/action",
+        "microsoft.authorization/policyassignments/read",
+        "microsoft.authorization/policysetdefinitions/read",
+    }
+)
+
 
 def broad_role_definitions(changes: list[Change]) -> list[str]:
     """plan が作成・更新するロールのうち、操作を 1 つずつ列挙していないもの。
 
     ワイルドカードや権限の管理（Microsoft.Authorization）を含むロールを作れば、
     所有者に相当する権限を CI 用の ID に与えられてしまう。
+    権限の管理で入れてよいのは `ALLOWED_AUTHORIZATION_ACTIONS` だけ。
     中身が plan の時点で決まらないものも含める。
     """
     found: list[str] = []
@@ -291,11 +303,31 @@ def broad_role_definitions(changes: list[Change]) -> list[str]:
             for action in _mapping(permission).get(key) or []
         ]
         if not actions or any(
-            "*" in action or action.lower().startswith("microsoft.authorization/")
+            "*" in action
+            or (
+                action.lower().startswith("microsoft.authorization/")
+                and action.lower() not in ALLOWED_AUTHORIZATION_ACTIONS
+            )
             for action in actions
         ):
             found.append(change.address)
     return found
+
+
+EXEMPTION_TYPE = "Microsoft.Authorization/policyExemptions"
+
+
+def exemptions_without_expiry(changes: list[Change]) -> list[str]:
+    """plan が作成・更新するポリシーの適用除外のうち、期限のないもの。"""
+    return [
+        change.address
+        for change in changes
+        if change.arm_type == EXEMPTION_TYPE
+        and change.writes
+        and not _mapping(_mapping(_mapping(change.after).get("body")).get("properties")).get(
+            "expiresOn"
+        )
+    ]
 
 
 # --- ポリシー ---------------------------------------------------------------

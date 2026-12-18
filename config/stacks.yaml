@@ -129,6 +129,7 @@ stacks:
       - Microsoft.PolicyInsights
       - Microsoft.Security
     resource_types:
+      - Microsoft.Authorization/policyExemptions
       - Microsoft.Authorization/roleAssignments
       - Microsoft.Consumption/budgets
       - Microsoft.Insights/actionGroups
