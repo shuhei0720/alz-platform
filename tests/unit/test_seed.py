@@ -342,6 +342,42 @@ def test_portal_storage_accepts_only_entra_id_and_is_protected_from_deletion(
     }
 
 
+@pytest.mark.req("NFR-SEC-01", "NFR-CST-05")
+def test_portal_vault_is_opened_by_roles_only_and_cannot_be_purged(
+    platform: config.Platform, arm_writer: ArmWriter, graph: GraphClient, fake_arm
+) -> None:
+    seed.run(platform, arm_writer, graph, apply=True)
+    portal = naming.portal(platform)
+
+    vault = fake_arm.resources[portal.vault_id.lower()]["properties"]
+    assert vault["tenantId"] == platform.tenant_id
+    assert vault["enableRbacAuthorization"] is True
+    assert vault["enablePurgeProtection"] is True
+    assert vault["softDeleteRetentionInDays"] == 7
+    # 従量課金だけ。固定費がない。
+    assert vault["sku"] == {"family": "A", "name": "standard"}
+    assert portal.records_table_id.lower() in fake_arm.resources
+
+
+@pytest.mark.req("NFR-SEC-01")
+def test_signing_role_imports_and_signs_but_cannot_take_the_key_out(
+    platform: config.Platform,
+) -> None:
+    portal = naming.portal(platform)
+    resource = seed.portal_signing_role(platform)
+    properties = resource.body["properties"]
+
+    assert resource.path == portal.signing_role_id
+    assert properties["assignableScopes"] == [portal.resource_group_id]
+    (permission,) = properties["permissions"]
+    assert permission["actions"] == []
+    assert sorted(permission["dataActions"]) == [
+        "Microsoft.KeyVault/vaults/keys/import/action",
+        "Microsoft.KeyVault/vaults/keys/read",
+        "Microsoft.KeyVault/vaults/keys/sign/action",
+    ]
+
+
 @pytest.mark.req("NFR-CST-05")
 def test_portal_environment_has_no_fixed_cost(platform: config.Platform) -> None:
     properties = seed.portal_environment(platform).body["properties"]

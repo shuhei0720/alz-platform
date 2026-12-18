@@ -25,6 +25,7 @@ control_plane:
 
 # このリポジトリ。CI 用の ID は、ここに書いたリポジトリの GitHub Actions だけを信頼する。
 # ID は https://api.github.com/repos/<owner>/<repository> の id と owner.id。
+# 組織のリポジトリなら、owner_type: Organization を足す（同じ場所の owner.type。省略すると User）。
 github:
   owner: shuhei0720
   owner_id: 155175491

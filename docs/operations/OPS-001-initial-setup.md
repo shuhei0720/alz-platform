@@ -55,7 +55,7 @@ uv run alzkit seed plan
 「毎回実行」と表示されるもの（最上位の管理グループへの、リソースプロバイダーの登録）は、
 登録の状態を読む方法がないので、実行のたびに頼む。何度頼んでも、結果は同じ。
 
-ポータルのためのもの（置き場所と、サインイン用のアプリ登録）も、ここで作る。アプリ登録には、
+ポータルのためのもの（置き場所、サインイン用のアプリ登録、GitHub App の鍵を置くキーコンテナー）も、ここで作る。アプリ登録には、
 サインインに要るアクセス許可（`openid`、`profile`、`email`）への、テナント全体の同意を与える
 （[DES-007](../design/DES-007-portal.md) の 12 章）。実行した人が、ポータルの最初の基盤管理者になる。
 
@@ -82,10 +82,24 @@ uv run alzkit seed apply
 デプロイしたポータルを、ブラウザーを自動で操作して確かめる。ポータルの URL は、`config/seed.yaml` の
 `portal_hostname`（`uv run alzkit ci portal-url` でも表示できる）。
 
+### 6. ポータルで、GitHub との連携を設定する
+
+ポータルは、GitHub App として、申請を PR にし、基盤のデプロイと削除を起動する。App は、基盤管理者が
+ポータルの画面から 1 回だけ作る（[DES-007](../design/DES-007-portal.md) の 7.1）。
+
+1. ポータルを開く。種まきを実行した人が、最初の基盤管理者。リポジトリの持ち主として、GitHub にもサインインしておく
+   （組織のリポジトリなら、組織の所有者。先に `config/platform.yaml` の `github.owner_type` を `Organization` にする）。
+2. メニューの「管理」→「GitHub で App を作る」。GitHub の画面で、名前を確かめて「Create GitHub App」を押す。
+   ポータルに戻り、「GitHub App を作りました」と出る。
+3. 「GitHub でインストールする」。GitHub の画面で「Only select repositories」を選び、このリポジトリだけを選んで
+   「Install」を押す。ポータルに戻り、「初期設定は済んでいます」と出る。
+
+App の秘密鍵は、ポータルがキーコンテナーに取り込む。画面にも、ファイルにも出ない。人が保管するものはない。
+
 ここまでで常設部分ができる。基盤（管理グループ、ポリシーなど）のデプロイは
 [OPS-002](OPS-002-landing-zone-lifecycle.md) で行う。
 
-### 6. GitHub の環境を保護する（推奨）
+### 7. GitHub の環境を保護する（推奨）
 
 リポジトリの Settings → Environments で、apply 用の環境（`plan` 以外）に次を設定する。
 
@@ -103,6 +117,18 @@ uv run alzkit seed apply
 uv run alzkit seed plan                                   # 変更が必要なもの: 0 件
 uv run pytest --live tests/spec/test_tenant.py tests/spec/test_bootstrap.py
 ```
+
+## うまくいかないとき
+
+| 起きること | 原因と対処 |
+|:--|:--|
+| 「管理」に「いまは、初期設定の状態を確かめられません」と出る | ポータルが、キーコンテナーか GitHub につながらない。ポータルをデプロイした直後は、ロールが効くまで数分待つ。続くときは、ワークフロー「Landing zone」の `bootstrap` が成功しているか（ポータルの ID へのロール割り当て）を確かめる |
+| 「GitHub App を作れませんでした」と出る | 始めてから 1 時間を過ぎたか、別の画面から戻ってきた。GitHub の Settings → Developer settings → GitHub Apps に App ができていたら削除して、やり直す |
+| 「GitHub App の持ち主が、リポジトリの持ち主と違います」と出る | 別のアカウントで GitHub にサインインしていた。できた App を削除し、リポジトリの持ち主でサインインして、やり直す。組織のリポジトリなら、`github.owner_type` を確かめる |
+| 「GitHub App の鍵を、キーコンテナーに取り込めませんでした」と出る | ポータルの ID に、ロール `<root_id>-portal-signing` が割り当てられていないか、まだ効いていない。できた App を削除し、数分待って、やり直す |
+| GitHub が「Name is already in use」と言う | 同じ名前の App が、GitHub のどこかにある。GitHub の画面で、名前を変えて作る（名前は、何でもよい） |
+| 「GitHub に、App が見つかりません」と出る | GitHub の側で、App が削除された。手順 6 を、はじめから行う。鍵は、新しいものに置き換わる |
+| インストールしたのに、手順 2 のまま | インストール先に、このリポジトリが入っていない。GitHub の Settings → Applications → 作った App → Configure で、リポジトリを足す |
 
 ## やり直す、設定を変える
 
@@ -135,9 +161,12 @@ az rest --method delete \
 1. ストレージを削除から守っているポリシーの割り当てを削除する。state 用は `deny-state-storage-delete`
    （リソースグループ `rg-<root_id>-control-<リージョン>` の「ポリシー」）、ポータル用は
    `deny-portal-storage-delete`（リソースグループ `rg-<root_id>-portal-<リージョン>` の「ポリシー」）。
-2. リソースグループ `rg-<root_id>-portal-<リージョン>` と `rg-<root_id>-control-<リージョン>` を削除する。
+2. GitHub で、ポータルの App を削除する（Settings → Developer settings → GitHub Apps → 作った App → Advanced → Delete）。
+   リソースグループ `rg-<root_id>-portal-<リージョン>` と `rg-<root_id>-control-<リージョン>` を削除する。
    ID と、ID へのロール割り当ても消える
    （管理グループとサブスクリプションに残った割り当ては「不明な ID」と表示されるので、削除する）。
    Entra ID の「アプリの登録」で、ポータルのアプリ登録（`<表示名> ポータル`）を削除する。
+   常設部分用のサブスクリプションの「アクセス制御」→「ロール」で、ロール `<root_id>-portal-signing` を削除する。
+   キーコンテナーは、削除しても 7 日は「削除済み」として残り、その間は同じ名前で作り直せない（元に戻すことはできる）。
 3. 基盤用サブスクリプションを `<root_id>` の外へ移してから、管理グループ `<root_id>`、`<root_id>-canary` を削除する。
 4. 管理グループの設定を既定に戻す（テナントルートの管理グループ →「設定」）。

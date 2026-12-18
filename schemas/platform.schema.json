@@ -111,6 +111,12 @@
           "title": "リポジトリの ID",
           "type": "integer",
           "minimum": 1
+        },
+        "owner_type": {
+          "title": "所有者の種類",
+          "description": "個人のリポジトリなら User、組織のリポジトリなら Organization。ポータルが GitHub App を作る場所が変わる。",
+          "enum": ["User", "Organization"],
+          "default": "User"
         }
       }
     },

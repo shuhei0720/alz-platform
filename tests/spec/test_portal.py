@@ -18,6 +18,7 @@ from conftest import PATHS
 from alzkit import config, naming
 from alzkit.arm import ArmClient
 from alzkit.config import Platform
+from alzkit.seed import KEY_VAULT_API, SIGNING_ACTIONS
 
 CONTAINER_APPS_API = "2026-07-01"
 STORAGE_API = "2026-09-01"
@@ -129,6 +130,28 @@ def test_portal_storage_accepts_only_entra_id_and_cannot_be_deleted(
     assert assignment["properties"]["parameters"]["storageAccountName"]["value"] == (
         portal.storage_account_name
     )
+
+
+@pytest.mark.req("NFR-SEC-01")
+def test_github_key_sits_in_a_vault_that_only_roles_open(
+    arm: ArmClient, platform: Platform
+) -> None:
+    portal = naming.portal(platform)
+    properties = arm.get(portal.vault_id, KEY_VAULT_API)["properties"]
+
+    assert properties["enableRbacAuthorization"] is True
+    assert properties["enablePurgeProtection"] is True
+    assert properties["enableSoftDelete"] is True
+    assert properties["sku"]["name"] == "standard"
+    # アクセスポリシー（ロールを通さない権限）は、1 つもない。
+    assert properties.get("accessPolicies", []) == []
+
+    # ポータルに与えるロールは、取り込み、読み取り（公開の部分と札）、署名だけ。
+    role = arm.get(portal.signing_role_id, "2022-04-01")["properties"]
+    assert role["assignableScopes"] == [portal.resource_group_id]
+    (permission,) = role["permissions"]
+    assert permission["actions"] == []
+    assert sorted(permission["dataActions"]) == sorted(SIGNING_ACTIONS)
 
 
 @pytest.mark.req("FR-PRT-01", "NFR-SEC-01")

@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from alzkit import config
+from alzkit import config, naming
 from alzkit.arm import ArmClient
 from alzkit.config import Platform
 from alzkit.paths import RepoPaths
@@ -15,6 +15,10 @@ from alzportal import demo
 from alzportal.app import REQUEST_MARK, Services, create_app
 from alzportal.directory import Directory
 from alzportal.documents import Library
+from alzportal.github import GitHubApp
+from alzportal.vault import SigningKey
+
+PORTAL_URL = "https://portal.example.com"
 
 
 @pytest.fixture
@@ -31,6 +35,35 @@ def azure(platform: Platform) -> demo.DemoAzure:
 def directory(platform: Platform, azure: demo.DemoAzure) -> Directory:
     arm = ArmClient(demo.DemoCredential(), transport=azure.transport())
     return Directory(platform, arm, lambda: demo.LANDING_ZONES)
+
+
+@pytest.fixture
+def hub(platform: Platform) -> demo.DemoGitHub:
+    """GitHub の代わり。"""
+    return demo.DemoGitHub(platform)
+
+
+@pytest.fixture
+def vault() -> demo.DemoVault:
+    """キーコンテナーの代わり。"""
+    return demo.DemoVault()
+
+
+@pytest.fixture
+def signing_key(platform: Platform, vault: demo.DemoVault) -> SigningKey:
+    uri = naming.portal(platform).vault_uri
+    return SigningKey(uri, demo.DemoCredential(), transport=vault.transport())
+
+
+@pytest.fixture
+def github(platform: Platform, hub: demo.DemoGitHub, signing_key: SigningKey) -> GitHubApp:
+    return GitHubApp(
+        platform,
+        signing_key,
+        portal_url=PORTAL_URL,
+        web_url=demo.GITHUB_WEB,
+        transport=hub.transport(),
+    )
 
 
 @pytest.fixture(scope="session")
@@ -54,16 +87,25 @@ def services(
     azure: demo.DemoAzure,
     directory: Directory,
     library: Library,
+    github: GitHubApp,
+    hub: demo.DemoGitHub,
+    vault: demo.DemoVault,
     screens: Path,
 ) -> Services:
     """見本のデータでの起動と同じ組み立て。"""
+
+    def forget() -> None:
+        directory.forget()
+        github.forget()
+
     return Services(
         platform=platform,
         directory=directory,
         library=library,
+        github=github,
         static_dir=screens,
         principal_header=demo.principal_header,
-        demo=demo.Demo(azure, directory.forget),
+        demo=demo.Demo(azure, hub, vault, forget),
     )
 
 

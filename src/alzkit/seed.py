@@ -10,6 +10,8 @@
 - ポータルの置き場所（リソースグループ、ストレージアカウント、Container Apps の環境）と、
   サインイン用のアプリ登録。アプリ登録は Entra ID のオブジェクトで、パイプラインの ID には作れない。
   サインイン先の URL が Container Apps の環境ごとに決まるので、環境もここで作る
+- ポータルの記録を置くテーブルと、GitHub App の秘密鍵を置くキーコンテナー、その鍵の取り込みと
+  署名だけができるロール。CI 用の ID には、キーコンテナーやロールを作る権限を与えない
 
 基盤用サブスクリプションが最上位の管理グループの外にあれば、その直下へ移す。
 
@@ -41,11 +43,18 @@ ROLE_ASSIGNMENT_API = "2022-04-01"
 POLICY_DEFINITION_API = "2026-07-01"
 POLICY_ASSIGNMENT_API = "2026-07-01"
 CONTAINER_APPS_API = "2026-07-01"
+KEY_VAULT_API = "2026-05-15"
+ROLE_DEFINITION_API = "2022-04-01"
 
 # 種まきが作る ID。ほかの ID は bootstrap スタックが作る。
 IDENTITIES = ("plan", "bootstrap")
 # 常設部分のサブスクリプションで、種まきが作るリソースに必要なリソースプロバイダー。
-PROVIDERS = ("Microsoft.Storage", "Microsoft.ManagedIdentity", "Microsoft.App")
+PROVIDERS = (
+    "Microsoft.Storage",
+    "Microsoft.ManagedIdentity",
+    "Microsoft.App",
+    "Microsoft.KeyVault",
+)
 # 本番の階層の最上位の管理グループに登録するリソースプロバイダー。
 # ネットワークの管理（AVNM）が、管理グループを範囲にするのに要る。
 GROUP_PROVIDERS = ("Microsoft.Network",)
@@ -321,6 +330,83 @@ def releases_container(platform: Platform) -> Resource:
         path=portal.releases_container_id,
         api_version=STORAGE_API,
         body={"properties": {"publicAccess": "None"}},
+    )
+
+
+def records_table(platform: Platform) -> Resource:
+    portal = naming.portal(platform)
+    return Resource(
+        title=f"ポータルの記録を置くテーブル {portal.records_table_name}",
+        path=portal.records_table_id,
+        api_version=STORAGE_API,
+        body={},
+    )
+
+
+def portal_vault(platform: Platform) -> Resource:
+    """GitHub App の秘密鍵を置くキーコンテナー。置くのは、取り出せない鍵 1 つだけ。"""
+    portal = naming.portal(platform)
+    return Resource(
+        title=f"キーコンテナー {portal.vault_name}",
+        path=portal.vault_id,
+        api_version=KEY_VAULT_API,
+        body={
+            "location": naming.control_plane(platform).location,
+            "tags": tags(platform),
+            "properties": {
+                "tenantId": platform.tenant_id,
+                # 従量課金だけ。鍵を使った回数にだけ、費用がかかる。
+                "sku": {"family": "A", "name": "standard"},
+                # 権限は、Azure のロールで決める。キーコンテナーごとのアクセスポリシーは使わない。
+                "enableRbacAuthorization": True,
+                # 消しても、7 日は元に戻せる。その間は、だれも完全には消せない。
+                "enableSoftDelete": True,
+                "softDeleteRetentionInDays": 7,
+                "enablePurgeProtection": True,
+                # ポータル（Container Apps）は決まったアドレスを持たないので、公開の接続口を使う。
+                # 通すのは、Entra ID の認証とロールだけ。
+                "publicNetworkAccess": "Enabled",
+                "networkAcls": {"defaultAction": "Allow", "bypass": "None"},
+            },
+        },
+    )
+
+
+# GitHub App の秘密鍵について、ポータルができること。鍵そのものは、だれも取り出せない。
+SIGNING_ACTIONS = (
+    "Microsoft.KeyVault/vaults/keys/import/action",
+    "Microsoft.KeyVault/vaults/keys/read",
+    "Microsoft.KeyVault/vaults/keys/sign/action",
+)
+
+
+def portal_signing_role(platform: Platform) -> Resource:
+    """ポータルに与える、鍵の取り込みと署名だけができるロール。
+
+    組み込みロールには、ちょうどよいものがない（署名できるロールは取り込めず、取り込めるロールは
+    削除もできる）。割り当てられる範囲は、ポータルのリソースグループだけにする。
+    """
+    portal = naming.portal(platform)
+    return Resource(
+        title=f"ロール {portal.signing_role_name}",
+        path=portal.signing_role_id,
+        api_version=ROLE_DEFINITION_API,
+        body={
+            "properties": {
+                "roleName": portal.signing_role_name,
+                "description": "GitHub App の秘密鍵を取り込み、その鍵で署名する操作だけを持つ。",
+                "type": "CustomRole",
+                "assignableScopes": [portal.resource_group_id],
+                "permissions": [
+                    {
+                        "actions": [],
+                        "notActions": [],
+                        "dataActions": list(SIGNING_ACTIONS),
+                        "notDataActions": [],
+                    }
+                ],
+            }
+        },
     )
 
 
@@ -794,7 +880,10 @@ def run(platform: Platform, arm: ArmWriter, graph: GraphClient, *, apply: bool) 
     seeder.ensure(portal_resource_group(platform))
     seeder.ensure(portal_storage_account(platform))
     seeder.ensure(releases_container(platform))
+    seeder.ensure(records_table(platform))
     seeder.ensure(portal_protection_assignment(platform))
+    seeder.ensure(portal_vault(platform))
+    seeder.ensure(portal_signing_role(platform))
     environment = seeder.ensure(portal_environment(platform))
     seeder.sign_in(platform, environment and portal_hostname(platform, environment))
 

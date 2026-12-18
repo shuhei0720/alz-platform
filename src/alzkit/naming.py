@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import ipaddress
+import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -71,6 +72,13 @@ class Portal:
     identity_name: str
     identity_id: str
     registration_name: str
+    records_table_name: str
+    records_table_id: str
+    vault_name: str
+    vault_id: str
+    vault_uri: str
+    signing_role_name: str
+    signing_role_id: str
 
 
 def portal(platform: Platform) -> Portal:
@@ -90,6 +98,12 @@ def portal(platform: Platform) -> Portal:
     environment_name = f"cae-{root}-portal-{platform.primary_region.short_name}"
     app_name = f"ca-{root}-portal"
     identity_name = f"id-{root}-portal"
+    records = "records"
+    # キーコンテナーの名前も、全世界で一意にする必要がある。
+    vault_name = f"kv{root}pt{suffix}"
+    signing_role_name = f"{root}-portal-signing"
+    # ロール定義の ID。置き場所と名前から決まるので、種まきと Terraform が同じ ID を使える。
+    signing_role_guid = uuid.uuid5(uuid.NAMESPACE_URL, f"{resource_group_id}/{signing_role_name}")
     return Portal(
         resource_group_name=resource_group_name,
         resource_group_id=resource_group_id,
@@ -111,6 +125,19 @@ def portal(platform: Platform) -> Portal:
         ),
         # サインイン用のアプリ登録の、テナントの中で一意な名前。
         registration_name=f"{root}-portal",
+        # ポータルの記録（操作、申請）を置くテーブル。
+        records_table_name=records,
+        records_table_id=f"{storage_account_id}/tableServices/default/tables/{records}",
+        # GitHub App の秘密鍵を置くキーコンテナー。鍵は取り出せない。ポータルは、署名だけを頼む。
+        vault_name=vault_name,
+        vault_id=f"{resource_group_id}/providers/Microsoft.KeyVault/vaults/{vault_name}",
+        vault_uri=f"https://{vault_name}.vault.azure.net",
+        # 上の鍵の取り込みと署名だけができるロール。種まきが、常設部分のサブスクリプションに作る。
+        signing_role_name=signing_role_name,
+        signing_role_id=(
+            f"/subscriptions/{control.subscription_id}/providers/Microsoft.Authorization/"
+            f"roleDefinitions/{signing_role_guid}"
+        ),
     )
 
 

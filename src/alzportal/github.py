@@ -1,0 +1,220 @@
+"""GitHub との連携。ポータルは、GitHub App として GitHub を操作する。
+
+App の秘密鍵は、キーコンテナーにある（vault.py）。ポータルは、鍵を持たず、署名だけを依頼する。
+App は、基盤管理者が、ポータルの「初期設定」から 1 回だけ作る（GitHub のマニフェスト方式）。
+
+1. ポータルが、App の設定（マニフェスト）を付けて、基盤管理者を GitHub へ送る
+2. 基盤管理者が、GitHub の画面で作成を確かめる
+3. GitHub が、1 回だけ使える符号を付けて、基盤管理者をポータルへ戻す
+4. ポータルが、符号を App の ID と秘密鍵に引き換え、鍵をキーコンテナーに取り込む
+5. 基盤管理者が、App をこのリポジトリにインストールする
+
+App がどこまで進んでいるかは、ポータルに保存しない。キーコンテナーの鍵と、GitHub の答えから決める。
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import logging
+import re
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+import httpx
+from azure.core.exceptions import AzureError
+
+from alzkit.config import Platform
+from alzportal.cache import TtlCache
+from alzportal.vault import SigningKey, VaultError
+
+log = logging.getLogger("alzportal")
+
+API_URL = "https://api.github.com"
+WEB_URL = "https://github.com"
+API_VERSION = "2022-11-28"
+
+# App に与える権限と、その使い道。ワークフローのファイルを変える権限（workflows）は与えない。
+# GitHub は、この権限のない App からの .github/workflows/ の変更を拒否する。
+PERMISSIONS = {
+    "actions": ("write", "基盤のデプロイと削除のワークフローを起動する。実行状況を読む"),
+    "checks": ("read", "申請の PR の、検査の結果を読む"),
+    "contents": ("write", "申請を、ブランチとコミットにする。承認された PR をマージする"),
+    "metadata": ("read", "どの App にも付く"),
+    "pull_requests": ("write", "申請を PR にする"),
+}
+
+NONE = "none"
+"""App がまだない。"""
+CREATED = "created"
+"""App はあるが、このリポジトリにインストールしていない。"""
+INSTALLED = "installed"
+"""使える。"""
+LOST = "lost"
+"""鍵はあるが、GitHub に App がない（GitHub の側で消した）。作り直す。"""
+UNKNOWN = "unknown"
+"""いまは確かめられない（キーコンテナーか GitHub に、つながらない）。"""
+
+_CODE = re.compile(r"[A-Za-z0-9_-]{1,200}")
+
+
+class SetupError(Exception):
+    """初期設定を進められない。`reason` は、画面に出す文言を選ぶための短い名前。"""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+@dataclass(frozen=True)
+class AppStatus:
+    state: str
+    slug: str = ""
+    """App の名前（URL に使う形）。"""
+    app_url: str = ""
+    """GitHub での、App のページ。"""
+    install_url: str = ""
+    """App をリポジトリにインストールする、GitHub のページ。"""
+
+
+class GitHubApp:
+    def __init__(
+        self,
+        platform: Platform,
+        key: SigningKey,
+        *,
+        portal_url: str,
+        api_url: str = API_URL,
+        web_url: str = WEB_URL,
+        transport: httpx.BaseTransport | None = None,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        self._repository = platform.github
+        self._root_id = platform.root_id
+        self._key = key
+        self._portal_url = portal_url.rstrip("/")
+        self._web_url = web_url.rstrip("/")
+        self._clock = clock
+        self._http = httpx.Client(
+            base_url=api_url,
+            transport=transport,
+            timeout=10,
+            headers={
+                "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": API_VERSION,
+                "User-Agent": "alzportal",
+            },
+        )
+        self._remembered = TtlCache(60)
+
+    # --- 初期設定 -----------------------------------------------------------
+
+    def status(self, *, fresh: bool = False) -> AppStatus:
+        """App がどこまで進んでいるか。1 分は覚えておく。`fresh` なら、確かめ直す。"""
+        if fresh:
+            self._remembered.clear()
+        return self._remembered.get("status", self._status)
+
+    def forget(self) -> None:
+        """覚えている状態を捨てる。"""
+        self._remembered.clear()
+
+    def registration(self, state: str) -> dict[str, Any]:
+        """App を作るために、基盤管理者のブラウザーが GitHub へ送るもの。
+
+        `action` へ、`manifest`（JSON の文字列）を入れたフォームを POST する。`state` は、戻ってきた
+        リクエストが、この画面から始めたものであることを確かめるための、当てられない文字列。
+        """
+        owner = self._repository.owner
+        # 個人のリポジトリなら、その人の App。組織のリポジトリなら、組織の App。
+        settings = (
+            f"organizations/{owner}/settings"
+            if self._repository.owner_type == "Organization"
+            else "settings"
+        )
+        return {
+            "action": f"{self._web_url}/{settings}/apps/new?state={state}",
+            "manifest": {
+                # GitHub 全体で一意の名前が要る（34 文字まで）。GitHub の画面で変えられる。
+                "name": f"{self._root_id}-portal-{owner}"[:34],
+                "url": self._portal_url,
+                "description": "セルフサービスポータルが、申請を PR にするのに使う。",
+                "redirect_url": f"{self._portal_url}/setup/github/callback",
+                # インストールしたあと、GitHub は、ここへ戻す。
+                "setup_url": f"{self._portal_url}/admin",
+                # GitHub からの通知は受けない（docs/design/DES-007-portal.md の 7 章）。
+                "hook_attributes": {"url": f"{self._portal_url}/unused", "active": False},
+                "public": False,
+                "default_permissions": {name: access for name, (access, _) in PERMISSIONS.items()},
+                "default_events": [],
+            },
+        }
+
+    def complete(self, code: str) -> None:
+        """GitHub から戻ってきた符号を、App の ID と秘密鍵に引き換え、鍵を取り込む。"""
+        if not _CODE.fullmatch(code):
+            raise SetupError("code")
+        try:
+            response = self._http.post(f"/app-manifests/{code}/conversions")
+        except httpx.HTTPError as error:
+            raise SetupError("github") from error
+        if response.is_error:
+            raise SetupError("code")
+        app = response.json()
+        # 個人の画面で作った App は、その人のもの。リポジトリの所有者と違うと、使えない。
+        if app["owner"]["id"] != self._repository.owner_id:
+            raise SetupError("owner")
+        try:
+            self._key.import_pem(app["pem"], {"app_id": str(app["id"]), "slug": app["slug"]})
+        except (httpx.HTTPError, VaultError, AzureError) as error:
+            # 鍵を含むリクエストが、例外の連鎖に残らないようにする。
+            log.error("GitHub App の鍵を取り込めない: %s", type(error).__name__)
+            raise SetupError("vault") from None
+        self._remembered.clear()
+
+    def _status(self) -> AppStatus:
+        try:
+            tags = self._key.tags()
+            if tags is None:
+                return AppStatus(NONE)
+            app_id, slug = tags["app_id"], tags["slug"]
+            response = self._http.get(
+                f"/repos/{self._repository.owner}/{self._repository.repository}/installation",
+                headers={"Authorization": f"Bearer {self._jwt(app_id)}"},
+            )
+        except (httpx.HTTPError, VaultError, AzureError, KeyError) as error:
+            # つながらない、権限がまだ効いていない、このポータルが取り込んだのではない鍵がある。
+            # 例外には、鍵の中身もトークンも入らない（vault.py）。
+            log.warning("GitHub App の状態を確かめられない: %r", error)
+            return AppStatus(UNKNOWN)
+        urls = {
+            "app_url": f"{self._web_url}/apps/{slug}",
+            "install_url": f"{self._web_url}/apps/{slug}/installations/new",
+        }
+        if response.status_code == 200:
+            return AppStatus(INSTALLED, slug, **urls)
+        if response.status_code == 404:
+            return AppStatus(CREATED, slug, **urls)
+        if response.status_code == 401:
+            # 署名は正しいのに、GitHub が App を知らない。GitHub の側で消されている。
+            return AppStatus(LOST, slug)
+        log.warning("GitHub App の状態を確かめられない: GitHub の答えが %s", response.status_code)
+        return AppStatus(UNKNOWN)
+
+    # --- 認証 ---------------------------------------------------------------
+
+    def _jwt(self, app_id: str) -> str:
+        """App としての、10 分だけ使えるトークン。署名は、キーコンテナーに依頼する。"""
+        now = int(self._clock())
+        # 時計のずれに備えて、発行の時刻を 1 分前にする（GitHub の勧め）。
+        claims = {"iat": now - 60, "exp": now + 540, "iss": app_id}
+        signing_input = f"{_encode({'alg': 'RS256', 'typ': 'JWT'})}.{_encode(claims)}"
+        signature = base64.urlsafe_b64encode(self._key.sign(signing_input.encode())).rstrip(b"=")
+        return f"{signing_input}.{signature.decode()}"
+
+
+def _encode(data: dict[str, Any]) -> str:
+    raw = json.dumps(data, separators=(",", ":")).encode()
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()

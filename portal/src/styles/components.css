@@ -220,6 +220,12 @@ h2.entry__title {
   padding: 6px;
 }
 
+.button:disabled {
+  box-shadow: none;
+  color: var(--ink-3);
+  pointer-events: none;
+}
+
 /* 知らせ。状態の説明や、次にすることの案内に使う。 */
 .callout {
   display: flex;
@@ -357,6 +363,101 @@ h2.entry__title {
 .kv dd {
   margin: 0;
   overflow-wrap: anywhere;
+}
+
+/* 手順。番号の札と、題、説明。済んだものには印が付き、まだ進めないものは薄くなる。 */
+.steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.steps__item {
+  display: flex;
+  gap: 14px;
+  padding: 14px 2px;
+  border-bottom: 1px dotted var(--rule-strong);
+}
+
+.steps__number {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-family: var(--serif);
+  font-weight: 700;
+  line-height: 28px;
+  text-align: center;
+}
+
+.steps__item[data-state="done"] .steps__number,
+.steps__item[data-state="waiting"] .steps__number {
+  border-color: var(--rule-strong);
+  background: var(--paper-2);
+  color: var(--ink-2);
+}
+
+.steps__text {
+  flex: 1;
+  min-width: 0;
+}
+
+.steps__item[data-state="waiting"] .steps__text {
+  color: var(--ink-3);
+}
+
+.steps__title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-family: var(--serif);
+  font-size: 16px;
+}
+
+.steps__body {
+  margin-top: 6px;
+  font-size: 14px;
+}
+
+.steps__body > * + * {
+  margin-top: 10px;
+}
+
+.steps__actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* 小さな表。 */
+.plain {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.plain th,
+.plain td {
+  padding: 4px 10px 4px 0;
+  border-bottom: 1px dotted var(--rule);
+  text-align: left;
+  vertical-align: top;
+}
+
+.plain thead th {
+  border-bottom: 1px solid var(--rule-strong);
+  color: var(--ink-2);
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.plain tbody th {
+  font-weight: 400;
+  white-space: nowrap;
 }
 
 /* 題名と日付の並び。 */

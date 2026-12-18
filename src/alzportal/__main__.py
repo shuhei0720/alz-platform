@@ -23,7 +23,7 @@ from typing import Any
 
 import uvicorn
 
-from alzkit import config
+from alzkit import config, naming
 from alzkit.arm import ArmClient
 from alzkit.paths import RepoPaths, find_repo_root
 from alzportal import demo
@@ -31,6 +31,8 @@ from alzportal.app import Services, create_app
 from alzportal.auth import Principal, encode_principal
 from alzportal.directory import Directory
 from alzportal.documents import Library
+from alzportal.github import GitHubApp
+from alzportal.vault import SigningKey
 
 
 def build(args: argparse.Namespace) -> Services:
@@ -40,17 +42,36 @@ def build(args: argparse.Namespace) -> Services:
     static_dir = static if (static / "index.html").is_file() else None
     library = Library(repo)
 
+    portal = naming.portal(platform)
+    # ポータルの URL。GitHub App が、基盤管理者をここへ戻す。
+    portal_url = f"https://{config.load_seed(repo.config).get('portal_hostname', '')}"
+
     if args.demo:
-        azure = demo.DemoAzure(platform)
-        arm = ArmClient(demo.DemoCredential(), transport=azure.transport())
-        directory = Directory(platform, arm, lambda: demo.LANDING_ZONES)
+        credential = demo.DemoCredential()
+        azure, hub, vault = demo.DemoAzure(platform), demo.DemoGitHub(platform), demo.DemoVault()
+        directory = Directory(
+            platform, ArmClient(credential, transport=azure.transport()), lambda: demo.LANDING_ZONES
+        )
+        github = GitHubApp(
+            platform,
+            SigningKey(portal.vault_uri, credential, transport=vault.transport()),
+            portal_url=f"http://127.0.0.1:{port()}",
+            web_url=demo.GITHUB_WEB,
+            transport=hub.transport(),
+        )
+
+        def forget() -> None:
+            directory.forget()
+            github.forget()
+
         return Services(
             platform=platform,
             directory=directory,
             library=library,
+            github=github,
             static_dir=static_dir,
             principal_header=demo.principal_header,
-            demo=demo.Demo(azure, directory.forget),
+            demo=demo.Demo(azure, hub, vault, forget),
         )
 
     def landing_zones() -> dict[str, dict[str, Any]]:
@@ -59,12 +80,13 @@ def build(args: argparse.Namespace) -> Services:
     if args.as_user:
         from azure.identity import AzureCliCredential
 
-        arm = ArmClient(AzureCliCredential(tenant_id=platform.tenant_id))
+        cli = AzureCliCredential(tenant_id=platform.tenant_id)
         header = encode_principal(Principal(args.as_user, "手元での確認", "", args.admin))
         return Services(
             platform=platform,
-            directory=Directory(platform, arm, landing_zones),
+            directory=Directory(platform, ArmClient(cli), landing_zones),
             library=library,
+            github=GitHubApp(platform, SigningKey(portal.vault_uri, cli), portal_url=portal_url),
             static_dir=static_dir,
             principal_header=lambda request: header,
         )
@@ -73,13 +95,18 @@ def build(args: argparse.Namespace) -> Services:
 
     # ID は、リソース ID で指定する。命名規則から決まるので、Terraform は ID を読みに行かずに済む。
     identity = {"resource_id": os.environ["ALZPORTAL_IDENTITY"]}
-    arm = ArmClient(ManagedIdentityCredential(identity_config=identity))
+    managed = ManagedIdentityCredential(identity_config=identity)
     return Services(
         platform=platform,
-        directory=Directory(platform, arm, landing_zones),
+        directory=Directory(platform, ArmClient(managed), landing_zones),
         library=library,
+        github=GitHubApp(platform, SigningKey(portal.vault_uri, managed), portal_url=portal_url),
         static_dir=static_dir,
     )
+
+
+def port() -> int:
+    return int(os.environ.get("PORT", "8000"))
 
 
 def main() -> None:
@@ -91,11 +118,13 @@ def main() -> None:
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
+    # 送ったリクエストの URL は、記録に残さない。リソースの ID や、1 回だけ使える符号が入る。
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     host = "127.0.0.1" if args.demo or args.as_user else "0.0.0.0"
     uvicorn.run(
         create_app(build(args)),
         host=host,
-        port=int(os.environ.get("PORT", "8000")),
+        port=port(),
         # 接続してきた相手のアドレスを、そのまま見る（auth.py の from_sign_in が使う）。
         # 転送元を書いたヘッダーで置き換えない。
         proxy_headers=False,
