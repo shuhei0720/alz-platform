@@ -15,6 +15,9 @@ from alzkit.config import Platform
 ROLE_ASSIGNMENT_API = "2022-04-01"
 DIAGNOSTIC_API = "2021-05-01-preview"
 CONTACT_API = "2023-12-01-preview"
+PRICING_API = "2024-01-01"
+# Defender for Cloud のプランのうち、料金がかからないもの。はじめから有効になっている。
+FREE_PLANS = {"Discovery", "FoundationalCspm"}
 # ログの保存先へ送る設定を、修復で作る割り当て（最上位の管理グループにある）。
 SENDS_TO_WORKSPACE = ("Deploy-AzActivity-Log", "Deploy-MDFC-Config-H224")
 
@@ -115,6 +118,27 @@ def test_platform_subscriptions_have_the_security_contact(
         for name, subscription_id in platform.subscriptions.items()
     }
     assert {name: emails for name, emails in found.items() if emails != expected} == {}
+
+
+@pytest.mark.req("NFR-CST-01")
+def test_platform_subscriptions_run_no_paid_defender_plans(
+    arm: ArmClient, platform: Platform
+) -> None:
+    """切り替え項目が無効なら、修復の後も、Defender for Cloud の有料プランが無効であること。"""
+    if platform.toggles["defender_paid_plans"]:
+        pytest.skip("有料プランを有効にするプロファイル")
+    found = {
+        name: sorted(
+            item["name"]
+            for item in arm.list(
+                f"/subscriptions/{subscription_id}/providers/Microsoft.Security/pricings",
+                PRICING_API,
+            )
+            if item["properties"]["pricingTier"] != "Free" and item["name"] not in FREE_PLANS
+        )
+        for name, subscription_id in platform.subscriptions.items()
+    }
+    assert {name: plans for name, plans in found.items() if plans} == {}
 
 
 @pytest.mark.req("FR-GOV-02")

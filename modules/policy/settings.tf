@@ -41,8 +41,11 @@ locals {
   # 切り替え項目が無効のときに、割り当てないもの（config/policy.yaml の gated_assignments）。
   excluded_assignments = toset(module.config.excluded_policy_assignments)
 
-  # Defender for Cloud の有料プラン。ライブラリの既定はすべて無効。
+  # Defender for Cloud の有料プラン。有効・無効は、切り替え項目 defender_paid_plans で決める。
+  # ライブラリの割り当てやイニシアティブの既定には任せず、すべてに値を渡す
+  # （既定が有効のプランがあり、修復タスクがそれを有効にしてしまうため）。
   defender_plan_parameters = [
+    "enableAscForAI",
     "enableAscForServers",
     "enableAscForServersVulnerabilityAssessments",
     "enableAscForSql",
@@ -112,9 +115,9 @@ locals {
           for name in ["Deploy-MDFC-Config-H224"] : name => {
             parameters = {
               for parameter in local.defender_plan_parameters :
-              parameter => jsonencode({ value = "DeployIfNotExists" })
+              parameter => jsonencode({ value = local.toggles.defender_paid_plans ? "DeployIfNotExists" : "Disabled" })
             }
-          } if local.toggles.defender_paid_plans
+          }
         },
       )
     }

@@ -153,19 +153,29 @@ class PolicySpec:
 
     @pytest.mark.req("NFR-CST-01")
     def test_defender_paid_plans_follow_the_profile(
-        self, platform: Platform, assigned: dict[tuple[str, str], Assigned]
+        self, arm: ArmClient, platform: Platform, assigned: dict[tuple[str, str], Assigned]
     ) -> None:
-        """Defender for Cloud の有料プランを、切り替え項目が無効なら 1 つも有効にしないこと。"""
-        parameters = assigned[("", "Deploy-MDFC-Config-H224")].properties["parameters"]
+        """Defender for Cloud の有料プランを、切り替え項目が無効なら 1 つも有効にしないこと。
+
+        イニシアティブが持つプランのすべてに、割り当てが値を渡していること
+        （渡していないプランは、イニシアティブの既定で有効になる）。
+        """
+        properties = assigned[("", "Deploy-MDFC-Config-H224")].properties
+        definition = arm.get(properties["policyDefinitionId"], DEFINITION_API)
         plans = {
+            name
+            for name in definition["properties"]["parameters"]
+            if name.startswith("enableAscFor")
+        }
+        passed = {
             name: value["value"]
-            for name, value in parameters.items()
+            for name, value in properties["parameters"].items()
             if name.startswith("enableAscFor")
         }
         expected = "DeployIfNotExists" if platform.toggles["defender_paid_plans"] else "Disabled"
 
-        assert len(plans) >= 12
-        assert set(plans.values()) == {expected}, plans
+        assert len(plans) >= 13
+        assert passed == dict.fromkeys(plans, expected)
 
     @pytest.mark.req("FR-GOV-02")
     def test_assignments_carry_no_placeholder_values(
