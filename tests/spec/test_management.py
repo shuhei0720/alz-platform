@@ -5,11 +5,13 @@ uv run pytest tests/spec/test_management.py --live
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import defender_checks
 import pytest
+import subscription_checks
 
 from alzkit import config, naming
 from alzkit.arm import ArmClient
@@ -139,6 +141,19 @@ def test_defender_plans_and_contacts_follow_the_config(
 ) -> None:
     """管理用とセキュリティ用のサブスクリプションで、有効なプランと通知先が、設定どおりであること。"""
     assert defender_checks.problems(arm, platform, platform.subscriptions[name]) == []
+
+
+@pytest.mark.req("FR-MGT-03", "FR-MGT-06")
+@pytest.mark.parametrize("name", ["management", "security"])
+def test_activity_log_and_service_health_are_set_up(
+    name: str, arm: ArmClient, platform: Platform, eventually: Callable[..., Any]
+) -> None:
+    """アクティビティログを運用ログの保存先へ送り、サービス正常性の知らせが基盤の担当に届くこと。"""
+
+    def check() -> None:
+        assert subscription_checks.problems(arm, platform, platform.subscriptions[name]) == []
+
+    eventually(check, timeout=subscription_checks.SETTLES_WITHIN, interval=60)
 
 
 @pytest.mark.req("NFR-CST-06")

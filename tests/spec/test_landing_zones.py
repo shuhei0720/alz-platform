@@ -15,6 +15,7 @@ from typing import Any
 
 import defender_checks
 import pytest
+import subscription_checks
 
 from alzkit import config, naming, roles
 from alzkit.arm import ArmClient
@@ -131,6 +132,22 @@ def test_defender_plans_and_contacts_follow_the_definition(
         defender_checks.problems(arm, platform, subscription_id, definition, only_these_plans=False)
         == []
     )
+
+
+@pytest.mark.req("FR-MGT-03", "FR-MGT-09", "FR-VND-03")
+def test_activity_log_and_service_health_are_set_up(
+    arm: ArmClient,
+    platform: Platform,
+    definition: dict,
+    subscription_id: str,
+    eventually: Callable[..., Any],
+) -> None:
+    """アクティビティログを運用ログの保存先へ送り、サービス正常性の知らせが責任者に届くこと。"""
+
+    def check() -> None:
+        assert subscription_checks.problems(arm, platform, subscription_id, definition) == []
+
+    eventually(check, timeout=subscription_checks.SETTLES_WITHIN, interval=60)
 
 
 @pytest.mark.req("FR-VND-03")
@@ -279,3 +296,22 @@ def test_removed_landing_zone_leaves_nothing(
         assert parents.get(subscription_id) == root
 
     eventually(check)
+
+
+@pytest.mark.req("FR-VND-07")
+def test_removed_landing_zone_keeps_no_subscription_setting(
+    removed: str,
+    arm: ArmClient,
+    platform: Platform,
+    landing_zone_subscriptions: dict[str, str],
+    eventually: Callable[..., Any],
+) -> None:
+    """取り消した払い出しに、アクティビティログを送る設定と、サービス正常性の通知が残っていないこと。"""
+    if removed not in landing_zone_subscriptions:
+        pytest.skip("サブスクリプションが作られる前に取り消した")
+    subscription_id = landing_zone_subscriptions[removed]
+
+    def check() -> None:
+        assert subscription_checks.leftovers(arm, platform, subscription_id) == []
+
+    eventually(check, timeout=subscription_checks.SETTLES_WITHIN, interval=60)

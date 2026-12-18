@@ -17,7 +17,8 @@ locals {
     module.config.defender_plans[key].name => module.config.defender_plans[key]
   }
 
-  emails = distinct(concat(module.config.contacts.security, var.extra_emails))
+  # 通知は、基盤のセキュリティ担当に届く。払い出したサブスクリプションでは、責任者にも届く。
+  emails = distinct(concat(module.config.contacts.security, var.owner == null ? [] : [var.owner]))
 
   contact_id = "${var.subscription_id}/providers/Microsoft.Security/securityContacts/default"
 }
@@ -64,7 +65,10 @@ resource "azapi_resource_action" "plan_off" {
 
 # 重大度が高い警告を、基盤のセキュリティ担当と、サブスクリプションの所有者に知らせる。
 # すでに設定があっても、この内容に置き換える（既存のサブスクリプションを使うときのため）。
+# 外から変えられても、plan の差分には出ない。置き直すときは、main.tf の placement を上げる。
 resource "azapi_resource_action" "contact" {
+  for_each = toset([local.placement])
+
   type        = "Microsoft.Security/securityContacts@2023-12-01-preview"
   resource_id = local.contact_id
   method      = "PUT"
