@@ -20,21 +20,6 @@ access:
     principal_type: Group
     role: owner
 
-# ポリシーの適用除外。期限が要る（1 年以内）。期限を過ぎると消え、ポリシーがまた掛かる。
-# 書き方: docs/guide/GUIDE-002-guardrails.md
-exemptions:
-  # 仮想マシンのディスクを、顧客管理の鍵ではなく、Azure が管理する鍵で暗号化する。
-  - name: disks-without-customer-key
-    # 対象の割り当て。<管理グループ>/<割り当ての名前>。
-    assignment: landingzones/Enforce-Encrypt-CMK0
-    # 割り当ての中の、このポリシーだけ（省略すると、割り当ての全体）。
-    policies:
-      - Deny-OsAndDataDisk-Cmk
-    # waiver: 承知のうえで受け入れる。mitigated: 別の方法で満たしている。
-    category: waiver
-    reason: 模擬の営業ポータルは検証用で、守るべきデータを置かない。ディスクは、Azure が管理する鍵で暗号化する。
-    expires: 2027-06-30
-
 # VNet。リージョンごとに 1 つ。アドレスは、基盤が空いている範囲から割り当てる（size は接頭辞の長さ）。
 networks:
   japaneast:

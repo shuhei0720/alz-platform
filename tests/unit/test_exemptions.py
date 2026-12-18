@@ -69,16 +69,22 @@ def test_command_fails_while_something_is_due(
 ) -> None:
     path = scratch_repo.config / "landing-zones" / "sales-portal.yaml"
     text = path.read_text(encoding="utf-8")
-    far = (exemptions.today() + datetime.timedelta(days=exemptions.WARN_DAYS + 1)).isoformat()
-    soon = (exemptions.today() + datetime.timedelta(days=exemptions.WARN_DAYS)).isoformat()
-    assert "expires: 2027-06-30" in text
+    far = exemptions.today() + datetime.timedelta(days=exemptions.WARN_DAYS + 1)
+    soon = exemptions.today() + datetime.timedelta(days=exemptions.WARN_DAYS)
     arguments = ["--root", str(scratch_repo.root), "policy", "exemptions"]
 
-    path.write_text(text.replace("expires: 2027-06-30", f"expires: {far}"), encoding="utf-8")
+    def request(expires: datetime.date) -> None:
+        # 日付は、引用符なしで書く（利用者が書くとおり）。
+        path.write_text(
+            f"{text}\nexemptions:\n  - name: disks-without-customer-key\n    expires: {expires}\n",
+            encoding="utf-8",
+        )
+
+    request(far)
     assert main(arguments) == 0
     assert not [line for line in capsys.readouterr().out.splitlines() if line.startswith("- ")]
 
-    path.write_text(text.replace("expires: 2027-06-30", f"expires: {soon}"), encoding="utf-8")
+    request(soon)
     assert main(arguments) == 1
     # Issue の本文になる。「- 」で始まる行が、知らせる項目。
     (line,) = [line for line in capsys.readouterr().out.splitlines() if line.startswith("- ")]
