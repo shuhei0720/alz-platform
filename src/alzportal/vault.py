@@ -22,7 +22,7 @@ from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from alzkit.arm import AccessToken, TokenCredential
 
 VAULT_SCOPE = "https://vault.azure.net/.default"
-KEY_API = "7.4"
+KEY_API = "2025-07-01"
 KEY_NAME = "github-app"
 
 
