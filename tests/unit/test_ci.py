@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import subprocess
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 import httpx
@@ -161,6 +163,50 @@ def test_pipeline_handles_defined_landing_zones_and_leftovers(platform: config.P
     assert found == ["new-one", "removed", "sales-portal"]
 
 
+def _git(directory: Path, *arguments: str) -> str:
+    identity = ["-c", "user.name=test", "-c", "user.email=test@example.com"]
+    return subprocess.run(
+        ["git", *identity, *arguments], cwd=directory, check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
+@pytest.mark.req("FR-CICD-10")
+def test_request_pipeline_finds_the_definitions_a_change_touched(tmp_path: Path) -> None:
+    """足した、変えた、消した定義の名前だけを拾う。定義でないファイルは数えない。"""
+    definitions = tmp_path / "config" / "landing-zones"
+    definitions.mkdir(parents=True)
+    for name in ("kept", "edited", "removed"):
+        (definitions / f"{name}.yaml").write_text("budget: 1\n", encoding="utf-8")
+    (tmp_path / "config" / "platform.yaml").write_text("a: 1\n", encoding="utf-8")
+    _git(tmp_path, "init", "--quiet")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "--quiet", "-m", "base")
+    base = _git(tmp_path, "rev-parse", "HEAD")
+
+    (definitions / "edited.yaml").write_text("budget: 2\n", encoding="utf-8")
+    (definitions / "added.yaml").write_text("budget: 1\n", encoding="utf-8")
+    (definitions / "removed.yaml").unlink()
+    (definitions / "README.md").write_text("notes\n", encoding="utf-8")
+    (tmp_path / "config" / "platform.yaml").write_text("a: 2\n", encoding="utf-8")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "--quiet", "-m", "change")
+
+    assert ci.changed_landing_zones(tmp_path, base) == {"edited", "added", "removed"}
+    assert ci.changed_landing_zones(tmp_path, "HEAD") == set()
+
+
+@pytest.mark.req("FR-CICD-10")
+def test_request_pipeline_leaves_other_landing_zones_alone() -> None:
+    known = ["a", "b", "leftover"]
+
+    assert ci.select_landing_zones(known, {"b"}) == ["b"]
+    # 消した定義は、作ったものが残っているときだけ対象になる（known に入っている）。
+    assert ci.select_landing_zones(known, {"leftover", "never-applied"}) == ["leftover"]
+    assert ci.select_landing_zones(known, {"never-applied"}) == []
+    # 定義が 1 つも変わっていない実行（ワークフローだけの変更）は、すべてを確かめる。
+    assert ci.select_landing_zones(known, set()) == known
+
+
 def test_pipeline_lists_landing_zones_before_the_container_exists(
     platform: config.Platform,
 ) -> None:
@@ -218,6 +264,47 @@ def test_landing_zone_mode(
         action=action,
         confirm=confirm,
         deployed=_never if deployed is None else lambda: deployed,
+    )
+
+    assert mode == expected
+
+
+@pytest.mark.req("FR-CICD-03", "FR-CICD-11")
+@pytest.mark.parametrize(
+    ("event", "ref", "mode", "expected"),
+    [
+        ("pull_request", "refs/pull/1/merge", "plan", "plan"),
+        # 基盤をデプロイしていなくても（基盤が plan でも）、常設部分は適用する。
+        ("push", MAIN, "plan", "apply"),
+        ("push", MAIN, "apply", "apply"),
+        ("schedule", MAIN, "plan", "apply"),
+        ("workflow_dispatch", MAIN, "plan", "plan"),
+        ("workflow_dispatch", MAIN, "apply", "apply"),
+        ("workflow_dispatch", "refs/heads/feature", "plan", "plan"),
+    ],
+)
+def test_control_plane_is_applied_whether_or_not_the_platform_is_deployed(
+    event: str, ref: str, mode: str, expected: str
+) -> None:
+    assert ci.control_plane_mode(event=event, ref=ref, mode=mode) == expected
+
+
+@pytest.mark.req("FR-CICD-02", "FR-CICD-03", "FR-CICD-10")
+@pytest.mark.parametrize(
+    ("event", "ref", "deployed", "expected"),
+    [
+        ("pull_request", "refs/pull/1/merge", None, "plan"),
+        ("push", MAIN, True, "apply"),
+        # 基盤をデプロイしていない間の申請は、適用しない。
+        ("push", MAIN, False, "plan"),
+        ("push", "refs/heads/feature", None, "plan"),
+    ],
+)
+def test_requests_are_applied_only_while_the_platform_is_deployed(
+    event: str, ref: str, deployed: bool | None, expected: str
+) -> None:
+    mode = ci.vending_mode(
+        event=event, ref=ref, deployed=_never if deployed is None else lambda: deployed
     )
 
     assert mode == expected
@@ -287,7 +374,7 @@ def test_landing_zone_mode_command_reports_a_refusal(
     arguments = ["--root", str(repo.root), "ci", "landing-zone-mode", "--ref", MAIN]
 
     assert main([*arguments, "--event", "pull_request"]) == 0
-    assert capsys.readouterr().out.splitlines() == ["mode=plan"]
+    assert capsys.readouterr().out.splitlines() == ["mode=plan", "control_plane_mode=plan"]
 
     assert main([*arguments, "--event", "workflow_dispatch", "--action", "destroy"]) == 1
     captured = capsys.readouterr()
@@ -317,19 +404,25 @@ def _needs(job: dict) -> list[str]:
     return [needs] if isinstance(needs, str) else list(needs)
 
 
-@pytest.mark.req("FR-CICD-06", "FR-IAM-03")
-def test_landing_zone_workflow_follows_the_stack_list(repo: RepoPaths) -> None:
-    """基盤のワークフローが、config/stacks.yaml の順にデプロイし、逆順に削除すること。
-
-    スタックごとの ID も、一覧と同じであること。
-    """
-    stacks = [stack for stack in config.load_stacks(repo.config) if stack.layer == "landing-zone"]
-    jobs = _workflow(repo, "landing-zone.yaml")["jobs"]
-    calls = {
+def _terraform_calls(jobs: dict) -> dict[str, dict]:
+    return {
         name: job
         for name, job in jobs.items()
         if str(job.get("uses", "")).endswith("/terraform.yaml")
     }
+
+
+@pytest.mark.req("FR-CICD-06", "FR-CICD-11", "FR-GOV-03", "FR-IAM-03")
+def test_landing_zone_workflow_follows_the_stack_list(repo: RepoPaths) -> None:
+    """基盤のワークフローが、config/stacks.yaml の順にデプロイし、逆順に削除すること。
+
+    デプロイは、常設部分、検証用の階層、本番、払い出しの順に 1 本でつながる。
+    前が失敗すると、後ろは動かない。
+    スタックごとの ID も、一覧と同じであること。
+    """
+    stacks = config.load_stacks(repo.config)
+    jobs = _workflow(repo, "landing-zone.yaml")["jobs"]
+    calls = _terraform_calls(jobs)
     deploy = {name for name, job in calls.items() if job["with"]["mode"] != "destroy"}
     destroy = set(calls) - deploy
 
@@ -337,11 +430,14 @@ def test_landing_zone_workflow_follows_the_stack_list(repo: RepoPaths) -> None:
         return [(calls[name]["with"]["stack"], calls[name]["with"]["identity"]) for name in order]
 
     expected = [(stack.name, stack.identity) for stack in stacks]
+    removable = [(stack.name, stack.identity) for stack in stacks if stack.layer == "landing-zone"]
     assert described(_chain(jobs, deploy)) == expected
-    assert described(_chain(jobs, destroy)) == expected[::-1]
+    assert described(_chain(jobs, destroy)) == removable[::-1]
 
     for name in deploy:
         assert "!= 'destroy'" in jobs[name]["if"], name
+        # 前のジョブが失敗しても進む条件（always など）を、デプロイの並びに書かない。
+        assert "always()" not in jobs[name]["if"] and "failure()" not in jobs[name]["if"], name
     for name in destroy:
         assert "== 'destroy'" in jobs[name]["if"], name
     # 削除の最後に、残っているものがないことを確かめる。
@@ -349,24 +445,82 @@ def test_landing_zone_workflow_follows_the_stack_list(repo: RepoPaths) -> None:
     assert last in _needs(jobs["verify-destroyed"])
 
 
-@pytest.mark.req("FR-CICD-06")
-def test_control_plane_workflow_never_destroys(repo: RepoPaths) -> None:
-    """常設部分のワークフローは、常設部分のスタックだけを扱い、削除しないこと。"""
+@pytest.mark.req("FR-CICD-06", "FR-CICD-09", "FR-CICD-11")
+def test_control_plane_is_applied_first_and_never_destroyed(repo: RepoPaths) -> None:
+    """常設部分のスタックは、基盤とは別の動作（いつも適用）で先頭に置き、削除のジョブを持たないこと。"""
     control = {
         stack.name for stack in config.load_stacks(repo.config) if stack.layer == "control-plane"
     }
-    jobs = _workflow(repo, "control-plane.yaml")["jobs"]
-    called = {job["with"]["stack"] for job in jobs.values() if "uses" in job}
+    calls = _terraform_calls(_workflow(repo, "landing-zone.yaml")["jobs"])
+    modes = {
+        job["with"]["stack"]: str(job["with"]["mode"])
+        for job in calls.values()
+        if job["with"]["stack"] in control
+    }
 
-    assert called == control
-    assert all("destroy" not in str(job["with"]["mode"]) for job in jobs.values() if "uses" in job)
+    assert set(modes) == control
+    assert all("control_plane_mode" in mode for mode in modes.values())
+
+
+def _starts(workflow: dict, event: str, path: str) -> bool:
+    """パスのフィルターが、そのファイルの変更でワークフローを起動するか。後ろの行が優先される。"""
+    started = False
+    # YAML は、キーの on を真偽値の True として読む。
+    for pattern in workflow[True][event]["paths"]:
+        if fnmatchcase(path, pattern.removeprefix("!")):
+            started = not pattern.startswith("!")
+    return started
+
+
+@pytest.mark.req("FR-CICD-10")
+@pytest.mark.parametrize("event", ["pull_request", "push"])
+def test_requests_and_platform_changes_start_different_pipelines(
+    repo: RepoPaths, event: str
+) -> None:
+    """払い出しの定義の変更は払い出しのパイプラインだけを、ほかの変更は基盤のパイプラインだけを起動すること。"""
+    platform_pipeline = _workflow(repo, "landing-zone.yaml")
+    requests = _workflow(repo, "vending.yaml")
+
+    definition = "config/landing-zones/sales-portal.yaml"
+    assert _starts(requests, event, definition)
+    assert not _starts(platform_pipeline, event, definition)
+
+    for path in (
+        "config/platform.yaml",
+        "stacks/bootstrap/roles.tf",
+        "stacks/policy/main.tf",
+        "stacks/landing-zones/main.tf",
+        "modules/config/main.tf",
+        "lib/alz_library_metadata.json",
+        "src/alzkit/ci.py",
+        ".github/workflows/terraform.yaml",
+    ):
+        assert _starts(platform_pipeline, event, path), path
+        assert not _starts(requests, event, path), path
+
+
+@pytest.mark.req("FR-CICD-10", "FR-IAM-03")
+def test_request_pipeline_only_runs_the_landing_zones_stack(repo: RepoPaths) -> None:
+    """払い出しのスタックだけを、払い出し用の ID で実行し、削除の動作を持たないこと。"""
+    workflow = _workflow(repo, "vending.yaml")
+    calls = _terraform_calls(workflow["jobs"])
+    vending = next(
+        stack for stack in config.load_stacks(repo.config) if stack.name == ci.LANDING_ZONES_STACK
+    )
+
+    assert [(job["with"]["stack"], job["with"]["identity"]) for job in calls.values()] == [
+        (vending.name, vending.identity)
+    ]
+    assert all("destroy" not in str(job["with"]["mode"]) for job in calls.values())
+    assert all(job["strategy"]["fail-fast"] is False for job in calls.values())
+    # 申請で動く。定期実行と手動の起動は、基盤のパイプラインが持つ。
+    assert set(workflow[True]) == {"pull_request", "push"}
 
 
 @pytest.mark.req("FR-CICD-05", "NFR-OPS-08")
-@pytest.mark.parametrize("name", ["landing-zone.yaml", "control-plane.yaml"])
-def test_scheduled_runs_report_every_stack(repo: RepoPaths, name: str) -> None:
+def test_scheduled_runs_report_every_stack(repo: RepoPaths) -> None:
     """毎日動き、デプロイのジョブすべての結果を、報告のジョブが受け取ること。"""
-    workflow = _workflow(repo, name)
+    workflow = _workflow(repo, "landing-zone.yaml")
     jobs = workflow["jobs"]
     deploy = {
         job_name
@@ -376,5 +530,14 @@ def test_scheduled_runs_report_every_stack(repo: RepoPaths, name: str) -> None:
 
     # YAML は、キーの on を真偽値の True として読む。
     assert "schedule" in workflow[True]
-    assert set(_needs(jobs["report"])) == deploy
+    # 最初のジョブ（何をするかを決める）の失敗も、報告する。
+    assert set(_needs(jobs["report"])) == deploy | {"settings"}
+    assert jobs["report"]["if"].startswith("always()")
+
+
+@pytest.mark.req("NFR-OPS-08")
+def test_failed_requests_are_reported(repo: RepoPaths) -> None:
+    jobs = _workflow(repo, "vending.yaml")["jobs"]
+
+    assert set(_needs(jobs["report"])) == set(_terraform_calls(jobs)) | {"settings"}
     assert jobs["report"]["if"].startswith("always()")

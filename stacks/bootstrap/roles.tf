@@ -168,11 +168,6 @@ resource "azapi_resource" "role_definition" {
   }
 }
 
-moved {
-  from = azapi_resource.network_manager_scope_role
-  to   = azapi_resource.role_definition["network_manager_scope"]
-}
-
 resource "azapi_resource" "role_assignment" {
   for_each = local.assignments
 

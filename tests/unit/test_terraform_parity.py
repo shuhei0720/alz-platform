@@ -63,6 +63,11 @@ def test_terraform_and_python_resolve_the_same_values(
     platform["profile"] = profile
     platform_path.write_text(yaml.safe_dump(platform, allow_unicode=True), encoding="utf-8")
 
+    # 取り消した払い出しは、どちらの実装でも、定義がないものとして扱う。
+    (scratch_repo.config / "landing-zones" / "gone.yaml").write_text(
+        "budget: 1\nremoved: true\n", encoding="utf-8"
+    )
+
     work_dir = tmp_path / "terraform"
     work_dir.mkdir()
     from_terraform = _terraform_outputs(
@@ -80,6 +85,7 @@ def test_terraform_and_python_resolve_the_same_values(
         assert from_terraform[key] == getattr(from_python, key), key
     assert from_terraform["billing_scope"] == from_python.billing_scope
     assert from_terraform["landing_zones"] == config.read_landing_zones(scratch_repo.config)
+    assert "gone" not in from_terraform["landing_zones"]
 
     # 命名規則も両方に実装がある。
     assert from_terraform["control_plane"] == asdict(naming.control_plane(from_python))

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import re
+import subprocess
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
@@ -162,6 +163,31 @@ def landing_zones(
     return sorted(names)
 
 
+def changed_landing_zones(root: Path, base: str) -> set[str]:
+    """`base` から今のコミットまでに、定義を足した、変えた、消した払い出しの名前。
+
+    払い出しのパイプラインは、申請で変わった払い出しだけを扱う。ほかの払い出しには触れない。
+    """
+    listing = subprocess.run(
+        # 名前を変えた定義は、消した払い出しと足した払い出しの両方として数える。
+        ["git", "diff", "--name-only", "--no-renames", base, "HEAD", "--", "config/landing-zones"],
+        cwd=root,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    return {Path(line).stem for line in listing.splitlines() if line.endswith(".yaml")}
+
+
+def select_landing_zones(names: Iterable[str], changed: set[str]) -> list[str]:
+    """払い出しのパイプラインが扱う払い出し。`names` は、定義か、作ったものがあるもの。
+
+    定義が変わったものだけにする。1 つも変わっていない実行（ワークフローだけの変更）は、
+    すべてを扱う。
+    """
+    return sorted(name for name in names if not changed or name in changed)
+
+
 class Refused(Exception):
     """パイプラインが、その操作を受け付けない。"""
 
@@ -206,3 +232,26 @@ def landing_zone_mode(
             "（config/platform.yaml の root_id）を入力してください"
         )
     return mode
+
+
+def control_plane_mode(*, event: str, ref: str, mode: str) -> str:
+    """常設部分のスタックが、今回の実行で何をするか（plan か apply）。
+
+    常設部分は、基盤をデプロイしていなくても、main へのマージと定期実行で適用する。
+    基盤のスタックより先に適用するので、足した ID や権限を、同じ実行の後ろのスタックが使える。
+    削除はしない（削除のときは、ジョブそのものが動かない）。
+    """
+    applies = ref == MAIN_REF and (event in ("push", "schedule") or mode == "apply")
+    return "apply" if applies else "plan"
+
+
+def vending_mode(*, event: str, ref: str, deployed: Callable[[], bool]) -> str:
+    """払い出しのパイプラインが、今回の実行で何をするか（plan か apply）。
+
+    - PR: plan
+    - main へのマージ: 基盤がデプロイ済みなら apply、なければ plan。
+      デプロイしていない間の申請は、基盤をデプロイしたときに、基盤のパイプラインがまとめて適用する
+
+    `deployed` は、基盤のスタックがすべてデプロイ済みかを Azure に問い合わせる。要るときだけ呼ぶ。
+    """
+    return "apply" if event == "push" and ref == MAIN_REF and deployed() else "plan"

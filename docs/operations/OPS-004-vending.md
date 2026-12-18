@@ -17,7 +17,7 @@ updated: 2026-12-18
 | 必要なもの | 確認の方法 |
 |:--|:--|
 | 基盤がデプロイ済み | [OPS-002](OPS-002-landing-zone-lifecycle.md) の「確かめる」 |
-| ワークフロー「Control plane」の `main` での最後の実行が成功している（払い出し用の ID がある） | GitHub の Actions |
+| ワークフロー「Landing zone」の `main` での最後の実行で、`bootstrap` が成功している（払い出し用の ID がある） | GitHub の Actions |
 
 ## 払い出す（既存のサブスクリプションを使う）
 
@@ -38,15 +38,17 @@ updated: 2026-12-18
      --role Owner --scope "/subscriptions/<サブスクリプション ID>"
    ```
 
-3. 定義のファイル `config/landing-zones/<名前>.yaml` を足す PR を出す。書き方は
+3. 定義のファイル `config/landing-zones/<名前>.yaml` を足す PR を出す。PR には、定義のファイルだけを入れる
+   （ほかの変更と一緒にすると、基盤のパイプラインも動く）。書き方は
    [DES-006](../design/DES-006-vending.md) の 2 章。手元で確かめるなら、次を実行する。
 
    ```bash
    uv run alzkit validate --strict
    ```
 
-4. PR のジョブ「landing-zones (<名前>)」の要約で、plan を確かめる。
-5. マージする。パイプラインが、その払い出しを apply し、実環境テストを通す。
+4. ワークフロー「Vending」が、その払い出しだけの plan を作る。ジョブ「<名前> / Plan」の要約で確かめる。
+5. マージする。「Vending」が、その払い出しだけを apply し、実環境テストを通す。
+   基盤のパイプラインは動かない。ほかの払い出しにも触れない。
    `corp` の VNet は、apply の 1〜2 分後にハブにつながる。テストは、つながるまで待つ。
 
 ## 払い出す（サブスクリプションを新しく作る）
@@ -96,18 +98,13 @@ updated: 2026-12-18
 最上位の管理グループの直下に戻る。
 
 1. 利用者のリソースが VNet に残っていないことを確かめる（残っていると、VNet の削除が失敗する）。
-2. 1 つの PR で、定義のファイルを消し、`config/destroy-allowlist.yaml` に VNet の削除の許可を書く。
-
-   ```yaml
-   allow:
-     - address: azapi_resource.network["japaneast"]
-       landing_zone: <名前>
-       until: <期限の日付>
-       reason: 払い出しの取り消し
-   ```
-
-3. マージする。パイプラインが、その払い出しのものを消す。
+2. 定義のファイルに `removed: true` を足す PR を出す。ファイルは消さない。
+3. マージする。ワークフロー「Vending」が、その払い出しのものを消し、残っていないことを確かめる。
 4. 払い出し用の ID の所有者の割り当ては残る。サブスクリプションをほかの用途に回すなら、消す。
+5. 定義のファイルは、消し終えた後なら、いつ消してもよい。
+
+`removed: true` を書かずにファイルを消すと、VNet がある払い出しでは、plan の検査が失敗する（誤って消すのを防ぐため）。
+ファイルを戻して、上の手順でやり直す。
 
 ## 確かめる
 

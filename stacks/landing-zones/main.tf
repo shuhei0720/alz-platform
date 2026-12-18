@@ -5,8 +5,8 @@
 # - 管理グループへの配置、リソースプロバイダーの登録、使う人へのロール割り当て、予算
 # - VNet（network.tf）。アドレスは、基盤が空いている範囲から割り当てる
 #
-# 定義のファイルを消して apply すると、ここで作ったものを消す。サブスクリプションそのものは消さない
-# （既定の配置先である最上位の管理グループへ戻る）。
+# 定義で取り消し（removed: true）を指定するか、定義のファイルを消して apply すると、ここで作ったものを消す。
+# サブスクリプションそのものは消さない（既定の配置先である最上位の管理グループへ戻る）。
 #
 # このスタックは vending の ID で apply する。
 
@@ -24,7 +24,7 @@ locals {
   toggles   = module.config.toggles
   resources = module.config.platform_resources
 
-  # 定義。ファイルがなければ null で、何も作らない。
+  # 定義。ファイルがないか、取り消した払い出しなら null で、何も作らない。
   definition = try(module.config.landing_zones[var.name], null)
   defined    = local.definition != null
 

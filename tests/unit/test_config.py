@@ -176,3 +176,16 @@ def test_landing_zones_are_read_one_file_each(repo: RepoPaths, tmp_path: Path) -
 
     for name, definition in config.read_landing_zones(repo.config).items():
         assert definition["management_group"] in ("corp", "online", "sandbox"), name
+
+
+@pytest.mark.req("FR-VND-07")
+def test_removed_landing_zone_counts_as_not_defined(tmp_path: Path) -> None:
+    """取り消した払い出しは、定義がないものとして扱う。ファイルとしては読める。"""
+    directory = tmp_path / "landing-zones"
+    directory.mkdir()
+    (directory / "shop.yaml").write_text("budget: 1\n", encoding="utf-8")
+    (directory / "gone.yaml").write_text("budget: 1\nremoved: true\n", encoding="utf-8")
+    (directory / "back.yaml").write_text("budget: 1\nremoved: false\n", encoding="utf-8")
+
+    assert sorted(config.read_landing_zones(tmp_path)) == ["back", "shop"]
+    assert sorted(config.read_landing_zone_files(tmp_path)) == ["back", "gone", "shop"]

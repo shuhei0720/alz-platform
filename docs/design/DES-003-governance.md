@@ -36,11 +36,13 @@ flowchart TB
 
 | スタック | 内容 | apply 用の ID |
 |:--|:--|:--|
-| `management-groups` | 最上位より下の管理グループ（本番、検証用）と、基盤用サブスクリプションの配置 | bootstrap |
+| `management-groups-canary` | 検証用の階層（最上位より下の管理グループ） | bootstrap |
 | `policy-canary` | 検証用の階層へのポリシーの適用 | governance |
+| `management-groups` | 本番の階層（最上位より下の管理グループ）と、基盤用サブスクリプションの配置 | bootstrap |
 | `policy` | 本番の階層へのポリシーの適用。修復用の ID への、基盤のリソースを対象にしたロール割り当て | governance |
 
-ポリシーのスタックは、ポリシーが参照する基盤のリソースを作るスタック（`management` など）の後にデプロイし、
+検証用の 2 つを先にデプロイし、実環境テストに合格してから、本番のスタックへ進む（4 章）。
+本番のポリシーのスタックは、ポリシーが参照する基盤のリソースを作るスタック（`management` など）の後にデプロイし、
 先に削除する（[ADR-0024](../adr/ADR-0024-policy-after-platform-resources.md)）。
 
 最上位の 2 つ（`alz`、`alz-canary`）は種まきが作り、基盤を削除しても残す。その下が基盤になる。
@@ -61,7 +63,10 @@ flowchart TB
 
 - ALZ の現行アーキテクチャのうち、`local`（主権クラウド向けの拡張）は作らない。
 - AI ワークロード専用の管理グループは作らない（[ADR-0012](../adr/ADR-0012-ai-workloads.md)）。
-- 検証用の階層には、サブスクリプションを置かない。定義と割り当てが Azure に受け付けられることを確かめるために使う。
+- 検証用の階層には、サブスクリプションを置かない。階層の変更と、ポリシーの定義・割り当てが Azure に
+  受け付けられることを、本番より先に確かめるために使う。
+- 階層の中身は `modules/management-groups` にあり、`management-groups-canary` と `management-groups` は、
+  対象の階層を渡すだけの薄いスタック。
 
 ### サブスクリプションの配置
 
@@ -212,6 +217,27 @@ ALZ のガードレール（`Enforce-GR-*`、`Enforce-Encrypt-CMK0` など）は
 `landing-zone.yaml` が、スタックを `config/stacks.yaml` の順に扱う。きっかけごとの動作は
 [DES-001](DES-001-architecture.md) の 11 章、手順は [OPS-002](../operations/OPS-002-landing-zone-lifecycle.md) にある。
 
+```mermaid
+flowchart LR
+  B[bootstrap<br>常設部分] --> C1
+  subgraph 検証用の階層
+    C1[management-groups-canary] --> C2[policy-canary]
+  end
+  subgraph 本番
+    P1[management-groups] --> P2[management] --> P3[connectivity] --> P4[policy] --> P5[landing-zones<br>すべての払い出し]
+  end
+  C2 -->|実環境テストに合格| P1
+```
+
+- スタックごとに、plan、plan の検査、apply、実環境テストを実行する。どれかが失敗すると、後ろのスタックは動かない。
+  検証用の階層で失敗した変更は、本番に届かない（[ADR-0027](../adr/ADR-0027-canary-first.md)）。
+- 検証用の階層で先に確かめるのは、管理グループを対象にするもの（階層、ポリシー）。サブスクリプションの中に
+  作るもの（ログ基盤、ネットワーク、払い出し）は、検証用の写しを持たない。plan の検査と、スタックごとの
+  実環境テストで守る。
+- 削除は逆順。本番を消してから、検証用の階層を消す。常設部分は残す。
+- 利用者の申請（払い出しの定義の変更）は、このパイプラインを起動しない。払い出しのパイプラインが、その 1 件だけ適用する
+  （[ADR-0028](../adr/ADR-0028-pipelines-by-who-changes.md)）。
+
 - デプロイと削除は `main` からだけ実行できる。
 - 削除は、確認の入力（最上位の管理グループ ID）が合っているときだけ動く。
 - 通常の変更（PR とマージ）で、基盤が新しく作られたり、消えたりすることはない。
@@ -219,7 +245,8 @@ ALZ のガードレール（`Enforce-GR-*`、`Enforce-Encrypt-CMK0` など）は
 
 ## 5. テスト
 
-実環境テストは `tests/spec/test_management_groups.py`、`test_policy_canary.py`、`test_policy.py`、
+実環境テストは `tests/spec/test_management_groups_canary.py`、`test_policy_canary.py`、
+`test_management_groups.py`、`test_policy.py`、
 削除後の確認は `test_destroyed.py`。確かめることと、要件との対応は、
 [要件定義書の 9 章](../requirements/REQ-001-requirements.md)（自動生成）にある。
 

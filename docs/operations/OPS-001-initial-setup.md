@@ -69,8 +69,8 @@ PR を出して `main` にマージする。
 
 ### 5. パイプラインを動かす
 
-`main` へのマージで、ワークフロー「Control plane」が動く。`bootstrap` スタックが、
-残りのスタックの state の置き場所と ID を作る。最初の実行で、GitHub の環境
+`main` へのマージで、ワークフロー「Landing zone」が動く。最初のジョブで、`bootstrap` スタックが、
+残りのスタックの state の置き場所と ID を作る。基盤のスタックは、デプロイするまで plan だけで、何も作らない。最初の実行で、GitHub の環境
 （`plan`、`bootstrap`）が自動で作られる。
 
 ここまでで常設部分ができる。基盤（管理グループ、ポリシーなど）のデプロイは
@@ -104,6 +104,19 @@ uv run pytest --live tests/spec/test_tenant.py tests/spec/test_bootstrap.py
 - 種まきが作るものが変わった（`src/alzkit/seed.py` の変更）。`seed plan` が差分を出す。
   新しいものを作ってから、要らなくなったものを消す。`main` にマージする前に実行する
   （マージ後のパイプラインが、新しい権限を前提に動くため）。
+
+### 基盤用サブスクリプションを外すとき
+
+`config/platform.yaml` の `subscriptions` から外す前に、そのサブスクリプションの予算（`budget-<root_id>-<名前>`）を
+手で消す。外した後は、パイプラインの ID がそのサブスクリプションへの権限を失うので、予算を消せずに apply が失敗する
+（実環境で起きた）。
+
+```bash
+az rest --method delete \
+  --url "https://management.azure.com/subscriptions/<サブスクリプション ID>/providers/Microsoft.Consumption/budgets/budget-<root_id>-<名前>?api-version=2024-08-01"
+```
+
+先に外してしまったときも、同じコマンドで消してから、失敗したジョブをやり直す。
 
 ## 取り除く
 

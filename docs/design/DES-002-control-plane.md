@@ -183,7 +183,8 @@ governance がロールを割り当て・削除できるのは、次をすべて
 ### 残る危険
 
 - bootstrap は、`alz` の下で所有者に相当する。ID を作ってロールを割り当てることもできる。
-  bootstrap で apply するスタック（`stacks/bootstrap`、`stacks/management-groups`）の変更は、
+  bootstrap で apply するスタック（`stacks/bootstrap`、`stacks/management-groups-canary`、
+  `stacks/management-groups`）と `modules/management-groups` の変更は、
   ほかの変更より慎重にレビューする。
 - connectivity は、`alz` の下のすべてのサブスクリプションで、仮想ネットワークを作成・変更できる
   （削除はできない）。AVNM の範囲に管理グループを指定するための Azure の要件で、AVNM を使う限りなくせない。
@@ -213,8 +214,8 @@ governance がロールを割り当て・削除できるのは、次をすべて
 | ワークフロー | 内容 |
 |:--|:--|
 | `terraform.yaml` | 1 つのスタックの plan、apply、実環境テスト。ほかのワークフローから呼び出す |
-| `control-plane.yaml` | 常設部分のスタック。PR で plan、`main` へのマージで apply。削除はしない |
-| `landing-zone.yaml` | 基盤のスタック。PR で plan、`main` へのマージで、基盤がデプロイ済みなら apply、手動で全体のデプロイと削除（[DES-003](DES-003-governance.md) の 4 章） |
+| `landing-zone.yaml` | 基盤のパイプライン。常設部分、検証用の階層、本番の基盤、すべての払い出しの順。PR で plan。`main` へのマージで、常設部分に apply し、基盤がデプロイ済みなら基盤にも apply する。手動で全体のデプロイと削除（[DES-003](DES-003-governance.md) の 4 章）。常設部分は削除しない |
+| `vending.yaml` | 払い出しのパイプライン。利用者の申請（払い出しの定義の変更）を、その 1 件だけ適用する（[DES-006](DES-006-vending.md) の 3 章） |
 
 1 つのスタックの流れ。
 
