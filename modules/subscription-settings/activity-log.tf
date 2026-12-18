@@ -47,7 +47,9 @@ resource "azapi_resource_action" "activity_log" {
   # 同じ送り先で別の名前の設定を消した直後は、古い内容を覚えているリージョンに当たると
   # 「送り先がすでに使われている」と断られる。やり直すと、覚えていないリージョンに当たって通る。
   retry = {
-    error_message_regex = concat(var.retry_errors, ["AuthorizationFailed", "Data sinks can't be reused"])
+    error_message_regex = distinct(concat(
+      var.retry_errors, ["AuthorizationFailed", "Data sinks can't be reused"]
+    ))
   }
 
   timeouts {
