@@ -77,7 +77,7 @@ class Change:
     def registers_provider(self) -> str | None:
         """リソースプロバイダーを登録する操作なら、その名前空間。
 
-        登録の操作を定義から外す変更（state から消すだけで、登録は取り消さない）も、同じように判定する。
+        登録の操作を定義から外す変更（state から消すだけで、登録は取り消さない）も、同じ判定にする。
         """
         state = self.after or self.before or {}
         if (
