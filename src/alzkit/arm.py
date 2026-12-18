@@ -18,6 +18,7 @@ ARM_ENDPOINT = "https://management.azure.com"
 ARM_SCOPE = "https://management.azure.com/.default"
 RESOURCE_GRAPH_API_VERSION = "2024-04-01"
 PROVIDER_API_VERSION = "2022-12-01"
+COST_API_VERSION = "2025-03-01"
 RETRY_STATUS = {429, 500, 502, 503, 504}
 LONG_RUNNING_DONE = {"succeeded", "failed", "canceled"}
 
@@ -132,6 +133,28 @@ class ArmClient:
             raise ValueError(f"読み取りの操作ではありません: {action}")
         return self._request("POST", path, params={"api-version": api_version}, json=body).json()
 
+    def cost(self, scope: str, body: dict[str, Any]) -> list[dict[str, Any]]:
+        """費用の集計を Cost Management に問い合わせ、列の名前を付けた行を返す。次ページもたどる。
+
+        呼び出しの回数に、厳しい上限がある。続けて呼ぶと 429 が返り、待つ秒数は
+        独自のヘッダーで知らされる。
+        """
+        response = self._request(
+            "POST",
+            f"{scope}/providers/Microsoft.CostManagement/query",
+            params={"api-version": COST_API_VERSION},
+            json=body,
+        )
+        rows: list[dict[str, Any]] = []
+        while True:
+            properties = response.json()["properties"]
+            names = [column["name"] for column in properties["columns"]]
+            rows += [dict(zip(names, row, strict=True)) for row in properties["rows"]]
+            next_link = properties.get("nextLink")
+            if not next_link:
+                return rows
+            response = self._request("POST", next_link, json=body)
+
     def graph(
         self,
         query: str,
@@ -182,10 +205,14 @@ class ArmClient:
 
 
 def _retry_delay(response: httpx.Response, attempt: int) -> float:
-    retry_after = response.headers.get("Retry-After", "")
-    if retry_after.isdigit():
-        return min(float(retry_after), 60.0)
-    return min(2.0**attempt, 60.0)
+    # 待つ秒数は、Retry-After か、サービスごとの名前のヘッダー
+    # （x-ms-ratelimit-microsoft.costmanagement-entity-retry-after など）で返る。長いほうに従う。
+    waits = [
+        float(value)
+        for name, value in response.headers.items()
+        if name.lower().endswith("retry-after") and value.isdigit()
+    ]
+    return min(max(waits, default=2.0**attempt), 60.0)
 
 
 class ArmWriter(ArmClient):

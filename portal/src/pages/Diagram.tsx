@@ -42,12 +42,15 @@ import {
   type DiagramNode,
   type DiagramView,
   type ElementState,
+  type Insight,
   type Session,
   useDiagram,
+  useInsights,
 } from "../api";
 import { Badge } from "../components/Badge";
 import { Callout } from "../components/Callout";
 import { ErrorState, Loading } from "../components/States";
+import { money } from "../format";
 import { STACKS } from "../stacks";
 import { when } from "./Requests";
 
@@ -215,7 +218,7 @@ export function Diagram({ session }: { session: Session }) {
 
   const frame = (
     <div className="dg-frame">
-      <nav className="dg-tabs" aria-label="切り口">
+      <nav className="tabs" aria-label="切り口">
         {data.views.map((found) => (
           <Link
             key={found.key}
@@ -514,6 +517,32 @@ function Rows({
 }
 
 /** 選んだ要素の情報。図を動かしても、画面の下に残る。 */
+/** サブスクリプションの、費用、スコア、件数。 */
+function Numbers({ insight }: { insight: Insight }) {
+  const { cost } = insight;
+  return (
+    <>
+      <dt>今月の費用</dt>
+      <dd>
+        {cost.state === "ready"
+          ? `${money(cost.total, cost.currency)}（月末の見込み ${money(cost.forecast, cost.currency)}）`
+          : cost.state === "pending"
+            ? "集計中"
+            : "読めませんでした"}
+      </dd>
+      <dt>セキュアスコア</dt>
+      <dd>{insight.score === null ? "まだ採点されていません" : `${insight.score}%`}</dd>
+      <dt>ポリシーの非準拠</dt>
+      <dd>{insight.noncompliant} 件</dd>
+      <dt>推奨事項</dt>
+      <dd>
+        {insight.advisor} 件
+        {insight.high > 0 && `（ほかに、重大度「高」のセキュリティの推奨事項 ${insight.high} 件）`}
+      </dd>
+    </>
+  );
+}
+
 function Sheet({
   element,
   admin,
@@ -524,6 +553,9 @@ function Sheet({
   close: () => void;
 }) {
   const stack = element.stack && (STACKS[element.stack] ?? element.stack);
+  // サブスクリプションなら、費用、スコア、件数も出す（見られるものだけ。基盤がない間は、ない）。
+  const subscription = /^\/subscriptions\/([^/]+)$/.exec(element.id)?.[1] ?? "";
+  const insight = useInsights().data?.[subscription];
   return (
     <section className="dg-sheet" aria-label="選んだ要素" aria-live="polite">
       <div className="dg-sheet__head">
@@ -559,8 +591,10 @@ function Sheet({
             <dd>{value}</dd>
           </Fragment>
         ))}
+        {insight && <Numbers insight={insight} />}
       </dl>
       <p className="dg-sheet__links">
+        {insight && <Link to={`/subscriptions/${subscription}`}>費用と準拠をくわしく見る</Link>}
         {element.landing_zone && (
           <Link to={`/requests/new?landing_zone=${encodeURIComponent(element.landing_zone)}`}>
             このサブスクリプションについて申請する

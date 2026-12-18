@@ -145,6 +145,7 @@ def test_request_replaces_only_its_own_fields(forms: Forms) -> None:
         "budget",
         "access",
         "networks",
+        "exemptions",
     ]
     # 書かなかった項目は、定義から消える（VNet をやめる、既定に戻す）。
     assert "networks" not in forms.merged(KIND["network"], SALES, {})
@@ -156,7 +157,9 @@ def test_definition_passes_the_same_checks_as_ci(forms: Forms, repo: RepoPaths) 
     assert forms.problems("sales-portal", SALES) == []
 
     too_small = {"japaneast": {"size": 28, "subnets": [{"name": "snet-app", "size": 26}]}}
-    sandbox = {**SALES, "management_group": "sandbox"}
+    # 適用除外は、移した先に掛からない割り当てを指すので、外しておく。
+    sandbox = {key: value for key, value in SALES.items() if key != "exemptions"}
+    sandbox["management_group"] = "sandbox"
     existing = config.read_yaml(repo.config / "landing-zones" / "sales-portal.yaml")
     taken = {**demo.LANDING_ZONES["data-lab"], "subscription_id": existing["subscription_id"]}
 

@@ -111,6 +111,19 @@ def test_rows_are_added_once_read_and_partly_rewritten(table: demo.DemoTable) ->
         records.merge("request", "270115-9999", {"Pull": 1})
 
 
+def test_row_is_put_whole_whether_or_not_it_was_there(table: demo.DemoTable) -> None:
+    records = Records(table.URL, "records", demo.DemoCredential(), transport=table.transport())
+    table.rows.clear()
+
+    records.put("cost", "s1", {"At": 1, "V0": "a", "V1": "b"})
+    # 置き直すと、前の欄は残らない。
+    records.put("cost", "s1", {"At": 2, "V0": "c"})
+
+    found = records.get("cost", "s1")
+    assert found is not None
+    assert (found["At"], found["V0"], "V1" in found) == (2, "c", False)
+
+
 def test_rows_of_one_kind_are_read_to_the_end() -> None:
     """1 回に返るのは 1,000 行まで。続きの位置がヘッダーで返る間、読み続ける。"""
     asked: list[dict[str, str]] = []

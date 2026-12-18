@@ -11,6 +11,7 @@ from playwright.sync_api import Page, expect
 pytestmark = pytest.mark.req("NFR-TST-07")
 
 SALES = "aaaaaaaa-0000-4000-8000-000000000001"
+DATA_LAB = "aaaaaaaa-0000-4000-8000-000000000002"
 REQUEST_MARK = {"x-alzportal-request": "1"}
 NARROW = {"viewport": {"width": 390, "height": 844}}
 # 指で操作するスマホ。幅が狭いだけの窓（NARROW）と違い、押すものを大きくする決まりも効く。
@@ -521,6 +522,13 @@ def test_diagram_shows_the_shared_parts_and_own_subscriptions(page: Page) -> Non
     expect(chosen.get_by_role("heading", name="営業ポータル")).to_be_visible()
     expect(chosen).to_contain_text("所有者")
     expect(chosen).to_contain_text(SALES)
+    # 費用、スコア、件数も出て、くわしい画面へ進める。
+    expect(chosen).to_contain_text(re.compile(r"今月の費用.+月末の見込み"))
+    expect(chosen).to_contain_text(re.compile(r"セキュアスコア\s*62%"))
+    expect(chosen).to_contain_text(re.compile(r"ポリシーの非準拠\s*3 件"))
+    expect(chosen.get_by_role("link", name="費用と準拠をくわしく見る")).to_have_attribute(
+        "href", f"/subscriptions/{SALES}"
+    )
     chosen.get_by_role("link", name="このサブスクリプションについて申請する").click()
     expect(page).to_have_url(re.compile(r"/requests/new\?landing_zone=sales-portal$"))
 
@@ -652,6 +660,203 @@ def test_phone_reads_the_diagram_without_scrolling_sideways(page: Page, sign_in:
     _assert_room_for_fingers(page)
     large.get_by_role("button", name="元の画面に戻る").tap()
     expect(page.get_by_role("dialog")).to_have_count(0)
+
+
+# --- 費用と準拠 -------------------------------------------------------------
+
+
+def _open(page: Page, subscription_id: str, tab: str = "") -> None:
+    page.goto(f"/subscriptions/{subscription_id}" + (f"?tab={tab}" if tab else ""))
+    expect(page.get_by_role("list", name="要約")).to_be_visible()
+
+
+@pytest.mark.req("FR-PRT-14", "FR-PRT-16")
+def test_home_card_leads_to_the_numbers_of_a_subscription(page: Page) -> None:
+    page.goto("/")
+    sales = page.get_by_role("article", name="営業ポータル")
+    expect(sales).to_contain_text(re.compile(r"スコア\s*62%"))
+    expect(sales).to_contain_text(re.compile(r"非準拠\s*3 件"))
+
+    sales.get_by_role("link", name="費用と準拠を見る").click()
+
+    expect(page.get_by_role("heading", level=1)).to_have_text("営業ポータル")
+    summary = page.get_by_role("list", name="要約")
+    expect(summary.get_by_role("link", name=re.compile("今月の費用"))).to_contain_text(
+        "月末の見込み"
+    )
+    expect(summary.get_by_role("link", name=re.compile("セキュアスコア"))).to_contain_text("62%")
+    # 札を押すと、その内容に替わる。
+    summary.get_by_role("link", name=re.compile("ポリシーの非準拠")).click()
+    expect(page.get_by_role("heading", name="ポリシーの非準拠（3 件）")).to_be_visible()
+    contents = page.get_by_role("navigation", name="表示する内容")
+    expect(contents.get_by_role("link", name="準拠")).to_have_attribute("aria-current", "page")
+
+
+@pytest.mark.req("FR-PRT-14")
+def test_costs_are_shown_by_day_and_broken_down(page: Page) -> None:
+    _open(page, SALES)
+    costs = page.get_by_role("region", name=re.compile("の費用$"))
+    expect(costs.get_by_text("ここまでの費用")).to_be_visible()
+    expect(costs.get_by_text("前月の同じ日までは")).to_be_visible()
+    expect(costs.get_by_text(re.compile("見込み .+ ／ 予算 ￥30,000"))).to_be_visible()
+
+    # 日ごとの推移は、グラフでも、表でも読める。
+    expect(costs.get_by_role("img", name=re.compile("日ごとの費用"))).to_be_visible()
+    costs.get_by_role("button", name="表で見る").click()
+    expect(costs.get_by_role("rowheader", name=re.compile("月1日$"))).to_be_visible()
+
+    # 内訳は、サービス、リソースグループ、リソース、タグで分けられる。
+    expect(costs.get_by_role("rowheader", name="Azure App Service")).to_be_visible()
+    costs.get_by_role("button", name="リソースグループ").click()
+    expect(costs.get_by_role("rowheader", name="rg-sales-app")).to_be_visible()
+    costs.get_by_role("button", name="リソース", exact=True).click()
+    expect(costs.get_by_role("rowheader", name=re.compile("^app-sales"))).to_have_count(2)
+    costs.get_by_role("button", name="タグ").click()
+    expect(costs.get_by_label("タグの名前")).to_have_value("env")
+    expect(costs.get_by_role("rowheader", name="prod")).to_be_visible()
+
+    # 前月は、1 か月の全体。見込みは出ない。
+    costs.get_by_role("button", name=re.compile("^前月")).click()
+    expect(costs.get_by_text("1 か月の費用")).to_be_visible()
+    expect(costs.get_by_text("月末の見込み")).to_have_count(0)
+    expect(costs.get_by_role("button", name=re.compile("^前月"))).to_have_attribute(
+        "aria-pressed", "true"
+    )
+
+
+@pytest.mark.req("FR-PRT-14", "FR-PRT-19")
+def test_chart_is_read_with_the_keyboard(page: Page) -> None:
+    _open(page, SALES)
+    chart = page.get_by_role("img", name=re.compile("日ごとの費用"))
+
+    chart.focus()
+    page.keyboard.press("ArrowRight")
+
+    expect(chart.get_by_role("status")).to_contain_text(re.compile(r"￥[\d,]+\d+月1日"))
+
+
+@pytest.mark.req("FR-PRT-15")
+def test_allocation_shows_the_formula_and_each_share(page: Page, sign_in: Any) -> None:
+    page.goto("/")
+    page.get_by_role("navigation", name="メニュー").get_by_role("link", name="費用").click()
+
+    expect(page.get_by_role("heading", level=1)).to_have_text("基盤の費用と配賦")
+    expect(page.get_by_text("負担額 ＝ 基盤の費用 ×")).to_be_visible()
+    shares = page.get_by_role("table", name="払い出しごとの負担額")
+    # 自分が見られるサブスクリプションの分だけ。
+    expect(shares.get_by_role("rowheader")).to_have_text(["データ分析基盤", "営業ポータル"])
+    expect(page.get_by_text("あなたのサブスクリプションの負担")).to_be_visible()
+    # 基盤の費用の内訳。
+    by_subscription = page.get_by_role("table", name="基盤の費用（サブスクリプションごと）")
+    expect(by_subscription.get_by_role("rowheader", name="常設部分用")).to_be_visible()
+    by_service = page.get_by_role("table", name="基盤の費用（サービスごと）")
+    expect(by_service.get_by_role("rowheader", name="Log Analytics")).to_be_visible()
+    shares.get_by_role("link", name="営業ポータル").click()
+    expect(page.get_by_role("heading", level=1)).to_have_text("営業ポータル")
+
+    # 基盤管理者は、全体を見る。
+    sign_in("tanaka")
+    page.goto("/costs")
+    expect(shares.get_by_role("rowheader")).to_have_count(3)
+    expect(page.get_by_text("あなたのサブスクリプションの負担")).to_have_count(0)
+
+
+@pytest.mark.req("FR-PRT-16")
+def test_security_shows_the_score_and_how_to_raise_it(page: Page) -> None:
+    _open(page, SALES, "security")
+    expect(page.get_by_role("heading", name="セキュアスコア")).to_be_visible()
+    expect(page.get_by_text("31 ／ 50 点")).to_be_visible()
+    controls = page.get_by_role("table", name="コントロールごとの得点")
+    expect(controls.get_by_role("rowheader").first).to_have_text("Manage access and permissions")
+
+    found = page.get_by_role("region", name=re.compile("満たしていない推奨事項（3 件）"))
+    first = found.get_by_role("listitem").first
+    expect(first).to_contain_text("重大度 高")
+    first.get_by_text("Storage accounts should prevent shared key access").click()
+
+    expect(first.get_by_role("heading", name="対策の手順")).to_be_visible()
+    expect(first.get_by_text("Go to the storage account.")).to_be_visible()
+    expect(first.get_by_role("link", name="stsalesdoc")).to_have_attribute(
+        "href", re.compile(f"portal\\.azure\\.com/#@/resource/subscriptions/{SALES}/")
+    )
+    expect(first.get_by_role("link", name="Azure ポータルで、この推奨事項を開く")).to_be_visible()
+
+
+@pytest.mark.req("FR-PRT-16", "FR-PRT-07")
+def test_compliance_names_what_an_exemption_request_needs(page: Page) -> None:
+    _open(page, SALES, "compliance")
+    storage = page.get_by_role("region", name="Enforce recommended guardrails for Storage Account")
+    expect(storage).to_contain_text("拒否")
+    expect(storage).to_contain_text("landingzones/Enforce-GR-Storage0")
+    storage.get_by_text("Storage accounts should disable public network access").click()
+    expect(storage.get_by_text("Recommended guardrails must be enforced")).to_be_visible()
+    expect(storage.get_by_text("Deny-Storage-Public")).to_be_visible()
+    expect(storage.get_by_role("link", name="stsalesdoc")).to_be_visible()
+
+    in_force = page.get_by_role("region", name="効いている適用除外（1 件）")
+    expect(in_force.get_by_role("rowheader")).to_have_text("disks-without-customer-key")
+
+    storage.get_by_role("link", name="適用除外を申請する").click()
+    expect(page).to_have_url(re.compile(r"/requests/new/exemption\?landing_zone=sales-portal$"))
+
+    # 読み取りだけの人には、申請への案内を出さない。
+    _open(page, DATA_LAB, "compliance")
+    expect(page.get_by_text("landingzones/Enforce-Encrypt-CMK0")).to_be_visible()
+    expect(page.get_by_role("link", name="適用除外を申請する")).to_have_count(0)
+
+
+@pytest.mark.req("FR-PRT-16")
+def test_advisor_lists_suggestions_by_impact(page: Page) -> None:
+    _open(page, DATA_LAB, "advisor")
+    found = page.get_by_role("region", name="Azure Advisor の推奨事項（2 件）")
+    first = found.get_by_role("listitem").first
+    expect(first).to_contain_text("影響 高")
+    expect(first).to_contain_text("費用")
+
+    first.get_by_text("Right-size or shutdown underutilized virtual machines").first.click()
+
+    expect(first.get_by_role("heading", name="対策")).to_be_visible()
+    expect(first.get_by_role("link", name="vm-batch-02")).to_be_visible()
+
+
+@pytest.mark.req("FR-PRT-18")
+def test_subscription_of_someone_else_is_not_shown(page: Page, sign_in: Any) -> None:
+    sign_in("suzuki")
+    page.goto(f"/subscriptions/{SALES}")
+
+    expect(page.get_by_text("サブスクリプションが見つかりません")).to_be_visible()
+    expect(page.get_by_role("list", name="要約")).to_have_count(0)
+
+
+@pytest.mark.req("FR-PRT-11")
+def test_costs_and_findings_wait_for_the_platform(page: Page, platform_state: Any) -> None:
+    platform_state("none")
+
+    page.goto("/")
+    expect(page.get_by_role("article", name="営業ポータル")).to_be_visible()
+    expect(page.get_by_role("link", name="費用と準拠を見る")).to_have_count(0)
+    page.goto(f"/subscriptions/{SALES}")
+    expect(
+        page.get_by_text("費用、セキュリティ、準拠の表示は、基盤がある間だけ使えます。")
+    ).to_be_visible()
+    expect(page.get_by_role("navigation", name="表示する内容")).to_have_count(0)
+    page.goto("/costs")
+    expect(page.get_by_text("費用の表示は、基盤がある間だけ使えます。")).to_be_visible()
+
+
+@pytest.mark.req("FR-PRT-19", "FR-PRT-16")
+@pytest.mark.browser_context_args(**PHONE)
+def test_phone_reads_findings_without_scrolling_sideways(page: Page) -> None:
+    _open(page, SALES, "security")
+    # 表は、行を 1 枚の札にする。
+    assert page.get_by_role("table", name="コントロールごとの得点").locator("thead").is_hidden()
+
+    for tab in ("security", "compliance", "advisor"):
+        _open(page, SALES, tab)
+        for item in page.locator("details.finding > summary").all():
+            item.tap()
+        assert page.evaluate("document.documentElement.scrollWidth - window.innerWidth") <= 0
+        _assert_room_for_fingers(page)
 
 
 # --- 文書 -------------------------------------------------------------------
@@ -831,6 +1036,11 @@ def test_narrow_screen_folds_the_menu(page: Page) -> None:
         "/requests/new/network?landing_zone=sales-portal",
         "/requests/new/exemption?landing_zone=sales-portal",
         "/requests/new/retire?landing_zone=sales-portal",
+        f"/subscriptions/{DATA_LAB}",
+        f"/subscriptions/{SALES}?tab=security",
+        f"/subscriptions/{SALES}?tab=compliance",
+        f"/subscriptions/{DATA_LAB}?tab=advisor",
+        "/costs",
     ],
 )
 def test_narrow_screen_does_not_scroll_sideways(page: Page, sign_in: Any, path: str) -> None:
@@ -953,6 +1163,8 @@ def test_phone_enlarges_diagrams_to_a_readable_size(page: Page) -> None:
         "/requests/new/network?landing_zone=sales-portal",
         "/requests/new/defender?landing_zone=sales-portal",
         "/requests/new/retire?landing_zone=sales-portal",
+        f"/subscriptions/{SALES}",
+        "/costs",
     ],
 )
 def test_phone_gives_fingers_room(page: Page, sign_in: Any, path: str) -> None:
@@ -1078,7 +1290,8 @@ def test_keyboard_alone_reaches_the_documents(page: Page) -> None:
 
     page.goto("/")
     expect(page.get_by_role("heading", level=1)).to_be_visible()
-    for _ in range(8):
+    # メニューの項目が増えても通るように、回数は多めに取る。
+    for _ in range(12):
         page.keyboard.press("Tab")
         if page.evaluate("document.activeElement.textContent.trim()") == "文書":
             break
@@ -1102,7 +1315,18 @@ def test_dark_setting_gives_dark_screens(page: Page) -> None:
 
 def test_every_screen_has_one_main_heading_and_a_title(page: Page, sign_in: Any) -> None:
     sign_in("tanaka")
-    paths = ("/", "/diagram", "/docs", "/docs/GUIDE-001", "/admin", "/requests", "/requests/new")
+    paths = (
+        "/",
+        "/diagram",
+        "/docs",
+        "/docs/GUIDE-001",
+        "/admin",
+        "/requests",
+        "/requests/new",
+        f"/subscriptions/{SALES}",
+        f"/subscriptions/{SALES}?tab=compliance",
+        "/costs",
+    )
     for path in paths:
         page.goto(path)
         expect(page.get_by_role("heading", level=1)).to_have_count(1)

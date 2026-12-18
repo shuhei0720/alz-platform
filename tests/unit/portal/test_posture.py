@@ -1,0 +1,288 @@
+"""セキュリティ、準拠、推奨事項。"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from alzkit.arm import ArmClient
+from alzkit.config import Platform
+from alzportal import demo
+from alzportal.directory import Directory, Subscription
+from alzportal.posture import Posture, plain
+
+from .conftest import sign_in
+
+pytestmark = pytest.mark.req("FR-PRT-16")
+
+SALES = "aaaaaaaa-0000-4000-8000-000000000001"
+DATA_LAB = "aaaaaaaa-0000-4000-8000-000000000002"
+RECRUIT = "aaaaaaaa-0000-4000-8000-000000000003"
+
+
+def _subscription(directory: Directory, subscription_id: str) -> Subscription:
+    return next(item for item in directory.all() if item.id == subscription_id)
+
+
+class Watched:
+    """見本の Azure への問い合わせを見張る。ポリシーの定義の読み取りを数え、
+    非準拠の問い合わせの答えを、差し替えることもできる。"""
+
+    def __init__(self, azure: demo.DemoAzure) -> None:
+        self._inner = azure.transport()
+        self.definitions_read = 0
+        self.noncompliant: list[dict[str, Any]] | None = None
+
+    def client(self) -> ArmClient:
+        return ArmClient(demo.DemoCredential(), transport=httpx.MockTransport(self._handle))
+
+    def _handle(self, request: httpx.Request) -> httpx.Response:
+        if "/policydefinitions/" in request.url.path.lower():
+            self.definitions_read += 1
+        asked = json.loads(request.content).get("query", "") if request.content else ""
+        if self.noncompliant is not None and asked.startswith("// alzportal:noncompliant\n"):
+            return httpx.Response(200, json={"data": self.noncompliant})
+        return self._inner.handle_request(request)
+
+
+# --- 要約 -------------------------------------------------------------------
+
+
+def test_summary_counts_what_needs_attention_per_subscription(posture: Posture) -> None:
+    found = posture.summary()
+
+    assert found[SALES] == {"score": 62, "high": 1, "noncompliant": 3, "advisor": 1}
+    assert found[DATA_LAB] == {"score": 45, "high": 2, "noncompliant": 2, "advisor": 2}
+    assert found[RECRUIT] == {"score": 80, "high": 0, "noncompliant": 2, "advisor": 2}
+
+
+# --- セキュリティ -----------------------------------------------------------
+
+
+def test_security_shows_the_score_and_what_would_raise_it(posture: Posture) -> None:
+    found = posture.security(SALES)
+
+    assert found["score"] == {"current": 31.0, "max": 50.0, "percentage": 62}
+    # 失っている点の大きいコントロールが先。
+    assert [(item["name"], item["current"], item["max"]) for item in found["controls"]] == [
+        ("Manage access and permissions", 0.0, 4.0),
+        ("Encrypt data in transit", 0.0, 4.0),
+        ("Enable auditing and logging", 0.0, 1.0),
+        ("Remediate vulnerabilities", 6.0, 6.0),
+    ]
+    # 重大度の高いものが先。
+    assert [(item["severity"], item["title"]) for item in found["recommendations"]] == [
+        ("high", "Storage accounts should prevent shared key access"),
+        ("medium", "App Service apps should use the latest TLS version"),
+        ("low", "Diagnostic logs in App Service should be enabled"),
+    ]
+
+
+def test_recommendation_carries_the_steps_the_resources_and_the_gain(posture: Posture) -> None:
+    first, second, _ = posture.security(SALES)["recommendations"]
+
+    assert first["description"] == [
+        "Audit requirement of Azure Active Directory (Azure AD) to authorize requests for "
+        "your storage account.",
+        "By default, requests can be authorized with either Azure Active Directory "
+        "credentials, or by using the account access key.",
+    ]
+    assert first["remediation"] == [
+        "To prevent shared key access:",
+        "・Go to the storage account.",
+        "・Under Settings, select Configuration.",
+        "・Set Allow storage account key access to Disabled.",
+    ]
+    assert first["control"] == "Manage access and permissions"
+    assert first["gain"] == 4.0
+    assert first["link"].startswith("https://portal.azure.com/")
+    assert [resource.rsplit("/", 1)[-1] for resource in first["resources"]] == ["stsalesdoc"]
+    # 同じ推奨事項に当たるリソースは、1 つの項目にまとめる。
+    assert [r.rsplit("/", 1)[-1] for r in second["resources"]] == ["app-sales", "app-sales-stg"]
+
+
+def test_text_from_azure_is_shown_without_its_markup() -> None:
+    assert plain("One &amp; two<br><br>three <b>bold</b>   text") == [
+        "One & two",
+        "three bold text",
+    ]
+    assert plain("<p>Steps:</p><ul><li>First</li><li>Second <a href='x'>link</a></li></ul>") == [
+        "Steps:",
+        "・First",
+        "・Second link",
+    ]
+    assert plain("") == []
+
+
+# --- 準拠 -------------------------------------------------------------------
+
+
+def test_noncompliance_is_grouped_by_assignment_with_blocking_ones_first(
+    posture: Posture, directory: Directory
+) -> None:
+    groups = posture.compliance(_subscription(directory, SALES))["groups"]
+
+    assert [(group["name"], group["items"][0]["effect"]) for group in groups] == [
+        ("Enforce-GR-Storage0", "deny"),
+        ("Deny-Subnet-Without-Nsg", "deny"),
+        ("Deploy-MCSB2-Monitoring", "audit"),
+    ]
+    storage = groups[0]
+    assert storage["title"] == "Enforce recommended guardrails for Storage Account"
+    assert storage["items"] == [
+        {
+            "reference": "Deny-Storage-Public",
+            "title": "Storage accounts should disable public network access",
+            "description": (
+                "Disabling public network access improves security by ensuring that the "
+                "storage account isn't exposed on the public internet."
+            ),
+            "effect": "deny",
+            "message": "Recommended guardrails must be enforced for Storage Account.",
+            "total": 1,
+            "resources": [
+                f"/subscriptions/{SALES}/resourcegroups/rg-sales-data/providers/"
+                "microsoft.storage/storageaccounts/stsalesdoc"
+            ],
+        }
+    ]
+
+
+def test_group_names_the_assignment_the_way_an_exemption_request_writes_it(
+    posture: Posture, directory: Directory
+) -> None:
+    groups = posture.compliance(_subscription(directory, SALES))["groups"]
+
+    assert {group["name"]: group["exemptable"] for group in groups} == {
+        "Enforce-GR-Storage0": "landingzones/Enforce-GR-Storage0",
+        "Deny-Subnet-Without-Nsg": "landingzones/Deny-Subnet-Without-Nsg",
+        # 最上位の管理グループへの割り当ては、root。
+        "Deploy-MCSB2-Monitoring": "root/Deploy-MCSB2-Monitoring",
+    }
+
+
+def test_assignment_the_platform_did_not_make_cannot_be_exempted_by_request(
+    platform: Platform, azure: demo.DemoAzure, hub: demo.DemoGitHub, directory: Directory
+) -> None:
+    watched = Watched(azure)
+    row = {
+        "definition": "/providers/microsoft.authorization/policydefinitions/unknown",
+        "reference": "",
+        "effect": "audit",
+        "resources": [f"/subscriptions/{SALES}"],
+        "total": 1,
+    }
+    watched.noncompliant = [
+        {**row, "assignment": "SecurityCenterBuiltIn", "scope": f"/subscriptions/{SALES}"},
+        {
+            **row,
+            "assignment": "Someone-Elses",
+            "scope": "/providers/Microsoft.Management/managementGroups/another",
+        },
+    ]
+    posture = Posture(platform, watched.client(), hub.definitions, remember=0)
+
+    groups = posture.compliance(_subscription(directory, SALES))["groups"]
+
+    assert [(group["name"], group["exemptable"]) for group in groups] == [
+        ("SecurityCenterBuiltIn", ""),
+        ("Someone-Elses", ""),
+    ]
+    # 割り当てや定義の名前が読めなければ、Azure での名前のまま出す。
+    assert groups[0]["title"] == "SecurityCenterBuiltIn"
+    assert groups[0]["items"][0]["title"] == "SecurityCenterBuiltIn"
+
+
+def test_exemptions_in_force_come_from_the_definition(
+    posture: Posture, directory: Directory
+) -> None:
+    sales = posture.compliance(_subscription(directory, SALES))["exemptions"]
+    lab = posture.compliance(_subscription(directory, DATA_LAB))["exemptions"]
+
+    assert [(item["name"], item["assignment"]) for item in sales] == [
+        ("disks-without-customer-key", "landingzones/Enforce-Encrypt-CMK0")
+    ]
+    assert lab == []
+
+
+def test_expired_exemption_is_not_listed(
+    posture: Posture, directory: Directory, hub: demo.DemoGitHub
+) -> None:
+    definition = hub.definitions()["sales-portal"]
+    definition["exemptions"][0]["expires"] = "2026-01-31"
+    hub.files["config/landing-zones/sales-portal.yaml"] = json.dumps(definition)
+
+    assert posture.compliance(_subscription(directory, SALES))["exemptions"] == []
+
+
+def test_definition_names_are_read_once(
+    platform: Platform, azure: demo.DemoAzure, hub: demo.DemoGitHub, directory: Directory
+) -> None:
+    watched = Watched(azure)
+    posture = Posture(platform, watched.client(), hub.definitions, remember=0)
+    sales = _subscription(directory, SALES)
+
+    posture.compliance(sales)
+    read = watched.definitions_read
+    posture.compliance(sales)
+
+    assert read == 3
+    assert watched.definitions_read == read
+
+
+# --- Advisor ----------------------------------------------------------------
+
+
+def test_advisor_is_listed_by_impact_with_the_category_in_japanese(posture: Posture) -> None:
+    found = posture.advisor(DATA_LAB)["recommendations"]
+
+    assert [(item["impact"], item["category"], item["problem"]) for item in found] == [
+        ("high", "費用", "Right-size or shutdown underutilized virtual machines"),
+        ("medium", "信頼性", "Enable Soft Delete to protect your blob data"),
+    ]
+    assert [r.rsplit("/", 1)[-1] for r in found[0]["resources"]] == ["vm-batch-02"]
+
+
+def test_advice_for_the_subscription_itself_lists_no_resource(posture: Posture) -> None:
+    found = posture.advisor(RECRUIT)["recommendations"]
+
+    assert [(item["category"], item["resources"]) for item in found if item["impact"] == "low"] == [
+        ("運用", [])
+    ]
+
+
+# --- API --------------------------------------------------------------------
+
+
+def test_home_gets_the_numbers_of_every_visible_subscription(client: TestClient) -> None:
+    found = sign_in(client, "sato").get("/api/insights").json()
+
+    assert set(found) == {SALES, DATA_LAB}
+    assert {key: found[SALES][key] for key in ("score", "high", "noncompliant", "advisor")} == {
+        "score": 62,
+        "high": 1,
+        "noncompliant": 3,
+        "advisor": 1,
+    }
+    assert found[SALES]["cost"]["state"] == "ready"
+
+
+@pytest.mark.req("FR-PRT-18")
+@pytest.mark.parametrize("screen", ["security", "compliance", "advisor"])
+def test_findings_are_shown_only_for_subscriptions_the_person_can_see(
+    client: TestClient, screen: str
+) -> None:
+    assert sign_in(client, "sato").get(f"/api/subscriptions/{SALES}/{screen}").status_code == 200
+    assert sign_in(client, "suzuki").get(f"/api/subscriptions/{SALES}/{screen}").status_code == 404
+    assert sign_in(client, "tanaka").get(f"/api/subscriptions/{SALES}/{screen}").status_code == 200
+
+
+@pytest.mark.req("FR-PRT-11")
+def test_findings_are_not_shown_without_the_platform(client: TestClient) -> None:
+    sign_in(client, "tanaka").post("/api/demo/state", json={"state": "none"})
+
+    assert client.get("/api/insights").json() == {}

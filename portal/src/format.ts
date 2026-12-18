@@ -1,0 +1,51 @@
+// 数や日付の書き方。どの画面でも、同じ書き方にする。
+
+/** 金額。通貨の記号つき。 */
+export function money(value: number, currency: string) {
+  return new Intl.NumberFormat("ja-JP", { style: "currency", currency }).format(value);
+}
+
+/** 金額の目盛り。大きい数は、短く書く（1.2万）。 */
+export function compact(value: number) {
+  return new Intl.NumberFormat("ja-JP", { notation: "compact", maximumFractionDigits: 1 }).format(
+    value,
+  );
+}
+
+/** 割合。0〜1 を、% で。 */
+export function percent(value: number, digits = 0) {
+  return new Intl.NumberFormat("ja-JP", {
+    style: "percent",
+    maximumFractionDigits: digits,
+  }).format(value);
+}
+
+/** 増減。前と比べた割合を、符号つきで。前が 0 なら、空。 */
+export function change(now: number, before: number) {
+  if (before <= 0) return "";
+  const ratio = (now - before) / before;
+  return `${ratio > 0 ? "+" : ""}${percent(ratio)}`;
+}
+
+/** 月（YYYY-MM）を「2026年12月」の形に。 */
+export function monthName(month: string) {
+  const [year, number] = month.split("-");
+  return `${year}年${Number(number)}月`;
+}
+
+/** 日付（YYYY-MM-DD）を「12月5日」の形に。 */
+export function dayName(date: string) {
+  const [, month, day] = date.split("-");
+  return `${Number(month)}月${Number(day)}日`;
+}
+
+/** リソース ID を、名前と、その手前（リソースグループと種類）に分ける。ID でなければ、そのまま。 */
+export function resourceName(id: string) {
+  const parts = id.split("/").filter(Boolean);
+  if (!id.startsWith("/") || parts.length < 2) return { name: id, where: "" };
+  const group = /\/resourcegroups\/([^/]+)/i.exec(id)?.[1] ?? "";
+  const provider = /\/providers\/(.+)\/[^/]+$/i.exec(id)?.[1] ?? "";
+  const name = parts[parts.length - 1] ?? id;
+  if (parts.length === 2) return { name: "サブスクリプション自体", where: "" };
+  return { name, where: [group, provider].filter(Boolean).join(" ・ ") };
+}

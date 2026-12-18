@@ -17,6 +17,7 @@ from alzkit.arm import ArmError
 from alzkit.config import Platform
 from alzportal import demo as demo_data
 from alzportal.auth import NotSignedIn, Principal, from_sign_in, parse_principal
+from alzportal.costs import Costs
 from alzportal.demo import Demo
 from alzportal.diagram import Diagram
 from alzportal.directory import Directory, Subscription
@@ -32,6 +33,7 @@ from alzportal.github import (
     SetupError,
 )
 from alzportal.pipeline import DEPLOY, DESTROY, Busy, Pipeline
+from alzportal.posture import Posture
 from alzportal.records import RecordsError
 from alzportal.requests import INQUIRY, Refused, Requests
 
@@ -66,6 +68,8 @@ class Services:
     pipeline: Pipeline
     requests: Requests
     diagram: Diagram
+    costs: Costs
+    posture: Posture
     static_dir: Path | None = None
     """ビルド済みの画面のファイル。なければ、API だけを返す。"""
     principal_header: Callable[[Request], str | None] = lambda request: from_sign_in(
@@ -223,6 +227,53 @@ def create_app(services: Services) -> FastAPI:
     @app.get("/api/subscriptions")
     def subscriptions(principal: Signed) -> list[dict[str, Any]]:
         return [_subscription(item) for item in services.directory.visible_to(principal)]
+
+    def insights_of(principal: Principal, subscription_id: str) -> Subscription:
+        """費用と準拠を見せるサブスクリプション。この人が見られるものだけ（FR-PRT-18）。"""
+        found = services.directory.find(principal, subscription_id)
+        if found is None:
+            raise HTTPException(status_code=404, detail="サブスクリプションが見つかりません")
+        # 基盤がない間は、費用と準拠を出さない（FR-PRT-11）。
+        if not services.directory.deployed():
+            raise HTTPException(status_code=409, detail="基盤がデプロイされていません")
+        return found
+
+    @app.get("/api/insights")
+    def insights(principal: Signed) -> dict[str, Any]:
+        """見られるサブスクリプションごとの要約。費用、スコア、非準拠と推奨事項の件数。"""
+        if not services.directory.deployed():
+            return {}
+        posture = services.posture.summary()
+        nothing = {"score": None, "high": 0, "noncompliant": 0, "advisor": 0}
+        return {
+            item.id: {"cost": services.costs.summary(item), **posture.get(item.id, nothing)}
+            for item in services.directory.visible_to(principal)
+        }
+
+    @app.get("/api/subscriptions/{subscription_id}/costs")
+    def subscription_costs(
+        principal: Signed, subscription_id: str, month: str = "", tag: str = ""
+    ) -> dict[str, Any]:
+        return services.costs.view(insights_of(principal, subscription_id), month, tag)
+
+    @app.get("/api/subscriptions/{subscription_id}/security")
+    def subscription_security(principal: Signed, subscription_id: str) -> dict[str, Any]:
+        return services.posture.security(insights_of(principal, subscription_id).id)
+
+    @app.get("/api/subscriptions/{subscription_id}/compliance")
+    def subscription_compliance(principal: Signed, subscription_id: str) -> dict[str, Any]:
+        return services.posture.compliance(insights_of(principal, subscription_id))
+
+    @app.get("/api/subscriptions/{subscription_id}/advisor")
+    def subscription_advisor(principal: Signed, subscription_id: str) -> dict[str, Any]:
+        return services.posture.advisor(insights_of(principal, subscription_id).id)
+
+    @app.get("/api/costs")
+    def allocation(principal: Signed, month: str = "") -> dict[str, Any]:
+        """基盤の費用と、その配賦。"""
+        if not services.directory.deployed():
+            raise HTTPException(status_code=409, detail="基盤がデプロイされていません")
+        return services.costs.allocation(principal, month)
 
     @app.get("/api/diagram")
     def diagram(principal: Signed) -> dict[str, Any]:

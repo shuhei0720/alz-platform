@@ -74,6 +74,63 @@ def test_diagram_is_drawn_from_azure(page: Page) -> None:
     assert all(element["url"] == "" for element in found["elements"])
 
 
+@pytest.mark.req("FR-PRT-14", "FR-PRT-15", "FR-PRT-16", "FR-PRT-11")
+def test_costs_and_findings_are_read_from_azure(page: Page) -> None:
+    """費用、配賦、スコア、非準拠、推奨事項を、ポータルの ID で Azure から読める。
+
+    費用は、裏で読む（Azure が、問い合わせの回数を絞るため）。読み終わるまで「集計中」になる。
+    ポータルの ID へのロールが効く前に読むと失敗になり、ポータルは 10 分おいて読み直す。
+    """
+    platform = config.load(REPO / "config")
+    management = platform.subscriptions["management"]
+    if not page.request.get("/api/session").json()["platform"]["deployed"]:
+        # 基盤がない間は、費用と準拠を出さない。
+        assert page.request.get("/api/insights").json() == {}
+        assert page.request.get("/api/costs").status == 409
+        assert page.request.get(f"/api/subscriptions/{management}/costs").status == 409
+        return
+
+    deadline = time.monotonic() + 1500
+    while True:
+        allocation = page.request.get("/api/costs").json()
+        if allocation["state"] == "ready" or time.monotonic() >= deadline:
+            break
+        time.sleep(15)
+
+    # 基盤の費用には、階層の外にある常設部分用のサブスクリプションも入る。
+    assert allocation["state"] == "ready"
+    counted = {row["name"] for row in allocation["platform"]["subscriptions"]}
+    assert "管理用" in counted
+    if platform.control_plane_subscription_id not in platform.subscriptions.values():
+        assert "常設部分用" in counted
+    # 配賦額を足すと、基盤の費用になる（この ID は、払い出したものをすべて見られる）。
+    if allocation["rule"] != "none":
+        shared = sum(row["allocated"] for row in allocation["rows"])
+        assert shared == pytest.approx(allocation["platform"]["total"], abs=1)
+
+    costs = page.request.get(f"/api/subscriptions/{management}/costs").json()
+    assert costs["state"] == "ready"
+    assert costs["currency"] == allocation["currency"]
+    assert len(costs["days"]) >= 1
+    summary = page.request.get("/api/insights").json()[management]
+    assert summary["cost"]["state"] == "ready"
+    assert {"score", "high", "noncompliant", "advisor"} <= set(summary)
+    for kind, key in (
+        ("security", "recommendations"),
+        ("compliance", "groups"),
+        ("advisor", "recommendations"),
+    ):
+        found = page.request.get(f"/api/subscriptions/{management}/{kind}")
+        assert found.status == 200, kind
+        assert isinstance(found.json()[key], list), kind
+
+    page.goto(f"/subscriptions/{management}")
+    tiles = page.get_by_role("list", name="要約")
+    expect(tiles).to_contain_text("今月の費用")
+    expect(tiles).not_to_contain_text("集計中")
+    expect(page.get_by_role("figure").first).to_be_visible()
+
+
 @pytest.mark.req("FR-PRT-10")
 def test_documents_come_with_the_release(page: Page) -> None:
     page.goto("/docs")

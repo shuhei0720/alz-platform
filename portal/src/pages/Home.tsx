@@ -2,9 +2,11 @@ import { ArrowUpRight, Building2, Layers, PenLine } from "lucide-react";
 import { Link } from "react-router";
 import {
   type AppState,
+  type Insight,
   type Session,
   type Subscription,
   useDocuments,
+  useInsights,
   useRequests,
   useSubscriptions,
 } from "../api";
@@ -12,6 +14,7 @@ import { Badge, LevelBadge } from "../components/Badge";
 import { Callout } from "../components/Callout";
 import { Module, Side } from "../components/Frame";
 import { Empty, ErrorState, Loading } from "../components/States";
+import { money } from "../format";
 import { closedReason, nameOf, RequestBadge, UNFINISHED } from "./Requests";
 
 const TODAY = new Intl.DateTimeFormat("ja-JP", { dateStyle: "full" });
@@ -165,6 +168,8 @@ function OpenRequests({ admin }: { admin: boolean }) {
 
 function Subscriptions({ admin, open }: { admin: boolean; open: boolean }) {
   const subscriptions = useSubscriptions();
+  // 費用やスコアが読めなくても、一覧は出す。
+  const insights = useInsights();
   if (subscriptions.isPending) return <Loading label="サブスクリプションを読み込んでいます" />;
   if (subscriptions.isError) {
     return <ErrorState error={subscriptions.error} onRetry={() => subscriptions.refetch()} />;
@@ -184,7 +189,11 @@ function Subscriptions({ admin, open }: { admin: boolean; open: boolean }) {
     <ul className="grid">
       {subscriptions.data.map((subscription) => (
         <li key={subscription.id}>
-          <SubscriptionCard subscription={subscription} open={open} />
+          <SubscriptionCard
+            subscription={subscription}
+            open={open}
+            insight={insights.data?.[subscription.id]}
+          />
         </li>
       ))}
     </ul>
@@ -197,7 +206,16 @@ const KINDS = {
   other: { label: "定義なし", icon: Building2 },
 } as const;
 
-function SubscriptionCard({ subscription, open }: { subscription: Subscription; open: boolean }) {
+function SubscriptionCard({
+  subscription,
+  open,
+  insight,
+}: {
+  subscription: Subscription;
+  open: boolean;
+  /** 費用、スコア、件数。基盤がない間と、読めないときは、ない。 */
+  insight: Insight | undefined;
+}) {
   const kind = KINDS[subscription.kind];
   // 申請できるのは、払い出したもので、所有者か共同作成者のロールを持っているとき。
   const requestable = open && subscription.landing_zone !== "" && subscription.can_request;
@@ -205,7 +223,9 @@ function SubscriptionCard({ subscription, open }: { subscription: Subscription; 
     <article className="card" aria-label={subscription.display_name}>
       <div className="card__head">
         <div style={{ minWidth: 0 }}>
-          <h3 className="card__title">{subscription.display_name}</h3>
+          <h3 className="card__title">
+            <Link to={`/subscriptions/${subscription.id}`}>{subscription.display_name}</Link>
+          </h3>
           <p className="card__meta">{subscription.management_group || "管理グループなし"}</p>
         </div>
         <Badge icon={kind.icon}>{kind.label}</Badge>
@@ -216,8 +236,35 @@ function SubscriptionCard({ subscription, open }: { subscription: Subscription; 
         <dt>ID</dt>
         <dd className="mono">{subscription.id}</dd>
       </dl>
+      {insight && (
+        <dl className="stats">
+          <div>
+            <dt>今月の費用</dt>
+            <dd>
+              {insight.cost.state === "ready"
+                ? money(insight.cost.total, insight.cost.currency)
+                : insight.cost.state === "pending"
+                  ? "集計中"
+                  : "—"}
+            </dd>
+          </div>
+          <div>
+            <dt>スコア</dt>
+            <dd>{insight.score === null ? "—" : `${insight.score}%`}</dd>
+          </div>
+          <div>
+            <dt>非準拠</dt>
+            <dd>{insight.noncompliant} 件</dd>
+          </div>
+          <div>
+            <dt>推奨事項</dt>
+            <dd>{insight.advisor} 件</dd>
+          </div>
+        </dl>
+      )}
       <div className="card__foot">
         <LevelBadge level={subscription.level} />
+        {insight && <Link to={`/subscriptions/${subscription.id}`}>費用と準拠を見る</Link>}
         {requestable && (
           <Link to={`/requests/new?landing_zone=${subscription.landing_zone}`}>
             <PenLine size={14} aria-hidden="true" style={{ verticalAlign: "-2px" }} /> 申請する

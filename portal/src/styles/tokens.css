@@ -45,6 +45,11 @@
   --neutral: #5d5142;
   --neutral-soft: #ece5d3;
 
+  /* グラフの棒。1 色（藍）。まとめた行（その他）は、色を抑える */
+  --chart: #2f4a66;
+  --chart-soft: #dde6ef;
+  --chart-quiet: #a3957a;
+
   --font:
     "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic UI", "Meiryo", "Noto Sans JP",
     system-ui, sans-serif;
@@ -94,5 +99,9 @@
     --info-soft: #1a2a3c;
     --neutral: #b8ad98;
     --neutral-soft: #2b261e;
+
+    --chart: #8fbaea;
+    --chart-soft: #233447;
+    --chart-quiet: #6f6555;
   }
 }

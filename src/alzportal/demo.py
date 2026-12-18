@@ -16,6 +16,7 @@ import re
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Any
 
 import httpx
@@ -25,9 +26,10 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa, utils
 from fastapi import Request
 
-from alzkit import config, naming, roles
+from alzkit import config, exemptions, naming, roles
 from alzkit.config import Hierarchy, Platform, Stack
 from alzportal.auth import Principal, encode_principal
+from alzportal.demo_insights import Insights
 from alzportal.pipeline import DRIFT_STEP
 from alzportal.vault import jwk
 
@@ -91,6 +93,17 @@ LANDING_ZONES: dict[str, dict[str, Any]] = {
                 "subnets": [{"name": "snet-app", "size": 26}, {"name": "snet-data", "size": 27}],
             }
         },
+        "exemptions": [
+            {
+                "name": "disks-without-customer-key",
+                "assignment": "landingzones/Enforce-Encrypt-CMK0",
+                "policies": ["Deny-OsAndDataDisk-Cmk"],
+                "category": "waiver",
+                "reason": "検証用で、守るべきデータを置かない。Azure が管理する鍵で暗号化する。",
+                # 期限は、いつ動かしても、半年先。
+                "expires": (exemptions.today() + timedelta(days=180)).isoformat(),
+            }
+        ],
     },
     "data-lab": {
         "display_name": "データ分析基盤",
@@ -148,6 +161,8 @@ _ASSIGNMENTS = [
     ),
 ]
 
+_MARK = re.compile(r"// alzportal:([a-z-]+)")
+_COST_PATH = re.compile(r"/subscriptions/([0-9a-f-]+)/providers/Microsoft\.CostManagement/query")
 _ASSIGNED_TO = re.compile(r"assignedTo\('([0-9a-f-]+)'\)")
 _ASSIGNMENTS_PATH = re.compile(
     r"^/subscriptions/([0-9a-f-]+)/providers/Microsoft\.Authorization/roleAssignments$"
@@ -178,6 +193,16 @@ class DemoAzure:
         """申請が適用された払い出し。名前から定義。権限と、新しいサブスクリプションが、これに従う。"""
         self.changed: Callable[[], dict[str, bool]] = dict
         """動いているデプロイか削除が、ここまでに作った（True）、消した（False）スタック。"""
+        self._insights = Insights(
+            platform.root_id,
+            {
+                **{
+                    subscription_id: role
+                    for role, subscription_id in platform.subscriptions.items()
+                },
+                platform.control_plane_subscription_id: "control-plane",
+            },
+        )
 
     def _has(self, stack: str) -> bool:
         """このスタックが作るものが、いま Azure にあるか。"""
@@ -347,6 +372,19 @@ class DemoAzure:
             ):
                 if f"alzportal:{mark}" in query:
                     return _json({"data": rows()})
+            # 費用、セキュリティ、準拠、推奨事項（demo_insights.py）。
+            asked = json.loads(request.content)
+            mark = _MARK.search(query)
+            found = mark and self._insights.graph(mark.group(1), asked.get("subscriptions") or [])
+            if found is not None:
+                return _json({"data": found})
+        cost = _COST_PATH.fullmatch(path)
+        if cost:
+            return _json(self._insights.cost(cost.group(1), json.loads(request.content)))
+        if "/providers/microsoft.authorization/policydefinitions/" in path.lower():
+            definition = self._insights.definition(path)
+            if definition:
+                return _json(definition)
         assignments = _ASSIGNMENTS_PATH.match(path)
         if assignments:
             object_id = _ASSIGNED_TO.search(request.url.params.get("$filter", ""))
@@ -913,6 +951,11 @@ class DemoTable:
             return _json({"value": rows[: int(request.url.params.get("$top", 1000))]})
         one = re.fullmatch(r"/records\(PartitionKey='(\w+)',RowKey='([\w-]+)'\)", path)
         row = self._find(one.group(1), one.group(2)) if one else None
+        if one and method == "PUT":
+            if row is not None:
+                self.rows.remove(row)
+            self.rows.append(json.loads(request.content))
+            return httpx.Response(204)
         if row is not None and method == "GET":
             return _json(row)
         if row is not None and method == "MERGE":

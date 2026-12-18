@@ -6,6 +6,7 @@ locals {
       container_apps_contributor     = "358470bc-b998-42bd-ab17-a7e34c199c0f"
       contributor                    = "b24988ac-6180-42a0-ab88-20f7382dd24c"
       cost_management_contributor    = "434105ed-43f6-45c7-a02f-909b2ba83430"
+      cost_management_reader         = "72fafb9e-0641-4937-9268-a91bfd8191a3"
       managed_identity_operator      = "f1a07417-d97a-45cb-824c-7a7467783830"
       management_group_contributor   = "5d58bcaf-24a5-4b20-bdb6-eed9f69fbe4c"
       monitoring_contributor         = "749f88d5-cbae-40b8-bcfc-e573ddc772fa"
@@ -159,8 +160,10 @@ locals {
   # ポータルは、基盤（本番の階層）を読むだけ。変更は、申請を PR にして、パイプラインが行う。
   # 起動のときに、自分の配布物を読む。操作と申請の記録を、自分のテーブルに読み書きする。
   # GitHub App の秘密鍵を取り込み、その鍵で署名する（鍵は取り出せない）。
+  # 常設部分用のサブスクリプションは階層の外にあるので、費用だけを読めるようにする（基盤の費用の配賦に入れる）。
   portal_app_assignments = [
     { scope_key = "root", scope = local.anchors["root"], role = "reader", condition = null },
+    { scope_key = "control-plane", scope = "/subscriptions/${module.config.control_plane.subscription_id}", role = "cost_management_reader", condition = null },
     { scope_key = "releases", scope = local.portal.releases_container_id, role = "storage_blob_data_reader", condition = null },
     { scope_key = "records", scope = local.portal.records_table_id, role = "storage_table_data_contributor", condition = null },
     { scope_key = "vault", scope = local.portal.vault_id, role = "portal_signing", condition = null },
