@@ -1,4 +1,4 @@
-# Defender for Cloud の設定。サブスクリプション 1 つ分。
+# Defender for Cloud の設定。
 #
 # - 脅威を検知するプラン（有料）。有効にするのは、設定に書いたものだけ
 # - 通知先
@@ -6,21 +6,14 @@
 # どちらも、サブスクリプションに初めからある「設定」で、リソースのように作ったり消したりはできない。
 # そこで、設定する操作と、削除のときに元へ戻す操作を、別々に書く。
 # 設定に書いていないプランには触らない。
-#
-# ポリシーには設定させない（docs/adr/ADR-0016-defender-for-cloud.md）。
-
-module "config" {
-  source     = "../config"
-  config_dir = var.config_dir
-}
 
 locals {
-  selected = var.plans == null ? module.config.toggles.defender_plans : var.plans
+  selected_plans = var.defender_plans == null ? module.config.toggles.defender_plans : var.defender_plans
 
   # キーは Azure 側のプランの名前。段階を変えたとき（サーバーの P1 から P2 など）に、
   # 「消してから作る」ではなく、同じ設定の更新になる。
   plans = {
-    for key in local.selected :
+    for key in local.selected_plans :
     module.config.defender_plans[key].name => module.config.defender_plans[key]
   }
 

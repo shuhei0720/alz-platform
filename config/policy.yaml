@@ -8,7 +8,7 @@
 #
 # assignments: 割り当ての名前
 removed_assignments:
-  # Defender for Cloud のプランと連絡先は、Terraform が設定する（modules/defender）。
+  # Defender for Cloud のプランと連絡先は、Terraform が設定する（modules/subscription-settings）。
   # どのサブスクリプションで何を有効にするかは、設定（プロファイルと払い出しの定義）で決め、plan に出す。
   # ポリシーには有効にさせない（docs/adr/ADR-0016-defender-for-cloud.md）。
   - reason: Defender for Cloud のプラン、連絡先、ワークスペースへの書き出しを、サブスクリプションに自動で設定する

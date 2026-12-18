@@ -31,7 +31,7 @@ ALZ のライブラリは、プランと通知先を、ポリシーの修復で�
 
 ### 有料のプランと通知先
 
-- Terraform が設定する（`modules/defender`）。ポリシーには設定させない。
+- Terraform が設定する（`modules/subscription-settings`）。ポリシーには設定させない。
   Defender for Cloud を自動で有効にする ALZ の割り当ては、割り当てない
   （`config/policy.yaml` の `removed_assignments`）。
 - 設定するのは、そのサブスクリプションを受け持つスタック。管理用とセキュリティ用は `management`、

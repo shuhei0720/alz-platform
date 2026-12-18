@@ -3,7 +3,7 @@
 # - ログの保存先（Log Analytics ワークスペース）と、取り込み量の歯止め
 # - 仮想マシンの監視に使うデータ収集ルールと、Azure Monitor エージェント用の ID
 # - 基盤管理者への通知先と、基盤用サブスクリプションの予算
-# - 管理用とセキュリティ用のサブスクリプションの、Defender for Cloud の設定（defender.tf）
+# - 管理用とセキュリティ用のサブスクリプションの、Defender for Cloud の設定（subscription-settings.tf）
 #
 # 名前と ID は modules/config が命名規則から組み立てる。ポリシーのスタックは、同じ値を
 # 割り当てのパラメーターに使う。ポリシーは、このスタックの後に apply される

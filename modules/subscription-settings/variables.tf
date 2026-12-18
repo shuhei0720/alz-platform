@@ -8,14 +8,14 @@ variable "subscription_id" {
   type        = string
 }
 
-variable "plans" {
-  description = "有効にするプラン（設定での名前）。null なら、全体の既定（プロファイルの defender_plans）。"
+variable "defender_plans" {
+  description = "有効にする Defender for Cloud のプラン（設定での名前）。null なら、全体の既定（プロファイルの defender_plans）。"
   type        = list(string)
   default     = null
 }
 
 variable "extra_emails" {
-  description = "基盤のセキュリティ担当のほかに、通知を受け取るメールアドレス。"
+  description = "基盤の担当のほかに、通知を受け取るメールアドレス（払い出しの責任者）。"
   type        = list(string)
   default     = []
 }

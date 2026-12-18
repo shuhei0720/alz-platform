@@ -186,19 +186,19 @@ resource "azapi_resource" "budget" {
   }
 }
 
-# --- Defender for Cloud ---------------------------------------------------------
+# --- サブスクリプションごとの共通の設定 -------------------------------------------
 
-# 脅威を検知するプランと、通知先。
+# Defender for Cloud の、脅威を検知するプランと通知先。
 # プランは、定義の defender_plans。書いていなければ、全体の既定（プロファイルの defender_plans）と同じ。
 # 通知は、基盤のセキュリティ担当と、この払い出しの責任者に届く。
 # 取り消すと、プランは無料の段階に戻り、通知先の設定は消える。
-module "defender" {
+module "subscription_settings" {
   count = local.defined ? 1 : 0
 
-  source          = "../../modules/defender"
+  source          = "../../modules/subscription-settings"
   config_dir      = "${path.root}/../../config"
   subscription_id = local.subscription
-  plans           = try(local.definition.defender_plans, null)
+  defender_plans  = try(local.definition.defender_plans, null)
   extra_emails    = [local.definition.owner]
   retry_errors    = concat(local.retry_not_ready, ["AuthorizationFailed"])
 
