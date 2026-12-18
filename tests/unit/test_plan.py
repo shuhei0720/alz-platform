@@ -318,6 +318,15 @@ def test_only_declared_resource_providers_can_be_registered() -> None:
     assert sorted(_addresses(found)) == ["not-post", "restart", "undeclared", "unregister"]
     assert plan.outside_declared_types(changes[:1], declared=set()) == changes[:1]
 
+    # 登録の操作を定義から外す（サブスクリプションを基盤から外したとき）。登録は取り消さないので、通す。
+    removed = _action("removed", subscription, "providers/Microsoft.Insights/register")
+    removed["change"].update(actions=["delete"], before=removed["change"]["after"], after=None)
+    assert not plan.outside_declared_types(
+        plan.read_changes({"resource_changes": [removed]}),
+        declared=set(),
+        resource_providers={"microsoft.insights"},
+    )
+
 
 def _policy_assignment(address: str, parameters: dict, actions=("create",)) -> dict:
     return {
