@@ -17,6 +17,19 @@ ASSIGNMENT = (
 )
 
 
+STALE = "2000-01-01T00:00:00.0000000Z"
+FRESH = "2999-01-01T00:00:00.0000000Z"
+
+
+def _row(assignment: str, reference: str = "", timestamp: str = FRESH) -> dict[str, str]:
+    """準拠状況の記録 1 件（非準拠のリソース 1 つ）。"""
+    return {
+        "policyAssignmentId": f"{ASSIGNMENT}{assignment}",
+        "policyDefinitionReferenceId": reference,
+        "timestamp": timestamp,
+    }
+
+
 class Token:
     token = "token"
     expires_on = 2**62
@@ -48,8 +61,13 @@ class FakePolicyInsights:
             self.evaluated.append(path.split("/")[2])
             return httpx.Response(200)
         if path.endswith("/queryResults"):
+            # 2 ページに分けて返す。次のページは、渡したリンクをそのまま POST して読む。
+            if "$skiptoken" in request.url.params:
+                return httpx.Response(200, json={"value": self.non_compliant[1:]})
             assert "deployifnotexists" in request.url.params["$filter"]
-            return httpx.Response(200, json={"value": self.non_compliant})
+            next_link = f"{request.url.copy_with(query=None)}?api-version=x&$skiptoken=next"
+            page = {"value": self.non_compliant[:1], "@odata.nextLink": next_link}
+            return httpx.Response(200, json=page)
         if "/remediations/" in path and request.method == "PUT":
             self.tasks[path] = json.loads(request.content)
             return httpx.Response(201, json={"properties": {"provisioningState": "Accepted"}})
@@ -76,16 +94,11 @@ def test_non_compliant_resources_get_a_remediation_task_per_policy(
 ) -> None:
     fake = FakePolicyInsights(
         [
-            {
-                "policyAssignmentId": f"{ASSIGNMENT}deploy-azactivity-log",
-                "policyDefinitionReferenceId": "",
-                "resources": 1,
-            },
-            {
-                "policyAssignmentId": f"{ASSIGNMENT}deploy-mdfc-config-h224",
-                "policyDefinitionReferenceId": "securityEmailContact",
-                "resources": 1,
-            },
+            _row("deploy-azactivity-log"),
+            _row("deploy-mdfc-config-h224", "securityEmailContact"),
+            _row("deploy-mdfc-config-h224", "securityEmailContact"),
+            # 評価をやり直す前の記録。効果を無効に変えたポリシーのものが、1 日ほど残る。
+            _row("deploy-mdfc-config-h224", "defenderForAI", timestamp=STALE),
         ]
     )
 
@@ -122,18 +135,11 @@ def test_nothing_is_created_when_everything_is_compliant(platform: config.Platfo
 
 @pytest.mark.req("FR-GOV-07")
 def test_a_failed_task_is_reported(platform: config.Platform) -> None:
-    fake = FakePolicyInsights(
-        [
-            {
-                "policyAssignmentId": f"{ASSIGNMENT}a",
-                "policyDefinitionReferenceId": "",
-                "resources": 2,
-            }
-        ],
-        final_state="Failed",
-    )
+    fake = FakePolicyInsights([_row("a", timestamp=STALE), _row("a")], final_state="Failed")
 
     results = _run(fake, platform, skip_evaluation=True)
 
+    # 評価をやり直さないときは、いまある記録をすべて数える。
     assert fake.evaluated == []
     assert [(result.state, result.succeeded) for result in results] == [("Failed", False)]
+    assert [result.target.resources for result in results] == [2]
