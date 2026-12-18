@@ -29,8 +29,20 @@ def seed() -> dict[str, str]:
 
 
 @pytest.fixture(scope="module")
-def app(arm: ArmClient, platform: Platform) -> dict[str, Any]:
-    return arm.get(naming.portal(platform).app_id, CONTAINER_APPS_API)
+def app(arm: ArmClient, platform: Platform, eventually: Callable[..., Any]) -> dict[str, Any]:
+    """Container App。新しいリビジョンが動き出すまで待つ。
+
+    apply が終わっても、新しいリビジョンが起動を終えるまでは、前のリビジョンが応え続ける。
+    """
+
+    def ready() -> dict[str, Any]:
+        found = arm.get(naming.portal(platform).app_id, CONTAINER_APPS_API)
+        properties = found["properties"]
+        assert properties["provisioningState"] == "Succeeded"
+        assert properties["latestReadyRevisionName"] == properties["latestRevisionName"]
+        return found
+
+    return eventually(ready, timeout=600)
 
 
 @pytest.fixture(scope="module")
@@ -45,13 +57,10 @@ def test_portal_is_reachable_from_the_internet_over_https_only(
 ) -> None:
     ingress = app["properties"]["configuration"]["ingress"]
 
-    assert app["properties"]["provisioningState"] == "Succeeded"
     assert ingress["external"] is True
     assert ingress["allowInsecure"] is False
     # サインイン用のアプリ登録には、このホスト名を登録してある。
     assert ingress["fqdn"] == seed["portal_hostname"]
-    # 新しいリビジョンが、起動できている。
-    assert app["properties"]["latestReadyRevisionName"] == app["properties"]["latestRevisionName"]
 
 
 @pytest.mark.req("NFR-CST-05")
@@ -147,9 +156,12 @@ def test_sign_in_is_required_and_uses_no_secret(
 
 @pytest.mark.req("FR-PRT-01", "NFR-SEC-01")
 def test_requests_without_sign_in_never_reach_the_app(
-    seed: dict[str, str], eventually: Callable[..., Any]
+    app: dict[str, Any], seed: dict[str, str], eventually: Callable[..., Any]
 ) -> None:
-    """サインインしていないリクエストは、サインイン画面へ送られる。ヘッダーを偽っても同じ。"""
+    """サインインしていないリクエストは、サインイン画面へ送られる。ヘッダーを偽っても同じ。
+
+    新しいリビジョンが動き出してから確かめる（`app`）。
+    """
     forged = base64.b64encode(
         json.dumps(
             {
@@ -166,12 +178,16 @@ def test_requests_without_sign_in_never_reach_the_app(
         def check() -> None:
             for path in ("/", "/api/session", "/docs/GUIDE-001"):
                 for headers in ({}, {"X-MS-CLIENT-PRINCIPAL": forged}):
-                    response = http.get(path, headers=headers)
+                    try:
+                        response = http.get(path, headers=headers)
+                    except httpx.TransportError as error:
+                        # 0 から起動している間は、応答が間に合わないことがある。
+                        raise AssertionError(f"{path}: {error!r}") from error
                     assert response.status_code in (302, 401), (path, headers, response.status_code)
                     if response.status_code == 302:
                         assert response.headers["location"].startswith(
                             "https://login.microsoftonline.com/"
                         )
 
-        # サインインの設定を入れた直後は、レプリカが入れ替わるまでの間、設定の前のレプリカが応える。
+        # リビジョンを切り替えた直後は、レプリカが入れ替わるまで、応答が安定しないことがある。
         eventually(check)

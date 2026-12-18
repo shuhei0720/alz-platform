@@ -25,7 +25,7 @@ from typing import Any
 
 import httpx
 import pytest
-from playwright.sync_api import BrowserContext, Page
+from playwright.sync_api import BrowserContext, Page, expect
 
 REPO = Path(__file__).resolve().parents[2]
 SCREENS = REPO / "src" / "alzportal" / "static" / "index.html"
@@ -49,6 +49,9 @@ def base_url(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFa
     """確かめるポータルの URL。指定がなければ、見本のデータで起動する。"""
     given = request.config.getoption("base_url")
     if given:
+        _wait_until_awake(given.rstrip("/"))
+        # 起動した直後は、最初の Azure の読み取りに時間がかかる。画面が出そろうのを、長めに待つ。
+        expect.set_options(timeout=30_000)
         yield given.rstrip("/")
         return
     if not SCREENS.is_file():
@@ -73,6 +76,23 @@ def base_url(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFa
         finally:
             process.terminate()
             process.wait(timeout=10)
+
+
+def _wait_until_awake(url: str) -> None:
+    """デプロイしたポータルが応えるまで待つ。
+
+    アクセスがない間は 0 まで縮小しているので、最初の応答には、起動の時間がかかる。
+    サインイン画面への案内でも、応えていれば起きている。
+    """
+    deadline = time.monotonic() + 300
+    while True:
+        try:
+            httpx.get(url, timeout=60)
+            return
+        except httpx.TransportError as error:
+            if time.monotonic() >= deadline:
+                pytest.fail(f"ポータルが応えませんでした: {error!r}")
+            time.sleep(5)
 
 
 def _wait_until_up(url: str, process: subprocess.Popen[bytes], log: Path) -> None:
