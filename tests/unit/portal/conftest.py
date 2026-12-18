@@ -16,6 +16,8 @@ from alzportal.app import REQUEST_MARK, Services, create_app
 from alzportal.directory import Directory
 from alzportal.documents import Library
 from alzportal.github import GitHubApp
+from alzportal.pipeline import Pipeline
+from alzportal.records import Records
 from alzportal.vault import SigningKey
 
 PORTAL_URL = "https://portal.example.com"
@@ -38,9 +40,9 @@ def directory(platform: Platform, azure: demo.DemoAzure) -> Directory:
 
 
 @pytest.fixture
-def hub(platform: Platform) -> demo.DemoGitHub:
+def hub(platform: Platform, repo: RepoPaths) -> demo.DemoGitHub:
     """GitHub の代わり。"""
-    return demo.DemoGitHub(platform)
+    return demo.DemoGitHub(platform, config.load_stacks(repo.config))
 
 
 @pytest.fixture
@@ -66,6 +68,26 @@ def github(platform: Platform, hub: demo.DemoGitHub, signing_key: SigningKey) ->
     )
 
 
+@pytest.fixture
+def table() -> demo.DemoTable:
+    """ストレージのテーブルの代わり。"""
+    return demo.DemoTable()
+
+
+@pytest.fixture
+def records(table: demo.DemoTable) -> Records:
+    return Records(table.URL, "records", demo.DemoCredential(), transport=table.transport())
+
+
+@pytest.fixture
+def pipeline(
+    repo: RepoPaths, github: GitHubApp, records: Records, directory: Directory
+) -> Pipeline:
+    # 覚えておく時間を 0 にする。テストが時間を進めたら、すぐに GitHub（の代わり）に聞き直す。
+    stacks = config.load_stacks(repo.config)
+    return Pipeline(github, records, stacks, on_finish=directory.forget, remember=0)
+
+
 @pytest.fixture(scope="session")
 def library() -> Library:
     return Library(RepoPaths(Path(__file__).resolve().parents[3]))
@@ -88,8 +110,10 @@ def services(
     directory: Directory,
     library: Library,
     github: GitHubApp,
+    pipeline: Pipeline,
     hub: demo.DemoGitHub,
     vault: demo.DemoVault,
+    table: demo.DemoTable,
     screens: Path,
 ) -> Services:
     """見本のデータでの起動と同じ組み立て。"""
@@ -97,15 +121,17 @@ def services(
     def forget() -> None:
         directory.forget()
         github.forget()
+        pipeline.forget()
 
     return Services(
         platform=platform,
         directory=directory,
         library=library,
         github=github,
+        pipeline=pipeline,
         static_dir=screens,
         principal_header=demo.principal_header,
-        demo=demo.Demo(azure, hub, vault, forget),
+        demo=demo.Demo(azure, hub, vault, table, forget),
     )
 
 

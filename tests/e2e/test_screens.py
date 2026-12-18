@@ -11,6 +11,7 @@ from playwright.sync_api import Page, expect
 pytestmark = pytest.mark.req("NFR-TST-07")
 
 SALES = "aaaaaaaa-0000-4000-8000-000000000001"
+REQUEST_MARK = {"x-alzportal-request": "1"}
 NARROW = {"viewport": {"width": 390, "height": 844}}
 # 指で操作するスマホ。幅が狭いだけの窓（NARROW）と違い、押すものを大きくする決まりも効く。
 PHONE = {**NARROW, "has_touch": True, "is_mobile": True}
@@ -143,6 +144,93 @@ def test_users_have_no_administration(page: Page) -> None:
 
     expect(page.get_by_text("基盤管理者だけが使えます")).to_be_visible()
     assert page.request.get("/api/setup").status == 403
+    assert page.request.get("/api/platform/pipeline").status == 403
+    started = page.request.post("/api/platform/deploy", data={}, headers=REQUEST_MARK)
+    assert started.status == 403
+
+
+@pytest.mark.req("FR-PRT-12", "FR-PRT-13")
+def test_administrator_destroys_and_deploys_the_platform(
+    page: Page, sign_in: Any, platform_state: Any
+) -> None:
+    sign_in("tanaka")
+    page.goto("/admin")
+    main = page.get_by_role("main")
+    expect(main.get_by_text("デプロイ済み")).to_be_visible()
+    expect(page.get_by_role("heading", name="最後のデプロイ")).to_contain_text("成功")
+    history = page.get_by_role("table").filter(has=page.get_by_role("columnheader", name="だれが"))
+    expect(history.get_by_role("row").nth(1)).to_contain_text("定期実行")
+
+    # 削除は、最上位の管理グループ ID を入力するまで、始められない。
+    page.get_by_role("button", name="基盤を削除する").click()
+    dialog = page.get_by_role("dialog", name="基盤を削除しますか")
+    start = dialog.get_by_role("button", name="削除を始める")
+    expect(start).to_be_disabled()
+    dialog.get_by_role("textbox").fill("al")
+    expect(start).to_be_disabled()
+    dialog.get_by_role("textbox").fill("alz")
+    start.click()
+
+    # 動いている間は、進み具合が出て、次のものを始められない。
+    expect(main.get_by_text("削除中")).to_be_visible()
+    expect(page.get_by_role("heading", name="いまの削除")).to_be_visible()
+    expect(page.get_by_role("button", name="基盤をデプロイする")).to_be_disabled()
+    expect(page.get_by_role("button", name="基盤を削除する")).to_be_disabled()
+    expect(page.get_by_role("complementary").get_by_text("削除中")).to_be_visible()
+    steps = page.get_by_role("list").filter(has_text="残っているものがないことの確認")
+    expect(steps.get_by_role("listitem").first).to_contain_text("払い出し")
+
+    # 終わると、基盤がない状態になる。だれが起動したかが、履歴に残る。
+    expect(main.get_by_text("未デプロイ")).to_be_visible(timeout=30_000)
+    expect(page.get_by_role("heading", name="最後の削除")).to_contain_text("成功")
+    expect(page.get_by_role("progressbar")).to_have_attribute("aria-valuenow", "8")
+    newest = history.get_by_role("row").nth(1)
+    expect(newest).to_contain_text("削除")
+    expect(newest).to_contain_text("田中 恵")
+    page.get_by_role("link", name="ホーム", exact=True).click()
+    expect(page.get_by_text("基盤はデプロイされていません")).to_be_visible()
+
+    # もう一度、デプロイする。
+    page.get_by_role("link", name="管理の画面").click()
+    page.get_by_role("button", name="基盤をデプロイする").click()
+    page.get_by_role("dialog", name="基盤をデプロイしますか").get_by_role(
+        "button", name="デプロイを始める"
+    ).click()
+    expect(main.get_by_text("デプロイ中")).to_be_visible()
+    page.get_by_role("link", name="ホーム", exact=True).click()
+    expect(page.get_by_text("基盤をデプロイしています")).to_be_visible()
+
+    page.get_by_role("link", name="管理", exact=True).click()
+    expect(main.get_by_text("デプロイ済み")).to_be_visible(timeout=30_000)
+    expect(page.get_by_role("heading", name="最後のデプロイ")).to_contain_text("成功")
+    expect(page.get_by_role("progressbar")).to_have_attribute("aria-valuenow", "8")
+
+
+@pytest.mark.req("FR-PRT-12")
+def test_closing_the_question_starts_nothing(page: Page, sign_in: Any) -> None:
+    sign_in("tanaka")
+    page.goto("/admin")
+
+    page.get_by_role("button", name="基盤を削除する").click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("textbox").fill("alz")
+    dialog.get_by_role("button", name="やめる").click()
+
+    expect(dialog).to_have_count(0)
+    expect(page.get_by_role("main").get_by_text("デプロイ済み")).to_be_visible()
+    expect(page.get_by_role("button", name="基盤を削除する")).to_be_enabled()
+
+
+@pytest.mark.req("FR-PRT-12", "FR-PRT-26")
+def test_platform_waits_for_the_setup(page: Page, sign_in: Any, platform_state: Any) -> None:
+    sign_in("tanaka")
+    platform_state("setup")
+    page.goto("/admin")
+
+    # 初期設定が先に出て、基盤のデプロイは、まだ押せない。
+    expect(page.get_by_role("heading", level=2).first).to_have_text("初期設定")
+    expect(page.get_by_text("初期設定（GitHub との連携）が済むと")).to_be_visible()
+    expect(page.get_by_role("button", name="基盤をデプロイする")).to_have_count(0)
 
 
 # --- 文書 -------------------------------------------------------------------
@@ -420,8 +508,39 @@ def test_phone_gives_fingers_room(page: Page, sign_in: Any, path: str) -> None:
     expect(page.get_by_role("heading", level=1)).to_be_visible()
     page.get_by_role("button", name="メニューを開く").tap()
 
-    # ボタン、入力欄、メニューや一覧のリンク。文の中のリンクは、行の高さのままでよい。
-    # 見本のデータを切り替える帯は、見本のときだけの道具なので数えない。
+    _assert_room_for_fingers(page)
+
+
+@pytest.mark.req("FR-PRT-19", "FR-PRT-12")
+@pytest.mark.browser_context_args(**PHONE)
+def test_phone_starts_and_follows_a_destroy(page: Page, sign_in: Any, platform_state: Any) -> None:
+    sign_in("tanaka")
+    page.goto("/admin")
+
+    # 確かめの窓は、画面に収まり、指で押せる。
+    page.get_by_role("button", name="基盤を削除する").tap()
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_be_visible()
+    box = dialog.bounding_box()
+    assert box and box["x"] >= 0 and box["x"] + box["width"] <= 390
+    _assert_room_for_fingers(page)
+    dialog.get_by_role("textbox").fill("alz")
+    dialog.get_by_role("button", name="削除を始める").tap()
+
+    # 進み具合は、横にはみ出さずに読める。
+    expect(page.get_by_role("heading", name="いまの削除")).to_be_visible()
+    expect(page.get_by_role("progressbar")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth - window.innerWidth") <= 0
+    _assert_room_for_fingers(page)
+    expect(page.get_by_role("main").get_by_text("未デプロイ")).to_be_visible(timeout=30_000)
+
+
+def _assert_room_for_fingers(page: Page) -> None:
+    """押すもの（ボタン、入力欄、メニューや一覧のリンク）が、指で押せる大きさか。
+
+    文の中のリンクは、行の高さのままでよい。見本のデータを切り替える帯は、見本のときだけの
+    道具なので数えない。
+    """
     small, fine = page.evaluate(
         """() => {
             const shown = element => element.getClientRects().length > 0;

@@ -49,7 +49,28 @@ export function Home({ session }: { session: Session }) {
           </p>
         </Callout>
       )}
-      {!platform.deployed && <NotDeployed admin={user.admin} />}
+      {platform.operation ? (
+        <Callout
+          title={
+            platform.operation.action === "destroy"
+              ? "基盤を削除しています"
+              : "基盤をデプロイしています"
+          }
+        >
+          <p>
+            終わるまで、申請は受け付けません。
+            {user.admin && (
+              <>
+                進み具合は、<Link to="/admin">管理の画面</Link>で確かめられます。
+              </>
+            )}
+          </p>
+        </Callout>
+      ) : (
+        !platform.deployed && (
+          <NotDeployed admin={user.admin} ready={platform.github_app === "installed"} />
+        )
+      )}
 
       <section className="entry" aria-labelledby="subscriptions-title">
         <h2 className="entry__title" id="subscriptions-title">
@@ -68,12 +89,18 @@ export function Home({ session }: { session: Session }) {
   );
 }
 
-function NotDeployed({ admin }: { admin: boolean }) {
+/** 基盤がないことの知らせ。基盤管理者には、デプロイできるとき（初期設定が済んだ後）だけ、行き先を出す。 */
+function NotDeployed({ admin, ready }: { admin: boolean; ready: boolean }) {
   return (
     <Callout tone="warn" title="基盤はデプロイされていません">
       {admin ? (
         <p>
           管理グループの階層、ポリシー、共有ネットワークがない状態です。申請と、費用・準拠の表示は止めています。文書は、このまま見られます。
+          {ready && (
+            <>
+              基盤は、<Link to="/admin">管理の画面</Link>からデプロイできます。
+            </>
+          )}
         </p>
       ) : (
         <p>

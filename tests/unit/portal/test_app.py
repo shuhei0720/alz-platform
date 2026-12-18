@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -269,3 +270,119 @@ def test_forms_can_only_be_sent_to_the_portal_and_github(client: TestClient) -> 
     policy = sign_in(client, "sato").get("/api/session").headers["content-security-policy"]
 
     assert "form-action 'self' https://github.com" in policy
+
+
+# --- 基盤のデプロイと削除 ---------------------------------------------------
+
+
+def _finish(hub: demo.DemoGitHub) -> None:
+    """見本のパイプラインの時計を、動いている実行が終わるところまで進める。"""
+    hub.clock = lambda: time.time() + 3600
+
+
+@pytest.mark.req("FR-PRT-12")
+def test_only_administrators_start_and_watch_the_pipeline(client: TestClient) -> None:
+    sign_in(client, "sato")
+
+    assert client.get("/api/platform/pipeline").status_code == 403
+    assert client.post("/api/platform/deploy", json={}).status_code == 403
+    assert client.post("/api/platform/destroy", json={"confirm": "alz"}).status_code == 403
+
+
+@pytest.mark.req("FR-PRT-11", "FR-PRT-12", "FR-PRT-13")
+def test_administrator_deploys_and_follows_the_progress(
+    client: TestClient, hub: demo.DemoGitHub
+) -> None:
+    sign_in(client, "tanaka")
+    client.post("/api/demo/state", json={"state": "none"})
+    assert client.get("/api/session").json()["platform"]["operation"] is None
+
+    started = client.post("/api/platform/deploy", json={})
+
+    assert started.status_code == 200
+    assert (started.json()["action"], started.json()["by"]) == ("deploy", "田中 恵")
+    # 動いている間は、だれの画面にも、それが出る。
+    sign_in(client, "sato")
+    assert client.get("/api/session").json()["platform"]["operation"]["action"] == "deploy"
+    sign_in(client, "tanaka")
+    watching = client.get("/api/platform/pipeline").json()
+    assert watching["shown"]["id"] == started.json()["id"]
+    assert watching["shown"]["by"] == "田中 恵"
+    assert watching["shown"]["steps"][0]["name"] == "bootstrap"
+    assert watching["runs"][0]["id"] == started.json()["id"]
+
+    _finish(hub)
+
+    finished = client.get("/api/platform/pipeline").json()["shown"]
+    assert finished["state"] == "succeeded"
+    assert {step["state"] for step in finished["steps"]} == {"succeeded"}
+    platform = client.get("/api/session").json()["platform"]
+    assert (platform["deployed"], platform["operation"]) == (True, None)
+
+
+@pytest.mark.req("FR-PRT-12")
+def test_destroy_needs_the_root_id_typed(
+    client: TestClient, hub: demo.DemoGitHub, platform: Platform
+) -> None:
+    sign_in(client, "tanaka")
+    before = len(hub.runs)
+
+    for wrong in ({}, {"confirm": ""}, {"confirm": platform.root_id.upper()}):
+        refused = client.post("/api/platform/destroy", json=wrong)
+        assert refused.status_code == 400
+        assert "合っていません" in refused.json()["detail"]
+    assert len(hub.runs) == before
+
+    started = client.post("/api/platform/destroy", json={"confirm": platform.root_id})
+
+    assert started.status_code == 200
+    assert client.get("/api/session").json()["platform"]["operation"]["action"] == "destroy"
+    _finish(hub)
+    client.get("/api/platform/pipeline")
+    assert client.get("/api/session").json()["platform"]["deployed"] is False
+
+
+@pytest.mark.req("FR-PRT-12")
+def test_second_start_is_refused_while_one_is_running(client: TestClient) -> None:
+    sign_in(client, "tanaka")
+    assert client.post("/api/platform/deploy", json={}).status_code == 200
+
+    again = client.post("/api/platform/destroy", json={"confirm": "alz"})
+
+    assert again.status_code == 409
+    assert "いま動いています" in again.json()["detail"]
+
+
+@pytest.mark.req("FR-PRT-12", "FR-PRT-26")
+def test_pipeline_waits_for_the_setup(client: TestClient, hub: demo.DemoGitHub) -> None:
+    sign_in(client, "tanaka")
+    client.post("/api/demo/state", json={"state": "setup"})
+
+    assert client.get("/api/platform/pipeline").json() == {"runs": [], "shown": None}
+    refused = client.post("/api/platform/deploy", json={})
+    assert refused.status_code == 409
+    assert "初期設定" in refused.json()["detail"]
+    assert client.get("/api/session").json()["platform"]["operation"] is None
+
+
+@pytest.mark.req("FR-PRT-11")
+def test_github_failure_leaves_the_rest_of_the_portal_working(
+    client: TestClient, services: Services
+) -> None:
+    sign_in(client, "tanaka")
+    assert client.get("/api/session").json()["platform"]["github_app"] == "installed"
+
+    def refuse(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, json={"message": "内部のこと"})
+
+    services.github._http._transport = httpx.MockTransport(refuse)
+    services.github._token = None
+
+    # GitHub に聞けなくても、ホームは出る。動いているものは「ない」として扱う。
+    assert client.get("/api/session").json()["platform"]["operation"] is None
+    failed = TestClient(client.app, raise_server_exceptions=False, cookies=client.cookies).get(
+        "/api/platform/pipeline"
+    )
+    assert failed.status_code == 502
+    assert "内部のこと" not in failed.text
+    assert "GitHub を操作できませんでした" in failed.json()["detail"]

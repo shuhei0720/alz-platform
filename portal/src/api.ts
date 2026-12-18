@@ -10,6 +10,8 @@ export type Session = {
     deployed: boolean;
     repository: string;
     github_app: AppState;
+    /** 基盤のデプロイか削除が動いている間だけある。 */
+    operation: { action: "deploy" | "destroy"; state: RunState } | null;
   };
   demo: Demo | null;
 };
@@ -24,6 +26,30 @@ export type Setup = {
   install_url: string;
   permissions: { name: string; access: "read" | "write"; purpose: string }[];
 };
+
+/** 基盤のパイプラインの実行と、その中のスタックの状態。 */
+export type RunState = "queued" | "running" | "succeeded" | "failed" | "cancelled" | "skipped";
+
+/** 基盤のパイプラインの実行。 */
+export type Run = {
+  id: number;
+  action: "deploy" | "destroy" | "plan" | "change" | "daily" | "manual";
+  state: RunState;
+  started: string;
+  url: string;
+  /** ポータルから起動した人。ポータルの外から起動したものは、空。 */
+  by: string;
+};
+
+/** スタックごとの進み具合。 */
+export type Step = {
+  name: string;
+  state: RunState;
+  phase: "" | "plan" | "apply" | "spec";
+  url: string;
+};
+
+export type PipelineView = { runs: Run[]; shown: (Run & { steps: Step[] }) | null };
 
 /** GitHub App を作るために、GitHub へ送るもの。 */
 export type Registration = { action: string; manifest: unknown };
@@ -110,7 +136,27 @@ export function post<T>(path: string, body: unknown): Promise<T> {
 }
 
 export function useSession() {
-  return useQuery({ queryKey: ["session"], queryFn: () => get<Session>("/api/session") });
+  return useQuery({
+    queryKey: ["session"],
+    queryFn: () => get<Session>("/api/session"),
+    // 基盤のデプロイか削除が動いている間は、終わったことに気づけるように、聞き直す。
+    refetchInterval: (query) => (query.state.data?.platform.operation ? 10_000 : false),
+  });
+}
+
+const ACTIVE: RunState[] = ["queued", "running"];
+
+export function isActive(state: RunState | undefined) {
+  return state !== undefined && ACTIVE.includes(state);
+}
+
+/** 基盤のパイプラインの履歴と、進み具合。動いている間は、3 秒おきに聞き直す。 */
+export function usePipeline() {
+  return useQuery({
+    queryKey: ["pipeline"],
+    queryFn: () => get<PipelineView>("/api/platform/pipeline"),
+    refetchInterval: (query) => (isActive(query.state.data?.shown?.state) ? 3000 : false),
+  });
 }
 
 export function useSetup() {

@@ -65,7 +65,8 @@ def base_url(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFa
         process = subprocess.Popen(
             [sys.executable, "-m", "alzportal", "--demo"],
             cwd=REPO,
-            env={**os.environ, "PORT": str(port)},
+            # 見本のパイプラインは、ジョブ 1 つを 0.2 秒で進める（基盤のデプロイが 5 秒で終わる）。
+            env={**os.environ, "PORT": str(port), "ALZPORTAL_DEMO_PACE": "0.2"},
             stdout=output,
             stderr=subprocess.STDOUT,
         )

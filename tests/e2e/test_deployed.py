@@ -88,6 +88,20 @@ def test_identity_that_is_not_an_administrator_cannot_set_up(page: Page) -> None
     assert page.request.post("/api/setup/github-app", headers=REQUEST_MARK).status == 403
 
 
+@pytest.mark.req("FR-PRT-12")
+def test_identity_that_is_not_an_administrator_cannot_deploy_or_destroy(page: Page) -> None:
+    root_id = config.load(REPO / "config").root_id
+
+    assert page.request.get("/api/platform/pipeline").status == 403
+    assert page.request.post("/api/platform/deploy", data={}, headers=REQUEST_MARK).status == 403
+    destroy = page.request.post(
+        "/api/platform/destroy", data={"confirm": root_id}, headers=REQUEST_MARK
+    )
+    assert destroy.status == 403
+    # 基盤の状態の中の「動いているもの」は、だれにでも返す（GitHub に聞けなければ、ない扱い）。
+    assert "operation" in page.request.get("/api/session").json()["platform"]
+
+
 def test_requests_without_a_token_are_sent_to_sign_in(page: Page, base_url: str) -> None:
     anonymous = page.context.browser.new_context()
     try:

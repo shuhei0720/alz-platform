@@ -32,6 +32,8 @@ from alzportal.auth import Principal, encode_principal
 from alzportal.directory import Directory
 from alzportal.documents import Library
 from alzportal.github import GitHubApp
+from alzportal.pipeline import Pipeline
+from alzportal.records import Records
 from alzportal.vault import SigningKey
 
 
@@ -46,9 +48,12 @@ def build(args: argparse.Namespace) -> Services:
     # ポータルの URL。GitHub App が、基盤管理者をここへ戻す。
     portal_url = f"https://{config.load_seed(repo.config).get('portal_hostname', '')}"
 
+    stacks = config.load_stacks(repo.config)
+
     if args.demo:
         credential = demo.DemoCredential()
-        azure, hub, vault = demo.DemoAzure(platform), demo.DemoGitHub(platform), demo.DemoVault()
+        azure, hub = demo.DemoAzure(platform), demo.DemoGitHub(platform, stacks)
+        vault, table = demo.DemoVault(), demo.DemoTable()
         directory = Directory(
             platform, ArmClient(credential, transport=azure.transport()), lambda: demo.LANDING_ZONES
         )
@@ -59,35 +64,51 @@ def build(args: argparse.Namespace) -> Services:
             web_url=demo.GITHUB_WEB,
             transport=hub.transport(),
         )
+        records = Records(table.URL, "records", credential, transport=table.transport())
+        pipeline = Pipeline(github, records, stacks, on_finish=directory.forget)
 
         def forget() -> None:
             directory.forget()
             github.forget()
+            pipeline.forget()
 
         return Services(
             platform=platform,
             directory=directory,
             library=library,
             github=github,
+            pipeline=pipeline,
             static_dir=static_dir,
             principal_header=demo.principal_header,
-            demo=demo.Demo(azure, hub, vault, forget),
+            demo=demo.Demo(azure, hub, vault, table, forget),
         )
 
     def landing_zones() -> dict[str, dict[str, Any]]:
         return config.read_landing_zones(repo.config)
 
+    def services(credential: Any, **more: Any) -> Services:
+        """Azure と GitHub に、本当につなぐ。`credential` は、Azure へのサインイン。"""
+        directory = Directory(platform, ArmClient(credential), landing_zones)
+        github = GitHubApp(
+            platform, SigningKey(portal.vault_uri, credential), portal_url=portal_url
+        )
+        records = Records(portal.tables_uri, portal.records_table_name, credential)
+        return Services(
+            platform=platform,
+            directory=directory,
+            library=library,
+            github=github,
+            pipeline=Pipeline(github, records, stacks, on_finish=directory.forget),
+            static_dir=static_dir,
+            **more,
+        )
+
     if args.as_user:
         from azure.identity import AzureCliCredential
 
-        cli = AzureCliCredential(tenant_id=platform.tenant_id)
         header = encode_principal(Principal(args.as_user, "手元での確認", "", args.admin))
-        return Services(
-            platform=platform,
-            directory=Directory(platform, ArmClient(cli), landing_zones),
-            library=library,
-            github=GitHubApp(platform, SigningKey(portal.vault_uri, cli), portal_url=portal_url),
-            static_dir=static_dir,
+        return services(
+            AzureCliCredential(tenant_id=platform.tenant_id),
             principal_header=lambda request: header,
         )
 
@@ -95,14 +116,7 @@ def build(args: argparse.Namespace) -> Services:
 
     # ID は、リソース ID で指定する。命名規則から決まるので、Terraform は ID を読みに行かずに済む。
     identity = {"resource_id": os.environ["ALZPORTAL_IDENTITY"]}
-    managed = ManagedIdentityCredential(identity_config=identity)
-    return Services(
-        platform=platform,
-        directory=Directory(platform, ArmClient(managed), landing_zones),
-        library=library,
-        github=GitHubApp(platform, SigningKey(portal.vault_uri, managed), portal_url=portal_url),
-        static_dir=static_dir,
-    )
+    return services(ManagedIdentityCredential(identity_config=identity))
 
 
 def port() -> int:
