@@ -141,10 +141,9 @@ locals {
   ]
 
   # ポータルは、基盤（本番の階層）を読むだけ。変更は、申請を PR にして、パイプラインが行う。
-  # 起動のときに自分の配布物を読み、動いている間は、自分のサインインの設定が有効かを確かめる。
+  # 起動のときに、自分の配布物を読む。
   portal_app_assignments = [
     { scope_key = "root", scope = local.anchors["root"], role = "reader", condition = null },
-    { scope_key = "portal", scope = local.portal.resource_group_id, role = "reader", condition = null },
     { scope_key = "releases", scope = local.portal.releases_container_id, role = "storage_blob_data_reader", condition = null },
   ]
 

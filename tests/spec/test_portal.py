@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import json
+from collections.abc import Callable
 from typing import Any
 
 import httpx
@@ -144,8 +145,10 @@ def test_sign_in_is_required_and_uses_no_secret(
     assert provider["validation"]["allowedAudiences"] == [seed["portal_client_id"]]
 
 
-@pytest.mark.req("FR-PRT-01")
-def test_requests_without_sign_in_never_reach_the_app(seed: dict[str, str]) -> None:
+@pytest.mark.req("FR-PRT-01", "NFR-SEC-01")
+def test_requests_without_sign_in_never_reach_the_app(
+    seed: dict[str, str], eventually: Callable[..., Any]
+) -> None:
     """サインインしていないリクエストは、サインイン画面へ送られる。ヘッダーを偽っても同じ。"""
     forged = base64.b64encode(
         json.dumps(
@@ -159,11 +162,16 @@ def test_requests_without_sign_in_never_reach_the_app(seed: dict[str, str]) -> N
         ).encode()
     ).decode()
     with httpx.Client(base_url=f"https://{seed['portal_hostname']}", timeout=120) as http:
-        for path in ("/", "/api/session", "/docs/GUIDE-001"):
-            for headers in ({}, {"X-MS-CLIENT-PRINCIPAL": forged}):
-                response = http.get(path, headers=headers)
-                assert response.status_code in (302, 401), (path, headers, response.status_code)
-                if response.status_code == 302:
-                    assert response.headers["location"].startswith(
-                        "https://login.microsoftonline.com/"
-                    )
+
+        def check() -> None:
+            for path in ("/", "/api/session", "/docs/GUIDE-001"):
+                for headers in ({}, {"X-MS-CLIENT-PRINCIPAL": forged}):
+                    response = http.get(path, headers=headers)
+                    assert response.status_code in (302, 401), (path, headers, response.status_code)
+                    if response.status_code == 302:
+                        assert response.headers["location"].startswith(
+                            "https://login.microsoftonline.com/"
+                        )
+
+        # サインインの設定を入れた直後は、レプリカが入れ替わるまでの間、設定の前のレプリカが応える。
+        eventually(check)
