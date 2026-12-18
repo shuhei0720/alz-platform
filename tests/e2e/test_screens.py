@@ -1182,7 +1182,8 @@ def test_documents_are_grouped_and_readable(page: Page) -> None:
 def test_links_between_documents_stay_in_the_portal(page: Page) -> None:
     page.goto("/docs/GUIDE-001")
 
-    page.get_by_role("article").get_by_role("link", name="OPS-001").click()
+    # 同じ文書へのリンクは、いくつあってもよい。どれも、ポータルの中で開く。
+    page.get_by_role("article").get_by_role("link", name="OPS-001").first.click()
 
     expect(page).to_have_url(re.compile("/docs/OPS-001$"))
     expect(page.get_by_role("heading", level=1)).to_contain_text("初期構築の手順")
