@@ -115,13 +115,15 @@ def test_state_exists_does_not_hide_other_failures(platform: config.Platform) ->
 MAIN = "refs/heads/main"
 
 
-@pytest.mark.req("FR-CICD-02", "FR-CICD-03", "FR-CICD-06")
+@pytest.mark.req("FR-CICD-02", "FR-CICD-03", "FR-CICD-05", "FR-CICD-06")
 @pytest.mark.parametrize(
     ("event", "ref", "action", "confirm", "expected"),
     [
         ("pull_request", "refs/pull/1/merge", "", "", ("plan", "false")),
         # マージでは、デプロイ済みのスタックだけを変える。基盤がなければ何もしない。
         ("push", MAIN, "", "", ("apply", "true")),
+        # 毎日の定期実行も同じ。手で変えたものを、設定どおりに戻す。
+        ("schedule", MAIN, "", "", ("apply", "true")),
         ("workflow_dispatch", MAIN, "plan", "", ("plan", "false")),
         ("workflow_dispatch", MAIN, "deploy", "", ("apply", "false")),
         ("workflow_dispatch", MAIN, "destroy", "alz", ("destroy", "false")),
@@ -237,3 +239,21 @@ def test_control_plane_workflow_never_destroys(repo: RepoPaths) -> None:
 
     assert called == control
     assert all("destroy" not in str(job["with"]["mode"]) for job in jobs.values() if "uses" in job)
+
+
+@pytest.mark.req("FR-CICD-05", "NFR-OPS-08")
+@pytest.mark.parametrize("name", ["landing-zone.yaml", "control-plane.yaml"])
+def test_scheduled_runs_report_every_stack(repo: RepoPaths, name: str) -> None:
+    """毎日動き、デプロイのジョブすべての結果を、報告のジョブが受け取ること。"""
+    workflow = _workflow(repo, name)
+    jobs = workflow["jobs"]
+    deploy = {
+        job_name
+        for job_name, job in jobs.items()
+        if "uses" in job and "destroy" not in str(job["with"]["mode"])
+    }
+
+    # YAML は、キーの on を真偽値の True として読む。
+    assert "schedule" in workflow[True]
+    assert set(_needs(jobs["report"])) == deploy
+    assert jobs["report"]["if"].startswith("always()")

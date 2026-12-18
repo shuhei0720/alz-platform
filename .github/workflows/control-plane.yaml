@@ -2,6 +2,7 @@
 #
 # - PR: plan と plan の検査だけ
 # - main へのマージ: apply と実環境テスト
+# - 毎日: main へのマージと同じことをする。差分と失敗は Issue で知らせる
 #
 # 基盤（管理グループ、ポリシー、ネットワークなど）は、別のワークフローでデプロイ・削除する。
 name: Control plane
@@ -25,6 +26,8 @@ on:
     branches:
       - main
     paths: *paths
+  schedule:
+    - cron: "7 18 * * *" # 毎日 03:07（日本時間）。基盤の定期実行より先に動かす
   workflow_dispatch:
 
 permissions: {}
@@ -51,3 +54,20 @@ jobs:
       identity: bootstrap
       # apply するのは main だけ。ほかのブランチからの手動実行は plan になる。
       mode: ${{ (github.event_name != 'pull_request' && github.ref == 'refs/heads/main') && 'apply' || 'plan' }}
+
+  # main へのマージと定期実行の結果を、Issue で知らせる。正常なら、開いている Issue を閉じる。
+  report:
+    name: Report
+    needs: [bootstrap]
+    if: always() && (github.event_name == 'schedule' || github.event_name == 'push')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read # リポジトリを読む
+      issues: write # Issue を開く、書き換える、閉じる
+    steps:
+      - name: Report
+        uses: $/.github/actions/report
+        with:
+          scope: control-plane
+          jobs: ${{ toJSON(needs) }}

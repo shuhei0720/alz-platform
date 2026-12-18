@@ -187,7 +187,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-CICD-02 | PR で plan を作り、plan を検査する |
 | FR-CICD-03 | `main` へのマージ後に apply する。GitHub の環境に承認者を設定している場合は、承認を経てから apply する |
 | FR-CICD-04 | apply の後に実環境テストを実行する |
-| FR-CICD-05 | スタックごとに、日次で設定と実環境の差分を検知する |
+| FR-CICD-05 | スタックごとに、日次で設定と実環境の差分を検知し、設定どおりに戻す。差分があったことは、基盤管理者に知らせる |
 | FR-CICD-06 | 基盤全体のデプロイと削除は、専用のワークフローで行う。削除は手動の起動だけで動き、確認の入力を必要とする（環境に承認者を設定している場合は承認も）。通常の変更のパイプラインには含めない |
 | FR-CICD-07 | GitHub Actions のアクションは、コミットのハッシュで固定する |
 | FR-CICD-08 | 基盤全体を削除した後、同じ設定で再デプロイできる。名前の再利用や論理削除が原因で失敗しない |
@@ -315,12 +315,13 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 テストのない要件は、対応するフェーズで実環境テストを先に書いて追加する。
 
 <!-- generated:traceability:start -->
-テストが対応している要件: 39 / 131
+テストが対応している要件: 42 / 131
 
 | 要件 | テスト |
 |:--|:--|
 | FR-CICD-02 | `tests/unit/test_ci.py::test_landing_zone_mode` |
 | FR-CICD-03 | `tests/unit/test_ci.py::test_landing_zone_mode` |
+| FR-CICD-05 | `tests/unit/test_ci.py::test_landing_zone_mode`, `tests/unit/test_ci.py::test_scheduled_runs_report_every_stack` |
 | FR-CICD-06 | `tests/unit/test_ci.py::test_control_plane_workflow_never_destroys`, `tests/unit/test_ci.py::test_landing_zone_mode`, `tests/unit/test_ci.py::test_landing_zone_mode_refuses_unsafe_requests`, `tests/unit/test_ci.py::test_landing_zone_workflow_follows_the_stack_list` |
 | FR-CICD-09 | `tests/spec/test_destroyed.py::test_no_budget_is_left`, `tests/spec/test_destroyed.py::test_no_management_group_is_left_under_the_top`, `tests/spec/test_destroyed.py::test_no_platform_resource_group_is_left`, `tests/spec/test_destroyed.py::test_no_policy_is_left_on_the_top_group`, `tests/spec/test_destroyed.py::test_platform_subscriptions_return_to_the_top_group` |
 | FR-DOC-02 | `tests/unit/test_docs.py::test_repository_documents_pass` |
@@ -352,8 +353,10 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | NFR-CST-06 | `tests/spec/test_management.py::test_platform_subscriptions_have_budgets_that_notify`, `tests/unit/test_config.py::test_every_platform_subscription_has_a_budget` |
 | NFR-MNT-03 | `tests/unit/test_validate.py::test_repository_config_passes_strict` |
 | NFR-OPS-03 | `tests/plan/test_destroy_guard.py::test_protected_resources_are_not_destroyed` |
+| NFR-OPS-04 | `tests/unit/test_versions.py` |
 | NFR-OPS-05 | `tests/spec/test_bootstrap.py::test_state_can_be_recovered_after_overwrite_or_deletion`, `tests/spec/test_bootstrap.py::test_state_storage_cannot_be_deleted`, `tests/unit/test_seed.py::test_state_storage_accepts_only_entra_id_and_keeps_history`, `tests/unit/test_seed.py::test_state_storage_is_protected_from_deletion_by_policy` |
 | NFR-OPS-06 | `tests/spec/test_bootstrap.py::test_every_stack_has_its_own_private_state_container`, `tests/spec/test_bootstrap.py::test_governance_identity_has_exactly_the_designed_roles`, `tests/spec/test_bootstrap.py::test_management_identity_has_exactly_the_designed_roles`, `tests/spec/test_bootstrap.py::test_nothing_locks_the_state_storage` |
+| NFR-OPS-08 | `tests/unit/test_ci.py::test_scheduled_runs_report_every_stack` |
 | NFR-SEC-01 | `tests/unit/test_ci.py::test_sign_in_environment_uses_oidc_and_carries_no_secret` |
 | NFR-SEC-04 | `tests/plan/test_resource_types.py::test_stack_touches_only_the_resource_types_it_declares`, `tests/spec/test_bootstrap.py::test_state_storage_accepts_only_entra_id_over_tls`, `tests/spec/test_management.py::test_workspace_accepts_only_entra_id`, `tests/unit/test_seed.py::test_state_storage_accepts_only_entra_id_and_keeps_history` |
 | NFR-TST-02 | `tests/spec/test_tenant.py::test_control_plane_subscription_is_enabled`, `tests/spec/test_tenant.py::test_credential_can_see_the_configured_tenant`, `tests/spec/test_tenant.py::test_platform_subscription_is_enabled` |

@@ -33,3 +33,22 @@ updates:
       python:
         patterns:
           - "*"
+
+  # Terraform のプロバイダー。API バージョン、ALZ ライブラリ、道具の版は、Updates のワークフローが見る。
+  - package-ecosystem: terraform
+    directories:
+      - /stacks/*
+      - /modules/*
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Tokyo
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: chore
+    groups:
+      terraform:
+        patterns:
+          - "*"

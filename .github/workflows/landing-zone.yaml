@@ -2,6 +2,8 @@
 #
 # - PR:              すべてのスタックの plan と、plan の検査
 # - main へのマージ: デプロイ済みのスタックにだけ apply する（基盤をデプロイしていなければ何もしない）
+# - 毎日:            main へのマージと同じことをする。手で変えたものを設定どおりに戻し、ポリシーの修復と
+#                    実環境テストを実行する。差分と失敗は Issue で知らせる
 # - 手動 deploy:     すべてのスタックを、上から順に apply し、実環境テストを通す
 # - 手動 destroy:    すべてのスタックを、下から順に削除する。確認の入力が要る
 # - 手動 plan:       差分を表示するだけ
@@ -31,6 +33,8 @@ on:
     branches:
       - main
     paths: *paths
+  schedule:
+    - cron: "37 18 * * *" # 毎日 03:37（日本時間）
   workflow_dispatch:
     inputs:
       action:
@@ -148,6 +152,23 @@ jobs:
       mode: ${{ needs.settings.outputs.mode }}
       only_if_deployed: ${{ needs.settings.outputs.only_if_deployed == 'true' }}
       remediate: true
+
+  # main へのマージと定期実行の結果を、Issue で知らせる。正常なら、開いている Issue を閉じる。
+  report:
+    name: Report
+    needs: [management-groups, management, policy-canary, policy]
+    if: always() && (github.event_name == 'schedule' || github.event_name == 'push')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read # リポジトリを読む
+      issues: write # Issue を開く、書き換える、閉じる
+    steps:
+      - name: Report
+        uses: $/.github/actions/report
+        with:
+          scope: landing-zone
+          jobs: ${{ toJSON(needs) }}
 
   # --- 削除（下から順）。手動で destroy を選び、確認の入力が合っているときだけ --------
 

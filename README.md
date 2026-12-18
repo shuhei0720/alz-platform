@@ -20,16 +20,17 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | 4 | ネットワーク | 未着手 |
 | 5 | サブスクリプションの払い出し | 未着手 |
 | 6 | セルフサービスポータル（申請、管理者用の画面、構成図、費用と準拠のダッシュボード、問い合わせエージェント、定期通知）、利用者ガイド | 未着手 |
-| 7 | 模擬利用者とサンプルアプリでの通しの確認、運用（差分検知、修復、期限の監視） | 未着手 |
+| 7 | 模擬利用者とサンプルアプリでの通しの確認、全体の見直し | 未着手 |
 
 ## 文書
 
-要件、設計、設計判断の理由は [docs/](docs/README.md) にある。最初に読むなら次の 3 つ。
+要件、設計、設計判断の理由は [docs/](docs/README.md) にある。最初に読むなら次の 5 つ。
 
 - [要件定義書](docs/requirements/REQ-001-requirements.md)
 - [基本設計書](docs/design/DES-001-architecture.md)
 - [初期構築の手順（種まき）](docs/operations/OPS-001-initial-setup.md)
 - [基盤のデプロイと削除の手順](docs/operations/OPS-002-landing-zone-lifecycle.md)
+- [運用設計（自動で動くものと、人に残る作業）](docs/operations/OPS-003-operations.md)
 
 ## 構成
 
@@ -76,6 +77,16 @@ uv run alzkit terraform check
 ```
 
 CI（`.github/workflows/ci.yaml`）は、同じコマンドに加えてワークフロー自体の検査（actionlint、zizmor）を実行する。
+
+固定しているバージョン（Azure の API、ALZ ライブラリ、Terraform、uv、TFLint）を最新版と比べる。差があれば、書き換える。
+
+```bash
+uv run alzkit versions check
+```
+
+```bash
+uv run alzkit versions update
+```
 
 Azure に接続するもの:
 
