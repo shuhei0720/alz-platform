@@ -1,0 +1,169 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "landing-zone.schema.json",
+  "title": "払い出し",
+  "description": "利用者に払い出すサブスクリプション 1 件。config/landing-zones/<名前>.yaml に置く。ファイル名（拡張子を除く）が、払い出しの名前になる。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "display_name",
+    "owner",
+    "management_group",
+    "budget",
+    "access"
+  ],
+  "properties": {
+    "display_name": {
+      "title": "表示名",
+      "description": "何のためのサブスクリプションか。ポータルと通知に出る。",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60
+    },
+    "owner": {
+      "title": "責任者",
+      "description": "このサブスクリプションの責任者のメールアドレス。予算の通知と、基盤からのお知らせの宛先になる。",
+      "$ref": "#/$defs/email"
+    },
+    "management_group": {
+      "title": "払い出し先",
+      "description": "corp: 社内向け。ハブにつながり、インターネットに直接は出入りしない。online: インターネット向け。ハブにはつながらない。sandbox: 試すための場所。ほかとはつながらない。",
+      "enum": [
+        "corp",
+        "online",
+        "sandbox"
+      ]
+    },
+    "subscription_id": {
+      "title": "既存のサブスクリプション",
+      "description": "すでにあるサブスクリプションを使うときだけ書く。省略すると、新しく作る。",
+      "$ref": "#/$defs/guid"
+    },
+    "workload": {
+      "title": "種類",
+      "description": "新しく作るサブスクリプションの種類。DevTest は、開発とテスト用の料金になる（対象の契約だけ）。",
+      "enum": [
+        "Production",
+        "DevTest"
+      ],
+      "default": "Production"
+    },
+    "budget": {
+      "title": "月の予算",
+      "description": "1 か月の予算。単位は請求の通貨。実際の費用か、月末の見込みが超えると、責任者に知らせる。費用は止めない。",
+      "type": "integer",
+      "minimum": 1
+    },
+    "access": {
+      "title": "使う人",
+      "description": "サブスクリプションにロールを割り当てる相手。",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "principal_id",
+          "principal_type",
+          "role"
+        ],
+        "properties": {
+          "principal_id": {
+            "title": "オブジェクト ID",
+            "description": "Entra ID のグループ、ユーザー、またはサービスプリンシパルのオブジェクト ID。",
+            "$ref": "#/$defs/guid"
+          },
+          "principal_type": {
+            "title": "相手の種類",
+            "enum": [
+              "Group",
+              "User",
+              "ServicePrincipal"
+            ]
+          },
+          "role": {
+            "title": "ロール",
+            "description": "owner: 所有者。contributor: 共同作成者。reader: 閲覧者。",
+            "enum": [
+              "owner",
+              "contributor",
+              "reader"
+            ]
+          }
+        }
+      }
+    },
+    "networks": {
+      "title": "ネットワーク",
+      "description": "VNet を払い出すときだけ書く。キーはリージョン名（config/platform.yaml の regions にあるもの）。1 つのリージョンに 1 つ。アドレスは、基盤が空いている範囲から割り当てる。sandbox には払い出せない。",
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9]+$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/network"
+      }
+    },
+    "decommissioned": {
+      "title": "廃止",
+      "description": "true にすると、廃止用の管理グループへ移す。リソースは消さない。",
+      "type": "boolean",
+      "default": false
+    }
+  },
+  "$defs": {
+    "guid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "email": {
+      "type": "string",
+      "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+    },
+    "network": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "size"
+      ],
+      "properties": {
+        "size": {
+          "title": "VNet の大きさ",
+          "description": "プレフィックス長（/20〜/28）。24 なら、アドレス 256 個。払い出した後は変えられない。",
+          "type": "integer",
+          "minimum": 20,
+          "maximum": 28
+        },
+        "subnets": {
+          "title": "サブネット",
+          "description": "基盤が作るサブネット。上から順に、VNet の範囲の前から割り当てる。足すときは、最後に足す。省略すると、サブネットは利用者が作る。",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "size"
+            ],
+            "properties": {
+              "name": {
+                "title": "名前",
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,30}[a-z0-9]$"
+              },
+              "size": {
+                "title": "大きさ",
+                "description": "プレフィックス長（/29 まで）。VNet より小さくする。",
+                "type": "integer",
+                "minimum": 21,
+                "maximum": 29
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

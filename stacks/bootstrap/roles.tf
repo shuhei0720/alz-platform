@@ -1,15 +1,45 @@
 # CI 用の ID に与える権限。ここにないロールは与えない。
 
 locals {
-  role = {
-    contributor                   = "b24988ac-6180-42a0-ab88-20f7382dd24c"
-    cost_management_contributor   = "434105ed-43f6-45c7-a02f-909b2ba83430"
-    monitoring_contributor        = "749f88d5-cbae-40b8-bcfc-e573ddc772fa"
-    resource_policy_contributor   = "36243c78-bf99-498c-9df9-86d9f8d28608"
-    rbac_administrator            = "f58310d9-a9f6-439a-9e8d-f62e7b41a168"
-    storage_blob_data_contributor = "ba92f5b4-2d11-453d-a403-e96b0029c9fe"
-    # このスタックが作るロール（下の network_manager_scope_role）。
-    network_manager_scope = uuidv5(local.assignment_namespace, "${local.anchors["root"]}/network-manager-scope")
+  role = merge(
+    {
+      contributor                   = "b24988ac-6180-42a0-ab88-20f7382dd24c"
+      cost_management_contributor   = "434105ed-43f6-45c7-a02f-909b2ba83430"
+      management_group_contributor  = "5d58bcaf-24a5-4b20-bdb6-eed9f69fbe4c"
+      monitoring_contributor        = "749f88d5-cbae-40b8-bcfc-e573ddc772fa"
+      resource_policy_contributor   = "36243c78-bf99-498c-9df9-86d9f8d28608"
+      rbac_administrator            = "f58310d9-a9f6-439a-9e8d-f62e7b41a168"
+      storage_blob_data_contributor = "ba92f5b4-2d11-453d-a403-e96b0029c9fe"
+    },
+    # このスタックが作るロール（下の custom_roles）。
+    { for key in keys(local.custom_roles) : key => uuidv5(local.assignment_namespace, "${local.anchors["root"]}/${replace(key, "_", "-")}") },
+  )
+
+  # 組み込みロールでは範囲が広すぎるところに使う、操作を 1 つずつ列挙したロール。
+  # 本番の階層の最上位の管理グループに定義する。名前は <root_id>-<キー>。
+  custom_roles = {
+    # ネットワークの管理（AVNM）の範囲に管理グループを指定するには、その管理グループで
+    # 仮想ネットワークに書き込める必要がある。満たす組み込みロールは、ネットワーク共同作成者など広いものだけ。
+    network_manager_scope = {
+      description = "ネットワークの管理（AVNM）が、この管理グループを範囲にするために要る操作だけを持つ。"
+      actions     = ["Microsoft.Network/virtualNetworks/write"]
+    }
+    # 払い出した VNet を、接続用サブスクリプションの共有リソースに結び付ける。
+    # アドレスのプールからの割り当て、ネットワークグループへの出し入れ、Private DNS ゾーンへのリンク。
+    # この 8 個で、作成、変更、削除が通ることを、実環境で確かめた。
+    vending_network = {
+      description = "払い出した VNet を、アドレスのプール、ネットワークグループ、Private DNS ゾーンに結び付ける操作だけを持つ。"
+      actions = [
+        "Microsoft.Network/networkManagers/ipamPools/associateResourcesToPool/action",
+        "Microsoft.Network/networkManagers/ipamPools/read",
+        "Microsoft.Network/networkManagers/networkGroups/staticMembers/delete",
+        "Microsoft.Network/networkManagers/networkGroups/staticMembers/read",
+        "Microsoft.Network/networkManagers/networkGroups/staticMembers/write",
+        "Microsoft.Network/privateDnsZones/virtualNetworkLinks/delete",
+        "Microsoft.Network/privateDnsZones/virtualNetworkLinks/read",
+        "Microsoft.Network/privateDnsZones/virtualNetworkLinks/write",
+      ]
+    }
   }
 
   # すべての CI 用の ID。governance は、これらにロールを割り当てられない（自分の権限を広げられない）。
@@ -68,6 +98,15 @@ locals {
     { scope_key = "root", scope = local.anchors["root"], role = "network_manager_scope", condition = null },
   ]
 
+  # vending は、払い出したサブスクリプションを本番の階層の管理グループに置き、払い出した VNet を
+  # 接続用サブスクリプションの共有リソースに結び付ける。
+  # 払い出すサブスクリプションの所有者には、作成者としてなる（新しく作るとき）か、前もって人が割り当てる
+  # （既存のものを使うとき）。ここでは与えない。
+  vending_assignments = [
+    { scope_key = "root", scope = local.anchors["root"], role = "management_group_contributor", condition = null },
+    { scope_key = "connectivity", scope = "/subscriptions/${module.config.subscriptions.connectivity}", role = "vending_network", condition = null },
+  ]
+
   assignments = merge(
     {
       for item in local.governance_assignments :
@@ -82,6 +121,11 @@ locals {
       for item in local.connectivity_assignments :
       "connectivity/${item.scope_key}/${item.role}" => merge(item, { identity = "connectivity" })
       if contains(local.identities, "connectivity")
+    },
+    {
+      for item in local.vending_assignments :
+      "vending/${item.scope_key}/${item.role}" => merge(item, { identity = "vending" })
+      if contains(local.identities, "vending")
     },
     # 各 ID は、自分が apply するスタックの state だけを書ける。
     # 種まきが作った ID（bootstrap）は、ストレージアカウント全体に同じロールを持つので、ここでは与えない。
@@ -101,28 +145,32 @@ locals {
   assignment_namespace = "0f3b4e0c-63b4-4b0e-9d8e-3f2f3d5b7c21"
 }
 
-# ネットワークの管理（AVNM）の範囲に管理グループを指定するためのロール。
-# Azure は、範囲に指定する管理グループで「仮想ネットワークへの書き込み」を許可されていることを求める。
-# 組み込みロールでこれを満たすのは、ネットワーク共同作成者など範囲の広いものだけなので、この操作だけのロールを作る。
-resource "azapi_resource" "network_manager_scope_role" {
+resource "azapi_resource" "role_definition" {
+  for_each = local.custom_roles
+
   type      = "Microsoft.Authorization/roleDefinitions@2022-04-01"
   parent_id = local.anchors["root"]
-  name      = local.role["network_manager_scope"]
+  name      = local.role[each.key]
 
   body = {
     properties = {
-      roleName         = "${module.config.root_id}-network-manager-scope"
-      description      = "ネットワークの管理（AVNM）が、この管理グループを範囲にするために要る操作だけを持つ。"
+      roleName         = "${module.config.root_id}-${replace(each.key, "_", "-")}"
+      description      = each.value.description
       type             = "CustomRole"
       assignableScopes = [local.anchors["root"]]
       permissions = [{
-        actions        = ["Microsoft.Network/virtualNetworks/write"]
+        actions        = each.value.actions
         notActions     = []
         dataActions    = []
         notDataActions = []
       }]
     }
   }
+}
+
+moved {
+  from = azapi_resource.network_manager_scope_role
+  to   = azapi_resource.role_definition["network_manager_scope"]
 }
 
 resource "azapi_resource" "role_assignment" {
@@ -147,7 +195,7 @@ resource "azapi_resource" "role_assignment" {
     )
   }
 
-  depends_on = [azapi_resource.state_container, azapi_resource.network_manager_scope_role]
+  depends_on = [azapi_resource.state_container, azapi_resource.role_definition]
 
   # 割り当て先は更新できない。ID を作り直したときは、割り当ても作り直す。
   replace_triggers_refs = ["properties.principalId"]

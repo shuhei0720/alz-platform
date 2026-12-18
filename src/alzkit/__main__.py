@@ -13,11 +13,13 @@ uv run alzkit ci env                パイプライン用: Azure へのサイン
 uv run alzkit ci client-id <ID 名>  パイプライン用: CI 用の ID のクライアント ID を Azure から読む
 uv run alzkit ci backend <スタック> パイプライン用: state の置き場所（terraform init に渡す）
 uv run alzkit ci state-exists <スタック>  パイプライン用: state がもう置かれているか
+uv run alzkit ci landing-zones           パイプライン用: 扱う払い出しの名前
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -31,7 +33,7 @@ def _ci(paths: RepoPaths, args: argparse.Namespace) -> int:
     platform = config.load(paths.config)
 
     if args.ci_command == "backend":
-        print(ci.backend_config(platform, args.stack), end="")
+        print(ci.backend_config(platform, args.stack, args.instance or None), end="")
         return 0
 
     if args.ci_command == "env":
@@ -74,7 +76,12 @@ def _ci(paths: RepoPaths, args: argparse.Namespace) -> int:
 
     credential = default_credential(platform.tenant_id)
     if args.ci_command == "state-exists":
-        print("true" if ci.state_exists(platform, credential, args.stack) else "false")
+        exists = ci.state_exists(platform, credential, args.stack, args.instance or None)
+        print("true" if exists else "false")
+        return 0
+    if args.ci_command == "landing-zones":
+        defined = config.read_landing_zones(paths.config)
+        print(f"landing_zones={json.dumps(ci.landing_zones(platform, credential, defined))}")
         return 0
 
     with ArmClient(credential) as arm:
@@ -196,6 +203,7 @@ def main(argv: list[str] | None = None) -> int:
     ci_client.add_argument("identity", help="ID の名前（GitHub の環境名と同じ）")
     ci_backend = ci_commands.add_parser("backend", help="state の置き場所を出す")
     ci_backend.add_argument("stack", help="スタックの名前")
+    ci_backend.add_argument("--instance", help="払い出しの名前（払い出しのスタックだけ）")
     ci_mode = ci_commands.add_parser(
         "landing-zone-mode", help="基盤のパイプラインが今回の実行で何をするかを決める"
     )
@@ -205,6 +213,8 @@ def main(argv: list[str] | None = None) -> int:
     ci_mode.add_argument("--confirm", default="", help="削除の確認の入力")
     ci_state = ci_commands.add_parser("state-exists", help="state があれば true、なければ false")
     ci_state.add_argument("stack", help="スタックの名前")
+    ci_state.add_argument("--instance", help="払い出しの名前（払い出しのスタックだけ）")
+    ci_commands.add_parser("landing-zones", help="パイプラインが扱う払い出しの名前を JSON で出す")
 
     args = parser.parse_args(argv)
     paths = RepoPaths(args.root.resolve() if args.root else find_repo_root())

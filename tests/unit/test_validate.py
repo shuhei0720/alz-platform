@@ -7,7 +7,7 @@ import yaml
 
 from alzkit.paths import RepoPaths
 from alzkit.problems import has_errors
-from alzkit.validate import is_placeholder_email, validate_config
+from alzkit.validate import fits, is_placeholder_email, validate_config
 
 REAL_IDS = {
     "management": "22222222-2222-2222-2222-222222222222",
@@ -318,3 +318,138 @@ def test_policy_gates_use_existing_toggles(scratch_repo: RepoPaths) -> None:
 
     assert any("切り替え項目 'nothing' はありません" in message for message in messages)
     assert any("割り当て A が重複" in message for message in messages)
+
+
+# --- 払い出しの定義 -------------------------------------------------------------
+
+LANDING_ZONE = {
+    "display_name": "営業ポータル",
+    "owner": "owner@contoso.co.jp",
+    "management_group": "corp",
+    "subscription_id": "77777777-7777-7777-7777-777777777777",
+    "budget": 3000,
+    "access": [
+        {
+            "principal_id": "88888888-8888-8888-8888-888888888888",
+            "principal_type": "Group",
+            "role": "owner",
+        }
+    ],
+    "networks": {"japaneast": {"size": 24, "subnets": [{"name": "snet-app", "size": 26}]}},
+}
+
+
+@pytest.fixture
+def landing_zones(scratch_repo: RepoPaths) -> Callable[..., list[str]]:
+    """作業用リポジトリの払い出しの定義を、渡したものだけにして検査する。値が文字列なら、そのまま書く。"""
+
+    def check(**files: dict | str) -> list[str]:
+        directory = scratch_repo.config / "landing-zones"
+        for path in directory.glob("*"):
+            path.unlink()
+        for name, content in files.items():
+            text = content if isinstance(content, str) else yaml.safe_dump(content)
+            (directory / name.replace("__", ".")).write_text(text, encoding="utf-8")
+        return [message for message in _messages(scratch_repo) if "landing-zones/" in message]
+
+    return check
+
+
+def _zone(**changes: object) -> dict:
+    return {key: value for key, value in {**LANDING_ZONE, **changes}.items() if value is not None}
+
+
+@pytest.mark.req("FR-VND-01")
+def test_landing_zone_definition_passes(landing_zones) -> None:
+    assert landing_zones(**{"sales-portal__yaml": LANDING_ZONE}) == []
+    assert landing_zones() == []
+
+
+@pytest.mark.req("FR-VND-01")
+@pytest.mark.parametrize(
+    "name",
+    ["Sales__yaml", "ab__yaml", "sales_portal__yaml", "sales-portal__yml", "a" * 31 + "__yaml"],
+)
+def test_landing_zone_file_name_is_the_name(landing_zones, name: str) -> None:
+    """ファイル名が払い出しの名前になる。リソース名に使える形だけを受け付ける。"""
+    assert any("ファイル名" in message for message in landing_zones(**{name: LANDING_ZONE}))
+
+
+@pytest.mark.req("FR-VND-01")
+def test_landing_zone_definition_follows_the_schema(landing_zones) -> None:
+    assert landing_zones(**{"shop__yaml": _zone(management_group="platform")})
+    assert landing_zones(**{"shop__yaml": _zone(owner=None)})
+    assert landing_zones(**{"shop__yaml": _zone(unknown=1)})
+
+
+@pytest.mark.req("FR-VND-02")
+def test_new_subscription_needs_a_billing_scope(landing_zones, edit_platform) -> None:
+    """サブスクリプションを新しく作るには、請求先の設定が要る。既存のものを使うなら要らない。"""
+    new = _zone(subscription_id=None)
+
+    assert any("billing" in message for message in landing_zones(**{"shop__yaml": new}))
+
+    edit_platform(
+        lambda data: data.update(
+            billing={
+                "scope": "/providers/Microsoft.Billing/billingAccounts/1234567/"
+                "enrollmentAccounts/7654321"
+            }
+        )
+    )
+    assert landing_zones(**{"shop__yaml": new}) == []
+
+
+@pytest.mark.req("FR-VND-02")
+def test_landing_zone_does_not_take_a_subscription_in_use(landing_zones, repo: RepoPaths) -> None:
+    """基盤が使っているサブスクリプションと、ほかの払い出しのサブスクリプションは使えない。"""
+    platform = yaml.safe_load((repo.config / "platform.yaml").read_text(encoding="utf-8"))
+    for subscription_id in (
+        platform["subscriptions"]["management"],
+        platform["control_plane"]["subscription_id"],
+    ):
+        found = landing_zones(**{"shop__yaml": _zone(subscription_id=subscription_id)})
+        assert any("基盤が使っている" in message for message in found)
+
+    found = landing_zones(**{"shop__yaml": LANDING_ZONE, "shop-two__yaml": LANDING_ZONE})
+    assert any("同じサブスクリプション" in message for message in found)
+
+
+@pytest.mark.req("FR-VND-03")
+def test_landing_zone_access_has_no_duplicates(landing_zones) -> None:
+    twice = _zone(access=LANDING_ZONE["access"] * 2)
+    assert any("重複" in message for message in landing_zones(**{"shop__yaml": twice}))
+
+
+@pytest.mark.req("FR-VND-04")
+def test_landing_zone_networks_are_checked(landing_zones) -> None:
+    def found(**changes: object) -> str:
+        return "\n".join(landing_zones(**{"shop__yaml": _zone(**changes)}))
+
+    assert "sandbox" in found(management_group="sandbox")
+    assert found(management_group="sandbox", networks=None) == ""
+    assert "regions にない" in found(networks={"westus": {"size": 24}})
+    subnet = {"name": "snet-app", "size": 26}
+    assert "重複" in found(networks={"japaneast": {"size": 24, "subnets": [subnet, subnet]}})
+    assert "収まりません" in found(
+        networks={"japaneast": {"size": 26, "subnets": [subnet, {"name": "snet-b", "size": 27}]}}
+    )
+
+
+@pytest.mark.req("FR-VND-04")
+@pytest.mark.parametrize(
+    ("size", "subnets", "expected"),
+    [
+        (24, [], True),
+        (24, [26, 26, 26, 26], True),
+        (24, [26, 26, 26, 26, 28], False),
+        # 小さいものの後に大きいものを置くと、境界にそろえる分のすき間ができる。
+        (24, [27, 25], True),
+        (24, [27, 25, 26], False),
+        (24, [25, 27, 26], True),
+        (26, [26], True),
+        (26, [25], False),
+    ],
+)
+def test_subnets_are_packed_like_cidrsubnets(size: int, subnets: list[int], expected: bool) -> None:
+    assert fits(size, subnets) is expected

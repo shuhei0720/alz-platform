@@ -69,6 +69,51 @@ def test_allowance_is_honoured_until_its_date() -> None:
     assert _addresses(found) == ["azapi_resource.law"]
 
 
+@pytest.mark.req("FR-VND-07")
+def test_landing_zone_allowance_applies_to_that_landing_zone_only() -> None:
+    """払い出しのスタックは、どの払い出しも同じアドレスになる。許可は、名前を書いた払い出しにだけ効く。"""
+    changes = plan.read_changes(
+        {
+            "resource_changes": [
+                _change(
+                    'azapi_resource.network["japaneast"]',
+                    ["delete"],
+                    "Microsoft.Network/virtualNetworks",
+                )
+            ]
+        }
+    )
+    address = 'azapi_resource.network["japaneast"]'
+    for_one = [plan.Allowance(address, TODAY, "取り消し", landing_zone="sales-portal")]
+    for_stack = [plan.Allowance(address, TODAY, "名前がない")]
+
+    assert plan.unexpected_destroys(changes, for_one, TODAY, "sales-portal") == []
+    assert _addresses(plan.unexpected_destroys(changes, for_one, TODAY, "other")) == [address]
+    assert _addresses(plan.unexpected_destroys(changes, for_one, TODAY)) == [address]
+    assert _addresses(plan.unexpected_destroys(changes, for_stack, TODAY, "sales-portal")) == [
+        address
+    ]
+
+
+def test_dropping_an_action_from_the_state_destroys_nothing() -> None:
+    """操作だけのリソース（サブスクリプションの作成など）は、state から外れても何も消えない。"""
+    changes = plan.read_changes(
+        {
+            "resource_changes": [
+                _change(
+                    "azapi_resource_action.subscription[0]",
+                    ["delete"],
+                    "Microsoft.Subscription/aliases",
+                    "azapi_resource_action",
+                ),
+                _change("azapi_resource.alias", ["delete"], "Microsoft.Subscription/aliases"),
+            ]
+        }
+    )
+
+    assert _addresses(plan.unexpected_destroys(changes, [], TODAY)) == ["azapi_resource.alias"]
+
+
 def test_allowlist_file(tmp_path: Path) -> None:
     assert plan.load_allowlist(tmp_path / "missing.yaml") == []
 
@@ -84,6 +129,13 @@ def test_allowlist_file(tmp_path: Path) -> None:
     assert plan.load_allowlist(path) == [
         plan.Allowance("azapi_resource.vnet", datetime.date(2027, 1, 31), "作り直す")
     ]
+
+    path.write_text(
+        "allow:\n  - address: azapi_resource.vnet\n    landing_zone: sales-portal\n"
+        "    until: 2027-01-31\n    reason: 取り消し\n",
+        encoding="utf-8",
+    )
+    assert plan.load_allowlist(path)[0].landing_zone == "sales-portal"
 
 
 def test_repository_allowlist_is_readable(repo) -> None:

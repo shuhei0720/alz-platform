@@ -78,6 +78,8 @@ def test_terraform_and_python_resolve_the_same_values(
     }
     for key in ("root_id", "tenant_id", "subscriptions", "budgets", "contacts", "tags"):
         assert from_terraform[key] == getattr(from_python, key), key
+    assert from_terraform["billing_scope"] == from_python.billing_scope
+    assert from_terraform["landing_zones"] == config.read_landing_zones(scratch_repo.config)
 
     # 命名規則も両方に実装がある。
     assert from_terraform["control_plane"] == asdict(naming.control_plane(from_python))

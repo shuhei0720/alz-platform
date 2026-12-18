@@ -70,6 +70,21 @@
         }
       }
     },
+    "billing": {
+      "title": "請求先",
+      "description": "払い出しでサブスクリプションを新しく作るときだけ書く。既存のサブスクリプションだけを使うなら省略する。書いたら、課金の権限を持つ人が種まき（uv run alzkit seed apply）をもう一度実行する。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scope"],
+      "properties": {
+        "scope": {
+          "title": "請求先の ID",
+          "description": "Microsoft Customer Agreement では請求セクション、Enterprise Agreement では登録アカウントの ID。",
+          "type": "string",
+          "pattern": "^/providers/Microsoft\\.Billing/billingAccounts/[^/]+/(billingProfiles/[^/]+/invoiceSections/[^/]+|enrollmentAccounts/[^/]+)$"
+        }
+      }
+    },
     "github": {
       "title": "このリポジトリ",
       "description": "CI 用の ID が信頼する GitHub Actions の発行元。名前と ID の両方がトークンの subject に入る。",

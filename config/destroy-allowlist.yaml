@@ -4,8 +4,16 @@
 # 失敗にする。意図した変更は、その変更を含む PR でここに 1 行足す。期限を過ぎた行は無効。
 #
 #   allow:
-#     - address: module.hub.azapi_resource.virtual_network["japaneast"]
+#     - address: azapi_resource.hub["japaneast"]
 #       until: 2027-01-31
 #       reason: アドレス空間の変更
+#
+# 払い出しのスタックのリソースは、払い出しの名前も書く（その払い出しにだけ効く）。
+# 払い出しの定義を消すと、VNet などを消すことになるので、ここに書いておく。
+#
+#     - address: azapi_resource.network["japaneast"]
+#       landing_zone: sales-portal
+#       until: 2027-01-31
+#       reason: 払い出しの取り消し
 
 allow: []

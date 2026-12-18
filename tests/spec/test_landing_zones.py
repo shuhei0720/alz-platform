@@ -1,0 +1,233 @@
+"""landing-zones スタックの仕様。払い出したサブスクリプションの配置、使う人、予算、ネットワーク。
+
+    uv run pytest tests/spec/test_landing_zones.py --live [--instance <名前>]
+
+定義（config/landing-zones/<名前>.yaml）ごとに確かめる。
+"""
+
+from __future__ import annotations
+
+import ipaddress
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from alzkit import config, naming, roles
+from alzkit.arm import ArmClient
+from alzkit.config import Platform, Stack
+from alzkit.paths import RepoPaths
+
+PATHS = RepoPaths(Path(__file__).resolve().parents[2])
+
+NETWORK_API = "2026-03-01"
+DNS_ZONE_API = "2024-06-01"
+BUDGET_API = "2026-06-01"
+ROLE_ASSIGNMENT_API = "2022-04-01"
+PROVIDERS_API = "2021-04-01"
+
+ROLES = {"owner": roles.OWNER, "contributor": roles.CONTRIBUTOR, "reader": roles.READER}
+DEFINITIONS = config.read_landing_zones(PATHS.config)
+
+
+def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
+    """払い出しごとに、同じテストを実行する。"""
+    if "name" in metafunc.fixturenames:
+        only = metafunc.config.getoption("--instance")
+        metafunc.parametrize("name", [name for name in DEFINITIONS if only in ("", name)])
+
+
+@pytest.fixture
+def definition(name: str) -> dict[str, Any]:
+    return DEFINITIONS[name]
+
+
+@pytest.fixture
+def subscription_id(name: str, landing_zone_subscriptions: dict[str, str]) -> str:
+    assert name in landing_zone_subscriptions, "サブスクリプションが見つかりません"
+    return landing_zone_subscriptions[name]
+
+
+@pytest.fixture
+def zone(platform: Platform, name: str, definition: dict, subscription_id: str) -> dict[str, Any]:
+    """払い出しのリソースの名前と ID（命名規則から決まる、あるべき姿）。"""
+    return naming.landing_zone(platform, name, definition, subscription_id)
+
+
+@pytest.mark.req("FR-VND-03", "FR-VND-08")
+def test_subscription_sits_in_its_management_group(
+    subscription_id: str,
+    zone: dict[str, Any],
+    descendants: Callable[[str], list[dict[str, Any]]],
+    eventually: Callable[..., Any],
+) -> None:
+    """払い出し先の管理グループにあること。廃止したものは、廃止用の管理グループにあること。"""
+
+    def check() -> None:
+        found = [item["name"].lower() for item in descendants(zone["management_group_id"])]
+        assert subscription_id.lower() in found
+
+    eventually(check)
+
+
+@pytest.mark.req("FR-VND-03")
+def test_people_in_the_definition_hold_their_roles(
+    arm: ArmClient, definition: dict, subscription_id: str, eventually: Callable[..., Any]
+) -> None:
+    scope = f"/subscriptions/{subscription_id}"
+    expected = {(item["principal_id"], ROLES[item["role"]]) for item in definition["access"]}
+
+    def check() -> None:
+        found = arm.list(
+            f"{scope}/providers/Microsoft.Authorization/roleAssignments",
+            ROLE_ASSIGNMENT_API,
+            **{"$filter": "atScope()"},
+        )
+        live = {
+            (
+                item["properties"]["principalId"],
+                item["properties"]["roleDefinitionId"].rsplit("/", 1)[-1].lower(),
+            )
+            for item in found
+            if item["properties"]["scope"].lower() == scope.lower()
+        }
+        assert expected <= live
+
+    eventually(check)
+
+
+@pytest.mark.req("FR-VND-03")
+def test_budget_notifies_the_owner(arm: ArmClient, definition: dict, zone: dict[str, Any]) -> None:
+    """予算は責任者に知らせる。月末の見込みと、実際の費用の両方を見る。"""
+    properties = arm.get(zone["budget_id"], BUDGET_API)["properties"]
+
+    assert properties["amount"] == definition["budget"]
+    assert properties["timeGrain"] == "Monthly"
+    notifications = list(properties["notifications"].values())
+    assert {(item["thresholdType"], item["threshold"]) for item in notifications} >= {
+        ("Forecasted", 100),
+        ("Actual", 100),
+    }
+    for notification in notifications:
+        assert notification["enabled"] is True
+        assert notification["contactEmails"] == [definition["owner"]]
+
+
+@pytest.mark.req("FR-VND-03")
+def test_resource_providers_are_registered(
+    arm: ArmClient, stacks: list[Stack], subscription_id: str
+) -> None:
+    stack = next(stack for stack in stacks if stack.name == "landing-zones")
+    for namespace in stack.resource_providers:
+        provider = arm.get(f"/subscriptions/{subscription_id}/providers/{namespace}", PROVIDERS_API)
+        assert provider["registrationState"] in ("Registered", "Registering"), namespace
+
+
+@pytest.mark.req("FR-VND-04", "FR-NET-02")
+def test_networks_take_their_address_from_the_landing_zone_pool(
+    arm: ArmClient, definition: dict, zone: dict[str, Any]
+) -> None:
+    """VNet のアドレスは、払い出し用のプールから、指定した大きさで割り当てられていること。"""
+    for region, network in zone["networks"].items():
+        live = arm.get(network["virtual_network_id"], NETWORK_API)
+        space = live["properties"]["addressSpace"]
+
+        assert live["location"] == region
+        (prefix,) = space["addressPrefixes"]
+        assert ipaddress.ip_network(prefix).prefixlen == definition["networks"][region]["size"]
+        assert ipaddress.ip_network(prefix).subnet_of(
+            ipaddress.ip_network(network["pool"]["address_prefix"])
+        )
+        assert [item["pool"]["id"].lower() for item in space["ipamPoolPrefixAllocations"]] == [
+            network["pool"]["id"].lower()
+        ]
+
+
+@pytest.mark.req("FR-VND-04")
+def test_platform_made_subnets_are_private_and_filtered(
+    arm: ArmClient, definition: dict, zone: dict[str, Any]
+) -> None:
+    """基盤が作るサブネットは、VNet の範囲の前から順に切り出す。
+
+    NSG を付け、既定の送信アクセスは使わない。
+    """
+    for region, network in zone["networks"].items():
+        wanted = definition["networks"][region].get("subnets", [])
+        if not wanted:
+            continue
+        live = arm.get(network["virtual_network_id"], NETWORK_API)["properties"]
+        subnets = {item["name"]: item["properties"] for item in live["subnets"]}
+        start = int(
+            ipaddress.ip_network(live["addressSpace"]["addressPrefixes"][0]).network_address
+        )
+        for subnet in wanted:
+            properties = subnets[subnet["name"]]
+            prefix = ipaddress.ip_network(properties["addressPrefix"])
+            block = 2 ** (32 - subnet["size"])
+            start = -(-start // block) * block
+
+            assert (int(prefix.network_address), prefix.prefixlen) == (start, subnet["size"])
+            assert properties["defaultOutboundAccess"] is False
+            assert (
+                properties["networkSecurityGroup"]["id"].lower()
+                == network["security_group_id"].lower()
+            )
+            start += block
+
+
+@pytest.mark.req("FR-NET-01", "FR-NET-04")
+def test_only_corp_networks_are_connected_to_the_hub(
+    arm: ArmClient, definition: dict, zone: dict[str, Any], eventually: Callable[..., Any]
+) -> None:
+    """corp の VNet は、同じリージョンのハブにつながる。online と sandbox は、つながらない。
+
+    ネットワークグループに入れると、AVNM がピアリングを張る。張り終わるまで、数分かかることがある。
+    """
+    for network in zone["networks"].values():
+        if network["member_id"]:
+            member = arm.get(network["member_id"], NETWORK_API)
+            assert (
+                member["properties"]["resourceId"].lower() == network["virtual_network_id"].lower()
+            )
+
+        def check(network: dict[str, Any] = network) -> None:
+            live = arm.get(network["virtual_network_id"], NETWORK_API)["properties"]
+            peers = {
+                item["properties"]["remoteVirtualNetwork"]["id"].lower(): item["properties"]
+                for item in live.get("virtualNetworkPeerings", [])
+            }
+            if definition["management_group"] == "corp":
+                assert set(peers) == {network["hub_virtual_network_id"].lower()}
+                assert all(item["peeringState"] == "Connected" for item in peers.values())
+            else:
+                assert peers == {}
+
+        eventually(check, timeout=900, interval=30)
+
+
+@pytest.mark.req("FR-NET-09", "FR-NET-10")
+def test_corp_networks_resolve_private_link_names(
+    arm: ArmClient, platform: Platform, definition: dict, zone: dict[str, Any]
+) -> None:
+    """ファイアウォールがない構成では、corp の VNet を、すべてのゾーンに直接リンクしていること。
+
+    ゾーンにない名前は、インターネットの DNS に問い合わせる（フォールバック）。
+    """
+    if definition["management_group"] != "corp" or platform.toggles["firewall"]:
+        pytest.skip("ゾーンに直接リンクするのは、ファイアウォールがない構成の corp だけ")
+    group = naming.platform_resources(platform)["dns_resource_group_id"]
+    zones = list(arm.list(f"{group}/providers/Microsoft.Network/privateDnsZones", DNS_ZONE_API))
+    assert zones
+
+    for network in zone["networks"].values():
+        for item in zones:
+            link = arm.get(
+                f"{item['id']}/virtualNetworkLinks/{network['dns_link_name']}", DNS_ZONE_API
+            )
+            properties = link["properties"]
+            assert (
+                properties["virtualNetwork"]["id"].lower() == network["virtual_network_id"].lower()
+            )
+            assert properties["registrationEnabled"] is False
+            assert properties["resolutionPolicy"] == "NxDomainRedirect"

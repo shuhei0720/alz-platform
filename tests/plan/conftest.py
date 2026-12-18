@@ -6,6 +6,7 @@
 `--plan-json` は複数回指定できる。指定がなければ全テストをスキップする。
 
 - `--stack <名前>`: plan を作ったスタック。スタックごとの検査は、これで対象を決める。
+- `--instance <名前>`: 払い出しのスタックの plan なら、その払い出しの名前。
 - `--destroy`: 基盤の削除の plan。削除を止める検査は行わない。
 """
 
@@ -29,6 +30,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         help="terraform show -json の出力ファイル（複数回指定できる）",
     )
     parser.addoption("--stack", default=None, help="plan を作ったスタックの名前")
+    parser.addoption("--instance", default="", help="払い出しの名前（払い出しのスタックだけ）")
     parser.addoption("--destroy", action="store_true", help="基盤の削除の plan として検査する")
 
 
@@ -53,6 +55,11 @@ def allowlist() -> list[plan.Allowance]:
 @pytest.fixture(scope="session")
 def stack(request: pytest.FixtureRequest) -> str | None:
     return request.config.getoption("--stack")
+
+
+@pytest.fixture(scope="session")
+def instance(request: pytest.FixtureRequest) -> str | None:
+    return request.config.getoption("--instance") or None
 
 
 @pytest.fixture(scope="session")

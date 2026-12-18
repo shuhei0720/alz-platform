@@ -1,0 +1,187 @@
+# 払い出し 1 件。利用者に渡すサブスクリプションと、その初期構成。
+#
+# - 定義は config/landing-zones/<名前>.yaml。このスタックを、払い出しごとに 1 回ずつ実行する（state も 1 つずつ）
+# - サブスクリプションは、新しく作るか、既存のものを使う
+# - 管理グループへの配置、リソースプロバイダーの登録、使う人へのロール割り当て、予算
+# - VNet（network.tf）。アドレスは、基盤が空いている範囲から割り当てる
+#
+# 定義のファイルを消して apply すると、ここで作ったものを消す。サブスクリプションそのものは消さない
+# （既定の配置先である最上位の管理グループへ戻る）。
+#
+# このスタックは vending の ID で apply する。
+
+module "config" {
+  source     = "../../modules/config"
+  config_dir = "${path.root}/../../config"
+}
+
+locals {
+  stack_name = "landing-zones"
+  stack      = one([for stack in module.config.stacks : stack if stack.name == local.stack_name])
+
+  root_id   = module.config.root_id
+  tags      = module.config.tags
+  toggles   = module.config.toggles
+  resources = module.config.platform_resources
+
+  # 定義。ファイルがなければ null で、何も作らない。
+  definition = try(module.config.landing_zones[var.name], null)
+  defined    = local.definition != null
+
+  # 新しく作るのは、定義に subscription_id がないときだけ。
+  create          = local.defined && try(local.definition.subscription_id, null) == null
+  subscription_id = local.create ? azapi_resource_action.subscription[0].output.properties.subscriptionId : try(local.definition.subscription_id, null)
+  subscription    = local.defined ? "/subscriptions/${local.subscription_id}" : null
+
+  # 廃止した払い出しは、廃止用の管理グループへ移す。ほかは変えない。
+  group = try(local.definition.decommissioned, false) ? "decommissioned" : try(local.definition.management_group, null)
+
+  role_ids = {
+    owner       = "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
+    contributor = "b24988ac-6180-42a0-ab88-20f7382dd24c"
+    reader      = "acdd72a7-3385-48ef-bd42-f606fba81ae7"
+  }
+  access = {
+    for item in try(local.definition.access, []) : "${item.principal_id}/${item.role}" => item
+  }
+
+  # ロール割り当ての名前（GUID）を決めるための名前空間。変えると、割り当てが作り直しになる。
+  assignment_namespace = "5b0d1f2e-8a3c-4c61-9f47-2d6e7a9c4b10"
+
+  # 作ったばかりのサブスクリプションやリソースグループ、登録したばかりのリソースプロバイダーは、
+  # 反映されるまで少し時間がかかる。その間のエラーは、待ってやり直す。
+  retry_not_ready = [
+    "MissingSubscriptionRegistration",
+    "ResourceGroupNotFound",
+    "SubscriptionNotFound",
+  ]
+}
+
+# --- サブスクリプション ---------------------------------------------------------
+
+# 新しく作る。名前は <root_id>-<払い出しの名前>。
+# 作る操作だけを行い、削除はしない。基盤を作り直しても、同じ名前で同じサブスクリプションを使い続ける。
+resource "azapi_resource_action" "subscription" {
+  count = local.create ? 1 : 0
+
+  type        = "Microsoft.Subscription/aliases@2021-10-01"
+  resource_id = "/providers/Microsoft.Subscription/aliases/${local.root_id}-${var.name}"
+  method      = "PUT"
+
+  body = {
+    properties = {
+      displayName  = "${local.root_id}-${var.name}"
+      workload     = try(local.definition.workload, "Production")
+      billingScope = module.config.billing_scope
+    }
+  }
+
+  response_export_values = ["properties.subscriptionId"]
+}
+
+# 決まった管理グループに置く。削除すると、既定の配置先（最上位の管理グループ）へ戻る。
+# 置き場所を変えるときは、いったん最上位の管理グループへ戻してから、新しい管理グループに置く
+# （先に新しいほうへ置くと、元の配置の削除が「その管理グループの下にない」で失敗する。実環境で確認）。
+# 戻っている数秒の間も、最上位の管理グループのポリシーは効いている。
+resource "azapi_resource" "placement" {
+  count = local.defined ? 1 : 0
+
+  type      = "Microsoft.Management/managementGroups/subscriptions@2023-04-01"
+  parent_id = module.config.hierarchies["root"].groups[local.group].resource_id
+  name      = local.subscription_id
+
+  body = {}
+
+  retry = { error_message_regex = concat(local.retry_not_ready, ["AuthorizationFailed"]) }
+}
+
+# --- リソースプロバイダー -------------------------------------------------------
+#
+# 基盤のポリシーと、ここで作るリソースに要るものを登録する。
+# 登録するのは config/stacks.yaml の resource_providers にあるものだけ（plan の検査が確かめる）。
+# 登録は取り消さない。
+
+resource "azapi_resource_action" "provider" {
+  for_each = local.defined ? toset(local.stack.resource_providers) : []
+
+  type        = "Microsoft.Resources/subscriptions@2021-04-01"
+  resource_id = local.subscription
+  action      = "providers/${each.key}/register"
+  method      = "POST"
+
+  retry = { error_message_regex = local.retry_not_ready }
+}
+
+# --- 使う人 ---------------------------------------------------------------------
+
+resource "azapi_resource" "access" {
+  for_each = local.access
+
+  type      = "Microsoft.Authorization/roleAssignments@2022-04-01"
+  parent_id = local.subscription
+  name      = uuidv5(local.assignment_namespace, "${var.name}/${each.key}")
+
+  body = {
+    properties = {
+      # サブスクリプションのスコープでは、Azure はサブスクリプションつきの ID を返す。同じ形で書く。
+      roleDefinitionId = "${local.subscription}/providers/Microsoft.Authorization/roleDefinitions/${local.role_ids[each.value.role]}"
+      principalId      = each.value.principal_id
+      principalType    = each.value.principal_type
+    }
+  }
+
+  # 割り当て先は更新できない。
+  replace_triggers_refs = ["properties.principalId"]
+
+  retry = { error_message_regex = concat(local.retry_not_ready, ["PrincipalNotFound"]) }
+}
+
+# --- 予算 -----------------------------------------------------------------------
+
+locals {
+  budget_notifications = {
+    # 月末の見込みが予算を超える。
+    forecast-100 = { type = "Forecasted", threshold = 100 }
+    # 実際の費用が予算の 80%、100% を超えた。
+    actual-80  = { type = "Actual", threshold = 80 }
+    actual-100 = { type = "Actual", threshold = 100 }
+  }
+}
+
+# 予算は責任者に知らせるだけで、課金は止めない。
+resource "azapi_resource" "budget" {
+  count = local.defined ? 1 : 0
+
+  type      = "Microsoft.Consumption/budgets@2026-06-01"
+  parent_id = local.subscription
+  name      = "budget-${var.name}"
+
+  body = {
+    properties = {
+      category  = "Cost"
+      amount    = local.definition.budget
+      timeGrain = "Monthly"
+      timePeriod = {
+        # 作るときは、その月の初日でなければならない（過去の月は Azure が拒否する）。
+        # 作ったあとは変えない（下の ignore_changes）。
+        startDate = formatdate("YYYY-MM-01'T'00:00:00Z", plantimestamp())
+      }
+      notifications = {
+        for name, notification in local.budget_notifications : name => {
+          enabled       = true
+          operator      = "GreaterThan"
+          threshold     = notification.threshold
+          thresholdType = notification.type
+          contactEmails = [local.definition.owner]
+          locale        = "ja-jp"
+        }
+      }
+    }
+  }
+
+  retry = { error_message_regex = local.retry_not_ready }
+
+  lifecycle {
+    ignore_changes = [body.properties.timePeriod]
+  }
+}

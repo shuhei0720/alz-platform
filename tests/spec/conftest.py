@@ -7,6 +7,7 @@
 - 読み取りしか行わない。
 - `@pytest.mark.after_destroy` を付けたテストは、基盤を削除した後の状態を確かめる。
   `--after-destroy` を付けたときだけ実行する。
+- `--instance <名前>` を付けると、払い出しのテストは、その払い出しだけを見る。
 """
 
 from __future__ import annotations
@@ -33,6 +34,9 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption("--live", action="store_true", help="実環境に接続してテストする")
     parser.addoption(
         "--after-destroy", action="store_true", help="基盤を削除した後の状態を確かめる"
+    )
+    parser.addoption(
+        "--instance", default="", help="払い出しのテストを、この名前の払い出しだけにする"
     )
 
 
@@ -79,6 +83,32 @@ def descendants(arm: ArmClient) -> Callable[[str], list[dict[str, Any]]]:
         )
 
     return find
+
+
+@pytest.fixture(scope="session")
+def landing_zone_subscriptions(arm: ArmClient, platform: config.Platform) -> dict[str, str]:
+    """払い出しの名前から、サブスクリプション ID。
+
+    既存のものを使う払い出しは、定義にある。新しく作ったものは、名前で探す（まだなければ、入らない）。
+    """
+    found: dict[str, str] = {}
+    live: list[dict[str, Any]] | None = None
+    for name, definition in config.read_landing_zones(PATHS.config).items():
+        if "subscription_id" in definition:
+            found[name] = definition["subscription_id"]
+            continue
+        if live is None:
+            live = list(arm.list("/subscriptions", "2022-12-01"))
+        wanted = naming.landing_zone_subscription_name(platform, name)
+        ids = [
+            item["subscriptionId"]
+            for item in live
+            if item["displayName"] == wanted and item["state"] == "Enabled"
+        ]
+        assert len(ids) <= 1, f"名前が {wanted} のサブスクリプションが {len(ids)} 個あります"
+        if ids:
+            found[name] = ids[0]
+    return found
 
 
 @pytest.fixture(scope="session")

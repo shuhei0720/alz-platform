@@ -119,6 +119,8 @@ class Allowance:
     address: str
     until: datetime.date
     reason: str
+    landing_zone: str | None = None
+    """払い出しのスタックの許可なら、払い出しの名前。その払い出しの plan にだけ効く。"""
 
 
 def load_allowlist(path: Path) -> list[Allowance]:
@@ -130,20 +132,35 @@ def load_allowlist(path: Path) -> list[Allowance]:
             address=entry["address"],
             until=datetime.date.fromisoformat(str(entry["until"])),
             reason=entry["reason"],
+            landing_zone=entry.get("landing_zone"),
         )
         for entry in data.get("allow") or []
     ]
 
 
 def unexpected_destroys(
-    changes: list[Change], allowlist: list[Allowance], today: datetime.date
+    changes: list[Change],
+    allowlist: list[Allowance],
+    today: datetime.date,
+    landing_zone: str | None = None,
 ) -> list[Change]:
-    """保護対象の削除・作り直しのうち、有効な許可がないもの。"""
-    allowed = {entry.address for entry in allowlist if entry.until >= today}
+    """保護対象の削除・作り直しのうち、有効な許可がないもの。
+
+    `landing_zone` は、払い出しのスタックの plan なら、その払い出しの名前。
+    操作だけを行うリソース（azapi_resource_action）は、state から外れても何も消えないので対象外。
+    """
+    allowed = {
+        entry.address
+        for entry in allowlist
+        if entry.until >= today and entry.landing_zone == landing_zone
+    }
     return [
         change
         for change in changes
-        if change.destroys and change.arm_type in PROTECTED_TYPES and change.address not in allowed
+        if change.destroys
+        and change.terraform_type != ACTION_RESOURCE
+        and change.arm_type in PROTECTED_TYPES
+        and change.address not in allowed
     ]
 
 

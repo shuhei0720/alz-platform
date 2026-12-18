@@ -91,3 +91,26 @@ stacks:
     resource_providers:
       - Microsoft.PolicyInsights
     resource_types: *policy_resource_types
+
+  # 払い出し。config/landing-zones/ のファイルごとに 1 回ずつ実行する（state も 1 つずつ）。
+  # ポリシーより後に置く。払い出したサブスクリプションには、作った時点からポリシーが掛かる。
+  - name: landing-zones
+    identity: vending
+    layer: landing-zone
+    # 払い出したサブスクリプションそれぞれに登録する。基盤のポリシーと、ここで作るリソースに要る。
+    resource_providers:
+      - Microsoft.Insights
+      - Microsoft.Network
+      - Microsoft.PolicyInsights
+      - Microsoft.Security
+    resource_types:
+      - Microsoft.Authorization/roleAssignments
+      - Microsoft.Consumption/budgets
+      - Microsoft.Management/managementGroups/subscriptions
+      - Microsoft.Network/networkManagers/networkGroups/staticMembers
+      - Microsoft.Network/networkSecurityGroups
+      - Microsoft.Network/privateDnsZones/virtualNetworkLinks
+      - Microsoft.Network/virtualNetworks
+      - Microsoft.Network/virtualNetworks/subnets
+      - Microsoft.Resources/resourceGroups
+      - Microsoft.Subscription/aliases

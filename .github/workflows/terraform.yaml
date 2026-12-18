@@ -14,6 +14,10 @@ on:
         description: スタックの名前（stacks/ の下のディレクトリ名）
         type: string
         required: true
+      instance:
+        description: 払い出しの名前（払い出しのスタックだけ）。state と plan を、払い出しごとに分ける
+        type: string
+        default: ""
       identity:
         description: apply に使う CI 用の ID の名前。GitHub の環境の名前と同じ
         type: string
@@ -38,7 +42,10 @@ env:
   TF_INPUT: "0"
   CHECKPOINT_DISABLE: "1"
   STACK: ${{ inputs.stack }}
+  INSTANCE: ${{ inputs.instance }}
   MODE: ${{ inputs.mode }}
+  # 払い出しのスタックだけが読む（ほかのスタックには、この変数がない）。
+  TF_VAR_name: ${{ inputs.instance }}
 
 defaults:
   run:
@@ -82,8 +89,8 @@ jobs:
         id: state
         working-directory: stacks/${{ inputs.stack }}
         run: |
-          if [ "$(uv run alzkit ci state-exists "$STACK")" = true ]; then
-            uv run alzkit ci backend "$STACK" > "$RUNNER_TEMP/backend.hcl"
+          if [ "$(uv run alzkit ci state-exists "$STACK" --instance "$INSTANCE")" = true ]; then
+            uv run alzkit ci backend "$STACK" --instance "$INSTANCE" > "$RUNNER_TEMP/backend.hcl"
             terraform init -backend-config="$RUNNER_TEMP/backend.hcl"
             if [ "$(terraform state list | wc -l)" -gt 0 ]; then deployed=true; else deployed=false; fi
           else
@@ -111,7 +118,7 @@ jobs:
           esac
           terraform show -json "$RUNNER_TEMP/tfplan" > "$RUNNER_TEMP/tfplan.json"
           {
-            echo "### ${STACK}: plan（${MODE}）"
+            echo "### ${STACK} ${INSTANCE}: plan（${MODE}）"
             echo '```'
             terraform show -no-color "$RUNNER_TEMP/tfplan" | tail -c 900000
             echo '```'
@@ -119,7 +126,7 @@ jobs:
 
       - name: Plan checks
         run: |
-          args=(--plan-json "$RUNNER_TEMP/tfplan.json" --stack "$STACK")
+          args=(--plan-json "$RUNNER_TEMP/tfplan.json" --stack "$STACK" --instance "$INSTANCE")
           if [ "$MODE" = destroy ]; then args+=(--destroy); fi
           uv run pytest tests/plan "${args[@]}"
 
@@ -134,8 +141,8 @@ jobs:
     timeout-minutes: 180
     environment: ${{ inputs.identity }}
     concurrency:
-      # 同じスタックの変更は、同時に 1 つだけ。途中で止めない。
-      group: state-${{ inputs.stack }}
+      # 同じスタック（払い出しのスタックは、同じ払い出し）の変更は、同時に 1 つだけ。途中で止めない。
+      group: state-${{ inputs.stack }}${{ inputs.instance != '' && format('-{0}', inputs.instance) || '' }}
       cancel-in-progress: false
     permissions:
       contents: read # リポジトリを読む
@@ -157,7 +164,7 @@ jobs:
       - name: Init
         working-directory: stacks/${{ inputs.stack }}
         run: |
-          uv run alzkit ci backend "$STACK" > "$RUNNER_TEMP/backend.hcl"
+          uv run alzkit ci backend "$STACK" --instance "$INSTANCE" > "$RUNNER_TEMP/backend.hcl"
           terraform init -backend-config="$RUNNER_TEMP/backend.hcl"
 
       # plan のジョブの後に実環境が変わっているかもしれない。ここで作り直した plan を検査し、それを適用する。
@@ -171,7 +178,7 @@ jobs:
 
       - name: Plan checks
         run: |
-          args=(--plan-json "$RUNNER_TEMP/tfplan.json" --stack "$STACK")
+          args=(--plan-json "$RUNNER_TEMP/tfplan.json" --stack "$STACK" --instance "$INSTANCE")
           if [ "$MODE" = destroy ]; then args+=(--destroy); fi
           uv run pytest tests/plan "${args[@]}"
 
@@ -210,5 +217,8 @@ jobs:
       - name: Sign-in settings
         run: uv run alzkit ci env >> "$GITHUB_ENV"
 
+      # 払い出しのスタックでは、その払い出しだけを確かめる（--instance）。
       - name: Live spec
-        run: uv run pytest --live tests/spec/test_tenant.py "tests/spec/test_${STACK//-/_}.py"
+        run: >-
+          uv run pytest --live --instance "$INSTANCE"
+          tests/spec/test_tenant.py "tests/spec/test_${STACK//-/_}.py"

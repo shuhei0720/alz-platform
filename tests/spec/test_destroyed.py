@@ -9,13 +9,17 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import pytest
 
-from alzkit import naming
+from alzkit import config, naming
 from alzkit.arm import ArmClient
 from alzkit.config import Platform
+from alzkit.paths import RepoPaths
+
+PATHS = RepoPaths(Path(__file__).resolve().parents[2])
 
 pytestmark = pytest.mark.after_destroy
 
@@ -122,3 +126,43 @@ def test_no_budget_is_left(arm: ArmClient, platform: Platform) -> None:
     ]
 
     assert left == []
+
+
+@pytest.mark.req("FR-CICD-09", "FR-VND-07")
+def test_nothing_made_for_a_landing_zone_is_left(
+    arm: ArmClient,
+    platform: Platform,
+    landing_zone_subscriptions: dict[str, str],
+    descendants: Callable[[str], list[dict[str, Any]]],
+    eventually: Callable[..., Any],
+) -> None:
+    """払い出しのために作ったもの（ネットワーク、予算）が残っていないこと。
+
+    サブスクリプションそのものは消さない。最上位の管理グループの直下に戻る。
+    """
+    root = naming.management_group_ids(platform)["root"]
+    definitions = config.read_landing_zones(PATHS.config)
+
+    def check() -> None:
+        parents = {
+            item["name"].lower(): item["properties"]["parent"]["id"].rsplit("/", 1)[-1].lower()
+            for item in descendants(root)
+            if item["type"].lower() != GROUP_TYPE
+        }
+        for name, subscription_id in landing_zone_subscriptions.items():
+            zone = naming.landing_zone(platform, name, definitions[name], subscription_id)
+            left = [
+                resource_id
+                for resource_id, api_version in [
+                    (zone["budget_id"], "2023-11-01"),
+                    *(
+                        (network["resource_group_id"], "2021-04-01")
+                        for network in zone["networks"].values()
+                    ),
+                ]
+                if arm.get_or_none(resource_id, api_version) is not None
+            ]
+            assert left == [], name
+            assert parents.get(subscription_id.lower()) == root, name
+
+    eventually(check)
