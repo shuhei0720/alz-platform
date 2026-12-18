@@ -6,8 +6,8 @@
 #
 # ALZ ライブラリを更新して新しいロールが必要になると、policy スタックの plan の検査が失敗する。
 # そのときは、必要性を確かめたうえで、ここに 1 行足す PR を出す。
-# Owner と User Access Administrator は、ALZ のポリシー（Defender for Cloud の構成、
-# 監視エージェントの配布）が使う。
+# User Access Administrator は、ALZ のポリシー（セキュリティ基準の監視、監視エージェントの配布）が使う。
+# Owner は、一覧に入れない（使う割り当てを、この基盤は外している）。
 
 roles:
   - id: 312a565d-c81f-4fd8-895a-4e21e48d571c
@@ -32,10 +32,6 @@ roles:
     name: Contributor
   - id: 673868aa-7521-48a0-acc6-0f60742d39f5
     name: Data Factory Contributor
-  - id: 5e93ba01-8f92-4c7a-b12a-801e3df23824
-    name: Defender Containers Sensor
-  - id: 8bb6f106-b146-4ee6-a3f9-b9c5a96e0ae5
-    name: Defender Kubernetes Agent Operator
   - id: e307426c-f9b6-4e81-87de-d99efb3c32bc
     name: Desktop Virtualization Host Pool Contributor
   - id: 21efdde3-836f-432b-bf3d-3e8e734d4b2b
@@ -62,8 +58,6 @@ roles:
     name: Monitoring Policy Contributor
   - id: 4d97b98b-1d4f-4787-a291-c67834d212e7
     name: Network Contributor
-  - id: 8e3af657-a8ff-443c-a75c-2fe8c4bcb635
-    name: Owner
   - id: b12aa53e-6015-4669-85d0-8515ebb3ae7f
     name: Private DNS Zone Contributor
   - id: acdd72a7-3385-48ef-bd42-f606fba81ae7
