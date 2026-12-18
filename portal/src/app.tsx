@@ -2,6 +2,7 @@ import { Route, Routes } from "react-router";
 import { useSession } from "./api";
 import { Shell } from "./components/Shell";
 import { ErrorState, Loading } from "./components/States";
+import { AddressesPage } from "./pages/Addresses";
 import { Admin } from "./pages/Admin";
 import { AllocationPage } from "./pages/Allocation";
 import { Diagram } from "./pages/Diagram";
@@ -42,6 +43,7 @@ export function App() {
         <Route path="/diagram" element={<Diagram session={session.data} />} />
         <Route path="/subscriptions/:id" element={<SubscriptionPage session={session.data} />} />
         <Route path="/costs" element={<AllocationPage session={session.data} />} />
+        <Route path="/addresses" element={<AddressesPage session={session.data} />} />
         <Route path="/requests" element={<Requests session={session.data} />} />
         <Route path="/requests/new" element={<RequestNew session={session.data} />} />
         <Route path="/requests/new/:kind" element={<RequestNew session={session.data} />} />

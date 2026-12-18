@@ -29,6 +29,7 @@ from fastapi import Request
 from alzkit import config, exemptions, naming, roles
 from alzkit.config import Hierarchy, Platform, Stack
 from alzportal.auth import Principal, encode_principal
+from alzportal.demo_addresses import Pools
 from alzportal.demo_insights import Insights
 from alzportal.pipeline import DRIFT_STEP
 from alzportal.vault import jwk
@@ -167,6 +168,8 @@ _ASSIGNED_TO = re.compile(r"assignedTo\('([0-9a-f-]+)'\)")
 _ASSIGNMENTS_PATH = re.compile(
     r"^/subscriptions/([0-9a-f-]+)/providers/Microsoft\.Authorization/roleAssignments$"
 )
+# アドレスのプールの一覧と、プール 1 つへの問い合わせ（使用量、結び付いたリソース）。
+_POOLS_PATH = re.compile(r".*/networkManagers/[^/]+/ipamPools(?:/([^/]+)/([A-Za-z]+))?")
 
 
 class DemoCredential:
@@ -193,6 +196,7 @@ class DemoAzure:
         """申請が適用された払い出し。名前から定義。権限と、新しいサブスクリプションが、これに従う。"""
         self.changed: Callable[[], dict[str, bool]] = dict
         """動いているデプロイか削除が、ここまでに作った（True）、消した（False）スタック。"""
+        self._pools = Pools(platform)
         self._insights = Insights(
             platform.root_id,
             {
@@ -385,6 +389,15 @@ class DemoAzure:
             definition = self._insights.definition(path)
             if definition:
                 return _json(definition)
+        pools = _POOLS_PATH.fullmatch(path)
+        if pools and self._has("connectivity"):
+            name, action = pools.groups()
+            vnets = [row for row in self.network() if row["prefixes"]]
+            if action == "getPoolUsage":
+                return _json(self._pools.usage(name, vnets))
+            if action == "listAssociatedResources":
+                return _json({"value": self._pools.associated(name, vnets)})
+            return _json({"value": self._pools.list()})
         assignments = _ASSIGNMENTS_PATH.match(path)
         if assignments:
             object_id = _ASSIGNED_TO.search(request.url.params.get("$filter", ""))

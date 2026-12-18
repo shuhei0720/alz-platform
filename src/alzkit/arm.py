@@ -123,13 +123,13 @@ class ArmClient:
             response = self._request("POST", next_link, json=body)
 
     def check(self, path: str, api_version: str, body: dict[str, Any]) -> dict[str, Any]:
-        """POST で判定を問い合わせる（この内容のリソースを、ポリシーが拒否するかなど）。
+        """POST で、1 件の答えを問い合わせる（この内容のリソースを、ポリシーが拒否するかなど）。
 
         何も変更しない操作だけを受け付ける。
-        名前が check で始まるものと、デプロイの事前検証（validate）。
+        名前が check か get で始まるものと、デプロイの事前検証（validate）。
         """
         action = path.rsplit("/", 1)[-1]
-        if not (action.startswith("check") or action == "validate"):
+        if not (action.startswith(("check", "get")) or action == "validate"):
             raise ValueError(f"読み取りの操作ではありません: {action}")
         return self._request("POST", path, params={"api-version": api_version}, json=body).json()
 

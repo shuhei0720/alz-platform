@@ -17,12 +17,13 @@ import logging
 import re
 import secrets
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
 from alzkit import config
+from alzkit.arm import ArmError
 from alzportal import forms
 from alzportal.auth import Principal
 from alzportal.cache import TtlCache
@@ -105,6 +106,7 @@ class Requests:
         forms: Forms,
         portal_url: str,
         *,
+        room: Callable[[], Mapping[str, Mapping[str, Any]]] = dict,
         remember: float = 10,
         clock: Callable[[], float] = time.time,
     ) -> None:
@@ -112,6 +114,8 @@ class Requests:
         self._records = records
         self._forms = forms
         self._portal_url = portal_url
+        self._room_of = room
+        """リージョンごとの、払い出しに使える空き（addresses.py の `room`）。"""
         self._clock = clock
         # 進み具合は、GitHub に聞いて決める。何人が見ていても、同じ申請を聞くのは 10 秒に 1 回。
         self._remembered = TtlCache(remember)
@@ -126,7 +130,15 @@ class Requests:
         kind = _kind(kind_key)
         current = {} if kind.new else self._existing(landing_zone)[0]
         value = {name: current[name] for name in kind.fields if name in current}
-        return {"schema": self._forms.schema(kind), "value": value}
+        schema = self._forms.schema(kind)
+        if "networks" in kind.fields:
+            # 大きさを選ぶところに、いまの空きを書き添える（FR-PRT-28）。
+            regions = schema["properties"]["networks"]["properties"]
+            for region, room in self._room().items():
+                if region in regions:
+                    size = regions[region]["properties"]["size"]
+                    size["description"] += f" いま払い出せるのは、{_largest(room)}。"
+        return {"schema": schema, "value": value}
 
     # --- 出す ---------------------------------------------------------------
 
@@ -167,7 +179,7 @@ class Requests:
         definition = self._forms.merged(kind, current or {}, value)
         if definition == current:
             raise Invalid([{"location": "", "message": "いまの内容と、変わるところがありません"}])
-        problems = self._forms.problems(name, definition)
+        problems = self._forms.problems(name, definition) + self._no_room(current, definition)
         if problems:
             raise Invalid(problems)
 
@@ -182,6 +194,35 @@ class Requests:
             raise
         self._records.merge(REQUEST, number, {"Pull": pull})
         return self._describe({**row, "Pull": pull}, detail=True)
+
+    def _room(self) -> Mapping[str, Mapping[str, Any]]:
+        """リージョンごとの空き。読めなければ、分からないものとして進める（パイプラインが確かめる）。"""
+        try:
+            return self._room_of()
+        except ArmError as error:
+            log.warning("アドレスの空きを読めませんでした: %s", error)
+            return {}
+
+    def _no_room(
+        self, current: Mapping[str, Any] | None, definition: Mapping[str, Any]
+    ) -> list[dict[str, str]]:
+        """新しく払い出す VNet のうち、いまの空きに入らないもの。"""
+        before = (current or {}).get("networks", {})
+        wanted = {
+            region: network
+            for region, network in definition.get("networks", {}).items()
+            if region not in before
+        }
+        room = self._room() if wanted else {}
+        return [
+            {
+                "location": f"/networks/{region}/size",
+                "message": f"空きが足りません。いま払い出せるのは、{_largest(room[region])}",
+            }
+            for region, network in wanted.items()
+            if region in room
+            and (room[region]["largest"] is None or network["size"] < room[region]["largest"])
+        ]
 
     def ask(self, who: Principal, subject: str, body: str) -> Request:
         """問い合わせ。PR にしない。"""
@@ -475,6 +516,14 @@ def _kind(key: str) -> Kind:
     if key not in _KINDS:
         raise Refused("申請の種類が、見つかりません。")
     return _KINDS[key]
+
+
+def _largest(room: Mapping[str, Any]) -> str:
+    """いちばん大きい空きを、人が読める形にする。"""
+    largest = room["largest"]
+    if largest is None:
+        return "ありません（空きがない）"
+    return f"/{largest}（アドレス {2 ** (32 - largest):,} 個）まで"
 
 
 def _branch(number: str) -> str:

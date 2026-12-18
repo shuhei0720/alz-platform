@@ -439,6 +439,56 @@ export function useFindings<K extends FindingKind>(id: string, kind: K) {
   });
 }
 
+/** アドレスのプール。使用量と空きは、IPAM が返したもの。 */
+export type Pool = {
+  name: string;
+  /** 上のプールの名前。いちばん上なら、空。 */
+  parent: string;
+  description: string;
+  prefixes: string[];
+  total: number;
+  allocated: number;
+  reserved: number;
+  available: number;
+  /** 空いている範囲。アドレスの若い順。 */
+  free: string[];
+  /** いちばん大きい空きの、プレフィックス長。空きがなければ null。 */
+  largest: number | null;
+};
+
+/** プールに結び付いたもの。VNet か、予約（Azure の外で使っている範囲）。 */
+export type Allocated = {
+  pool: string;
+  id: string;
+  name: string;
+  description: string;
+  prefixes: string[];
+  addresses: number;
+  since: string;
+  /** サブスクリプションの呼び名。VNet だけ。 */
+  subscription?: string;
+};
+
+export type AddressView = {
+  pools: Pool[];
+  allocations: Allocated[];
+  /** ほかの人のサブスクリプションへの割り当ての数。 */
+  hidden: number;
+  reservations: Allocated[];
+  /** リージョンごとの、払い出しに使える空き。 */
+  regions: Record<string, { name: string; available: number; largest: number | null }>;
+};
+
+/** アドレスのプールの使用量と空き、割り当て。 */
+export function useAddresses(enabled: boolean) {
+  return useQuery({
+    queryKey: ["addresses"],
+    queryFn: () => get<AddressView>("/api/addresses"),
+    enabled,
+    refetchInterval: 60_000,
+  });
+}
+
 /** 進んでいる途中の状態。この間は、聞き直す。 */
 const MOVING: RequestState[] = ["checking", "applying"];
 

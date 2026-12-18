@@ -11,6 +11,7 @@ import httpx
 import pytest
 
 from alzkit import config
+from alzkit.arm import ArmError
 from alzportal import demo
 from alzportal.forms import Forms, Invalid
 from alzportal.github import GitHubApp, GitHubError
@@ -522,3 +523,64 @@ def test_inquiry_is_kept_in_the_portal_and_answered_by_an_administrator(
     seen = requests.get(SATO, asked.id)
     assert seen is not None
     assert seen.note == answered.note
+
+
+# --- アドレスの空き ---------------------------------------------------------
+
+
+@pytest.mark.req("FR-PRT-28")
+def test_network_form_tells_how_large_a_network_can_be_given(requests: Requests) -> None:
+    regions = requests.form("network", "sales-portal")["schema"]["properties"]["networks"]
+
+    east = regions["properties"]["japaneast"]["properties"]["size"]["description"]
+    west = regions["properties"]["japanwest"]["properties"]["size"]["description"]
+    assert east.endswith("いま払い出せるのは、/19（アドレス 8,192 個）まで。")
+    assert west.endswith("いま払い出せるのは、/18（アドレス 16,384 個）まで。")
+    # ほかの種類のフォームは、空きを読まない。
+    assert "networks" not in requests.form("budget", "sales-portal")["schema"]["properties"]
+
+
+@pytest.mark.req("FR-PRT-28")
+def test_network_larger_than_the_free_room_is_refused_before_the_pull_request(
+    requests: Requests, hub: demo.DemoGitHub, azure: demo.DemoAzure
+) -> None:
+    # japanwest の払い出し用のプールを、小さい空きしか残らないようにする。
+    room = {
+        "japaneast": {"name": "east", "available": 8192, "largest": 19},
+        "japanwest": {"name": "west", "available": 256, "largest": 24},
+    }
+    requests._room_of = lambda: room
+    wanted = {"networks": {**GROWN["networks"], "japanwest": {"size": 22}}}
+
+    with pytest.raises(Invalid) as caught:
+        requests.submit(SATO, "network", "sales-portal", wanted, REASON)
+
+    assert caught.value.problems == [
+        {
+            "location": "/networks/japanwest/size",
+            "message": "空きが足りません。いま払い出せるのは、/24（アドレス 256 個）まで",
+        }
+    ]
+    assert hub.pulls == {}
+    # 空きに入る大きさなら、通る。もうある VNet（japaneast）は、空きと比べない。
+    room["japaneast"]["largest"] = 28
+    wanted["networks"]["japanwest"]["size"] = 24
+    assert requests.submit(SATO, "network", "sales-portal", wanted, REASON).url
+
+
+@pytest.mark.req("FR-PRT-28")
+def test_request_goes_on_when_the_free_room_cannot_be_read(requests: Requests) -> None:
+    def broken() -> dict[str, Any]:
+        asked = httpx.Request("POST", "https://management.azure.com/x/getPoolUsage")
+        raise ArmError(httpx.Response(403, json={"error": {"code": "Denied"}}, request=asked))
+
+    requests._room_of = broken
+    wanted = {"networks": {**GROWN["networks"], "japanwest": {"size": 24}}}
+
+    form = requests.form("network", "sales-portal")
+    found = requests.submit(SATO, "network", "sales-portal", wanted, REASON)
+
+    size = form["schema"]["properties"]["networks"]["properties"]["japanwest"]["properties"]["size"]
+    assert "いま払い出せるのは" not in size["description"]
+    # 空きが足りるかは、パイプラインが確かめる。
+    assert found.url

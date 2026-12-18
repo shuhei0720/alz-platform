@@ -15,6 +15,7 @@ from alzkit.arm import ArmClient
 from alzkit.config import Platform
 from alzkit.paths import RepoPaths
 from alzportal import demo
+from alzportal.addresses import Addresses
 from alzportal.app import REQUEST_MARK, Services, create_app
 from alzportal.costs import Costs
 from alzportal.diagram import Diagram
@@ -167,14 +168,19 @@ def posture(platform: Platform, arm: ArmClient, hub: demo.DemoGitHub) -> Posture
 
 
 @pytest.fixture
+def addresses(platform: Platform, arm: ArmClient, directory: Directory) -> Addresses:
+    return Addresses(platform, arm, directory, remember=0)
+
+
+@pytest.fixture
 def forms(repo: RepoPaths, platform: Platform) -> Forms:
     return Forms(repo, platform)
 
 
 @pytest.fixture
-def requests(github: GitHubApp, records: Records, forms: Forms) -> Requests:
+def requests(github: GitHubApp, records: Records, forms: Forms, addresses: Addresses) -> Requests:
     # 覚えておく時間を 0 にする。テストが時間を進めたら、すぐに GitHub（の代わり）に聞き直す。
-    return Requests(github, records, forms, PORTAL_URL, remember=0)
+    return Requests(github, records, forms, PORTAL_URL, room=addresses.room, remember=0)
 
 
 @pytest.fixture(scope="session")
@@ -204,6 +210,7 @@ def services(
     diagram: Diagram,
     costs: Costs,
     posture: Posture,
+    addresses: Addresses,
     hub: demo.DemoGitHub,
     vault: demo.DemoVault,
     table: demo.DemoTable,
@@ -228,6 +235,7 @@ def services(
         diagram=diagram,
         costs=costs,
         posture=posture,
+        addresses=addresses,
         static_dir=screens,
         principal_header=demo.principal_header,
         demo=demo.Demo(azure, hub, vault, table, forget),

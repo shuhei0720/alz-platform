@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import re
 import time
 from pathlib import Path
@@ -16,7 +17,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import Page, expect
 
-from alzkit import config
+from alzkit import config, naming
 
 REQUEST_MARK = {"x-alzportal-request": "1"}
 
@@ -129,6 +130,53 @@ def test_costs_and_findings_are_read_from_azure(page: Page) -> None:
     expect(tiles).to_contain_text("今月の費用")
     expect(tiles).not_to_contain_text("集計中")
     expect(page.get_by_role("figure").first).to_be_visible()
+
+
+@pytest.mark.req("FR-PRT-28")
+def test_addresses_are_read_from_the_network_manager(page: Page) -> None:
+    """アドレスのプール、使用量と空き、割り当てを、ポータルの ID で IPAM から読める。
+
+    使用量を読む操作は、閲覧者のロールに入らない。ポータルの ID には、その操作だけのロールを
+    割り当てている。ロールが効く前に読むと読めないので、間を空けて確かめ直す。
+    """
+    platform = config.load(REPO / "config")
+    if not page.request.get("/api/session").json()["platform"]["deployed"]:
+        # 基盤がない間は、アドレスを出さない。
+        assert page.request.get("/api/addresses").status == 409
+        return
+
+    deadline = time.monotonic() + 900
+    while True:
+        found = page.request.get("/api/addresses")
+        if found.status == 200 or time.monotonic() >= deadline:
+            break
+        time.sleep(30)
+    assert found.status == 200, found.text()
+    view = found.json()
+    pools = {pool["name"]: pool for pool in view["pools"]}
+    page.goto("/addresses")
+    if not pools:
+        # 基盤のうち、ネットワークがまだない（デプロイや削除の途中）。
+        expect(page.get_by_text("アドレスのプールが、まだありません")).to_be_visible()
+        return
+
+    # プールの範囲は、設定から決まる。数字は IPAM が返す。
+    shared = naming.platform_resources(platform)["network_regions"]
+    for region, resources in shared.items():
+        wanted = resources["ipam_pools"]["landingzones"]
+        pool = pools[wanted["id"].rsplit("/", 1)[1]]
+        assert pool["prefixes"] == [wanted["address_prefix"]]
+        assert pool["total"] == ipaddress.ip_network(wanted["address_prefix"]).num_addresses
+        assert 0 < pool["allocated"] + pool["available"] <= pool["total"]
+        assert view["regions"][region]["available"] == pool["available"]
+    # ハブは、基盤の VNet。だれにでも見せる。
+    hubs = {resources["hub_virtual_network_id"].lower() for resources in shared.values()}
+    assert hubs <= {item["id"].lower() for item in view["allocations"]}
+
+    room = page.get_by_role("list", name="リージョンごとの空き").get_by_role("listitem")
+    expect(room).to_have_count(len(shared))
+    vnets = page.get_by_role("table", name="割り当て済みの VNet")
+    expect(vnets.get_by_role("row").filter(has_text="-hub-")).to_have_count(len(shared))
 
 
 @pytest.mark.req("FR-PRT-10")

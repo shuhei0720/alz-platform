@@ -859,6 +859,117 @@ def test_phone_reads_findings_without_scrolling_sideways(page: Page) -> None:
         _assert_room_for_fingers(page)
 
 
+# --- IP アドレス ------------------------------------------------------------
+
+
+def _pool(page: Page, title: str) -> Any:
+    """呼び名でプールを 1 つ選ぶ（下のプールを中に持つので、いちばん内側を取る）。"""
+    return page.get_by_role("heading", name=title, exact=True).locator("xpath=ancestor::li[1]")
+
+
+@pytest.mark.req("FR-PRT-28")
+def test_addresses_show_the_room_and_who_uses_what(page: Page) -> None:
+    page.goto("/")
+    page.get_by_role("link", name="IP アドレス", exact=True).click()
+
+    expect(page).to_have_url(re.compile("/addresses$"))
+    expect(page.get_by_role("heading", level=1)).to_have_text("IP アドレス")
+    # 払い出しに使える空きは、リージョンごとに、数と、いちばん大きい空きで出す。
+    room = page.get_by_role("list", name="リージョンごとの空き").get_by_role("listitem")
+    expect(room).to_have_count(2)
+    expect(room.filter(has_text="japaneast")).to_contain_text("31,424 個")
+    expect(room.filter(has_text="japaneast")).to_contain_text("/19（8,192 個）")
+    expect(room.filter(has_text="japanwest")).to_contain_text("/18（16,384 個）")
+
+    # プールは、上から下へ入れ子で並ぶ。数字は文で、位置は帯で出す。
+    top = _pool(page, "基盤が管理するアドレスの全体")
+    expect(top.get_by_role("heading", name="japaneast のアドレス")).to_be_visible()
+    spokes = _pool(page, "japaneast の払い出し用（スポーク）")
+    expect(spokes).to_contain_text("10.10.128.0/17")
+    expect(spokes).to_contain_text("32,768 個のうち、1,344 個（4%）を使っています。")
+    expect(spokes).to_contain_text("空きは 31,424 個、いちばん大きい空きは /19。")
+    expect(spokes.get_by_role("img", name="範囲の 4% を使っています")).to_be_visible()
+    expect(spokes).to_contain_text("ipam-alz-jpe-landingzones")
+    # 空いている範囲は、開いて確かめる。
+    expect(spokes.get_by_text("10.10.128.64/26")).to_be_hidden()
+    spokes.get_by_text("空いている範囲（11 個）").click()
+    expect(spokes.get_by_text("10.10.128.64/26")).to_be_visible()
+
+    # 割り当て済みの VNet は、基盤のものと、自分が見られるサブスクリプションのものだけ。
+    expect(page.get_by_role("heading", name="割り当て済みの VNet（4 件）")).to_be_visible()
+    vnets = page.get_by_role("table", name="割り当て済みの VNet")
+    sales = vnets.get_by_role("row", name=re.compile("vnet-sales-portal-jpe"))
+    expect(sales).to_contain_text("営業ポータル")
+    expect(sales).to_contain_text("10.10.129.0/24")
+    expect(sales).to_contain_text("256 個")
+    expect(sales).to_contain_text("japaneast の払い出し用（スポーク）")
+    expect(vnets.get_by_role("row", name=re.compile("vnet-alz-hub-jpe"))).to_contain_text("接続用")
+    expect(vnets).not_to_contain_text("recruit")
+    expect(
+        page.get_by_text(
+            "ほかに、あなたが見られないサブスクリプションへの割り当てが 1 件あります。"
+        )
+    ).to_be_visible()
+
+    # Azure の外で使う範囲は、予約として分けて出す。
+    reserved = page.get_by_role("table", name="予約した範囲")
+    osaka = reserved.get_by_role("row", name=re.compile("onprem-osaka"))
+    expect(osaka).to_contain_text("大阪の事業所で使っている範囲")
+    expect(osaka).to_contain_text("10.10.252.0/22")
+
+
+@pytest.mark.req("FR-PRT-28", "FR-PRT-18")
+def test_administrator_sees_every_allocation(page: Page, sign_in: Any) -> None:
+    sign_in("tanaka")
+    page.goto("/addresses")
+
+    expect(page.get_by_role("heading", name="割り当て済みの VNet（5 件）")).to_be_visible()
+    expect(page.get_by_text("すべての割り当てです。")).to_be_visible()
+    vnets = page.get_by_role("table", name="割り当て済みの VNet")
+    expect(vnets.get_by_role("row", name=re.compile("vnet-recruit-site-jpe"))).to_be_visible()
+    expect(page.get_by_text("あなたが見られないサブスクリプション")).to_have_count(0)
+
+
+@pytest.mark.req("FR-PRT-28", "FR-PRT-11")
+def test_addresses_wait_for_the_platform(page: Page, platform_state: Any) -> None:
+    platform_state("none")
+    page.goto("/addresses")
+
+    expect(page.get_by_text("アドレスの表示は、基盤がある間だけ使えます。")).to_be_visible()
+    expect(page.get_by_role("list", name="リージョンごとの空き")).to_have_count(0)
+
+
+@pytest.mark.req("FR-PRT-28", "FR-PRT-03")
+def test_network_request_tells_how_large_a_network_can_be(page: Page) -> None:
+    page.goto("/addresses")
+    page.get_by_role("link", name="VNet の払い出しを申請する").click()
+    expect(page).to_have_url(re.compile("/requests/new$"))
+
+    page.goto("/requests/new/network?landing_zone=sales-portal")
+    expect(page.get_by_label("対象の払い出し")).to_have_value("sales-portal")
+    expect(page.get_by_text("いま払い出せるのは、/19（アドレス 8,192 個）まで。")).to_be_visible()
+
+
+@pytest.mark.req("FR-PRT-19", "FR-PRT-28")
+@pytest.mark.browser_context_args(**PHONE)
+def test_phone_reads_addresses_without_scrolling_sideways(page: Page) -> None:
+    page.goto("/addresses")
+    vnets = page.get_by_role("table", name="割り当て済みの VNet")
+    expect(vnets).to_be_visible()
+    # 表は、行を 1 枚の札にする。
+    assert vnets.locator("thead").is_hidden()
+    assert page.get_by_role("table", name="予約した範囲").locator("thead").is_hidden()
+
+    # 空いている範囲をすべて開いても、横には動かない。
+    for item in page.locator("details.pool__free > summary").all():
+        item.tap()
+    expect(
+        _pool(page, "japaneast の払い出し用（スポーク）").get_by_text("10.10.128.64/26")
+    ).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth - window.innerWidth") <= 0
+    _assert_room_for_fingers(page)
+
+
 # --- 文書 -------------------------------------------------------------------
 
 
@@ -1041,6 +1152,7 @@ def test_narrow_screen_folds_the_menu(page: Page) -> None:
         f"/subscriptions/{SALES}?tab=compliance",
         f"/subscriptions/{DATA_LAB}?tab=advisor",
         "/costs",
+        "/addresses",
     ],
 )
 def test_narrow_screen_does_not_scroll_sideways(page: Page, sign_in: Any, path: str) -> None:
@@ -1165,6 +1277,7 @@ def test_phone_enlarges_diagrams_to_a_readable_size(page: Page) -> None:
         "/requests/new/retire?landing_zone=sales-portal",
         f"/subscriptions/{SALES}",
         "/costs",
+        "/addresses",
     ],
 )
 def test_phone_gives_fingers_room(page: Page, sign_in: Any, path: str) -> None:
@@ -1326,6 +1439,7 @@ def test_every_screen_has_one_main_heading_and_a_title(page: Page, sign_in: Any)
         f"/subscriptions/{SALES}",
         f"/subscriptions/{SALES}?tab=compliance",
         "/costs",
+        "/addresses",
     )
     for path in paths:
         page.goto(path)

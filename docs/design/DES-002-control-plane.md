@@ -158,6 +158,7 @@ job_workflow_ref: <所有者>/<リポジトリ>/.github/workflows/terraform.yaml
 | portal | ストレージ BLOB データ共同作成者 | ポータルの配布物のコンテナー（`releases`）、`tfstate-portal` | |
 | ポータルの ID（`id-alz-portal`） | 閲覧者 | `alz` | 基盤と、払い出したサブスクリプションを読む。GitHub Actions からは使えない（信頼を作らない） |
 | ポータルの ID（`id-alz-portal`） | Cost Management 閲覧者 | 常設部分用のサブスクリプション | 階層の外にあるので、費用だけを読めるようにする。基盤の費用の配賦に入れるため（[ADR-0015](../adr/ADR-0015-platform-cost-allocation.md)） |
+| ポータルの ID（`id-alz-portal`） | `alz-portal-addresses`（`bootstrap` スタックが作るロール） | 接続用のサブスクリプション | 操作は 2 個。アドレスのプールの使用量と、プールに結び付いたリソース（VNet と予約）を読む。閲覧者のロールには入らない操作。アドレスを割り当てる操作も、プールを変える操作もない（[DES-007](DES-007-portal.md) 9.3） |
 | ポータルの ID（`id-alz-portal`） | ストレージ BLOB データ閲覧者 | ポータルの配布物のコンテナー（`releases`） | |
 | ポータルの ID（`id-alz-portal`） | ストレージ テーブル データ共同作成者 | ポータルの記録のテーブル（`records`） | 申請と、操作の記録を書く |
 | ポータルの ID（`id-alz-portal`） | `alz-portal-signing`（種まきが作るロール） | ポータルのキーコンテナー | 操作は 3 個。GitHub App の鍵を取り込み、公開の部分と札を読み、署名を依頼する。鍵を取り出す操作も、消す操作もない |
