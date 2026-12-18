@@ -88,8 +88,8 @@ uv run pytest --live tests/spec/test_tenant.py tests/spec/test_bootstrap.py
 次のときは、もう一度実行する。
 
 - `config/platform.yaml` のサブスクリプションやリポジトリを変えた。
-- 種まきが与える権限が変わった（`src/alzkit/seed.py` の変更）。`seed plan` が差分を出す。
-  新しい権限を作ってから、要らなくなった権限を消す。`main` にマージする前に実行する
+- 種まきが作るものが変わった（`src/alzkit/seed.py` の変更）。`seed plan` が差分を出す。
+  新しいものを作ってから、要らなくなったものを消す。`main` にマージする前に実行する
   （マージ後のパイプラインが、新しい権限を前提に動くため）。
 
 ## 取り除く
@@ -97,7 +97,8 @@ uv run pytest --live tests/spec/test_tenant.py tests/spec/test_bootstrap.py
 常設部分ごとやめるときだけ行う。基盤（管理グループ、ポリシーなど）を先に削除しておく
 （[OPS-002](OPS-002-landing-zone-lifecycle.md)）。
 
-1. state 用ストレージの削除ロックを外す。
+1. state 用ストレージを削除から守っているポリシーの割り当て `deny-state-storage-delete`
+   （リソースグループ `rg-<root_id>-control-<リージョン>` の「ポリシー」）を削除する。
 2. リソースグループ `rg-<root_id>-control-<リージョン>` を削除する。ID と、ID へのロール割り当ても消える
    （管理グループとサブスクリプションに残った割り当ては「不明な ID」と表示されるので、削除する）。
 3. 基盤用サブスクリプションを `<root_id>` の外へ移してから、管理グループ `<root_id>`、`<root_id>-canary` を削除する。

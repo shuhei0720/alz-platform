@@ -335,8 +335,8 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | NFR-CST-03 | `tests/unit/test_config.py::test_overrides_apply_in_order_profile_global_region` |
 | NFR-MNT-03 | `tests/unit/test_validate.py::test_repository_config_passes_strict` |
 | NFR-OPS-03 | `tests/plan/test_destroy_guard.py::test_protected_resources_are_not_destroyed` |
-| NFR-OPS-05 | `tests/spec/test_bootstrap.py::test_state_can_be_recovered_after_overwrite_or_deletion`, `tests/unit/test_seed.py::test_state_storage_accepts_only_entra_id_and_keeps_history` |
-| NFR-OPS-06 | `tests/spec/test_bootstrap.py::test_every_stack_has_its_own_private_state_container`, `tests/spec/test_bootstrap.py::test_governance_identity_has_exactly_the_designed_roles` |
+| NFR-OPS-05 | `tests/spec/test_bootstrap.py::test_state_can_be_recovered_after_overwrite_or_deletion`, `tests/spec/test_bootstrap.py::test_state_storage_cannot_be_deleted`, `tests/unit/test_seed.py::test_delete_lock_from_an_earlier_seed_is_removed_after_the_policy_is_in_place`, `tests/unit/test_seed.py::test_state_storage_accepts_only_entra_id_and_keeps_history`, `tests/unit/test_seed.py::test_state_storage_is_protected_from_deletion_by_policy` |
+| NFR-OPS-06 | `tests/spec/test_bootstrap.py::test_every_stack_has_its_own_private_state_container`, `tests/spec/test_bootstrap.py::test_governance_identity_has_exactly_the_designed_roles`, `tests/spec/test_bootstrap.py::test_nothing_locks_the_state_storage` |
 | NFR-SEC-01 | `tests/unit/test_ci.py::test_sign_in_environment_uses_oidc_and_carries_no_secret` |
 | NFR-SEC-04 | `tests/plan/test_resource_types.py::test_stack_touches_only_the_resource_types_it_declares`, `tests/spec/test_bootstrap.py::test_state_storage_accepts_only_entra_id_over_tls`, `tests/unit/test_seed.py::test_state_storage_accepts_only_entra_id_and_keeps_history` |
 | NFR-TST-02 | `tests/spec/test_tenant.py::test_control_plane_subscription_is_enabled`, `tests/spec/test_tenant.py::test_credential_can_see_the_configured_tenant`, `tests/spec/test_tenant.py::test_platform_subscription_is_enabled` |

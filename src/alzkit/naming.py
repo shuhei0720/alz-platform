@@ -52,6 +52,22 @@ def control_plane(platform: Platform) -> ControlPlane:
     )
 
 
+def state_protection_definition_id(platform: Platform) -> str:
+    """ストレージアカウントの削除を拒否するポリシー定義。常設部分のサブスクリプションに置く。"""
+    return (
+        f"/subscriptions/{platform.control_plane_subscription_id}/providers/"
+        f"Microsoft.Authorization/policyDefinitions/{platform.root_id}-deny-storage-delete"
+    )
+
+
+def state_protection_assignment_id(platform: Platform) -> str:
+    """上の定義の割り当て。常設部分のリソースグループに割り当てる。"""
+    return (
+        f"{control_plane(platform).resource_group_id}/providers/"
+        "Microsoft.Authorization/policyAssignments/deny-state-storage-delete"
+    )
+
+
 def cicd_identity_name(platform: Platform, name: str) -> str:
     """CI 用の ID の名前。`name` は GitHub の環境名と同じ（plan、bootstrap など）。"""
     return f"id-{platform.root_id}-cicd-{name}"

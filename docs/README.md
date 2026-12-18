@@ -29,6 +29,7 @@
 | ADR-0019 | [模擬利用者とサンプルアプリで、申請から利用までを通しで確認する](adr/ADR-0019-mock-users-and-sample-apps.md) | 基盤管理者 | 作成中 | 2026-12-17 |
 | ADR-0020 | [構成図は、実環境と実行状況から毎回描く](adr/ADR-0020-live-architecture-diagram.md) | 基盤管理者 | 作成中 | 2026-12-17 |
 | ADR-0021 | [管理グループの階層は bootstrap の ID で作り、governance はポリシーだけを扱う](adr/ADR-0021-hierarchy-is-built-by-bootstrap.md) | 基盤管理者 | 作成中 | 2026-12-18 |
+| ADR-0022 | [state 用ストレージは、削除ロックではなくポリシーで削除から守る](adr/ADR-0022-state-storage-protected-by-policy.md) | 基盤管理者 | 作成中 | 2026-12-18 |
 | DES-001 | [基本設計書（全体方式）](design/DES-001-architecture.md) | 基盤管理者 | 作成中 | 2026-12-18 |
 | DES-002 | [詳細設計書（常設部分の土台）](design/DES-002-control-plane.md) | 基盤管理者 | 作成中 | 2026-12-18 |
 | DES-003 | [詳細設計書（管理グループとポリシー）](design/DES-003-governance.md) | 基盤管理者 | 作成中 | 2026-12-18 |

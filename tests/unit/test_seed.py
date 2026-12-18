@@ -83,7 +83,69 @@ def test_state_storage_accepts_only_entra_id_and_keeps_history(platform: config.
     protection = seed.blob_service(platform).body["properties"]
     assert protection["isVersioningEnabled"] is True
     assert protection["deleteRetentionPolicy"] == {"enabled": True, "days": 30}
-    assert seed.delete_lock(platform).body["properties"]["level"] == "CanNotDelete"
+    assert protection["containerDeleteRetentionPolicy"] == {"enabled": True, "days": 30}
+
+
+@pytest.mark.req("NFR-OPS-05")
+def test_state_storage_is_protected_from_deletion_by_policy(
+    platform: config.Platform, arm_writer: ArmWriter, fake_arm
+) -> None:
+    seed.run(platform, arm_writer, apply=True)
+    control = naming.control_plane(platform)
+
+    definition = fake_arm.find("/policyDefinitions/alz-deny-storage-delete")["properties"]
+    rule = definition["policyRule"]
+    assert definition["mode"] == "Indexed"
+    assert {"field": "type", "equals": "Microsoft.Storage/storageAccounts"} in rule["if"]["allOf"]
+    assert rule["then"] == {
+        "effect": "denyAction",
+        # リソースグループごと消す操作も拒否する。
+        "details": {"actionNames": ["delete"], "cascadeBehaviors": {"resourceGroup": "deny"}},
+    }
+
+    assignment_id = naming.state_protection_assignment_id(platform)
+    assert assignment_id.lower().startswith(f"{control.resource_group_id.lower()}/providers/")
+    assignment = fake_arm.resources[assignment_id.lower()]["properties"]
+    assert assignment["policyDefinitionId"] == naming.state_protection_definition_id(platform)
+    assert assignment["enforcementMode"] == "Default"
+    assert assignment["parameters"] == {
+        "storageAccountName": {"value": control.state_storage_account_name}
+    }
+
+
+@pytest.mark.req("NFR-OPS-05")
+def test_delete_lock_from_an_earlier_seed_is_removed_after_the_policy_is_in_place(
+    platform: config.Platform, arm_writer: ArmWriter, fake_arm
+) -> None:
+    """ロックは、アカウントの下のロール割り当てやコンテナーの削除も止めてしまう。"""
+    seed.run(platform, arm_writer, apply=True)
+    lock = seed.retired_delete_lock(platform)
+    arm_writer.put(lock, seed.LOCK_API, {"properties": {"level": "CanNotDelete"}})
+
+    planned = seed.run(platform, arm_writer, apply=False)
+    assert [(change.action, change.path) for change in planned.pending] == [(seed.DELETE, lock)]
+    assert lock.lower() in fake_arm.resources
+
+    writes_before = len(fake_arm.writes)
+    seed.run(platform, arm_writer, apply=True)
+    assert lock.lower() not in fake_arm.resources
+    assert [request.method for request in fake_arm.writes[writes_before:]] == ["DELETE"]
+    assert seed.run(platform, arm_writer, apply=True).pending == []
+
+
+def test_protection_is_created_before_the_lock_is_removed(
+    platform: config.Platform, arm_writer: ArmWriter, fake_arm
+) -> None:
+    control = naming.control_plane(platform)
+    arm_writer.put(seed.retired_delete_lock(platform), seed.LOCK_API, {"properties": {}})
+
+    seed.run(platform, arm_writer, apply=True)
+
+    writes = [(request.method, request.url.path.lower()) for request in fake_arm.writes]
+    assigned = writes.index(("PUT", naming.state_protection_assignment_id(platform).lower()))
+    unlocked = writes.index(("DELETE", seed.retired_delete_lock(platform).lower()))
+    created = writes.index(("PUT", control.state_storage_account_id.lower()))
+    assert created < assigned < unlocked
 
 
 @pytest.mark.req("FR-IAM-01", "FR-IAM-05")

@@ -3,12 +3,13 @@
 作るもの（すべて常設部分。基盤を削除しても残す）:
 
 - state 用のストレージアカウントと、`bootstrap` スタックの state を置くコンテナー
+- state 用のストレージアカウントを削除させないポリシー
 - CI 用の ID のうち `plan` と `bootstrap`。このリポジトリの GitHub Actions だけを信頼する
 - 最上位の管理グループ（基盤の置き場所）と、テナント全体の管理グループの設定
 - 上の 2 つの ID へのロール割り当て
 
 基盤用サブスクリプションが最上位の管理グループの外にあれば、その直下へ移す。
-以前の種まきが作り、今は要らなくなったロール割り当ては消す。
+以前の種まきが作り、今は要らなくなったもの（ロール割り当て、削除ロック）は消す。
 
 Terraform の state を置く場所そのものを作るので、Terraform では管理しない。
 何度実行しても同じ結果になる。`plan` は読み取りだけで、何が変わるかを表示する。
@@ -33,6 +34,8 @@ STORAGE_API = "2023-05-01"
 IDENTITY_API = "2023-01-31"
 MANAGEMENT_GROUP_API = "2023-04-01"
 ROLE_ASSIGNMENT_API = "2022-04-01"
+POLICY_DEFINITION_API = "2023-04-01"
+POLICY_ASSIGNMENT_API = "2024-04-01"
 LOCK_API = "2020-05-01"
 
 # 種まきが作る ID。ほかの ID は bootstrap スタックが作る。
@@ -176,19 +179,79 @@ def state_container(platform: Platform, stack: str) -> Resource:
     )
 
 
-def delete_lock(platform: Platform) -> Resource:
-    control = naming.control_plane(platform)
+def state_protection_definition(platform: Platform) -> Resource:
+    """名前を指定したストレージアカウントの削除を拒否する、ポリシーの定義。
+
+    削除ロック（CanNotDelete）は使わない。ロックは、ストレージアカウントの下にあるもの
+    （コンテナー、コンテナーへのロール割り当て）の削除も止めるので、スタックや ID を減らす変更を
+    パイプラインが apply できなくなる。ポリシーなら、止めるのはアカウントそのものの削除だけで済む。
+    """
     return Resource(
-        title="state 用のストレージアカウントの削除ロック",
-        path=f"{control.state_storage_account_id}/providers/Microsoft.Authorization/locks/state",
-        api_version=LOCK_API,
+        title="ポリシー定義: 指定したストレージアカウントを削除させない",
+        path=naming.state_protection_definition_id(platform),
+        api_version=POLICY_DEFINITION_API,
         body={
             "properties": {
-                "level": "CanNotDelete",
-                "notes": "Terraform の state。消すと、基盤を Terraform で管理できなくなる。",
+                "displayName": "指定したストレージアカウントを削除させない",
+                "description": (
+                    "名前を指定したストレージアカウントの削除を拒否する。"
+                    "アカウントを含むリソースグループの削除も拒否する。"
+                    "アカウントの下のコンテナーやロール割り当ての削除は止めない。"
+                ),
+                "policyType": "Custom",
+                # Indexed でないと、リソースグループごと消す操作を拒否できない。
+                "mode": "Indexed",
+                "metadata": {"category": "Storage"},
+                "parameters": {
+                    "storageAccountName": {
+                        "type": "String",
+                        "metadata": {"displayName": "ストレージアカウントの名前"},
+                    }
+                },
+                "policyRule": {
+                    "if": {
+                        "allOf": [
+                            {"field": "type", "equals": "Microsoft.Storage/storageAccounts"},
+                            {"field": "name", "equals": "[parameters('storageAccountName')]"},
+                        ]
+                    },
+                    "then": {
+                        "effect": "denyAction",
+                        "details": {
+                            "actionNames": ["delete"],
+                            "cascadeBehaviors": {"resourceGroup": "deny"},
+                        },
+                    },
+                },
             }
         },
     )
+
+
+def state_protection_assignment(platform: Platform) -> Resource:
+    """state 用のストレージアカウントを、削除から守る。"""
+    control = naming.control_plane(platform)
+    return Resource(
+        title="state 用のストレージアカウントを削除させないポリシーの割り当て",
+        path=naming.state_protection_assignment_id(platform),
+        api_version=POLICY_ASSIGNMENT_API,
+        body={
+            "properties": {
+                # 削除を拒否したときのエラーに、この名前が出る。
+                "displayName": "Terraform の state を置くストレージアカウントは削除できない",
+                "description": "消すと、基盤を Terraform で管理できなくなる。",
+                "policyDefinitionId": naming.state_protection_definition_id(platform),
+                "enforcementMode": "Default",
+                "parameters": {"storageAccountName": {"value": control.state_storage_account_name}},
+            }
+        },
+    )
+
+
+def retired_delete_lock(platform: Platform) -> str:
+    """以前の種まきが作っていた削除ロック。残っていれば消す。"""
+    control = naming.control_plane(platform)
+    return f"{control.state_storage_account_id}/providers/Microsoft.Authorization/locks/state"
 
 
 def identity(platform: Platform, name: str) -> Resource:
@@ -460,7 +523,14 @@ def run(platform: Platform, arm: ArmWriter, *, apply: bool) -> Result:
     seeder.ensure(storage_account(platform))
     seeder.ensure(blob_service(platform))
     seeder.ensure(state_container(platform, "bootstrap"))
-    seeder.ensure(delete_lock(platform))
+    # 新しい守りを作ってから、古い守り（削除ロック）を外す。
+    seeder.ensure(state_protection_definition(platform))
+    seeder.ensure(state_protection_assignment(platform))
+    seeder.absent(
+        "（不要になった）state 用のストレージアカウントの削除ロック",
+        retired_delete_lock(platform),
+        LOCK_API,
+    )
 
     principal_ids: dict[str, str] = {}
     for name in IDENTITIES:
