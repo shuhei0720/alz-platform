@@ -1,0 +1,419 @@
+// 新しい申請。種類を選び、対象の払い出しを選び、フォームを書いて、出す。
+// フォームは、払い出しの定義のスキーマから作る。はじめに入っているのは、いまの定義。
+import { useQueryClient } from "@tanstack/react-query";
+import { Send } from "lucide-react";
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import {
+  ApiError,
+  type Problem,
+  post,
+  type RequestForm,
+  type RequestItem,
+  type RequestKind,
+  type Schema,
+  type Session,
+  useRequestForm,
+  useRequestKinds,
+  useSubscriptions,
+} from "../api";
+import { Callout } from "../components/Callout";
+import { fieldId, labelOf, SchemaForm } from "../components/SchemaForm";
+import { Empty, ErrorState, Loading } from "../components/States";
+import { closedReason } from "./Requests";
+
+const INQUIRY = {
+  key: "inquiry",
+  title: "問い合わせ",
+  summary: "ここにない申請や、わからないことを、基盤管理者に聞く。",
+};
+
+export function RequestNew({ session }: { session: Session }) {
+  const { kind } = useParams();
+  const [params] = useSearchParams();
+  const landingZone = params.get("landing_zone") ?? "";
+  const closed = closedReason(session.platform);
+
+  if (!kind) return <KindPicker closed={closed} landingZone={landingZone} />;
+  if (kind === INQUIRY.key) return <Inquiry />;
+  if (closed) {
+    return (
+      <Page title="新しい申請">
+        <Callout tone="warn" title="いまは、申請を受け付けていません">
+          <p>
+            {closed} <Link to="/requests/new/inquiry">問い合わせ</Link>は、できます。
+          </p>
+        </Callout>
+      </Page>
+    );
+  }
+  return <Definition kindKey={kind} landingZone={landingZone} />;
+}
+
+function Page({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
+  return (
+    <>
+      <p className="crumbs">
+        <Link to="/requests">申請</Link> › 新しい申請
+      </p>
+      <article className="entry">
+        <h1 className="entry__title">{title}</h1>
+        {note && <p className="entry__note">{note}</p>}
+        <div className="entry__body">{children}</div>
+      </article>
+    </>
+  );
+}
+
+// --- 種類を選ぶ ------------------------------------------------------------
+
+function KindPicker({ closed, landingZone }: { closed: string; landingZone: string }) {
+  const kinds = useRequestKinds();
+  const target = landingZone ? `?landing_zone=${encodeURIComponent(landingZone)}` : "";
+  return (
+    <Page title="新しい申請" note="何を申請するかを、選んでください">
+      {closed && (
+        <Callout tone="warn" title="いまは、申請を受け付けていません">
+          <p>{closed} 問い合わせは、できます。</p>
+        </Callout>
+      )}
+      {kinds.isPending ? (
+        <Loading label="申請の種類を読み込んでいます" />
+      ) : kinds.isError ? (
+        <ErrorState error={kinds.error} onRetry={() => kinds.refetch()} />
+      ) : (
+        <ul className="kinds">
+          {kinds.data.map((kind) => (
+            <li key={kind.key}>
+              {closed ? (
+                <span className="kinds__title">{kind.title}</span>
+              ) : (
+                <Link
+                  className="kinds__title"
+                  to={`/requests/new/${kind.key}${kind.new ? "" : target}`}
+                >
+                  {kind.title}
+                </Link>
+              )}
+              <span className="kinds__summary">{kind.summary}</span>
+            </li>
+          ))}
+          <li>
+            <Link className="kinds__title" to={`/requests/new/${INQUIRY.key}`}>
+              {INQUIRY.title}
+            </Link>
+            <span className="kinds__summary">{INQUIRY.summary}</span>
+          </li>
+        </ul>
+      )}
+      <p className="entry__note">
+        申請の進み方は、<Link to="/docs/GUIDE-001">利用者ガイド</Link>にあります。
+      </p>
+    </Page>
+  );
+}
+
+// --- 払い出しの定義を変える申請 --------------------------------------------
+
+function Definition({ kindKey, landingZone }: { kindKey: string; landingZone: string }) {
+  const kinds = useRequestKinds();
+  if (kinds.isPending) return <Loading label="申請の種類を読み込んでいます" />;
+  if (kinds.isError) return <ErrorState error={kinds.error} onRetry={() => kinds.refetch()} />;
+  const kind = kinds.data.find((item) => item.key === kindKey);
+  if (!kind) {
+    return (
+      <Empty title="この種類の申請は、ありません">
+        <p>
+          <Link className="button" to="/requests/new">
+            申請の種類を選ぶ
+          </Link>
+        </p>
+      </Empty>
+    );
+  }
+  return (
+    <Page title={kind.title} note={kind.summary}>
+      {kind.new ? (
+        <Loaded kind={kind} landingZone="" />
+      ) : (
+        <Target kind={kind} chosen={landingZone} />
+      )}
+    </Page>
+  );
+}
+
+/** 対象の払い出しを選ぶ。申請できるのは、所有者か共同作成者のロールを持っているものだけ。 */
+function Target({ kind, chosen: asked }: { kind: RequestKind; chosen: string }) {
+  const subscriptions = useSubscriptions();
+  const [, setParams] = useSearchParams();
+  const targets = (subscriptions.data ?? []).filter(
+    (item) => item.kind === "landing-zone" && item.landing_zone && item.can_request,
+  );
+  // 申請できないものを指定されても、選んだことにしない。
+  const chosen = targets.some((item) => item.landing_zone === asked) ? asked : "";
+  const only = targets.length === 1 ? (targets[0]?.landing_zone ?? "") : "";
+
+  // 選べるものが 1 つなら、それにする。
+  useEffect(() => {
+    if (!chosen && only) setParams({ landing_zone: only }, { replace: true });
+  }, [chosen, only, setParams]);
+
+  if (subscriptions.isPending) return <Loading label="サブスクリプションを読み込んでいます" />;
+  if (subscriptions.isError) {
+    return <ErrorState error={subscriptions.error} onRetry={() => subscriptions.refetch()} />;
+  }
+  if (targets.length === 0) {
+    return (
+      <Empty title="申請できるサブスクリプションがありません">
+        <p>
+          この申請には、対象のサブスクリプションの、所有者か共同作成者のロールが要ります。新しく使い始めるときは、
+          <Link to="/requests/new/subscription">サブスクリプションの払い出し</Link>
+          を申請してください。
+        </p>
+      </Empty>
+    );
+  }
+  return (
+    <>
+      <div className="form__field">
+        <label className="form__label" htmlFor="target">
+          対象の払い出し
+        </label>
+        <span className="form__input">
+          <select
+            id="target"
+            value={chosen}
+            onChange={(event) => setParams({ landing_zone: event.target.value }, { replace: true })}
+          >
+            {!chosen && <option value="">選んでください</option>}
+            {targets.map((item) => (
+              <option key={item.landing_zone} value={item.landing_zone}>
+                {item.display_name}（{item.landing_zone}）
+              </option>
+            ))}
+          </select>
+        </span>
+      </div>
+      {chosen && <Loaded key={chosen} kind={kind} landingZone={chosen} />}
+    </>
+  );
+}
+
+function Loaded({ kind, landingZone }: { kind: RequestKind; landingZone: string }) {
+  const form = useRequestForm(kind.key, landingZone);
+  if (form.isPending) return <Loading label="フォームを読み込んでいます" />;
+  if (form.isError) return <ErrorState error={form.error} onRetry={() => form.refetch()} />;
+  return <Filling kind={kind} landingZone={landingZone} form={form.data} />;
+}
+
+function Filling({
+  kind,
+  landingZone,
+  form,
+}: {
+  kind: RequestKind;
+  landingZone: string;
+  form: RequestForm;
+}) {
+  const [value, setValue] = useState(form.value);
+  const [reason, setReason] = useState("");
+  const sending = useSending(form.schema);
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    sending.send({ kind: kind.key, landing_zone: landingZone, value, reason });
+  };
+
+  return (
+    <form className="form" onSubmit={submit} noValidate>
+      {!kind.new && (
+        <p className="form__help">
+          いまの内容が、入っています。変えたいところだけを、書き換えてください。
+        </p>
+      )}
+      {sending.summary}
+      <SchemaForm
+        schema={form.schema}
+        value={value}
+        onChange={setValue}
+        problems={sending.problems}
+      />
+      <Reason
+        label="申請の理由"
+        help="なぜ要るのかを、基盤管理者に伝えます（10 文字以上）。理由と、あなたの名前は、ポータルの中だけに残します。"
+        path="/reason"
+        value={reason}
+        onChange={setReason}
+        problems={sending.problems}
+      />
+      {sending.actions("申請を出す")}
+    </form>
+  );
+}
+
+// --- 問い合わせ ------------------------------------------------------------
+
+function Inquiry() {
+  const [subject, setSubject] = useState("");
+  const [body, setBody] = useState("");
+  const sending = useSending(INQUIRY_FIELDS);
+  const id = fieldId("/subject");
+  const found = sending.problems.filter((problem) => problem.location === "/subject");
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    sending.send({ kind: INQUIRY.key, subject, reason: body });
+  };
+
+  return (
+    <Page title={INQUIRY.title} note={INQUIRY.summary}>
+      <form className="form" onSubmit={submit} noValidate>
+        {sending.summary}
+        <div className="form__field" data-invalid={found.length > 0}>
+          <label className="form__label" htmlFor={id}>
+            件名
+            <span className="form__mark form__mark--required">必須</span>
+          </label>
+          <span className="form__input">
+            <input
+              id={id}
+              type="text"
+              value={subject}
+              aria-invalid={found.length > 0 || undefined}
+              onChange={(event) => setSubject(event.target.value)}
+            />
+          </span>
+          {found.length > 0 && (
+            <p className="form__error">{found.map((problem) => problem.message).join(" / ")}</p>
+          )}
+        </div>
+        <Reason
+          label="内容"
+          help="聞きたいこと、困っていることを、書いてください（10 文字以上）。基盤管理者が、ここで答えます。"
+          path="/body"
+          value={body}
+          onChange={setBody}
+          problems={sending.problems}
+        />
+        {sending.actions("問い合わせを送る")}
+      </form>
+    </Page>
+  );
+}
+
+const INQUIRY_FIELDS: Schema = {
+  properties: { subject: { title: "件名" }, body: { title: "内容" } },
+};
+
+// --- 送る ------------------------------------------------------------------
+
+/** 自由に書く欄。理由、問い合わせの内容。 */
+function Reason({
+  label,
+  help,
+  path,
+  value,
+  onChange,
+  problems,
+}: {
+  label: string;
+  help: string;
+  path: string;
+  value: string;
+  onChange: (value: string) => void;
+  problems: Problem[];
+}) {
+  const id = fieldId(path);
+  const found = problems.filter((problem) => problem.location === path);
+  return (
+    <div className="form__field" data-invalid={found.length > 0}>
+      <label className="form__label" htmlFor={id}>
+        {label}
+        <span className="form__mark form__mark--required">必須</span>
+      </label>
+      <p className="form__help" id={`${id}-help`}>
+        {help}
+      </p>
+      <span className="form__input">
+        <textarea
+          id={id}
+          rows={4}
+          value={value}
+          aria-describedby={`${id}-help`}
+          aria-invalid={found.length > 0 || undefined}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      </span>
+      {found.length > 0 && (
+        <p className="form__error">{found.map((problem) => problem.message).join(" / ")}</p>
+      )}
+    </div>
+  );
+}
+
+/** 申請を送る。直すところが返ってきたら、まとめて上に出し、そこへ移る。送れたら、その申請の画面へ移る。 */
+function useSending(schema: Schema) {
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [problems, setProblems] = useState<Problem[]>([]);
+  const box = useRef<HTMLDivElement>(null);
+  const failed = error !== "" || problems.length > 0;
+
+  // 直すところを知らせる箱へ、読み上げと表示の位置を移す。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 送るたびに、移す
+  useEffect(() => {
+    if (failed) box.current?.focus();
+  }, [failed, problems, error]);
+
+  const send = async (body: Record<string, unknown>) => {
+    setBusy(true);
+    setError("");
+    setProblems([]);
+    try {
+      const sent = await post<RequestItem>("/api/requests", body);
+      await client.invalidateQueries({ queryKey: ["requests"] });
+      navigate(`/requests/${sent.id}`);
+    } catch (failure) {
+      if (failure instanceof ApiError && failure.problems.length > 0) setProblems(failure.problems);
+      else setError(failure instanceof Error ? failure.message : "送れませんでした。");
+      setBusy(false);
+    }
+  };
+
+  const summary = failed && (
+    <div ref={box} tabIndex={-1} role="alert" className="callout callout--danger form__summary">
+      <div>
+        <p className="callout__title">{error || `直すところが、${problems.length} つあります`}</p>
+        {problems.length > 0 && (
+          <ul className="callout__body">
+            {problems.map((problem) => (
+              <li key={`${problem.location} ${problem.message}`}>
+                {LABELS[problem.location] ?? (labelOf(schema, problem.location) || "全体")}:{" "}
+                {problem.message}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+
+  const actions = (label: string) => (
+    <p className="steps__actions">
+      <button type="submit" className="button" disabled={busy}>
+        <Send size={15} aria-hidden="true" />
+        {busy ? "送っています" : label}
+      </button>
+      <Link className="button button--ghost" to="/requests">
+        やめる
+      </Link>
+    </p>
+  );
+
+  return { send, problems, summary, actions };
+}
+
+// スキーマにない欄の、名前。
+const LABELS: Record<string, string> = { "/reason": "申請の理由" };

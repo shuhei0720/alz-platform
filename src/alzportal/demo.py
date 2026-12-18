@@ -18,12 +18,13 @@ from dataclasses import dataclass
 from typing import Any
 
 import httpx
+import yaml
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa, utils
 from fastapi import Request
 
-from alzkit import roles
+from alzkit import config, roles
 from alzkit.config import Platform, Stack
 from alzportal.auth import Principal, encode_principal
 from alzportal.vault import jwk
@@ -67,7 +68,7 @@ PERSONAS = [
 ]
 BY_KEY = {persona.key: persona for persona in PERSONAS}
 
-# 払い出しの定義（config/landing-zones/ に当たるもの）。
+# 払い出しの定義（config/landing-zones/ に当たるもの）。見本の GitHub の `main` に、はじめからある。
 LANDING_ZONES: dict[str, dict[str, Any]] = {
     "sales-portal": {
         "display_name": "営業ポータル",
@@ -75,20 +76,51 @@ LANDING_ZONES: dict[str, dict[str, Any]] = {
         "management_group": "corp",
         "subscription_id": "aaaaaaaa-0000-4000-8000-000000000001",
         "budget": 30000,
+        "access": [
+            {
+                "principal_id": "11111111-1111-4111-8111-111111111111",
+                "principal_type": "User",
+                "role": "owner",
+            }
+        ],
+        "networks": {
+            "japaneast": {
+                "size": 24,
+                "subnets": [{"name": "snet-app", "size": 26}, {"name": "snet-data", "size": 27}],
+            }
+        },
     },
     "data-lab": {
         "display_name": "データ分析基盤",
         "owner": "sato@example.com",
         "management_group": "corp",
+        "subscription_id": "aaaaaaaa-0000-4000-8000-000000000002",
         "budget": 80000,
+        "access": [
+            {
+                "principal_id": "11111111-1111-4111-8111-111111111111",
+                "principal_type": "User",
+                "role": "reader",
+            }
+        ],
     },
     "recruit-site": {
         "display_name": "採用サイト",
         "owner": "suzuki@example.com",
         "management_group": "online",
+        "subscription_id": "aaaaaaaa-0000-4000-8000-000000000003",
         "budget": 15000,
+        "access": [
+            {
+                "principal_id": "22222222-2222-4222-8222-222222222222",
+                "principal_type": "User",
+                "role": "contributor",
+            }
+        ],
     },
 }
+_ROLES = {"owner": roles.OWNER, "contributor": roles.CONTRIBUTOR, "reader": roles.READER}
+_GROUPS = {"corp": "Corp", "online": "Online", "sandbox": "Sandbox"}
 
 # 払い出したサブスクリプション。(ID, Azure での名前, 管理グループ)
 _LANDING_ZONE_SUBSCRIPTIONS = [
@@ -142,6 +174,12 @@ class DemoAzure:
         self._platform = platform
         self.state = "deployed"
         """いま答えている基盤の状態。`STATES` のどれか。"""
+        self.applied: dict[str, dict[str, Any]] = {}
+        """申請が適用された払い出し。名前から定義。権限と、新しいサブスクリプションが、これに従う。"""
+
+    def apply(self, name: str, definition: dict[str, Any]) -> None:
+        """払い出しのパイプラインが、定義を適用した。"""
+        self.applied[name] = definition
 
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self._handle)
@@ -169,6 +207,18 @@ class DemoAzure:
             }
             for subscription_id, name, group in _LANDING_ZONE_SUBSCRIPTIONS
         ]
+        rows += [
+            {
+                "id": definition["subscription_id"],
+                "name": f"{root}-{name}",
+                "state": "Enabled",
+                "groups": self._chain(
+                    _GROUPS[definition["management_group"]], "Landing zones", top
+                ),
+            }
+            for name, definition in self.applied.items()
+            if name not in LANDING_ZONES
+        ]
         if self.state != "deployed":
             # 基盤がない間、サブスクリプションは最上位の管理グループの直下にある。
             rows = [{**row, "groups": [top]} for row in rows]
@@ -183,6 +233,20 @@ class DemoAzure:
 
     def role_assignments(self, subscription_id: str, object_id: str) -> list[dict[str, Any]]:
         scope = f"/subscriptions/{subscription_id}"
+        granted = [
+            (target, role, suffix)
+            for persona, target, role, suffix in _ASSIGNMENTS
+            if BY_KEY[persona].principal.object_id == object_id
+        ]
+        for definition in self.applied.values():
+            # 申請が適用された払い出しでは、サブスクリプションへの権限は、定義のとおり。
+            target = definition["subscription_id"]
+            granted = [grant for grant in granted if grant[0] != target or grant[2]]
+            granted += [
+                (target, _ROLES[access["role"]], "")
+                for access in definition["access"]
+                if access["principal_id"] == object_id
+            ]
         return [
             {
                 "properties": {
@@ -191,8 +255,8 @@ class DemoAzure:
                     "principalId": object_id,
                 }
             }
-            for persona, target, role, suffix in _ASSIGNMENTS
-            if target == subscription_id and BY_KEY[persona].principal.object_id == object_id
+            for target, role, suffix in granted
+            if target == subscription_id
         ]
 
     # --- 通信の代わり -------------------------------------------------------
@@ -307,11 +371,27 @@ class DemoGitHub:
         """基盤のパイプラインの実行。新しい順。"""
         self.vending = False
         """払い出しのパイプラインが、いま動いているか。"""
+        self.on_applied: Callable[[str, dict[str, Any]], None] = lambda name, definition: None
+        """払い出しのパイプラインが、申請を適用し終えたときに呼ぶ。"""
+        self.files: dict[str, str] = {}
+        """`main` にあるファイル。場所から中身。払い出しの定義だけを持つ。"""
+        self.branches: dict[str, dict[str, str]] = {}
+        self.pulls: dict[int, dict[str, Any]] = {}
+        """PR。番号から。"""
+        self.checks_fail = False
+        """PR の検査を、失敗させる。"""
+        self.apply_fails = False
+        """払い出しの適用を、失敗させる。"""
         self.reset_runs()
 
     def reset_runs(self) -> None:
-        """基盤のパイプラインの履歴を、はじめの状態に戻す。"""
-        self.vending = False
+        """基盤のパイプラインの履歴と、リポジトリの中身を、はじめの状態に戻す。"""
+        self.vending = self.checks_fail = self.apply_fails = False
+        self.files = {
+            f"config/landing-zones/{name}.yaml": yaml.safe_dump(definition, allow_unicode=True)
+            for name, definition in LANDING_ZONES.items()
+        }
+        self.branches, self.pulls = {}, {}
         day = 24 * 3600
         now = self.clock()
         self.runs = [
@@ -326,6 +406,13 @@ class DemoGitHub:
         ]
         for run in self.runs:
             run["reported"] = True
+
+    def definitions(self) -> dict[str, dict[str, Any]]:
+        """`main` にある、払い出しの定義。名前から。"""
+        return {
+            path.rsplit("/", 1)[1].removesuffix(".yaml"): config.parse_yaml(text)
+            for path, text in self.files.items()
+        }
 
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self._handle)
@@ -358,11 +445,123 @@ class DemoGitHub:
             if not (self.installed and self._signed_by_the_app(request)):
                 return _json({"message": "Bad credentials"}, 401)
             return _json({"token": self.TOKEN, "expires_at": "2099-01-01T00:00:00Z"}, 201)
-        if path.startswith(f"{repository}/actions/"):
+        if path.startswith(f"{repository}/"):
             if request.headers.get("Authorization") != f"Bearer {self.TOKEN}":
                 return _json({"message": "Bad credentials"}, 401)
-            return self._actions(request, path.removeprefix(f"{repository}/actions"))
+            if path.startswith(f"{repository}/actions/"):
+                return self._actions(request, path.removeprefix(f"{repository}/actions"))
+            return self._repo(request, path.removeprefix(repository))
         return _json({"message": "Not Found"}, 404)
+
+    # --- リポジトリ（申請の PR） ---------------------------------------------
+
+    def _repo(self, request: httpx.Request, path: str) -> httpx.Response:
+        method = request.method
+        body = json.loads(request.content) if request.content else {}
+        if path.startswith("/contents/"):
+            return self._contents(method, path.removeprefix("/contents/"), body)
+        if path == "/git/ref/heads/main":
+            return _json({"object": {"sha": "main"}})
+        if path == "/git/refs" and method == "POST":
+            self.branches[body["ref"].removeprefix("refs/heads/")] = dict(self.files)
+            return _json({"ref": body["ref"]}, 201)
+        if path.startswith("/git/refs/heads/") and method == "DELETE":
+            self.branches.pop(path.removeprefix("/git/refs/heads/"), None)
+            return httpx.Response(204)
+        if path == "/pulls" and method == "POST":
+            number = 101 + len(self.pulls)
+            self.pulls[number] = {
+                "number": number,
+                "title": body["title"],
+                # main と違うファイルだけが、この PR の変更。
+                "changed": {
+                    path: text
+                    for path, text in self.branches[body["head"]].items()
+                    if self.files.get(path) != text
+                },
+                "state": "open",
+                "merged": False,
+                "at": self.clock(),
+                "applied": False,
+            }
+            return _json(self._pull(number), 201)
+        found = re.fullmatch(r"/pulls/(\d+)(/merge)?", path)
+        if found and int(found.group(1)) in self.pulls:
+            number = int(found.group(1))
+            pull = self.pulls[number]
+            if found.group(2) and method == "PUT":
+                if pull["state"] != "open" or body["sha"] != f"head{number}":
+                    return _json({"message": "Head branch was modified"}, 409)
+                self.files.update(pull["changed"])
+                pull.update(state="closed", merged=True, at=self.clock())
+            elif method == "PATCH":
+                pull["state"] = body["state"]
+            return _json(self._pull(number))
+        checks = re.fullmatch(r"/commits/head(\d+)/check-runs", path)
+        if checks and int(checks.group(1)) in self.pulls:
+            return _json({"check_runs": self._checks(self.pulls[int(checks.group(1))])})
+        return _json({"message": "Not Found"}, 404)
+
+    def _contents(self, method: str, path: str, body: dict[str, Any]) -> httpx.Response:
+        if method == "PUT":
+            self.branches[body["branch"]][path] = base64.b64decode(body["content"]).decode()
+            return _json({"content": {"path": path}}, 201)
+        if path not in self.files:
+            return _json({"message": "Not Found"}, 404)
+        text = self.files[path].encode()
+        return _json(
+            {"content": base64.b64encode(text).decode(), "sha": hashlib.sha1(text).hexdigest()}
+        )
+
+    def _pull(self, number: int) -> dict[str, Any]:
+        pull = self.pulls[number]
+        return {
+            "number": number,
+            "title": pull["title"],
+            "state": pull["state"],
+            "merged": pull["merged"],
+            "merge_commit_sha": f"merge{number}" if pull["merged"] else None,
+            "head": {"sha": f"head{number}"},
+            "html_url": f"https://github.com/{self._repository.owner}"
+            f"/{self._repository.repository}/pull/{number}",
+        }
+
+    def _checks(self, pull: dict[str, Any]) -> list[dict[str, Any]]:
+        """PR の検査。静的検査が先に終わり、続けて plan が終わる。"""
+        elapsed = self.clock() - pull["at"]
+        return [
+            {
+                "name": name,
+                "status": "completed" if elapsed >= after * PACE else "in_progress",
+                "conclusion": (
+                    ("failure" if self.checks_fail else "success")
+                    if elapsed >= after * PACE
+                    else None
+                ),
+                "html_url": self._page(),
+            }
+            for name, after in (("Static checks", 2), ("Plan", 4))
+        ]
+
+    def _vending_runs(self, sha: str) -> list[dict[str, Any]]:
+        """マージしたコミットに対する、払い出しのパイプラインの実行。"""
+        found = re.fullmatch(r"merge(\d+)", sha)
+        pull = self.pulls.get(int(found.group(1))) if found else None
+        if not pull or not pull["merged"]:
+            return []
+        done = self.clock() - pull["at"] >= 4 * PACE
+        if done and not self.apply_fails and not pull["applied"]:
+            pull["applied"] = True
+            for path, text in pull["changed"].items():
+                name = path.rsplit("/", 1)[1].removesuffix(".yaml")
+                self.on_applied(name, config.parse_yaml(text))
+        return [
+            {
+                "status": "completed" if done else "in_progress",
+                "conclusion": ("failure" if self.apply_fails else "success") if done else None,
+                "html_url": self._page(),
+            }
+        ]
 
     # --- 基盤のパイプライン -------------------------------------------------
 
@@ -381,7 +580,15 @@ class DemoGitHub:
         if path == "/workflows/landing-zone.yaml/runs":
             return _json({"workflow_runs": [self._run(run) for run in self.runs[:10]]})
         if path == "/workflows/vending.yaml/runs":
-            status = "in_progress" if self.vending else "completed"
+            sha = request.url.params.get("head_sha")
+            if sha:
+                return _json({"workflow_runs": self._vending_runs(sha)})
+            applying = any(
+                run["status"] != "completed"
+                for number in self.pulls
+                for run in self._vending_runs(f"merge{number}")
+            )
+            status = "in_progress" if self.vending or applying else "completed"
             return _json({"workflow_runs": [{"status": status, "conclusion": "success"}]})
         jobs = re.fullmatch(r"/runs/(\d+)/jobs", path)
         if jobs:
@@ -503,17 +710,34 @@ class DemoTable:
         return httpx.MockTransport(self._handle)
 
     def _handle(self, request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/records" and request.method == "POST":
-            self.rows.append(json.loads(request.content))
+        path, method = request.url.path, request.method
+        if path == "/records" and method == "POST":
+            new = json.loads(request.content)
+            if self._find(new["PartitionKey"], new["RowKey"]):
+                return _json({"odata.error": {"code": "EntityAlreadyExists"}}, 409)
+            self.rows.append(new)
             return httpx.Response(204)
-        if request.url.path == "/records()" and request.method == "GET":
+        if path == "/records()" and method == "GET":
             wanted = re.fullmatch(r"PartitionKey eq '(\w+)'", request.url.params["$filter"])
             assert wanted, "見本にない問い合わせ"
             rows = [row for row in self.rows if row["PartitionKey"] == wanted.group(1)]
             # 本物と同じく、行の名前の順に返す。
             rows.sort(key=lambda row: row["RowKey"])
-            return _json({"value": rows[: int(request.url.params["$top"])]})
-        return _json({"odata.error": {"code": "NotInDemo"}}, 404)
+            return _json({"value": rows[: int(request.url.params.get("$top", 1000))]})
+        one = re.fullmatch(r"/records\(PartitionKey='(\w+)',RowKey='([\w-]+)'\)", path)
+        row = self._find(one.group(1), one.group(2)) if one else None
+        if row is not None and method == "GET":
+            return _json(row)
+        if row is not None and method == "MERGE":
+            row.update(json.loads(request.content))
+            return httpx.Response(204)
+        return _json({"odata.error": {"code": "ResourceNotFound"}}, 404)
+
+    def _find(self, partition: str, key: str) -> dict[str, Any] | None:
+        for row in self.rows:
+            if (row["PartitionKey"], row["RowKey"]) == (partition, key):
+                return row
+        return None
 
 
 def _private_key(key: dict[str, Any]) -> rsa.RSAPrivateKey:
@@ -547,6 +771,7 @@ class Demo:
         self._forget = forget
         # デプロイが終われば基盤があり、削除が終われば基盤がない。
         github.on_finish = lambda action: self._show("deployed" if action == "deploy" else "none")
+        github.on_applied = self._applied
         # はじめは、初期設定が済んでいる。
         self.set_state(azure.state)
 
@@ -567,7 +792,13 @@ class Demo:
             raise ValueError(f"状態は {', '.join(STATES)} のどれか: {state}")
         self.github.reset_runs()
         self._table.reset()
+        self._azure.applied = {}
         self._show(state)
+
+    def _applied(self, name: str, definition: dict[str, Any]) -> None:
+        """申請が適用された。権限や、新しいサブスクリプションを、見本の Azure に映す。"""
+        self._azure.apply(name, definition)
+        self._forget()
 
     def _show(self, state: str) -> None:
         self._azure.state = state

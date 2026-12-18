@@ -91,10 +91,80 @@ export type DocumentSummary = {
 export type DocumentBody = DocumentSummary & { markdown: string };
 export type DocumentHit = DocumentSummary & { snippet: string };
 
+/** 申請の状態。 */
+export type RequestState =
+  | "checking"
+  | "check_failed"
+  | "waiting"
+  | "applying"
+  | "done"
+  | "apply_failed"
+  | "rejected"
+  | "withdrawn"
+  | "not_sent"
+  | "open"
+  | "answered";
+
+/** 申請の種類。`new` は、新しい払い出しを作る申請（対象を選ばない）。 */
+export type RequestKind = { key: string; title: string; summary: string; new: boolean };
+
+/** 申請で変わるところ。 */
+export type Change = { label: string; before: string; after: string };
+
+/** PR の検査。 */
+export type Check = { name: string; state: "running" | "passed" | "failed"; url: string };
+
+export type RequestItem = {
+  id: string;
+  /** 種類の名前。問い合わせは `inquiry`。 */
+  kind: string;
+  title: string;
+  landing_zone: string;
+  /** 払い出しの表示名。問い合わせでは、件名。 */
+  display_name: string;
+  at: string;
+  who: string;
+  /** 見ている人が出した申請か。 */
+  mine: boolean;
+  reason: string;
+  state: RequestState;
+  /** 差し戻しの理由。問い合わせでは、答え。 */
+  note: string;
+  decided_by: string;
+  decided_at: string;
+  /** GitHub の、PR か、失敗した実行のページ。 */
+  url: string;
+  changes: Change[];
+  checks: Check[];
+};
+
+/** フォームに使う、JSON Schema のうち、払い出しの定義に出てくる部分。 */
+export type Schema = {
+  title?: string;
+  description?: string;
+  type?: "object" | "array" | "string" | "integer" | "boolean";
+  enum?: string[];
+  default?: unknown;
+  properties?: Record<string, Schema>;
+  required?: string[];
+  items?: Schema;
+  minItems?: number;
+  minimum?: number;
+  maximum?: number;
+  maxLength?: number;
+  pattern?: string;
+};
+
+export type RequestForm = { schema: Schema; value: Record<string, unknown> };
+
+/** 申請の内容の、直すところ。`location` は、フォームの中の位置（`/networks/japaneast/size` の形）。 */
+export type Problem = { location: string; message: string };
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly problems: Problem[] = [],
   ) {
     super(message);
   }
@@ -111,13 +181,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
   if (!response.ok) {
     let detail = "読み込めませんでした。少し待って、もう一度試してください。";
+    let problems: Problem[] = [];
     try {
-      const body = (await response.json()) as { detail?: unknown };
+      const body = (await response.json()) as { detail?: unknown; problems?: Problem[] };
       if (typeof body.detail === "string") detail = body.detail;
+      if (Array.isArray(body.problems)) problems = body.problems;
     } catch {
       // 本文が JSON でなければ、上の文言のままにする。
     }
-    throw new ApiError(response.status, detail);
+    throw new ApiError(response.status, detail, problems);
   }
   return (await response.json()) as T;
 }
@@ -167,6 +239,49 @@ export function useSubscriptions() {
   return useQuery({
     queryKey: ["subscriptions"],
     queryFn: () => get<Subscription[]>("/api/subscriptions"),
+  });
+}
+
+/** 進んでいる途中の状態。この間は、聞き直す。 */
+const MOVING: RequestState[] = ["checking", "applying"];
+
+/** 申請の一覧。自分の分。基盤管理者は、全員の分。 */
+export function useRequests() {
+  return useQuery({
+    queryKey: ["requests"],
+    queryFn: () => get<RequestItem[]>("/api/requests"),
+    refetchInterval: (query) =>
+      query.state.data?.some((item) => MOVING.includes(item.state)) ? 10_000 : false,
+  });
+}
+
+export function useRequest(id: string | undefined) {
+  return useQuery({
+    queryKey: ["requests", id],
+    queryFn: () => get<RequestItem>(`/api/requests/${encodeURIComponent(id ?? "")}`),
+    enabled: Boolean(id),
+    refetchInterval: (query) =>
+      query.state.data && MOVING.includes(query.state.data.state) ? 3000 : false,
+  });
+}
+
+export function useRequestKinds() {
+  return useQuery({
+    queryKey: ["requests", "kinds"],
+    queryFn: () => get<RequestKind[]>("/api/requests/kinds"),
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+}
+
+/** 申請のフォームと、いまの値。開くたびに、読み直す（ほかの申請で変わっているかもしれない）。 */
+export function useRequestForm(kind: string | undefined, landingZone: string) {
+  const query = new URLSearchParams({ kind: kind ?? "", landing_zone: landingZone });
+  return useQuery({
+    queryKey: ["requests", "form", kind, landingZone],
+    queryFn: () => get<RequestForm>(`/api/requests/form?${query}`),
+    enabled: Boolean(kind),
+    staleTime: 0,
+    gcTime: 0,
   });
 }
 

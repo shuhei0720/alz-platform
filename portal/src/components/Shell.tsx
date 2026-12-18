@@ -9,6 +9,7 @@ import { Module, SearchText, SideSlot } from "./Frame";
 
 const ITEMS = [
   { to: "/", label: "ホーム", end: true },
+  { to: "/requests", label: "申請" },
   { to: "/docs", label: "文書" },
   { to: "/admin", label: "管理", admin: true },
 ];

@@ -91,3 +91,82 @@ def test_failure_does_not_repeat_what_was_being_written() -> None:
         records.add_event(TANAKA, "deploy", "1")
 
     assert str(raised.value) == "POST /records -> 403"
+
+
+def test_rows_are_added_once_read_and_partly_rewritten(table: demo.DemoTable) -> None:
+    records = Records(table.URL, "records", demo.DemoCredential(), transport=table.transport())
+    table.rows.clear()
+
+    assert records.add("request", "270115-0001", {"Who": "佐藤 花子", "Pull": 0}) is True
+    # 同じ名前の行は、足さない（上書きしない）。
+    assert records.add("request", "270115-0001", {"Who": "ほかの人"}) is False
+    records.merge("request", "270115-0001", {"Pull": 12})
+
+    found = records.get("request", "270115-0001")
+    assert found is not None
+    assert (found["Who"], found["Pull"]) == ("佐藤 花子", 12)
+    assert records.get("request", "270115-9999") is None
+    assert records.get("event", "270115-0001") is None
+    with pytest.raises(RecordsError):
+        records.merge("request", "270115-9999", {"Pull": 1})
+
+
+def test_rows_of_one_kind_are_read_to_the_end() -> None:
+    """1 回に返るのは 1,000 行まで。続きの位置がヘッダーで返る間、読み続ける。"""
+    asked: list[dict[str, str]] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        asked.append(dict(request.url.params))
+        if "NextRowKey" not in request.url.params:
+            following = {
+                "x-ms-continuation-NextPartitionKey": "request",
+                "x-ms-continuation-NextRowKey": "270115-0002",
+            }
+            return httpx.Response(
+                200, json={"value": [{"RowKey": "270115-0001"}]}, headers=following
+            )
+        return httpx.Response(200, json={"value": [{"RowKey": "270115-0002"}]})
+
+    records = Records(
+        "https://account.table.core.windows.net",
+        "records",
+        demo.DemoCredential(),
+        transport=httpx.MockTransport(handle),
+    )
+
+    assert [row["RowKey"] for row in records.rows("request")] == ["270115-0001", "270115-0002"]
+    assert asked == [
+        {"$filter": "PartitionKey eq 'request'"},
+        {
+            "$filter": "PartitionKey eq 'request'",
+            "NextPartitionKey": "request",
+            "NextRowKey": "270115-0002",
+        },
+    ]
+
+
+def test_row_is_rewritten_with_merge_whatever_its_version() -> None:
+    seen: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(204)
+
+    records = Records(
+        "https://account.table.core.windows.net",
+        "records",
+        demo.DemoCredential(),
+        transport=httpx.MockTransport(handle),
+    )
+
+    records.merge("request", "270115-0001", {"Decision": "approved"})
+    records.add("request", "270115-0002", {"Who": "佐藤 花子"})
+
+    merge, add = seen
+    assert merge.method == "MERGE"
+    assert merge.url.path == "/records(PartitionKey='request',RowKey='270115-0001')"
+    assert merge.headers["If-Match"] == "*"
+    assert json.loads(merge.content) == {"Decision": "approved"}
+    assert (add.method, add.url.path) == ("POST", "/records")
+    assert add.headers["Prefer"] == "return-no-content"
+    assert json.loads(add.content)["RowKey"] == "270115-0002"

@@ -20,6 +20,7 @@ from alzportal.auth import NotSignedIn, Principal, from_sign_in, parse_principal
 from alzportal.demo import Demo
 from alzportal.directory import Directory, Subscription
 from alzportal.documents import Library
+from alzportal.forms import KINDS, Invalid
 from alzportal.github import (
     INSTALLED,
     LOST,
@@ -31,6 +32,7 @@ from alzportal.github import (
 )
 from alzportal.pipeline import DEPLOY, DESTROY, Busy, Pipeline
 from alzportal.records import RecordsError
+from alzportal.requests import INQUIRY, Refused, Requests
 
 log = logging.getLogger("alzportal")
 
@@ -61,6 +63,7 @@ class Services:
     library: Library
     github: GitHubApp
     pipeline: Pipeline
+    requests: Requests
     static_dir: Path | None = None
     """ビルド済みの画面のファイル。なければ、API だけを返す。"""
     principal_header: Callable[[Request], str | None] = lambda request: from_sign_in(
@@ -137,6 +140,15 @@ def create_app(services: Services) -> FastAPI:
         detail = "操作の記録を残せなかったので、何もしていません。少し待って、試してください。"
         return JSONResponse({"detail": detail}, status_code=502)
 
+    @app.exception_handler(Invalid)
+    async def invalid(request: Request, error: Invalid) -> JSONResponse:
+        detail = "直すところがあります。"
+        return JSONResponse({"detail": detail, "problems": error.problems}, status_code=422)
+
+    @app.exception_handler(Refused)
+    async def refused(request: Request, error: Refused) -> JSONResponse:
+        return JSONResponse({"detail": str(error)}, status_code=409)
+
     def operation() -> dict[str, str] | None:
         """いま動いている、基盤のデプロイか削除。"""
         if services.github.status().state != INSTALLED:
@@ -155,6 +167,31 @@ def create_app(services: Services) -> FastAPI:
             return asdict(services.pipeline.start(principal, action, confirm))
         except Busy as busy:
             raise HTTPException(status_code=409, detail=str(busy)) from None
+
+    def open_for_requests() -> None:
+        """申請を受け付けられる状態か。受け付けられなければ、理由を付けて断る（FR-PRT-11）。"""
+        if services.github.status().state != INSTALLED:
+            raise Refused("初期設定が済むまで、申請は受け付けられません。")
+        if not services.directory.deployed():
+            raise Refused("基盤がデプロイされていない間は、申請を受け付けられません。")
+        if operation():
+            raise Refused("基盤のデプロイか削除が動いている間は、申請を受け付けられません。")
+
+    def may_request(principal: Principal, kind: str, landing_zone: str) -> None:
+        """この人が、この払い出しについて申請できるか（FR-PRT-07）。新しい払い出しは、だれでも。"""
+        if any(item.key == kind and item.new for item in KINDS):
+            return
+        for subscription in services.directory.visible_to(principal):
+            if subscription.landing_zone == landing_zone and subscription.can_request:
+                return
+        detail = "この払い出しについて、申請できる権限がありません。"
+        raise HTTPException(status_code=403, detail=detail)
+
+    def described(principal: Principal, found: Any) -> dict[str, Any]:
+        """申請を、画面に返す形にする。申請した人の ID は返さず、見ている人のものかどうかを返す。"""
+        item = asdict(found)
+        mine = item.pop("who_id") == principal.object_id
+        return {**item, "mine": mine}
 
     @app.get("/healthz")
     def health() -> dict[str, str]:
@@ -197,6 +234,66 @@ def create_app(services: Services) -> FastAPI:
         if entry is None:
             raise HTTPException(status_code=404, detail="文書が見つかりません")
         return {**entry.summary(), "markdown": entry.body}
+
+    @app.get("/api/requests/kinds")
+    def request_kinds(principal: Signed) -> list[dict[str, Any]]:
+        return [
+            {"key": kind.key, "title": kind.title, "summary": kind.summary, "new": kind.new}
+            for kind in KINDS
+        ]
+
+    @app.get("/api/requests/form")
+    def request_form(principal: Signed, kind: str, landing_zone: str = "") -> dict[str, Any]:
+        """申請のフォーム（スキーマ）と、いまの値。"""
+        open_for_requests()
+        may_request(principal, kind, landing_zone)
+        return services.requests.form(kind, landing_zone)
+
+    @app.get("/api/requests")
+    def list_requests(principal: Signed) -> list[dict[str, Any]]:
+        return [described(principal, item) for item in services.requests.all(principal)]
+
+    @app.post("/api/requests")
+    def submit_request(principal: Signed, body: dict[str, Any]) -> dict[str, Any]:
+        kind, reason = str(body.get("kind", "")), str(body.get("reason", ""))
+        if kind == INQUIRY:
+            # 問い合わせは、基盤がなくても受け付ける。
+            subject = str(body.get("subject", ""))
+            return described(principal, services.requests.ask(principal, subject, reason))
+        landing_zone = str(body.get("landing_zone", ""))
+        open_for_requests()
+        may_request(principal, kind, landing_zone)
+        found = services.requests.submit(principal, kind, landing_zone, body.get("value"), reason)
+        return described(principal, found)
+
+    @app.get("/api/requests/{number}")
+    def get_request(principal: Signed, number: str) -> dict[str, Any]:
+        found = services.requests.get(principal, number)
+        if found is None:
+            raise HTTPException(status_code=404, detail="申請が見つかりません")
+        return described(principal, found)
+
+    @app.post("/api/requests/{number}/approve")
+    def approve_request(principal: Admin, number: str) -> dict[str, Any]:
+        # 承認すると、払い出しのパイプラインが適用する。基盤がない間は、適用できない。
+        open_for_requests()
+        return described(principal, services.requests.approve(principal, number))
+
+    @app.post("/api/requests/{number}/reject")
+    def reject_request(principal: Admin, number: str, body: dict[str, str]) -> dict[str, Any]:
+        found = services.requests.reject(principal, number, body.get("note", ""))
+        return described(principal, found)
+
+    @app.post("/api/requests/{number}/answer")
+    def answer_request(principal: Admin, number: str, body: dict[str, str]) -> dict[str, Any]:
+        found = services.requests.answer(principal, number, body.get("note", ""))
+        return described(principal, found)
+
+    @app.post("/api/requests/{number}/withdraw")
+    def withdraw_request(principal: Signed, number: str) -> dict[str, Any]:
+        if services.requests.get(principal, number) is None:
+            raise HTTPException(status_code=404, detail="申請が見つかりません")
+        return described(principal, services.requests.withdraw(principal, number))
 
     @app.get("/api/setup")
     def setup(principal: Admin) -> dict[str, Any]:

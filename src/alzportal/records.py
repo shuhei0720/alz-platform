@@ -1,7 +1,8 @@
 """ポータルの記録。ストレージのテーブル（`records`）に置く。
 
-区切り（PartitionKey）で、種類を分ける。いまあるのは、操作の記録（`event`。だれが、いつ、何をしたか）。
-申請者の氏名のように、リポジトリに出さないものは、ここにだけ置く（FR-PRT-08）。
+区切り（PartitionKey）で、種類を分ける。操作の記録（`event`。だれが、いつ、何をしたか）と、
+申請（`request`。中身は requests.py が決める）。
+申請者の氏名や理由のように、リポジトリに出さないものは、ここにだけ置く（FR-PRT-08）。
 
 認証は、ポータルのマネージド ID だけ。ストレージのアクセスキーは、無効にしてある。
 """
@@ -23,6 +24,7 @@ from alzportal.auth import Principal
 TABLE_SCOPE = "https://storage.azure.com/.default"
 TABLE_API = "2025-11-05"
 EVENT = "event"
+REQUEST = "request"
 
 # 行の名前（RowKey）は、新しいものほど小さくする。テーブルは名前の順に返すので、新しい順に読める。
 _END_OF_TIME = 10**13
@@ -86,6 +88,51 @@ class Records:
         response = self._checked(self._request("GET", f"/{self._table}()", params=params))
         found = response.json()["value"]
         return [Event(row["At"], row["Who"], row["What"], row["Target"]) for row in found]
+
+    # --- 行（申請など）。行の名前で読み書きする --------------------------------
+
+    def add(self, partition: str, key: str, fields: dict[str, Any]) -> bool:
+        """行を足す。同じ名前の行が、すでにあれば False（何も書かない）。"""
+        entity = {"PartitionKey": partition, "RowKey": key, **fields}
+        headers = {"Prefer": "return-no-content"}
+        response = self._request("POST", f"/{self._table}", json=entity, headers=headers)
+        if response.status_code == 409:
+            return False
+        self._checked(response)
+        return True
+
+    def get(self, partition: str, key: str) -> dict[str, Any] | None:
+        response = self._request("GET", self._row(partition, key))
+        if response.status_code == 404:
+            return None
+        found: dict[str, Any] = self._checked(response).json()
+        return found
+
+    def merge(self, partition: str, key: str, fields: dict[str, Any]) -> None:
+        """行の一部を書き換える。渡さなかった欄は、そのまま残る。"""
+        response = self._request(
+            "MERGE", self._row(partition, key), json=fields, headers={"If-Match": "*"}
+        )
+        self._checked(response)
+
+    def rows(self, partition: str) -> list[dict[str, Any]]:
+        """区切りの中の、すべての行。行の名前の順。"""
+        found: list[dict[str, Any]] = []
+        params = {"$filter": f"PartitionKey eq '{partition}'"}
+        while True:
+            response = self._checked(self._request("GET", f"/{self._table}()", params=params))
+            found += response.json()["value"]
+            # 1 回に返るのは 1,000 行まで。続きがあれば、次の位置がヘッダーで返る。
+            following = {
+                name: response.headers.get(f"x-ms-continuation-{name}")
+                for name in ("NextPartitionKey", "NextRowKey")
+            }
+            if not following["NextPartitionKey"]:
+                return found
+            params = {**params, **{name: value for name, value in following.items() if value}}
+
+    def _row(self, partition: str, key: str) -> str:
+        return f"/{self._table}(PartitionKey='{partition}',RowKey='{key}')"
 
     def _request(
         self, method: str, path: str, *, headers: dict[str, str] | None = None, **kwargs: Any

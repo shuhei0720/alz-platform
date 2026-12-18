@@ -31,9 +31,11 @@ from alzportal.app import Services, create_app
 from alzportal.auth import Principal, encode_principal
 from alzportal.directory import Directory
 from alzportal.documents import Library
+from alzportal.forms import Forms
 from alzportal.github import GitHubApp
 from alzportal.pipeline import Pipeline
 from alzportal.records import Records
+from alzportal.requests import Requests
 from alzportal.vault import SigningKey
 
 
@@ -49,28 +51,33 @@ def build(args: argparse.Namespace) -> Services:
     portal_url = f"https://{config.load_seed(repo.config).get('portal_hostname', '')}"
 
     stacks = config.load_stacks(repo.config)
+    forms = Forms(repo, platform)
 
     if args.demo:
         credential = demo.DemoCredential()
         azure, hub = demo.DemoAzure(platform), demo.DemoGitHub(platform, stacks)
         vault, table = demo.DemoVault(), demo.DemoTable()
+        # 払い出しの定義は、見本の GitHub の `main` にあるもの。承認された申請が、すぐに映る。
         directory = Directory(
-            platform, ArmClient(credential, transport=azure.transport()), lambda: demo.LANDING_ZONES
+            platform, ArmClient(credential, transport=azure.transport()), hub.definitions
         )
+        local_url = f"http://127.0.0.1:{port()}"
         github = GitHubApp(
             platform,
             SigningKey(portal.vault_uri, credential, transport=vault.transport()),
-            portal_url=f"http://127.0.0.1:{port()}",
+            portal_url=local_url,
             web_url=demo.GITHUB_WEB,
             transport=hub.transport(),
         )
         records = Records(table.URL, "records", credential, transport=table.transport())
         pipeline = Pipeline(github, records, stacks, on_finish=directory.forget)
+        requests = Requests(github, records, forms, local_url)
 
         def forget() -> None:
             directory.forget()
             github.forget()
             pipeline.forget()
+            requests.forget()
 
         return Services(
             platform=platform,
@@ -78,6 +85,7 @@ def build(args: argparse.Namespace) -> Services:
             library=library,
             github=github,
             pipeline=pipeline,
+            requests=requests,
             static_dir=static_dir,
             principal_header=demo.principal_header,
             demo=demo.Demo(azure, hub, vault, table, forget),
@@ -99,6 +107,7 @@ def build(args: argparse.Namespace) -> Services:
             library=library,
             github=github,
             pipeline=Pipeline(github, records, stacks, on_finish=directory.forget),
+            requests=Requests(github, records, forms, portal_url),
             static_dir=static_dir,
             **more,
         )

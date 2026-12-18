@@ -6,6 +6,9 @@ import { Admin } from "./pages/Admin";
 import { Docs } from "./pages/Docs";
 import { Home } from "./pages/Home";
 import { NotFound } from "./pages/NotFound";
+import { RequestDetail } from "./pages/RequestDetail";
+import { RequestNew } from "./pages/RequestNew";
+import { Requests } from "./pages/Requests";
 
 export function App() {
   const session = useSession();
@@ -33,6 +36,10 @@ export function App() {
     <Shell session={session.data}>
       <Routes>
         <Route path="/" element={<Home session={session.data} />} />
+        <Route path="/requests" element={<Requests session={session.data} />} />
+        <Route path="/requests/new" element={<RequestNew session={session.data} />} />
+        <Route path="/requests/new/:kind" element={<RequestNew session={session.data} />} />
+        <Route path="/requests/:id" element={<RequestDetail session={session.data} />} />
         <Route path="/docs" element={<Docs session={session.data} />} />
         <Route path="/docs/:id" element={<Docs session={session.data} />} />
         <Route path="/admin" element={<Admin session={session.data} />} />

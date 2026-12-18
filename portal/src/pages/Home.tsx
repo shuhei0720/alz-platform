@@ -1,16 +1,18 @@
-import { ArrowUpRight, Building2, Layers } from "lucide-react";
+import { ArrowUpRight, Building2, Layers, PenLine } from "lucide-react";
 import { Link } from "react-router";
 import {
   type AppState,
   type Session,
   type Subscription,
   useDocuments,
+  useRequests,
   useSubscriptions,
 } from "../api";
 import { Badge, LevelBadge } from "../components/Badge";
 import { Callout } from "../components/Callout";
 import { Module, Side } from "../components/Frame";
 import { Empty, ErrorState, Loading } from "../components/States";
+import { closedReason, nameOf, RequestBadge, UNFINISHED } from "./Requests";
 
 const TODAY = new Intl.DateTimeFormat("ja-JP", { dateStyle: "full" });
 
@@ -36,7 +38,7 @@ export function Home({ session }: { session: Session }) {
         <div className="entry__body">
           <p>
             {platform.name}{" "}
-            の利用者向けの窓口です。自分のサブスクリプションの状態を確かめ、基盤の決まりと使い方を調べられます。
+            の利用者向けの窓口です。自分のサブスクリプションの状態を確かめ、申請を出し、基盤の決まりと使い方を調べられます。
           </p>
         </div>
       </header>
@@ -72,6 +74,8 @@ export function Home({ session }: { session: Session }) {
         )
       )}
 
+      <OpenRequests admin={user.admin} />
+
       <section className="entry" aria-labelledby="subscriptions-title">
         <h2 className="entry__title" id="subscriptions-title">
           {user.admin ? "すべてのサブスクリプション" : "あなたのサブスクリプション"}
@@ -82,7 +86,7 @@ export function Home({ session }: { session: Session }) {
             : "Azure のロールを持っているものを表示しています"}
         </p>
         <div className="entry__body">
-          <Subscriptions admin={user.admin} />
+          <Subscriptions admin={user.admin} open={closedReason(platform) === ""} />
         </div>
       </section>
     </>
@@ -111,7 +115,47 @@ function NotDeployed({ admin, ready }: { admin: boolean; ready: boolean }) {
   );
 }
 
-function Subscriptions({ admin }: { admin: boolean }) {
+/** まだ終わっていない申請。基盤管理者には、対応を待っているものの数を知らせる。 */
+function OpenRequests({ admin }: { admin: boolean }) {
+  const requests = useRequests();
+  if (!requests.data) return null;
+  const waiting = requests.data.filter((item) => item.state === "waiting" || item.state === "open");
+  const mine = requests.data.filter((item) => item.mine && UNFINISHED.includes(item.state));
+  return (
+    <>
+      {admin && waiting.length > 0 && (
+        <Callout tone="warn" title={`あなたの対応を待っている申請が、${waiting.length} 件あります`}>
+          <p>
+            <Link to="/requests">申請の一覧</Link>
+            で、内容を確かめて、承認するか、差し戻してください。
+          </p>
+        </Callout>
+      )}
+      {mine.length > 0 && (
+        <section className="entry" aria-labelledby="requests-title">
+          <h2 className="entry__title" id="requests-title">
+            進行中の申請
+          </h2>
+          <p className="entry__note">あなたが出して、まだ終わっていないもの</p>
+          <div className="entry__body">
+            <ul className="linklist">
+              {mine.map((item) => (
+                <li key={item.id}>
+                  <Link to={`/requests/${item.id}`}>{nameOf(item)}</Link>
+                  <span className="linklist__meta">
+                    <RequestBadge state={item.state} />
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      )}
+    </>
+  );
+}
+
+function Subscriptions({ admin, open }: { admin: boolean; open: boolean }) {
   const subscriptions = useSubscriptions();
   if (subscriptions.isPending) return <Loading label="サブスクリプションを読み込んでいます" />;
   if (subscriptions.isError) {
@@ -132,7 +176,7 @@ function Subscriptions({ admin }: { admin: boolean }) {
     <ul className="grid">
       {subscriptions.data.map((subscription) => (
         <li key={subscription.id}>
-          <SubscriptionCard subscription={subscription} />
+          <SubscriptionCard subscription={subscription} open={open} />
         </li>
       ))}
     </ul>
@@ -145,8 +189,10 @@ const KINDS = {
   other: { label: "定義なし", icon: Building2 },
 } as const;
 
-function SubscriptionCard({ subscription }: { subscription: Subscription }) {
+function SubscriptionCard({ subscription, open }: { subscription: Subscription; open: boolean }) {
   const kind = KINDS[subscription.kind];
+  // 申請できるのは、払い出したもので、所有者か共同作成者のロールを持っているとき。
+  const requestable = open && subscription.landing_zone !== "" && subscription.can_request;
   return (
     <article className="card" aria-label={subscription.display_name}>
       <div className="card__head">
@@ -164,6 +210,11 @@ function SubscriptionCard({ subscription }: { subscription: Subscription }) {
       </dl>
       <div className="card__foot">
         <LevelBadge level={subscription.level} />
+        {requestable && (
+          <Link to={`/requests/new?landing_zone=${subscription.landing_zone}`}>
+            <PenLine size={14} aria-hidden="true" style={{ verticalAlign: "-2px" }} /> 申請する
+          </Link>
+        )}
         <a
           href={`https://portal.azure.com/#@/resource/subscriptions/${subscription.id}/overview`}
           target="_blank"
