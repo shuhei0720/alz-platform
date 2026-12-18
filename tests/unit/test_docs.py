@@ -174,6 +174,13 @@ def test_generated_toggles_table_follows_schema_and_profiles(scratch_repo: RepoP
         line.startswith("| DDoS 保護 | `ddos_protection` | none | network |")
         for line in table.splitlines()
     )
+    # 一覧で書く項目は、並べて出す。
+    assert any(
+        line.startswith(
+            "| Defender for Cloud の有料プラン | `defender_plans` | resource_manager、key_vault | "
+        )
+        for line in table.splitlines()
+    )
 
 
 def test_unknown_generated_block(scratch_repo: RepoPaths) -> None:

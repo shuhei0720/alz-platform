@@ -104,7 +104,7 @@ flowchart TB
 | VPN ゲートウェイ | `vpn_gateway` | 無効 | 有効 | ハブに VPN ゲートウェイを置く。 |
 | DDoS 保護 | `ddos_protection` | none | network | none: なし / ip: パブリック IP 単位 / network: DDoS ネットワーク保護プラン。 |
 | Microsoft Sentinel | `sentinel` | 無効 | 有効 | セキュリティ用サブスクリプションのワークスペースで Sentinel を有効にする。 |
-| Defender for Cloud の有料プラン | `defender_paid_plans` | 無効 | 有効 | 無効のときは無料の基本機能だけを使う。 |
+| Defender for Cloud の有料プラン | `defender_plans` | resource_manager、key_vault | resource_manager、key_vault、servers_p2、storage、app_service、sql、sql_on_vm、open_source_databases、cosmos_db、containers、cspm、ai | 基盤用のサブスクリプションと、払い出したサブスクリプションで、既定で有効にするプラン。書いたものだけを有効にする。費用は、それぞれのサブスクリプションに掛かる。払い出しごとに変えるときは、払い出しの定義に書く。 |
 | ログのリージョン複製 | `log_replication` | 無効 | 無効 | Log Analytics ワークスペースをもう一方のリージョンに複製する。VM Insights・Container Insights と併用できない。 |
 | 不変ストレージへのログ書き出し | `log_immutable_export` | 無効 | 有効 | テーブルの長期保持に加えて、不変ストレージへ書き出す。 |
 | リソースの診断ログをすべて集める | `resource_logs_all` | 無効 | 有効 | 有効: すべての種類の診断ログを、ポリシーで自動的に集める。無効: 監査の種類だけを集める。ログの取り込みに費用がかかる。 |
@@ -131,10 +131,10 @@ state はスタックごとに分ける。あるスタックの失敗や誤操�
 | `management-groups-canary` | 基盤（検証用） | 検証用の階層。本番と同じ構成で、サブスクリプションは置かない | bootstrap |
 | `policy-canary` | 基盤（検証用） | ALZ のポリシーを、検証用の階層に適用 | governance |
 | `management-groups` | 基盤 | 最上位の管理グループより下の階層、基盤用サブスクリプションの配置 | bootstrap |
-| `management` | 基盤 | 運用ログ用のワークスペース、データ収集ルール、Azure Monitor エージェント用の ID、基盤管理者への通知、予算、管理グループの診断設定 | management |
-| `connectivity` | 基盤 | AVNM（IPAM プール、接続とセキュリティ管理の構成）、ハブ VNet、Private DNS ゾーン。`production` では、Azure Firewall、Bastion、ゲートウェイ、DNS Private Resolver も置く（`free` の完成後） | connectivity |
-| `policy` | 基盤 | 検証用の階層で確かめたポリシーを、本番の階層に適用。修復用の ID へのロール割り当て。修復タスクの実行（Defender for Cloud の設定も、ここで入る） | governance |
-| `landing-zones` | 基盤 | 払い出し。1 件につき state 1 つ | vending |
+| `management` | 基盤 | 運用ログ用のワークスペース、データ収集ルール、Azure Monitor エージェント用の ID、基盤管理者への通知、予算、管理グループの診断設定、管理用とセキュリティ用のサブスクリプションの Defender for Cloud の設定 | management |
+| `connectivity` | 基盤 | AVNM（IPAM プール、接続とセキュリティ管理の構成）、ハブ VNet、Private DNS ゾーン、接続用サブスクリプションの Defender for Cloud の設定。`production` では、Azure Firewall、Bastion、ゲートウェイ、DNS Private Resolver も置く（`free` の完成後） | connectivity |
+| `policy` | 基盤 | 検証用の階層で確かめたポリシーを、本番の階層に適用。修復用の ID へのロール割り当て。修復タスクの実行 | governance |
+| `landing-zones` | 基盤 | 払い出し。1 件につき state 1 つ。払い出したサブスクリプションの Defender for Cloud の設定も行う | vending |
 
 state 用のストレージ、最初の ID、最上位の管理グループ（基盤の置き場所）は、スタックではなく種まき
 （人が 1 回実行する処理）で作る。スタックの一覧は `config/stacks.yaml` にあり、上から順にデプロイし、下から順に削除する。
@@ -207,7 +207,7 @@ plan にそれ以外があれば、検査が失敗する。詳細は [DES-002](D
 | 長期保管 | テーブルの合計保持期間。不変ストレージへの書き出しは切り替え項目 |
 | アラート | サービス正常性の通知（ポリシーが各サブスクリプションに作る）、ログの取り込み量のアラート、予算の通知。通知先は `platform.yaml` の `contacts`。AMBA は `production` だけの部品で、まだ作っていない |
 | 管理グループと Entra ID のログ | 管理グループの操作の記録は、診断設定で運用ログ用のワークスペースへ送る。Entra ID の監査ログは、基盤管理者が 1 回だけ設定する（[DES-004](DES-004-management.md)） |
-| Defender for Cloud | 無料の基本機能（ベンチマークによる評価、推奨事項、セキュアスコア）を全サブスクリプションで使う。有料プランは切り替え項目。適用除外は申請と PR で管理する |
+| Defender for Cloud | 無料の基本機能（ベンチマークによる評価、推奨事項、セキュアスコア）を全サブスクリプションで使う。有料のプランと通知先は、ポリシーではなく Terraform が設定する。既定で有効にするプランは切り替え項目（`free` は必要なものだけ、`production` はすべて）。払い出しごとの変更と、適用除外は、申請と PR で管理する（[ADR-0016](../adr/ADR-0016-defender-for-cloud.md)） |
 | 予算 | 基盤用と常設部分用のサブスクリプションに予算を設定し、超過の見込みを通知する（[DES-004](DES-004-management.md)） |
 | 基盤の PaaS | 公開アクセスを閉じる |
 | 常設部分の PaaS | 基盤のネットワークにつながないので、公開エンドポイントのまま使う。共有キーを無効にし、Entra ID の認証とマネージド ID だけを通す |

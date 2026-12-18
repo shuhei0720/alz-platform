@@ -308,9 +308,11 @@ def test_log_replication_excludes_vm_insights(scratch_repo: RepoPaths) -> None:
 def test_policy_gates_use_existing_toggles(scratch_repo: RepoPaths) -> None:
     path = scratch_repo.config / "policy.yaml"
     path.write_text(
+        "removed_assignments:\n"
+        "  - {reason: x, assignments: [B]}\n"
         "gated_assignments:\n"
         "  - {toggle: nothing, reason: x, assignments: [A]}\n"
-        "  - {toggle: vm_backup, reason: x, assignments: [A]}\n",
+        "  - {toggle: vm_backup, reason: x, assignments: [A, B]}\n",
         encoding="utf-8",
     )
 
@@ -318,6 +320,27 @@ def test_policy_gates_use_existing_toggles(scratch_repo: RepoPaths) -> None:
 
     assert any("切り替え項目 'nothing' はありません" in message for message in messages)
     assert any("割り当て A が重複" in message for message in messages)
+    # 使わないと決めた割り当てを、切り替え項目の側にも書くことはできない。
+    assert any("割り当て B が重複" in message for message in messages)
+
+
+@pytest.mark.req("FR-SEC-02")
+def test_defender_plan_tiers_are_exclusive(scratch_repo: RepoPaths, landing_zones) -> None:
+    """同じプランの段階（サーバーの P1 と P2）は、どちらか 1 つだけ選べること。"""
+    both = ["servers_p1", "servers_p2"]
+
+    assert any(
+        "どちらか 1 つ" in message
+        for message in landing_zones(shop__yaml=_zone(defender_plans=both))
+    )
+    # 1 つも有効にしない、という指定はできる。
+    assert landing_zones(shop__yaml=_zone(defender_plans=[])) == []
+    assert landing_zones(shop__yaml=_zone(defender_plans=["servers_p2", "storage"])) == []
+    # 一覧にない名前は書けない。
+    assert landing_zones(shop__yaml=_zone(defender_plans=["everything"])) != []
+
+    _edit_profile(scratch_repo, lambda toggles: toggles.update(defender_plans=both))
+    assert any("servers_p1 と servers_p2" in message for message in _messages(scratch_repo))
 
 
 # --- 払い出しの定義 -------------------------------------------------------------

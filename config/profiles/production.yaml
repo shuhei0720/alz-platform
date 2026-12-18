@@ -10,7 +10,21 @@ toggles:
   vpn_gateway: true
   ddos_protection: network
   sentinel: true
-  defender_paid_plans: true
+  # 脅威を検知するプラン。production では、すべてを既定で有効にする（基盤用も、払い出しも）。
+  # 払い出しごとに外すときは、払い出しの定義に書く。
+  defender_plans:
+    - resource_manager
+    - key_vault
+    - servers_p2
+    - storage
+    - app_service
+    - sql
+    - sql_on_vm
+    - open_source_databases
+    - cosmos_db
+    - containers
+    - cspm
+    - ai
   # ログの複製は VM Insights・Container Insights と併用できないため、ここだけ無効にしている。
   log_replication: false
   log_immutable_export: true

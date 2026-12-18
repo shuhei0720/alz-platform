@@ -10,7 +10,12 @@ toggles:
   vpn_gateway: false
   ddos_protection: none
   sentinel: false
-  defender_paid_plans: false
+  # 脅威を検知するプラン。free では、必要なものだけにする。
+  # 管理操作の検知（サブスクリプションごとに定額）と、Key Vault の検知（1 つごとに少額）。
+  # ほかのプランは、払い出しの定義に書いたサブスクリプションだけで有効になる。
+  defender_plans:
+    - resource_manager
+    - key_vault
   log_replication: false
   log_immutable_export: false
   resource_logs_all: false

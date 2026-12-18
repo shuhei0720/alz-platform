@@ -4,6 +4,7 @@
 #   組織共通の拒否ルール
 # - リージョンごとのハブ VNet
 # - Private Link 用の Private DNS ゾーン
+# - 接続用サブスクリプションの、Defender for Cloud の設定（subscription-settings.tf）
 #
 # 名前と ID は modules/config が命名規則から組み立てる。払い出しとポリシーのスタックは、同じ値を使う。
 # ポリシーは、このスタックの後に apply される（ここで作るゾーンを対象に、修復用の ID へロールを割り当てるため）。

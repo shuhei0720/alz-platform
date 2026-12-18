@@ -13,6 +13,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import defender_checks
 import pytest
 
 from alzkit import config, naming, roles
@@ -116,6 +117,20 @@ def test_budget_notifies_the_owner(arm: ArmClient, definition: dict, zone: dict[
     for notification in notifications:
         assert notification["enabled"] is True
         assert notification["contactEmails"] == [definition["owner"]]
+
+
+@pytest.mark.req("FR-SEC-02", "FR-VND-03")
+def test_defender_plans_and_contacts_follow_the_definition(
+    arm: ArmClient, platform: Platform, definition: dict, subscription_id: str
+) -> None:
+    """有効なプランが、定義（なければ全体の既定）どおりで、通知が責任者にも届くこと。
+
+    利用者が自分で足したプランには、基盤は触らない。ここでも問題にしない。
+    """
+    assert (
+        defender_checks.problems(arm, platform, subscription_id, definition, only_these_plans=False)
+        == []
+    )
 
 
 @pytest.mark.req("FR-VND-03")

@@ -3,6 +3,7 @@
 # - ログの保存先（Log Analytics ワークスペース）と、取り込み量の歯止め
 # - 仮想マシンの監視に使うデータ収集ルールと、Azure Monitor エージェント用の ID
 # - 基盤管理者への通知先と、基盤用サブスクリプションの予算
+# - 管理用とセキュリティ用のサブスクリプションの、Defender for Cloud の設定（subscription-settings.tf）
 #
 # 名前と ID は modules/config が命名規則から組み立てる。ポリシーのスタックは、同じ値を
 # 割り当てのパラメーターに使う。ポリシーは、このスタックの後に apply される
@@ -147,10 +148,7 @@ resource "azapi_resource" "monitor_agent_identity" {
 locals {
   # データ収集ルールが書き込むテーブルを、ワークスペースに用意するソリューション。
   # ソリューションそのものに費用はかからない。費用は、取り込んだログの量で決まる。
-  solutions = toset(concat(
-    local.toggles.change_tracking ? ["ChangeTracking"] : [],
-    local.toggles.defender_paid_plans ? ["SQLVulnerabilityAssessment"] : [],
-  ))
+  solutions = toset(local.toggles.change_tracking ? ["ChangeTracking"] : [])
 
   workspace_destination = {
     logAnalytics = [{
@@ -163,13 +161,6 @@ locals {
     "Microsoft-ConfigurationChange",
     "Microsoft-ConfigurationChangeV2",
     "Microsoft-ConfigurationData",
-  ]
-  defender_sql_streams = [
-    "Microsoft-DefenderForSqlAlerts",
-    "Microsoft-DefenderForSqlLogins",
-    "Microsoft-DefenderForSqlTelemetry",
-    "Microsoft-DefenderForSqlScanEvents",
-    "Microsoft-DefenderForSqlScanResults",
   ]
 
   # データ収集ルール。ルールを置くだけでは、何も集まらない。
@@ -230,25 +221,6 @@ locals {
         }
         dataFlows = [{
           streams      = local.change_tracking_streams
-          destinations = ["workspace"]
-        }]
-      }
-    } : {},
-    local.toggles.defender_paid_plans ? {
-      defendersql = {
-        description = "仮想マシン上の SQL Server の、Defender for SQL のデータを集める。"
-        dataSources = {
-          extensions = [{
-            name          = "MicrosoftDefenderForSQL"
-            extensionName = "MicrosoftDefenderForSQL"
-            streams       = local.defender_sql_streams
-            extensionSettings = {
-              enableCollectionOfSqlQueriesForSecurityResearch = false
-            }
-          }]
-        }
-        dataFlows = [{
-          streams      = local.defender_sql_streams
           destinations = ["workspace"]
         }]
       }

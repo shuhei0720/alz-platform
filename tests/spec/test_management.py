@@ -8,6 +8,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import defender_checks
 import pytest
 
 from alzkit import config, naming
@@ -28,7 +29,7 @@ BUDGET_API = "2026-06-01"
 GROUP_DIAGNOSTIC_API = "2021-05-01-preview"
 
 # 切り替え項目が有効なときだけ作るデータ収集ルール。
-RULE_TOGGLES = {"changetracking": "change_tracking", "defendersql": "defender_paid_plans"}
+RULE_TOGGLES = {"changetracking": "change_tracking"}
 
 
 @pytest.fixture(scope="module")
@@ -129,6 +130,15 @@ def test_data_collection_rules_follow_the_profile(
         assert rule is not None, name
         destinations = rule["properties"]["destinations"]["logAnalytics"]
         assert [item["workspaceResourceId"].lower() for item in destinations] == [workspace_id]
+
+
+@pytest.mark.req("FR-SEC-02")
+@pytest.mark.parametrize("name", ["management", "security"])
+def test_defender_plans_and_contacts_follow_the_config(
+    name: str, arm: ArmClient, platform: Platform
+) -> None:
+    """管理用とセキュリティ用のサブスクリプションで、有効なプランと通知先が、設定どおりであること。"""
+    assert defender_checks.problems(arm, platform, platform.subscriptions[name]) == []
 
 
 @pytest.mark.req("NFR-CST-06")

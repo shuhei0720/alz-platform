@@ -54,6 +54,15 @@
       "type": "integer",
       "minimum": 1
     },
+    "defender_plans": {
+      "title": "Defender for Cloud のプラン",
+      "description": "このサブスクリプションで有効にする Defender for Cloud の有料プラン。書かなければ、全体の既定（プロファイルの defender_plans）と同じになる。書くと、既定の代わりにこの内容になる（外す、足す、上位のプランにする）。費用は、守るリソースの数に応じて、このサブスクリプションに掛かる。",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "toggles.schema.json#/$defs/defender_plan"
+      }
+    },
     "access": {
       "title": "使う人",
       "description": "サブスクリプションにロールを割り当てる相手。",

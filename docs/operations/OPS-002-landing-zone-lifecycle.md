@@ -69,6 +69,7 @@ gh workflow run landing-zone.yaml --ref main -f action=destroy -f confirm=<root_
 | 基盤用サブスクリプションの配置（`alz` の直下に戻る） | サブスクリプションそのもの |
 | ログの保存先のリソースグループ（ワークスペース、データ収集ルール、通知先、アラート） | ワークスペースのログ。削除から 14 日間は、同じ名前で作り直すと戻る |
 | 基盤用サブスクリプションの予算、管理グループの診断設定 | 費用の実績、リソースプロバイダーの登録 |
+| Defender for Cloud の有料のプラン（無料の段階に戻る）と、通知先の設定 | Defender for Cloud の無料の基本機能 |
 | | ポリシーの修復が基盤用サブスクリプションに作ったもの（下の表） |
 
 ポリシーの修復が作ったものは、Terraform の state にないので、削除しても残る。どれも無料で、
@@ -77,7 +78,6 @@ gh workflow run landing-zone.yaml --ref main -f action=destroy -f confirm=<root_
 | 残るもの | 場所 | 消したいとき |
 |:--|:--|:--|
 | アクティビティログを送る診断設定（`subscriptionToLa`） | サブスクリプション | ポータルの「アクティビティ ログ」→「アクティビティ ログのエクスポート」 |
-| Defender for Cloud のセキュリティ連絡先と、ワークスペースへの書き出しの設定 | サブスクリプション、`rg-<root_id>-defender-export` | Defender for Cloud の「環境設定」、リソースグループの削除 |
 | サービス正常性のアラートと通知先 | `rg-<root_id>-service-health` | リソースグループの削除 |
 
 `confirm` が合っていない、または `main` 以外から実行した場合は、最初のジョブで止まり、何も削除しない。
