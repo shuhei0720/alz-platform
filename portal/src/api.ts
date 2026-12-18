@@ -9,9 +9,24 @@ export type Session = {
     profile: string;
     deployed: boolean;
     repository: string;
+    github_app: AppState;
   };
   demo: Demo | null;
 };
+
+/** GitHub App の初期設定が、どこまで進んでいるか。 */
+export type AppState = "none" | "created" | "installed" | "lost" | "unknown";
+
+export type Setup = {
+  state: AppState;
+  slug: string;
+  app_url: string;
+  install_url: string;
+  permissions: { name: string; access: "read" | "write"; purpose: string }[];
+};
+
+/** GitHub App を作るために、GitHub へ送るもの。 */
+export type Registration = { action: string; manifest: unknown };
 
 export type Demo = {
   personas: { key: string; label: string; name: string }[];
@@ -96,6 +111,10 @@ export function post<T>(path: string, body: unknown): Promise<T> {
 
 export function useSession() {
   return useQuery({ queryKey: ["session"], queryFn: () => get<Session>("/api/session") });
+}
+
+export function useSetup() {
+  return useQuery({ queryKey: ["setup"], queryFn: () => get<Setup>("/api/setup") });
 }
 
 export function useSubscriptions() {

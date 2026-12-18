@@ -10,6 +10,7 @@ import { Module, SearchText, SideSlot } from "./Frame";
 const ITEMS = [
   { to: "/", label: "ホーム", end: true },
   { to: "/docs", label: "文書" },
+  { to: "/admin", label: "管理", admin: true },
 ];
 
 export function Shell({ session, children }: { session: Session; children: ReactNode }) {
@@ -71,7 +72,7 @@ export function Shell({ session, children }: { session: Session; children: React
 
         <nav id="menu" className="gnav" aria-label="メニュー" data-open={open}>
           <div className="gnav__links">
-            {ITEMS.map(({ to, label, end }) => (
+            {ITEMS.filter((item) => !item.admin || session.user.admin).map(({ to, label, end }) => (
               <NavLink key={to} to={to} end={end} className="gnav__link">
                 {label}
               </NavLink>

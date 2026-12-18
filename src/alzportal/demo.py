@@ -7,6 +7,8 @@ Azure への問い合わせに、ここのデータで答える。
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import re
 import time
@@ -15,14 +17,20 @@ from dataclasses import dataclass
 from typing import Any
 
 import httpx
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import padding, rsa, utils
 from fastapi import Request
 
 from alzkit import roles
 from alzkit.config import Platform
 from alzportal.auth import Principal, encode_principal
+from alzportal.vault import jwk
 
 PERSONA_COOKIE = "demo_user"
-STATES = {"deployed": "基盤がある", "none": "基盤がない"}
+STATES = {"deployed": "基盤がある", "none": "基盤がない", "setup": "初期設定がまだ"}
+# 見本の GitHub の画面の代わり。ポータル自身が答える。
+GITHUB_WEB = "/api/demo/github"
 
 
 @dataclass(frozen=True)
@@ -158,14 +166,14 @@ class DemoAzure:
             }
             for subscription_id, name, group in _LANDING_ZONE_SUBSCRIPTIONS
         ]
-        if self.state == "none":
+        if self.state != "deployed":
             # 基盤がない間、サブスクリプションは最上位の管理グループの直下にある。
             rows = [{**row, "groups": [top]} for row in rows]
         return sorted(rows, key=lambda row: row["name"])
 
     def management_groups(self) -> list[dict[str, Any]]:
         root = self._platform.root_id
-        if self.state == "none":
+        if self.state != "deployed":
             return [{"name": root}]
         children = ("platform", "management", "connectivity", "security", "landingzones", "corp")
         return [{"name": root}, *({"name": f"{root}-{child}"} for child in children)]
@@ -219,12 +227,146 @@ def principal_header(request: Request) -> str:
     return encode_principal(persona_of(request).principal)
 
 
+class DemoVault:
+    """キーコンテナーの代わりに答える。取り込んだ鍵で、本物と同じ署名を返す。"""
+
+    URL = "https://demo.vault.azure.net"
+
+    def __init__(self) -> None:
+        self._key: dict[str, Any] | None = None
+        self.version = 0
+        """いまの鍵の版。取り込むたびに、1 つ進む。"""
+
+    @property
+    def key(self) -> dict[str, Any] | None:
+        """取り込まれた鍵（JSON Web Key）と札。なければ None。"""
+        return self._key
+
+    @key.setter
+    def key(self, value: dict[str, Any] | None) -> None:
+        self._key = value
+        self.version += 1
+
+    def transport(self) -> httpx.MockTransport:
+        return httpx.MockTransport(self._handle)
+
+    def _handle(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/keys/github-app" and request.method == "PUT":
+            self.key = json.loads(request.content)
+            return _json(self._bundle())
+        if self.key is None:
+            return _json({"error": {"code": "KeyNotFound"}}, 404)
+        if path == "/keys/github-app" and request.method == "GET":
+            return _json(self._bundle())
+        # 署名は、本物と同じく、版を指定したものだけを受け付ける。
+        if path == f"/keys/github-app/{self.version}/sign" and request.method == "POST":
+            digest = _unbase64(json.loads(request.content)["value"])
+            signature = _private_key(self.key["key"]).sign(
+                digest, padding.PKCS1v15(), utils.Prehashed(hashes.SHA256())
+            )
+            return _json({"value": base64.urlsafe_b64encode(signature).rstrip(b"=").decode()})
+        return _json({"error": {"code": "NotInDemo"}}, 404)
+
+    def _bundle(self) -> dict[str, Any]:
+        """鍵の公開の部分と札。秘密の部分は、本物と同じく、返さない。"""
+        assert self.key is not None
+        public = {name: self.key["key"][name] for name in ("kty", "n", "e")}
+        kid = f"{self.URL}/keys/github-app/{self.version}"
+        return {"key": {**public, "kid": kid}, "tags": self.key["tags"]}
+
+
+class DemoGitHub:
+    """GitHub の代わりに答える。App を作る、インストールする、その結果を問い合わせる。"""
+
+    APP_ID = 4242
+    SLUG = "alz-portal-demo"
+    CODE = "demo-code"
+
+    def __init__(self, platform: Platform) -> None:
+        self._repository = platform.github
+        self.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        """App の秘密鍵。GitHub が作り、App を作った人に 1 回だけ渡す。"""
+        self.exists = False
+        """GitHub に App があるか。"""
+        self.installed = False
+        """App を、このリポジトリにインストールしたか。"""
+
+    def transport(self) -> httpx.MockTransport:
+        return httpx.MockTransport(self._handle)
+
+    def _handle(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == f"/app-manifests/{self.CODE}/conversions" and request.method == "POST":
+            self.exists = True
+            return _json(
+                {
+                    "id": self.APP_ID,
+                    "slug": self.SLUG,
+                    "owner": {"login": self._repository.owner, "id": self._repository.owner_id},
+                    "pem": self.key.private_bytes(
+                        serialization.Encoding.PEM,
+                        serialization.PrivateFormat.TraditionalOpenSSL,
+                        serialization.NoEncryption(),
+                    ).decode(),
+                },
+                201,
+            )
+        repository = f"/repos/{self._repository.owner}/{self._repository.repository}"
+        if path == f"{repository}/installation":
+            if not self.exists or not self._signed_by_the_app(request):
+                return _json({"message": "Bad credentials"}, 401)
+            if not self.installed:
+                return _json({"message": "Not Found"}, 404)
+            return _json({"id": 1, "app_id": self.APP_ID, "app_slug": self.SLUG})
+        return _json({"message": "Not Found"}, 404)
+
+    def _signed_by_the_app(self, request: httpx.Request) -> bool:
+        """App としてのトークン（JWT）が、この App の鍵で署名されていて、期限内か。"""
+        try:
+            token = request.headers["Authorization"].removeprefix("Bearer ")
+            signing_input, _, signature = token.rpartition(".")
+            claims = json.loads(_unbase64(signing_input.split(".")[1]))
+            self.key.public_key().verify(
+                _unbase64(signature),
+                hashlib.sha256(signing_input.encode()).digest(),
+                padding.PKCS1v15(),
+                utils.Prehashed(hashes.SHA256()),
+            )
+        except (KeyError, IndexError, ValueError, InvalidSignature):
+            return False
+        return claims.get("iss") == str(self.APP_ID) and claims.get("exp", 0) > time.time()
+
+
+def _private_key(key: dict[str, Any]) -> rsa.RSAPrivateKey:
+    """取り込まれた鍵（JSON Web Key）を、署名に使える形に戻す。"""
+    n, e, d, p, q, dp, dq, qi = (
+        int.from_bytes(_unbase64(key[name]), "big")
+        for name in ("n", "e", "d", "p", "q", "dp", "dq", "qi")
+    )
+    return rsa.RSAPrivateNumbers(p, q, d, dp, dq, qi, rsa.RSAPublicNumbers(e, n)).private_key()
+
+
+def _unbase64(text: str) -> bytes:
+    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+
+
 class Demo:
     """見本のデータでの起動を、画面から操作するための窓口。役と、基盤の状態を切り替える。"""
 
-    def __init__(self, azure: DemoAzure, forget: Callable[[], None]) -> None:
+    def __init__(
+        self,
+        azure: DemoAzure,
+        github: DemoGitHub,
+        vault: DemoVault,
+        forget: Callable[[], None],
+    ) -> None:
         self._azure = azure
+        self.github = github
+        self._vault = vault
         self._forget = forget
+        # はじめは、初期設定が済んでいる。
+        self.set_state(azure.state)
 
     def describe(self, request: Request) -> dict[str, Any]:
         return {
@@ -241,6 +383,11 @@ class Demo:
         if state not in STATES:
             raise ValueError(f"状態は {', '.join(STATES)} のどれか: {state}")
         self._azure.state = state
+        # 初期設定がまだなら、GitHub App も鍵もない。ほかの状態では、インストールまで済んでいる。
+        ready = state != "setup"
+        self.github.exists = self.github.installed = ready
+        tags = {"app_id": str(DemoGitHub.APP_ID), "slug": DemoGitHub.SLUG}
+        self._vault.key = {"key": jwk(self.github.key), "tags": tags} if ready else None
         # 覚えている読み取り結果を捨てる。捨てないと、切り替えが 1 分ほど画面に出ない。
         self._forget()
 

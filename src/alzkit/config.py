@@ -51,6 +51,8 @@ class GitHubRepository:
     owner_id: int
     repository: str
     repository_id: int
+    owner_type: str = "User"
+    """所有者の種類。User（個人）か Organization（組織）。"""
 
 
 @dataclass(frozen=True)

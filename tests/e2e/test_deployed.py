@@ -10,12 +10,15 @@
 from __future__ import annotations
 
 import re
+import time
 from pathlib import Path
 
 import pytest
 from playwright.sync_api import Page, expect
 
 from alzkit import config
+
+REQUEST_MARK = {"x-alzportal-request": "1"}
 
 pytestmark = [pytest.mark.deployed, pytest.mark.req("NFR-TST-07", "FR-CICD-12")]
 
@@ -57,6 +60,32 @@ def test_documents_come_with_the_release(page: Page) -> None:
     page.goto("/docs/DES-007")
     # 図を描く部品も、配布物から読める（ポータルのセキュリティの設定に反しない）。
     expect(page.locator(".diagram svg").first).to_be_visible()
+
+
+@pytest.mark.req("NFR-SEC-01", "FR-PRT-26")
+def test_portal_reaches_the_key_vault_with_its_own_identity(page: Page) -> None:
+    """初期設定がどこまで済んでいるかを、キーコンテナーと GitHub から読める。
+
+    読めないときは `unknown` になる。ポータルの ID へのロールが効くまで、数分かかることがある。
+    ポータルは、状態を 1 分覚えているので、間を空けて確かめ直す。
+    """
+    deadline = time.monotonic() + 600
+    while True:
+        state = page.request.get("/api/session").json()["platform"]["github_app"]
+        if state != "unknown" or time.monotonic() >= deadline:
+            break
+        time.sleep(30)
+
+    assert state in ("none", "created", "installed", "lost")
+
+
+@pytest.mark.req("FR-PRT-26")
+def test_identity_that_is_not_an_administrator_cannot_set_up(page: Page) -> None:
+    page.goto("/admin")
+
+    expect(page.get_by_text("基盤管理者だけが使えます")).to_be_visible()
+    assert page.request.get("/api/setup").status == 403
+    assert page.request.post("/api/setup/github-app", headers=REQUEST_MARK).status == 403
 
 
 def test_requests_without_a_token_are_sent_to_sign_in(page: Page, base_url: str) -> None:

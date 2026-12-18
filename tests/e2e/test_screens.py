@@ -83,6 +83,66 @@ def test_portal_works_without_the_platform(page: Page, platform_state: Any) -> N
     expect(page.get_by_role("heading", level=1)).to_have_text("ポータルの使い方")
 
 
+# --- 管理 -------------------------------------------------------------------
+
+
+@pytest.mark.req("FR-PRT-26", "NFR-SEC-01")
+def test_administrator_sets_up_github_from_the_portal(
+    page: Page, sign_in: Any, platform_state: Any
+) -> None:
+    sign_in("tanaka")
+    platform_state("setup")
+    page.goto("/")
+
+    # 初期設定が残っていることを、ホームで知らせる。
+    notice = page.get_by_text("初期設定が済んでいません")
+    expect(notice).to_be_visible()
+    page.get_by_role("link", name="管理の画面").click()
+    expect(page.get_by_role("heading", level=1)).to_have_text("管理")
+    expect(page.get_by_role("row", name=re.compile("^contents"))).to_contain_text("読み書き")
+    expect(page.get_by_role("link", name="GitHub でインストールする")).to_have_count(0)
+
+    # 1. App を作る。GitHub の画面（見本では、すぐに戻ってくる）を通って、この画面に戻る。
+    page.get_by_role("button", name="GitHub で App を作る").click()
+    expect(page.get_by_text("GitHub App を作りました")).to_be_visible()
+    expect(page.get_by_role("button", name="GitHub で App を作る")).to_have_count(0)
+
+    # 2. リポジトリにインストールする。
+    page.get_by_role("link", name="GitHub でインストールする").click()
+    expect(page.get_by_text("初期設定は済んでいます")).to_be_visible()
+    expect(page.get_by_text("済み", exact=True)).to_have_count(2)
+
+    page.get_by_role("link", name="ホーム", exact=True).click()
+    expect(page.get_by_role("heading", level=1)).to_contain_text("こんにちは")
+    expect(notice).to_have_count(0)
+
+
+@pytest.mark.req("FR-PRT-26")
+def test_setup_that_did_not_start_here_is_refused(
+    page: Page, sign_in: Any, platform_state: Any
+) -> None:
+    sign_in("tanaka")
+    platform_state("setup")
+
+    # ほかの場所から、作成の結果だけを持ち込む。
+    page.goto("/setup/github/callback?code=demo-code&state=someone-else")
+
+    expect(page.get_by_text("GitHub App を作れませんでした")).to_be_visible()
+    expect(page.get_by_role("button", name="GitHub で App を作る")).to_be_visible()
+
+
+@pytest.mark.req("FR-PRT-26")
+def test_users_have_no_administration(page: Page) -> None:
+    page.goto("/")
+    expect(page.get_by_role("heading", level=1)).to_be_visible()
+    expect(page.get_by_role("link", name="管理", exact=True)).to_have_count(0)
+
+    page.goto("/admin")
+
+    expect(page.get_by_text("基盤管理者だけが使えます")).to_be_visible()
+    assert page.request.get("/api/setup").status == 403
+
+
 # --- 文書 -------------------------------------------------------------------
 
 
@@ -244,8 +304,9 @@ def test_narrow_screen_folds_the_menu(page: Page) -> None:
 
 @pytest.mark.req("FR-PRT-19")
 @pytest.mark.browser_context_args(**NARROW)
-@pytest.mark.parametrize("path", ["/", "/docs", "/docs/DES-007", "/docs/REQ-001"])
-def test_narrow_screen_does_not_scroll_sideways(page: Page, path: str) -> None:
+@pytest.mark.parametrize("path", ["/", "/docs", "/docs/DES-007", "/docs/REQ-001", "/admin"])
+def test_narrow_screen_does_not_scroll_sideways(page: Page, sign_in: Any, path: str) -> None:
+    sign_in("tanaka")
     page.goto(path)
     expect(page.get_by_role("heading", level=1)).to_be_visible()
 
@@ -289,8 +350,9 @@ def test_dark_setting_gives_dark_screens(page: Page) -> None:
     assert max(red, green, blue) < 60
 
 
-def test_every_screen_has_one_main_heading_and_a_title(page: Page) -> None:
-    for path in ("/", "/docs", "/docs/GUIDE-001"):
+def test_every_screen_has_one_main_heading_and_a_title(page: Page, sign_in: Any) -> None:
+    sign_in("tanaka")
+    for path in ("/", "/docs", "/docs/GUIDE-001", "/admin"):
         page.goto(path)
         expect(page.get_by_role("heading", level=1)).to_have_count(1)
         expect(page).to_have_title(re.compile("ポータル"))

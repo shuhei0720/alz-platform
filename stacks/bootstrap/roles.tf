@@ -3,17 +3,20 @@
 locals {
   role = merge(
     {
-      container_apps_contributor    = "358470bc-b998-42bd-ab17-a7e34c199c0f"
-      contributor                   = "b24988ac-6180-42a0-ab88-20f7382dd24c"
-      cost_management_contributor   = "434105ed-43f6-45c7-a02f-909b2ba83430"
-      managed_identity_operator     = "f1a07417-d97a-45cb-824c-7a7467783830"
-      management_group_contributor  = "5d58bcaf-24a5-4b20-bdb6-eed9f69fbe4c"
-      monitoring_contributor        = "749f88d5-cbae-40b8-bcfc-e573ddc772fa"
-      reader                        = "acdd72a7-3385-48ef-bd42-f606fba81ae7"
-      resource_policy_contributor   = "36243c78-bf99-498c-9df9-86d9f8d28608"
-      rbac_administrator            = "f58310d9-a9f6-439a-9e8d-f62e7b41a168"
-      storage_blob_data_contributor = "ba92f5b4-2d11-453d-a403-e96b0029c9fe"
-      storage_blob_data_reader      = "2a2b9908-6ea1-4ae2-8e65-a410df84e7d1"
+      container_apps_contributor     = "358470bc-b998-42bd-ab17-a7e34c199c0f"
+      contributor                    = "b24988ac-6180-42a0-ab88-20f7382dd24c"
+      cost_management_contributor    = "434105ed-43f6-45c7-a02f-909b2ba83430"
+      managed_identity_operator      = "f1a07417-d97a-45cb-824c-7a7467783830"
+      management_group_contributor   = "5d58bcaf-24a5-4b20-bdb6-eed9f69fbe4c"
+      monitoring_contributor         = "749f88d5-cbae-40b8-bcfc-e573ddc772fa"
+      reader                         = "acdd72a7-3385-48ef-bd42-f606fba81ae7"
+      resource_policy_contributor    = "36243c78-bf99-498c-9df9-86d9f8d28608"
+      rbac_administrator             = "f58310d9-a9f6-439a-9e8d-f62e7b41a168"
+      storage_blob_data_contributor  = "ba92f5b4-2d11-453d-a403-e96b0029c9fe"
+      storage_blob_data_reader       = "2a2b9908-6ea1-4ae2-8e65-a410df84e7d1"
+      storage_table_data_contributor = "0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3"
+      # 種まきが作るロール。GitHub App の秘密鍵の取り込みと、その鍵での署名だけができる。
+      portal_signing = basename(local.portal.signing_role_id)
     },
     # このスタックが作るロール（下の custom_roles）。
     { for key in keys(local.custom_roles) : key => uuidv5(local.assignment_namespace, "${local.anchors["root"]}/${replace(key, "_", "-")}") },
@@ -154,10 +157,13 @@ locals {
   ]
 
   # ポータルは、基盤（本番の階層）を読むだけ。変更は、申請を PR にして、パイプラインが行う。
-  # 起動のときに、自分の配布物を読む。
+  # 起動のときに、自分の配布物を読む。操作と申請の記録を、自分のテーブルに読み書きする。
+  # GitHub App の秘密鍵を取り込み、その鍵で署名する（鍵は取り出せない）。
   portal_app_assignments = [
     { scope_key = "root", scope = local.anchors["root"], role = "reader", condition = null },
     { scope_key = "releases", scope = local.portal.releases_container_id, role = "storage_blob_data_reader", condition = null },
+    { scope_key = "records", scope = local.portal.records_table_id, role = "storage_table_data_contributor", condition = null },
+    { scope_key = "vault", scope = local.portal.vault_id, role = "portal_signing", condition = null },
   ]
 
   assignments = merge(

@@ -2,6 +2,7 @@ import { Route, Routes } from "react-router";
 import { useSession } from "./api";
 import { Shell } from "./components/Shell";
 import { ErrorState, Loading } from "./components/States";
+import { Admin } from "./pages/Admin";
 import { Docs } from "./pages/Docs";
 import { Home } from "./pages/Home";
 import { NotFound } from "./pages/NotFound";
@@ -34,6 +35,7 @@ export function App() {
         <Route path="/" element={<Home session={session.data} />} />
         <Route path="/docs" element={<Docs session={session.data} />} />
         <Route path="/docs/:id" element={<Docs session={session.data} />} />
+        <Route path="/admin" element={<Admin session={session.data} />} />
         <Route path="*" element={<NotFound />} />
       </Routes>
     </Shell>

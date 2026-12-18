@@ -183,3 +183,89 @@ def test_azure_failure_does_not_leak_details(services: Services, platform: Platf
     assert response.status_code == 502
     assert "内部の ID" not in response.text
     assert "Azure から読み取れませんでした" in response.json()["detail"]
+
+
+@pytest.mark.req("FR-PRT-26")
+def test_only_administrators_reach_the_setup(client: TestClient) -> None:
+    sign_in(client, "sato")
+
+    assert client.get("/api/setup").status_code == 403
+    assert client.post("/api/setup/github-app", json={}).status_code == 403
+    callback = client.get("/setup/github/callback?code=demo-code&state=x", follow_redirects=False)
+    assert callback.status_code == 403
+
+
+@pytest.mark.req("FR-PRT-26")
+def test_administrator_creates_and_installs_the_github_app(
+    client: TestClient, services: Services, hub: demo.DemoGitHub
+) -> None:
+    services.demo.set_state("setup")
+    sign_in(client, "tanaka")
+    assert client.get("/api/session").json()["platform"]["github_app"] == "none"
+    assert client.get("/api/setup").json()["state"] == "none"
+
+    registration = client.post("/api/setup/github-app", json={}).json()
+    # 画面は、この宛先へ、App の設定を入れたフォームを送る。GitHub の代わりが、符号を付けて戻す。
+    back = client.post(
+        registration["action"],
+        data={"manifest": "{}"},
+        headers={"x-alzportal-request": ""},
+        follow_redirects=False,
+    )
+    assert back.status_code == 303
+    done = client.get(back.headers["location"], follow_redirects=False)
+
+    assert done.headers["location"] == "/admin?setup=created"
+    created = client.get("/api/setup").json()
+    assert created["state"] == "created"
+    # インストールは、GitHub の画面で行う。
+    installed = client.get(created["install_url"], follow_redirects=False)
+    assert installed.headers["location"].startswith("/admin")
+    assert client.get("/api/setup").json()["state"] == "installed"
+    assert client.get("/api/session").json()["platform"]["github_app"] == "installed"
+
+
+@pytest.mark.req("FR-PRT-26")
+def test_callback_that_did_not_start_here_changes_nothing(
+    client: TestClient, services: Services, vault: demo.DemoVault
+) -> None:
+    """GitHub から戻ってきたリクエストは、この人がこの画面から始めたものだけを受け付ける。"""
+    services.demo.set_state("setup")
+    sign_in(client, "tanaka")
+    url = "/setup/github/callback?code=demo-code&state="
+
+    # 始めていない。
+    nothing = client.get(url + "guess", follow_redirects=False)
+    assert nothing.headers["location"] == "/admin?setup=state"
+    # 始めたが、戻ってきた文字列が違う。
+    client.post("/api/setup/github-app", json={})
+    wrong = client.get(url + "guess", follow_redirects=False)
+    assert wrong.headers["location"] == "/admin?setup=state"
+
+    # ASCII でない文字列でも、落ちない。
+    odd = client.get(url + "当てずっぽう", follow_redirects=False)
+    assert odd.headers["location"] == "/admin?setup=state"
+
+    assert vault.key is None
+    assert client.get("/api/setup").json()["state"] == "none"
+
+
+@pytest.mark.req("FR-PRT-26")
+def test_second_app_is_not_created_while_one_is_alive(
+    client: TestClient, services: Services, hub: demo.DemoGitHub
+) -> None:
+    sign_in(client, "tanaka")
+
+    # 見本のはじめの状態は、インストールまで済んでいる。
+    assert client.post("/api/setup/github-app", json={}).status_code == 409
+    # GitHub の側で App が消されたら、作り直せる。
+    hub.exists = hub.installed = False
+    assert client.get("/api/setup").json()["state"] == "lost"
+    assert client.post("/api/setup/github-app", json={}).status_code == 200
+
+
+@pytest.mark.req("FR-PRT-26")
+def test_forms_can_only_be_sent_to_the_portal_and_github(client: TestClient) -> None:
+    policy = sign_in(client, "sato").get("/api/session").headers["content-security-policy"]
+
+    assert "form-action 'self' https://github.com" in policy

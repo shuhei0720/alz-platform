@@ -50,6 +50,10 @@ locals {
   portal_environment        = "cae-${local.root_id}-portal-${local.primary_short}"
   portal_app                = "ca-${local.root_id}-portal"
   portal_identity           = "id-${local.root_id}-portal"
+  portal_records_table      = "records"
+  # キーコンテナーの名前も、全世界で一意にする必要がある。
+  portal_vault        = "kv${local.root_id}pt${substr(sha256(local.control_plane_subscription_id), 0, 8)}"
+  portal_signing_role = "${local.root_id}-portal-signing"
 }
 
 # ポリシーのマネージド ID に割り当ててよいロール（config/policy-roles.yaml）。

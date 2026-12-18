@@ -1,12 +1,21 @@
 import { ArrowUpRight, Building2, Layers } from "lucide-react";
 import { Link } from "react-router";
-import { type Session, type Subscription, useDocuments, useSubscriptions } from "../api";
+import {
+  type AppState,
+  type Session,
+  type Subscription,
+  useDocuments,
+  useSubscriptions,
+} from "../api";
 import { Badge, LevelBadge } from "../components/Badge";
 import { Callout } from "../components/Callout";
 import { Module, Side } from "../components/Frame";
 import { Empty, ErrorState, Loading } from "../components/States";
 
 const TODAY = new Intl.DateTimeFormat("ja-JP", { dateStyle: "full" });
+
+/** 初期設定が残っている状態。確かめられないとき（unknown）は、知らせない。 */
+const SETUP_LEFT: AppState[] = ["none", "created", "lost"];
 
 export function Home({ session }: { session: Session }) {
   const { user, platform } = session;
@@ -26,12 +35,20 @@ export function Home({ session }: { session: Session }) {
         <h1 className="entry__title">{user.name} さん、こんにちは</h1>
         <div className="entry__body">
           <p>
-            {platform.name} の利用者向けの窓口です。自分のサブスクリプションの状態を確かめ、
-            基盤の決まりと使い方を調べられます。
+            {platform.name}{" "}
+            の利用者向けの窓口です。自分のサブスクリプションの状態を確かめ、基盤の決まりと使い方を調べられます。
           </p>
         </div>
       </header>
 
+      {user.admin && SETUP_LEFT.includes(platform.github_app) && (
+        <Callout tone="warn" title="初期設定が済んでいません">
+          <p>
+            GitHub との連携がまだです。<Link to="/admin">管理の画面</Link>
+            で進めてください。済むまで、申請と、基盤のデプロイは使えません。
+          </p>
+        </Callout>
+      )}
       {!platform.deployed && <NotDeployed admin={user.admin} />}
 
       <section className="entry" aria-labelledby="subscriptions-title">
@@ -56,13 +73,11 @@ function NotDeployed({ admin }: { admin: boolean }) {
     <Callout tone="warn" title="基盤はデプロイされていません">
       {admin ? (
         <p>
-          管理グループの階層、ポリシー、共有ネットワークがない状態です。申請と、費用・準拠の表示は止めています。
-          文書は、このまま見られます。
+          管理グループの階層、ポリシー、共有ネットワークがない状態です。申請と、費用・準拠の表示は止めています。文書は、このまま見られます。
         </p>
       ) : (
         <p>
-          いまは申請を受け付けていません。基盤管理者が基盤をデプロイすると、使えるようになります。
-          文書は、このまま見られます。
+          いまは申請を受け付けていません。基盤管理者が基盤をデプロイすると、使えるようになります。文書は、このまま見られます。
         </p>
       )}
     </Callout>

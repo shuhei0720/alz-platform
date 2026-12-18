@@ -58,6 +58,20 @@ output "portal" {
     ])
     # サインイン用のアプリ登録の、テナントの中で一意な名前。
     registration_name = "${local.root_id}-portal"
+    # ポータルの記録（操作、申請）を置くテーブル。
+    records_table_name = local.portal_records_table
+    records_table_id   = "${local.portal_storage_account_id}/tableServices/default/tables/${local.portal_records_table}"
+    # GitHub App の秘密鍵を置くキーコンテナー。鍵は取り出せない。ポータルは、署名だけを依頼する。
+    vault_name = local.portal_vault
+    vault_id   = "${local.portal_resource_group_id}/providers/Microsoft.KeyVault/vaults/${local.portal_vault}"
+    vault_uri  = "https://${local.portal_vault}.vault.azure.net"
+    # 上の鍵の取り込みと署名だけができるロール。種まきが、常設部分のサブスクリプションに作る。
+    signing_role_name = local.portal_signing_role
+    signing_role_id = join("/", [
+      "/subscriptions", local.control_plane_subscription_id,
+      "providers/Microsoft.Authorization/roleDefinitions",
+      uuidv5("url", "${local.portal_resource_group_id}/${local.portal_signing_role}"),
+    ])
   }
 }
 
