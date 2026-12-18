@@ -170,3 +170,106 @@ def test_role_assignment_rules() -> None:
         open_delegation,
         limited_delegation,
     ]
+
+
+@pytest.mark.req("FR-IAM-04")
+def test_principal_type_must_be_spelled_out() -> None:
+    from alzkit import roles
+
+    changes = plan.read_changes(
+        {
+            "resource_changes": [
+                _assignment(
+                    "typed",
+                    {
+                        "properties": {
+                            "roleDefinitionId": _role(roles.READER),
+                            "principalType": "ServicePrincipal",
+                        }
+                    },
+                ),
+                _assignment("untyped", {"properties": {"roleDefinitionId": _role(roles.READER)}}),
+                _assignment(
+                    "user",
+                    {
+                        "properties": {
+                            "roleDefinitionId": _role(roles.READER),
+                            "principalType": "User",
+                        }
+                    },
+                ),
+            ]
+        }
+    )
+
+    found = plan.not_to_service_principals(plan.role_assignments(changes))
+
+    assert [item.address for item in found] == ["untyped", "user"]
+
+
+@pytest.mark.req("FR-IAM-04")
+def test_changes_outside_the_declared_resource_types_are_reported() -> None:
+    declared = {"microsoft.network/VirtualNetworks"}
+    changes = plan.read_changes(
+        {
+            "resource_changes": [
+                *PLAN["resource_changes"],
+                _change("azapi_resource.kept", ["no-op"], "Microsoft.KeyVault/vaults"),
+                {
+                    **_change("data.azapi_resource.read", ["read"], "Microsoft.KeyVault/vaults"),
+                    "mode": "data",
+                },
+            ]
+        }
+    )
+
+    found = plan.outside_declared_types(changes, declared)
+
+    # 種類の大文字と小文字は区別しない。azapi 以外のリソースも、宣言の外として扱う。
+    assert _addresses(found) == [
+        "azapi_resource.law",
+        "azapi_resource.mg",
+        "azapi_resource.rule",
+        "terraform_data.x",
+    ]
+
+
+def _policy_assignment(address: str, parameters: dict, actions=("create",)) -> dict:
+    return {
+        "address": address,
+        "type": "azapi_resource",
+        "change": {
+            "actions": list(actions),
+            "before": None,
+            "after": {
+                "type": "Microsoft.Authorization/policyAssignments@2024-04-01",
+                "body": {"properties": {"displayName": "x", "parameters": parameters}},
+            },
+        },
+    }
+
+
+@pytest.mark.req("FR-GOV-02")
+def test_placeholder_values_in_policy_assignments_are_reported() -> None:
+    zero = "00000000-0000-0000-0000-000000000000"
+    changes = plan.read_changes(
+        {
+            "resource_changes": [
+                _policy_assignment("clean", {"workspace": {"value": "/subscriptions/1/x"}}),
+                _policy_assignment(
+                    "plan_id",
+                    {"ddosPlan": {"value": f"/subscriptions/{zero}/resourceGroups/Placeholder/x"}},
+                ),
+                _policy_assignment("region", {"regions": {"value": ["japaneast", "changeme"]}}),
+                _policy_assignment("deleted", {"x": {"value": "placeholder"}}, actions=("delete",)),
+                _change("azapi_resource.other", ["create"], "Microsoft.Network/virtualNetworks"),
+            ]
+        }
+    )
+
+    found = plan.placeholder_values(changes)
+
+    assert [(item.address, item.path) for item in found] == [
+        ("plan_id", "body.properties.parameters.ddosPlan.value"),
+        ("region", "body.properties.parameters.regions.value[1]"),
+    ]

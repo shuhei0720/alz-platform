@@ -3,7 +3,7 @@ id: DES-001
 title: 基本設計書（全体方式）
 status: draft
 audience: platform
-updated: 2026-12-17
+updated: 2026-12-18
 ---
 
 # 基本設計書（全体方式）
@@ -61,11 +61,12 @@ flowchart TB
 
 | 場所 | 内容 |
 |:--|:--|
-| `config/` | 入力のすべて。`platform.yaml`、`profiles/`、スタックの一覧、ポリシー用のロールの一覧、払い出しの定義 |
+| `config/` | 入力のすべて。`platform.yaml`、`profiles/`、スタックの一覧、管理グループの階層、ポリシーの設定とロールの一覧、払い出しの定義 |
 | `schemas/` | 入力と文書の見出し情報の JSON Schema。ポータルのフォームもここから作る |
 | `modules/config/` | 設定を読み、切り替え項目を解決する Terraform モジュール。全スタックが使う |
+| `modules/policy/` | ポリシーの定義、割り当て、ロール割り当て。本番と検証用のスタックが、同じものを使う |
 | `stacks/` | Terraform のスタック。一覧は `config/stacks.yaml` |
-| `lib/` | ALZ のポリシーライブラリへの上書き（フェーズ 2 で追加） |
+| `lib/` | `alz` プロバイダーが読むライブラリ。ALZ ライブラリの版の指定、階層の定義（設定から生成）、この基盤だけのポリシー |
 | `src/alzkit/` | Python のツール。設定と文書の検証、種まき、plan の検査、パイプラインの補助、実環境テスト用のクライアント |
 | `tests/unit/` | Azure に接続しない単体テスト |
 | `tests/plan/` | plan の検査 |
@@ -102,6 +103,9 @@ flowchart TB
 | 不変ストレージへのログ書き出し | `log_immutable_export` | 無効 | 有効 | できない | テーブルの長期保持に加えて、不変ストレージへ書き出す。 |
 | Network Security Perimeter | `network_security_perimeter` | 無効 | 有効 | できない | 基盤の PaaS（ワークスペース、ストレージ）を Network Security Perimeter で囲む。 |
 | Traffic Analytics | `traffic_analytics` | 無効 | 有効 | できない | VNet フローログを Traffic Analytics で分析する。 |
+| VM Insights | `vm_insights` | 無効 | 有効 | できない | 仮想マシンの性能と依存関係のデータを、ポリシーで自動的に集める。ログの取り込みに費用がかかる。 |
+| 変更履歴とインベントリ | `change_tracking` | 無効 | 有効 | できない | 仮想マシンの構成の変更履歴を、ポリシーで自動的に集める。ログの取り込みに費用がかかる。 |
+| 仮想マシンの自動バックアップ | `vm_backup` | 無効 | 有効 | できない | バックアップのない仮想マシンに、ポリシーで自動的にバックアップを設定する。バックアップの費用がかかる。 |
 | セルフサービスポータル | `portal` | 有効 | 有効 | できない | 申請と文書閲覧のためのポータルを置く。 |
 | 問い合わせエージェント | `portal_agent` | 有効 | 有効 | できない | ポータルに問い合わせエージェントを置く。portal が有効なときだけ有効にできる。 |
 <!-- generated:toggles:end -->
@@ -119,8 +123,9 @@ state はスタックごとに分ける。あるスタックの失敗や誤操�
 |:--|:--|:--|:--|
 | `bootstrap` | 常設部分 | スタックごとの state の置き場所、CI 用の ID とフェデレーション、ロール割り当て | bootstrap |
 | `portal` | 常設部分 | ポータル、問い合わせエージェント、定期ジョブ、メール送信 | portal |
-| `management-groups` | 基盤 | 最上位の管理グループより下の階層、基盤用サブスクリプションの配置 | governance |
-| `policy` | 基盤 | ALZ と AMBA のポリシー。検証用の階層、本番の階層の順に適用 | governance |
+| `management-groups` | 基盤 | 最上位の管理グループより下の階層（本番、検証用）、基盤用サブスクリプションの配置 | bootstrap |
+| `policy-canary` | 基盤 | ALZ と AMBA のポリシーを、検証用の階層に適用 | governance |
+| `policy` | 基盤 | 同じポリシーを、本番の階層に適用 | governance |
 | `management` | 基盤 | 運用ログ用のワークスペース、データ収集ルール、Azure Monitor エージェント用の ID | management |
 | `security` | 基盤 | Defender for Cloud の設定、Sentinel 用のワークスペース、管理グループと Entra ID の診断設定 | management |
 | `connectivity-global` | 基盤 | AVNM（IPAM プール、接続・ルーティング・セキュリティ管理の構成）、Private DNS ゾーン | connectivity |
@@ -130,6 +135,7 @@ state はスタックごとに分ける。あるスタックの失敗や誤操�
 
 state 用のストレージ、最初の ID、最上位の管理グループ（基盤の置き場所）は、スタックではなく種まき
 （人が 1 回実行する処理）で作る。スタックの一覧は `config/stacks.yaml` にあり、上から順にデプロイする。
+スタックごとに、扱ってよいリソースの種類を同じファイルに書く。plan にそれ以外の種類があれば、検査が失敗する。
 詳細は [DES-002](DES-002-control-plane.md)。
 
 スタック間の値の受け渡しは、次の 2 つで行う。ほかのスタックの state は読まない。
@@ -142,9 +148,9 @@ state 用のストレージ、最初の ID、最上位の管理グループ（�
 | ID | 使う場面 | 権限の概要 |
 |:--|:--|:--|
 | plan | すべてのスタックの plan（PR）、実環境テスト | 最上位の管理グループの閲覧者と、state の読み取り。state のロックは取らない |
-| bootstrap | `bootstrap` の apply | ロール割り当ての作成（割り当て先をサービスプリンシパルに制限）、常設部分での ID と state の置き場所の作成 |
+| bootstrap | `bootstrap`・`management-groups` の apply | 常設部分での ID と state の置き場所の作成、ロール割り当ての作成、管理グループの階層の作成とサブスクリプションの配置。基盤の最上位の管理グループで、所有者に相当する |
 | portal | `portal` の apply | 常設部分用サブスクリプションの、ポータル用リソースグループでのリソース管理 |
-| governance | `management-groups`・`policy` の apply | 管理グループとポリシーの管理、ポリシーのマネージド ID へのロール割り当て（割り当て先とロールを条件で制限） |
+| governance | `policy-canary`・`policy` の apply | ポリシーの定義と割り当て、ポリシーのマネージド ID へのロール割り当て（割り当て先とロールを条件で制限）。管理グループは作れない |
 | management | `management`・`security` の apply | 管理用・セキュリティ用サブスクリプションでのリソース管理 |
 | connectivity | 接続系スタックの apply | 接続用サブスクリプションでのリソース管理 |
 | vending | `landing-zones` の apply | サブスクリプションの作成、払い出したサブスクリプションの初期構成 |
@@ -156,7 +162,9 @@ state 用のストレージ、最初の ID、最上位の管理グループ（�
   ロール割り当てを 1 回作る。それより後の `bootstrap` スタックはパイプラインが適用する。
 - plan 用以外の ID のクライアント ID は、ワークフローが実行のたびに Azure から読む。設定ファイルには書かない。
 - ロール割り当てを作れる ID（bootstrap、governance）は権限昇格の経路になる。
-  割り当て先とロールを条件で絞る。危険がなくなるわけではない（[DES-002](DES-002-control-plane.md) の「残る危険」）。
+  governance は、割り当て先とロールを条件で絞る。bootstrap は、サブスクリプションを動かすために条件のない権限が要るので、
+  範囲を基盤の最上位の管理グループに限り、扱うスタックを小さく保つ
+  （[ADR-0021](../adr/ADR-0021-hierarchy-is-built-by-bootstrap.md)、[DES-002](DES-002-control-plane.md) の「残る危険」）。
 
 ## 6. ネットワーク
 
@@ -195,7 +203,10 @@ state 用のストレージ、最初の ID、最上位の管理グループ（�
 ## 8. ガバナンス
 
 - 管理グループ階層とポリシーは、ALZ のライブラリのバージョンを固定して `alz` プロバイダーのデータソースで読み、`azapi` で適用する。
-- 検証用の管理グループ階層を別に持ち、ポリシーの変更は先にそこへ適用する。
+- 階層は `config/management-groups.yaml` に書く。検証用の階層を同じ定義から作り、ポリシーの変更は先にそこへ適用する。
+- 費用のかかる機能を自動で有効にする割り当ては、切り替え項目が有効なときだけ割り当てる（`config/policy.yaml`）。
+- 基盤のサブスクリプションで、共通タグ `deployed_by` のないリソースを検出する。
+- 詳細は [DES-003](DES-003-governance.md)。
 - 適用除外は期限必須。期限の 30 日前に CI が警告する。
 - AI ワークロードは既存の階層に載せる。AI サービス向けのガードレールを有効にし、許可するモデルとリージョンは設定で決める。
 
@@ -372,11 +383,11 @@ flowchart LR
 | 静的検査 | 書式、構文、lint、設定と文書の検証、ワークフローの検査 | PR、`main` への push |
 | 単体テスト | `tests/unit`（pytest）と、モジュールの `terraform test` | 同上 |
 | plan と検査 | plan を作り、`tests/plan`（pytest）で検査する。保護対象の削除・作り直しを止める | PR |
-| apply | 適用する（環境に承認者を設定していれば承認の後）。ポリシーは検証用の階層が先 | `main` へのマージ後 |
+| apply | デプロイ済みのスタックに適用する（環境に承認者を設定していれば承認の後）。ポリシーは検証用の階層が先 | `main` へのマージ後 |
 | 実環境テスト | `tests/spec`（pytest）。Azure Resource Manager を直接読む | apply の後、日次 |
 | 差分検知 | スタックごとに plan を作り、差分があれば知らせる | 日次 |
-| 基盤全体のデプロイ | 基盤のスタックを依存の順に plan、apply、実環境テスト | 手動（ポータルの管理者用の画面） |
-| 基盤全体の削除 | 基盤のスタックを逆順に削除。確認の入力が要る | 手動（ポータルの管理者用の画面） |
+| 基盤全体のデプロイ | 基盤のスタックを依存の順に plan、apply、実環境テスト | 手動（GitHub、ポータルの管理者用の画面） |
+| 基盤全体の削除 | 基盤のスタックを逆順に削除し、残っているものがないことを確かめる。確認の入力が要る | 手動（同上） |
 
 各フェーズは、実環境テストを先に書き、実装し、テストが実環境で通ることを確認して完了とする。
 
@@ -394,7 +405,7 @@ plan のファイルは成果物として保存しない（公開リポジトリ
 |:--|:--|
 | 0 | リポジトリの骨格、設定とスキーマ、検証ツール、テストの枠組み、静的検査の CI、文書の枠組み |
 | 1 | 常設部分の土台: 種まき、`bootstrap`、デプロイと削除のワークフロー |
-| 2 | `management-groups`、`policy` |
+| 2 | `management-groups`、`policy-canary`、`policy`、基盤全体のデプロイと削除のワークフロー |
 | 3 | `management`、`security` |
 | 4 | `connectivity-global`、`connectivity-<リージョン>`、`firewall-rules-<リージョン>` |
 | 5 | `landing-zones` |

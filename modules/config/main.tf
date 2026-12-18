@@ -60,8 +60,101 @@ locals {
   )
 }
 
+# ポリシーの設定（config/policy.yaml）。
+locals {
+  policy_gates = try(yamldecode(file("${var.config_dir}/policy.yaml")).gated_assignments, [])
+  # 切り替え項目が無効なので、割り当てないポリシー。
+  # equals があれば、項目がその値のときだけ割り当てる。なければ、項目が true のときに割り当てる。
+  excluded_policy_assignments = sort(distinct(flatten([
+    for gate in local.policy_gates : gate.assignments
+    if tostring(local.toggles[gate.toggle]) != tostring(try(gate.equals, true))
+  ])))
+}
+
 # スタックの一覧（config/stacks.yaml）。
 locals {
   stacks_path = "${var.config_dir}/stacks.yaml"
   stacks      = fileexists(local.stacks_path) ? yamldecode(file(local.stacks_path)).stacks : []
+}
+
+# 管理グループの階層（config/management-groups.yaml）。
+# 本番の階層（root）と検証用の階層（canary）は、同じ構成になる。
+# Python の alzkit.config・alzkit.naming と同じ規則（tests/unit/test_terraform_parity.py が一致を確認する）。
+locals {
+  hierarchy_path = "${var.config_dir}/management-groups.yaml"
+  # ファイルがなければ、最上位の下には何も作らない。
+  hierarchy_groups = try(yamldecode(file(local.hierarchy_path)).management_groups, [])
+
+  # 最上位からの深さ。Terraform は、深さごとにリソースを分けて順に作る。
+  group_parents  = { for group in local.hierarchy_groups : group.name => try(group.parent, null) }
+  groups_level_1 = [for name, parent in local.group_parents : name if parent == null]
+  groups_level_2 = [for name, parent in local.group_parents : name if contains(local.groups_level_1, coalesce(parent, "-"))]
+  groups_level_3 = [for name, parent in local.group_parents : name if contains(local.groups_level_2, coalesce(parent, "-"))]
+  group_levels = merge(
+    { for name in local.groups_level_1 : name => 1 },
+    { for name in local.groups_level_2 : name => 2 },
+    { for name in local.groups_level_3 : name => 3 },
+  )
+
+  top_ids = {
+    root   = local.root_id
+    canary = "${local.root_id}-canary"
+  }
+
+  hierarchies = {
+    for key, top_id in local.top_ids : key => {
+      top_id            = top_id
+      top_resource_id   = "/providers/Microsoft.Management/managementGroups/${top_id}"
+      architecture_name = "${top_id}-hierarchy"
+      groups = {
+        for group in local.hierarchy_groups : group.name => {
+          id           = "${top_id}-${group.name}"
+          resource_id  = "/providers/Microsoft.Management/managementGroups/${top_id}-${group.name}"
+          display_name = key == "root" ? group.display_name : "${group.display_name} (canary)"
+          parent_id    = try(group.parent, null) == null ? top_id : "${top_id}-${group.parent}"
+          level        = local.group_levels[group.name]
+          # 基盤用サブスクリプションを置くのは、本番の階層だけ。
+          subscriptions = {
+            for name in(key == "root" ? try(group.subscriptions, []) : []) :
+            name => local.platform.subscriptions[name]
+          }
+        }
+      }
+    }
+  }
+}
+
+# 基盤のリソースの名前と ID。作るスタックと、それを参照するスタック（ポリシーなど）が、同じ値を使う。
+# Python の alzkit.naming.platform_resources と同じ規則（tests/unit/test_terraform_parity.py が一致を確認する）。
+locals {
+  management_subscription   = "/subscriptions/${local.platform.subscriptions.management}"
+  connectivity_subscription = "/subscriptions/${local.platform.subscriptions.connectivity}"
+
+  logs_resource_group    = "rg-${local.root_id}-logs-${local.primary_short}"
+  logs_resource_group_id = "${local.management_subscription}/resourceGroups/${local.logs_resource_group}"
+  dns_resource_group     = "rg-${local.root_id}-dns-${local.primary_short}"
+  network_resource_group = "rg-${local.root_id}-network-${local.primary_short}"
+
+  platform_resources = {
+    # ログ基盤（管理用サブスクリプション）
+    logs_resource_group_name     = local.logs_resource_group
+    logs_resource_group_id       = local.logs_resource_group_id
+    log_analytics_workspace_name = "law-${local.root_id}-${local.primary_short}"
+    log_analytics_workspace_id   = "${local.logs_resource_group_id}/providers/Microsoft.OperationalInsights/workspaces/law-${local.root_id}-${local.primary_short}"
+    # Azure Monitor エージェント用の ID と、データ収集ルール
+    monitor_agent_identity_name = "id-${local.root_id}-ama-${local.primary_short}"
+    monitor_agent_identity_id   = "${local.logs_resource_group_id}/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-${local.root_id}-ama-${local.primary_short}"
+    data_collection_rule_ids = {
+      for name in ["vminsights", "changetracking", "defendersql"] :
+      name => "${local.logs_resource_group_id}/providers/Microsoft.Insights/dataCollectionRules/dcr-${local.root_id}-${name}-${local.primary_short}"
+    }
+    # Private DNS ゾーン（接続用サブスクリプション）
+    dns_resource_group_name = local.dns_resource_group
+    dns_resource_group_id   = "${local.connectivity_subscription}/resourceGroups/${local.dns_resource_group}"
+    # DDoS ネットワーク保護プラン（ddos_protection が network のときだけ作る）
+    ddos_protection_plan_id = "${local.connectivity_subscription}/resourceGroups/${local.network_resource_group}/providers/Microsoft.Network/ddosProtectionPlans/ddos-${local.root_id}-${local.primary_short}"
+    # ポリシーが、各サブスクリプションに作るリソースグループ
+    defender_export_resource_group_name = "rg-${local.root_id}-defender-export"
+    service_health_resource_group_name  = "rg-${local.root_id}-service-health"
+  }
 }

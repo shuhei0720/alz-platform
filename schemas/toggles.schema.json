@@ -13,7 +13,11 @@
       "firewall_sku": {
         "title": "Azure Firewall の SKU",
         "description": "firewall が有効なときに使う SKU。",
-        "enum": ["Basic", "Standard", "Premium"]
+        "enum": [
+          "Basic",
+          "Standard",
+          "Premium"
+        ]
       },
       "bastion": {
         "title": "Azure Bastion",
@@ -23,7 +27,11 @@
       "bastion_sku": {
         "title": "Azure Bastion の SKU",
         "description": "bastion が有効なときに使う SKU。Developer はピアリング先に届かないため選べない。",
-        "enum": ["Basic", "Standard", "Premium"]
+        "enum": [
+          "Basic",
+          "Standard",
+          "Premium"
+        ]
       },
       "dns_private_resolver": {
         "title": "DNS Private Resolver",
@@ -43,7 +51,11 @@
       "ddos_protection": {
         "title": "DDoS 保護",
         "description": "none: なし / ip: パブリック IP 単位 / network: DDoS ネットワーク保護プラン。",
-        "enum": ["none", "ip", "network"]
+        "enum": [
+          "none",
+          "ip",
+          "network"
+        ]
       },
       "sentinel": {
         "title": "Microsoft Sentinel",
@@ -75,6 +87,21 @@
         "description": "VNet フローログを Traffic Analytics で分析する。",
         "type": "boolean"
       },
+      "vm_insights": {
+        "title": "VM Insights",
+        "description": "仮想マシンの性能と依存関係のデータを、ポリシーで自動的に集める。ログの取り込みに費用がかかる。",
+        "type": "boolean"
+      },
+      "change_tracking": {
+        "title": "変更履歴とインベントリ",
+        "description": "仮想マシンの構成の変更履歴を、ポリシーで自動的に集める。ログの取り込みに費用がかかる。",
+        "type": "boolean"
+      },
+      "vm_backup": {
+        "title": "仮想マシンの自動バックアップ",
+        "description": "バックアップのない仮想マシンに、ポリシーで自動的にバックアップを設定する。バックアップの費用がかかる。",
+        "type": "boolean"
+      },
       "portal": {
         "title": "セルフサービスポータル",
         "description": "申請と文書閲覧のためのポータルを置く。",
@@ -91,13 +118,27 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "firewall": { "$ref": "#/$defs/items/firewall" },
-        "firewall_sku": { "$ref": "#/$defs/items/firewall_sku" },
-        "bastion": { "$ref": "#/$defs/items/bastion" },
-        "bastion_sku": { "$ref": "#/$defs/items/bastion_sku" },
-        "dns_private_resolver": { "$ref": "#/$defs/items/dns_private_resolver" },
-        "expressroute_gateway": { "$ref": "#/$defs/items/expressroute_gateway" },
-        "vpn_gateway": { "$ref": "#/$defs/items/vpn_gateway" }
+        "firewall": {
+          "$ref": "#/$defs/items/firewall"
+        },
+        "firewall_sku": {
+          "$ref": "#/$defs/items/firewall_sku"
+        },
+        "bastion": {
+          "$ref": "#/$defs/items/bastion"
+        },
+        "bastion_sku": {
+          "$ref": "#/$defs/items/bastion_sku"
+        },
+        "dns_private_resolver": {
+          "$ref": "#/$defs/items/dns_private_resolver"
+        },
+        "expressroute_gateway": {
+          "$ref": "#/$defs/items/expressroute_gateway"
+        },
+        "vpn_gateway": {
+          "$ref": "#/$defs/items/vpn_gateway"
+        }
       }
     },
     "all_partial": {
@@ -105,27 +146,72 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "firewall": { "$ref": "#/$defs/items/firewall" },
-        "firewall_sku": { "$ref": "#/$defs/items/firewall_sku" },
-        "bastion": { "$ref": "#/$defs/items/bastion" },
-        "bastion_sku": { "$ref": "#/$defs/items/bastion_sku" },
-        "dns_private_resolver": { "$ref": "#/$defs/items/dns_private_resolver" },
-        "expressroute_gateway": { "$ref": "#/$defs/items/expressroute_gateway" },
-        "vpn_gateway": { "$ref": "#/$defs/items/vpn_gateway" },
-        "ddos_protection": { "$ref": "#/$defs/items/ddos_protection" },
-        "sentinel": { "$ref": "#/$defs/items/sentinel" },
-        "defender_paid_plans": { "$ref": "#/$defs/items/defender_paid_plans" },
-        "log_replication": { "$ref": "#/$defs/items/log_replication" },
-        "log_immutable_export": { "$ref": "#/$defs/items/log_immutable_export" },
-        "network_security_perimeter": { "$ref": "#/$defs/items/network_security_perimeter" },
-        "traffic_analytics": { "$ref": "#/$defs/items/traffic_analytics" },
-        "portal": { "$ref": "#/$defs/items/portal" },
-        "portal_agent": { "$ref": "#/$defs/items/portal_agent" }
+        "firewall": {
+          "$ref": "#/$defs/items/firewall"
+        },
+        "firewall_sku": {
+          "$ref": "#/$defs/items/firewall_sku"
+        },
+        "bastion": {
+          "$ref": "#/$defs/items/bastion"
+        },
+        "bastion_sku": {
+          "$ref": "#/$defs/items/bastion_sku"
+        },
+        "dns_private_resolver": {
+          "$ref": "#/$defs/items/dns_private_resolver"
+        },
+        "expressroute_gateway": {
+          "$ref": "#/$defs/items/expressroute_gateway"
+        },
+        "vpn_gateway": {
+          "$ref": "#/$defs/items/vpn_gateway"
+        },
+        "ddos_protection": {
+          "$ref": "#/$defs/items/ddos_protection"
+        },
+        "sentinel": {
+          "$ref": "#/$defs/items/sentinel"
+        },
+        "defender_paid_plans": {
+          "$ref": "#/$defs/items/defender_paid_plans"
+        },
+        "log_replication": {
+          "$ref": "#/$defs/items/log_replication"
+        },
+        "log_immutable_export": {
+          "$ref": "#/$defs/items/log_immutable_export"
+        },
+        "network_security_perimeter": {
+          "$ref": "#/$defs/items/network_security_perimeter"
+        },
+        "traffic_analytics": {
+          "$ref": "#/$defs/items/traffic_analytics"
+        },
+        "vm_insights": {
+          "$ref": "#/$defs/items/vm_insights"
+        },
+        "change_tracking": {
+          "$ref": "#/$defs/items/change_tracking"
+        },
+        "vm_backup": {
+          "$ref": "#/$defs/items/vm_backup"
+        },
+        "portal": {
+          "$ref": "#/$defs/items/portal"
+        },
+        "portal_agent": {
+          "$ref": "#/$defs/items/portal_agent"
+        }
       }
     },
     "all_required": {
       "title": "全項目（すべて指定する）",
-      "allOf": [{ "$ref": "#/$defs/all_partial" }],
+      "allOf": [
+        {
+          "$ref": "#/$defs/all_partial"
+        }
+      ],
       "required": [
         "firewall",
         "firewall_sku",
@@ -141,6 +227,9 @@
         "log_immutable_export",
         "network_security_perimeter",
         "traffic_analytics",
+        "vm_insights",
+        "change_tracking",
+        "vm_backup",
         "portal",
         "portal_agent"
       ]

@@ -21,3 +21,4 @@ __pycache__/
 
 # 手元の確認用の上書き（backend をローカルにするなど）
 *_override.tf
+.alzlib/

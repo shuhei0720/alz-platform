@@ -119,37 +119,95 @@ def test_plan_identity_can_only_read(
 
 
 @pytest.mark.req("FR-IAM-04")
-def test_bootstrap_identity_can_assign_roles_only_to_service_principals(
+def test_bootstrap_identity_holds_only_the_documented_roles(
     platform: config.Platform, arm_writer: ArmWriter, fake_arm
 ) -> None:
     seed.run(platform, arm_writer, apply=True)
     control = naming.control_plane(platform)
     assignments = _assignments(fake_arm, "id-alz-cicd-bootstrap")
+    root = "/providers/microsoft.management/managementgroups/alz"
+    canary = "/providers/microsoft.management/managementgroups/alz-canary"
 
-    by_role: dict[str, list[dict]] = {}
+    granted = {
+        (assignment["scope"], assignment["roleDefinitionId"].rsplit("/", 1)[-1])
+        for assignment in assignments
+    }
+    # 所有者や共同作成者は持たない。条件なしでロールを割り当てられるのは、本番の階層の中だけ。
+    assert granted == {
+        (control.state_storage_account_id.lower(), roles.STORAGE_BLOB_DATA_CONTRIBUTOR),
+        (control.resource_group_id.lower(), roles.MANAGED_IDENTITY_CONTRIBUTOR),
+        (root, roles.MANAGEMENT_GROUP_CONTRIBUTOR),
+        (canary, roles.MANAGEMENT_GROUP_CONTRIBUTOR),
+        (root, roles.USER_ACCESS_ADMINISTRATOR),
+        (canary, roles.RBAC_ADMINISTRATOR),
+        (f"/subscriptions/{control.subscription_id}", roles.RBAC_ADMINISTRATOR),
+    }
     for assignment in assignments:
-        by_role.setdefault(assignment["roleDefinitionId"].rsplit("/", 1)[-1], []).append(assignment)
-
-    # 所有者や共同作成者のような広いロールは持たない。
-    assert set(by_role) == {
-        roles.RBAC_ADMINISTRATOR,
-        roles.MANAGED_IDENTITY_CONTRIBUTOR,
-        roles.STORAGE_BLOB_DATA_CONTRIBUTOR,
-    }
-    delegated = by_role[roles.RBAC_ADMINISTRATOR]
-    assert {assignment["scope"] for assignment in delegated} == {
-        "/providers/microsoft.management/managementgroups/alz",
-        "/providers/microsoft.management/managementgroups/alz-canary",
-        *(f"/subscriptions/{value}" for value in platform.subscriptions.values()),
-        f"/subscriptions/{control.subscription_id}",
-    }
-    for assignment in delegated:
-        assert assignment["conditionVersion"] == "2.0"
-        assert "ServicePrincipal" in assignment["condition"]
-        assert "roleAssignments/write" in assignment["condition"]
-        assert "roleAssignments/delete" in assignment["condition"]
+        if assignment["roleDefinitionId"].endswith(roles.RBAC_ADMINISTRATOR):
+            assert assignment["conditionVersion"] == "2.0"
+            assert "ServicePrincipal" in assignment["condition"]
+            assert "roleAssignments/write" in assignment["condition"]
+            assert "roleAssignments/delete" in assignment["condition"]
     # テナント全体には、ロールを割り当てる権限を持たない。
     assert seed.tenant_root_id(platform).lower() not in {a["scope"] for a in assignments}
+
+
+@pytest.mark.req("FR-GOV-05")
+def test_platform_subscriptions_outside_the_hierarchy_are_moved_under_the_root(
+    platform: config.Platform, arm_writer: ArmWriter, fake_arm
+) -> None:
+    seed.run(platform, arm_writer, apply=True)
+
+    root = "/providers/microsoft.management/managementgroups/alz"
+    placed = {item["name"] for item in fake_arm.descendants(root)}
+    assert placed == set(platform.subscriptions.values())
+    # 常設部分のサブスクリプションは、階層の外に置いたままにする。
+    assert platform.control_plane_subscription_id not in placed
+
+
+def test_platform_subscriptions_already_inside_the_hierarchy_are_left_alone(
+    platform: config.Platform, arm_writer: ArmWriter, fake_arm
+) -> None:
+    seed.run(platform, arm_writer, apply=True)
+    management = platform.subscriptions["management"]
+    root = "/providers/Microsoft.Management/managementGroups/alz"
+
+    # パイプラインが配置した後は、子孫の管理グループの下に見える。種まきは動かさない。
+    fake_arm.descendants = lambda group: [  # type: ignore[method-assign]
+        {"name": value, "type": "Microsoft.Management/managementGroups/subscriptions"}
+        for value in platform.subscriptions.values()
+    ]
+    del fake_arm.resources[f"{root}/subscriptions/{management}".lower()]
+    writes = len(fake_arm.writes)
+
+    result = seed.run(platform, arm_writer, apply=True)
+
+    assert result.pending == []
+    assert len(fake_arm.writes) == writes
+
+
+def test_role_assignments_from_earlier_versions_are_removed(
+    platform: config.Platform, arm_writer: ArmWriter, fake_arm
+) -> None:
+    seed.run(platform, arm_writer, apply=True)
+    principal_id = fake_arm.find("id-alz-cicd-bootstrap")["properties"]["principalId"]
+    retired = seed.retired_role_assignments(platform)
+    for assignment in retired:
+        resource = seed.role_assignment(assignment, principal_id)
+        arm_writer.put(resource.path, resource.api_version, dict(resource.body))
+
+    plan = seed.run(platform, arm_writer, apply=False)
+    assert [change.action for change in plan.pending] == [seed.DELETE] * len(retired)
+
+    seed.run(platform, arm_writer, apply=True)
+
+    granted = {
+        (assignment["scope"], assignment["roleDefinitionId"].rsplit("/", 1)[-1])
+        for assignment in _assignments(fake_arm, "id-alz-cicd-bootstrap")
+    }
+    for assignment in retired:
+        assert (assignment.scope.lower(), assignment.role) not in granted
+    assert seed.run(platform, arm_writer, apply=False).pending == []
 
 
 def test_anchor_management_groups_sit_directly_under_the_tenant_root(

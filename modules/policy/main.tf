@@ -1,0 +1,215 @@
+# ポリシー。ALZ ライブラリ（版を固定）と lib/ の定義を alz プロバイダーのデータソースで読み、
+# 計算結果を azapi で管理グループに適用する。
+#
+# - どの管理グループに何を適用するかは、lib/architecture_definitions/（config/management-groups.yaml から生成）
+# - ポリシーの増減は、lib/archetype_definitions/ の上書き
+# - 費用がかかる機能を有効にする割り当ては、切り替え項目が無効なら割り当てない（settings.tf）
+#
+# alz プロバイダーの設定（ライブラリの場所）は、呼び出すスタックが行う。
+
+module "config" {
+  source     = "../config"
+  config_dir = var.config_dir
+}
+
+locals {
+  hierarchy       = module.config.hierarchies[var.hierarchy]
+  location        = module.config.primary_region
+  group_id_prefix = "/providers/Microsoft.Management/managementGroups/"
+}
+
+data "alz_architecture" "this" {
+  name                         = local.hierarchy.architecture_name
+  root_management_group_id     = module.config.tenant_id
+  location                     = local.location
+  policy_default_values        = local.policy_default_values
+  policy_assignments_to_modify = local.policy_assignments_to_modify
+}
+
+# データソースの結果を、リソースごとの一覧に直す。キーは「管理グループ ID/名前」。
+locals {
+  definitions = merge([
+    for group in data.alz_architecture.this.management_groups : {
+      for name, content in group.policy_definitions :
+      "${group.id}/${name}" => { group_id = group.id, content = jsondecode(content) }
+    }
+  ]...)
+
+  set_definitions = merge([
+    for group in data.alz_architecture.this.management_groups : {
+      for name, content in group.policy_set_definitions :
+      "${group.id}/${name}" => { group_id = group.id, content = jsondecode(content) }
+    }
+  ]...)
+
+  library_assignments = merge([
+    for group in data.alz_architecture.this.management_groups : {
+      for name, content in group.policy_assignments :
+      "${group.id}/${name}" => { group_id = group.id, name = name, content = jsondecode(content) }
+      if !contains(local.excluded_assignments, name)
+    }
+  ]...)
+
+  assignments = {
+    for key, item in local.library_assignments : key => {
+      group_id = item.group_id
+      name     = item.content.name
+      identity = try(item.content.identity, null)
+      properties = merge(
+        {
+          # scope は、割り当て先（parent_id）から決まる。
+          for property, value in item.content.properties : property => value
+          if property != "scope" && value != null
+        },
+        {
+          # 使われないパラメーターを落とす（settings.tf の unused_parameters）。
+          for property in ["parameters"] : property => {
+            for parameter, value in item.content.properties.parameters : parameter => value
+            if !can(regex(local.unused_parameters[item.name], parameter))
+          }
+          if contains(keys(local.unused_parameters), item.name)
+        },
+      )
+    }
+  }
+
+  # 修復（DeployIfNotExists、Modify）に必要なロール。割り当てのマネージド ID に与える。
+  role_assignments = {
+    for item in data.alz_architecture.this.policy_role_assignments :
+    "${item.management_group_id}/${item.policy_assignment_name}/${basename(item.role_definition_id)}@${item.scope}" => {
+      assignment_key = "${item.management_group_id}/${item.policy_assignment_name}"
+      role_id        = basename(item.role_definition_id)
+      scope          = item.scope
+    }
+    if !contains(local.excluded_assignments, item.policy_assignment_name)
+  }
+
+  # 対象が管理グループのものは、ここで割り当てる。
+  role_assignments_on_groups = {
+    for key, item in local.role_assignments : key => item
+    if startswith(lower(item.scope), lower(local.group_id_prefix))
+  }
+  # 対象が特定のリソースやリソースグループのもの（ログの保存先、Private DNS ゾーンなど）は、
+  # 対象ができてから割り当てる。ここでは作らず、一覧を出力する。
+  role_assignments_on_resources = {
+    for key, item in local.role_assignments : key => item
+    if !startswith(lower(item.scope), lower(local.group_id_prefix))
+  }
+
+  # ロール割り当ての名前（GUID）を決めるための名前空間。変えると、割り当てが作り直しになる。
+  role_assignment_namespace = "5b0d2c0a-7c0e-4b53-9a50-5e1f2f0c8d37"
+
+  # 管理グループを作った直後は、権限や定義がまだ見えないことがある。
+  retry = {
+    error_message_regex = [
+      "AuthorizationFailed",
+      "ManagementGroupNotFound",
+      "PolicyDefinitionNotFound",
+      "PolicySetDefinitionNotFound",
+      "PrincipalNotFound",
+    ]
+    interval_seconds     = 15
+    max_interval_seconds = 60
+  }
+}
+
+resource "azapi_resource" "definition" {
+  for_each = local.definitions
+
+  type      = "Microsoft.Authorization/policyDefinitions@2023-04-01"
+  parent_id = "${local.group_id_prefix}${each.value.group_id}"
+  name      = each.value.content.name
+
+  body = {
+    properties = each.value.content.properties
+  }
+
+  response_export_values = []
+  retry                  = local.retry
+
+  timeouts {
+    create = "20m"
+  }
+}
+
+resource "azapi_resource" "set_definition" {
+  for_each = local.set_definitions
+
+  type      = "Microsoft.Authorization/policySetDefinitions@2023-04-01"
+  parent_id = "${local.group_id_prefix}${each.value.group_id}"
+  name      = each.value.content.name
+
+  body = {
+    properties = each.value.content.properties
+  }
+
+  response_export_values = []
+  retry                  = local.retry
+
+  timeouts {
+    create = "20m"
+  }
+
+  depends_on = [azapi_resource.definition]
+}
+
+resource "azapi_resource" "assignment" {
+  for_each = local.assignments
+
+  type      = "Microsoft.Authorization/policyAssignments@2024-04-01"
+  parent_id = "${local.group_id_prefix}${each.value.group_id}"
+  name      = each.value.name
+  location  = local.location
+
+  body = {
+    properties = each.value.properties
+  }
+
+  dynamic "identity" {
+    for_each = try(each.value.identity.type, "None") == "None" ? [] : [each.value.identity]
+
+    content {
+      type         = identity.value.type
+      identity_ids = identity.value.type == "SystemAssigned" ? null : keys(try(identity.value.userAssignedIdentities, {}))
+    }
+  }
+
+  # 割り当てるポリシーは、後から変えられない。変わったら作り直す。
+  replace_triggers_refs = ["properties.policyDefinitionId"]
+
+  response_export_values = []
+  retry                  = local.retry
+
+  timeouts {
+    create = "20m"
+  }
+
+  depends_on = [azapi_resource.definition, azapi_resource.set_definition]
+}
+
+resource "azapi_resource" "role_assignment" {
+  for_each = local.role_assignments_on_groups
+
+  type      = "Microsoft.Authorization/roleAssignments@2022-04-01"
+  parent_id = each.value.scope
+  name      = uuidv5(local.role_assignment_namespace, each.key)
+
+  body = {
+    properties = {
+      roleDefinitionId = "/providers/Microsoft.Authorization/roleDefinitions/${each.value.role_id}"
+      principalId      = azapi_resource.assignment[each.value.assignment_key].identity[0].principal_id
+      # 必ず書く。apply に使う ID は、割り当て先の種類を明記した割り当てしか作れない。
+      principalType = "ServicePrincipal"
+    }
+  }
+
+  # 割り当て先とロールは、後から変えられない。変わったら作り直す。
+  replace_triggers_refs = ["properties.principalId", "properties.roleDefinitionId"]
+
+  response_export_values = []
+  retry                  = local.retry
+
+  timeouts {
+    create = "20m"
+  }
+}

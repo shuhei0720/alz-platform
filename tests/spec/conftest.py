@@ -5,6 +5,8 @@
 - `--live` を付けないと全テストをスキップする（誤って実環境に接続しないため）。
 - 認証は alzkit.credential（CI では GitHub Actions の OIDC、手元では az login）。
 - 読み取りしか行わない。
+- `@pytest.mark.after_destroy` を付けたテストは、基盤を削除した後の状態を確かめる。
+  `--after-destroy` を付けたときだけ実行する。
 - 引数に `region` を取るテストは、設定のリージョンごとに 1 回ずつ実行する。
 - `@pytest.mark.requires_toggle("firewall")` を付けたテストは、その項目が無効なら
   スキップする。`region` を取るテストでは、そのリージョンでの値を見る。
@@ -20,7 +22,7 @@ from typing import Any
 
 import pytest
 
-from alzkit import config
+from alzkit import config, naming
 from alzkit.arm import ArmClient
 from alzkit.credential import default_credential
 from alzkit.paths import RepoPaths
@@ -32,14 +34,22 @@ PATHS = RepoPaths(Path(__file__).resolve().parents[2])
 
 def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption("--live", action="store_true", help="実環境に接続してテストする")
+    parser.addoption(
+        "--after-destroy", action="store_true", help="基盤を削除した後の状態を確かめる"
+    )
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    if config.getoption("--live"):
+    if not config.getoption("--live"):
+        skip = pytest.mark.skip(reason="実環境テストは --live を付けたときだけ実行する")
+        for item in items:
+            item.add_marker(skip)
         return
-    skip = pytest.mark.skip(reason="実環境テストは --live を付けたときだけ実行する")
-    for item in items:
-        item.add_marker(skip)
+    if not config.getoption("--after-destroy"):
+        skip = pytest.mark.skip(reason="基盤を削除した後のテストは --after-destroy で実行する")
+        for item in items:
+            if item.get_closest_marker("after_destroy"):
+                item.add_marker(skip)
 
 
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
@@ -60,6 +70,24 @@ def platform() -> config.Platform:
 def arm(platform: config.Platform) -> Iterator[ArmClient]:
     with ArmClient(default_credential(platform.tenant_id)) as client:
         yield client
+
+
+@pytest.fixture(scope="session")
+def hierarchies(platform: config.Platform) -> dict[str, dict[str, Any]]:
+    """管理グループの階層（設定から決まる、あるべき姿）。root は本番、canary は検証用。"""
+    return naming.hierarchies(platform, config.load_hierarchy(PATHS.config))
+
+
+@pytest.fixture(scope="session")
+def descendants(arm: ArmClient) -> Callable[[str], list[dict[str, Any]]]:
+    """管理グループの下にあるもの（管理グループとサブスクリプション。孫以下も含む）。"""
+
+    def find(group_id: str) -> list[dict[str, Any]]:
+        return list(
+            arm.list(f"{naming.management_group_resource_id(group_id)}/descendants", "2023-04-01")
+        )
+
+    return find
 
 
 @pytest.fixture(scope="session")

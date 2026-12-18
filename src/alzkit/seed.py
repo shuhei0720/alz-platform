@@ -7,6 +7,9 @@
 - 最上位の管理グループ（基盤の置き場所）と、テナント全体の管理グループの設定
 - 上の 2 つの ID へのロール割り当て
 
+基盤用サブスクリプションが最上位の管理グループの外にあれば、その直下へ移す。
+以前の種まきが作り、今は要らなくなったロール割り当ては消す。
+
 Terraform の state を置く場所そのものを作るので、Terraform では管理しない。
 何度実行しても同じ結果になる。`plan` は読み取りだけで、何が変わるかを表示する。
 
@@ -45,10 +48,17 @@ SEED_FILE_HEADER = (
 
 CREATE = "create"
 UPDATE = "update"
+DELETE = "delete"
 NONE = "none"
 PENDING = "pending"
 
-SYMBOLS = {CREATE: "+ 作成    ", UPDATE: "~ 変更    ", NONE: "= 変更なし", PENDING: "+ 作成    "}
+SYMBOLS = {
+    CREATE: "+ 作成    ",
+    UPDATE: "~ 変更    ",
+    DELETE: "- 削除    ",
+    NONE: "= 変更なし",
+    PENDING: "+ 作成    ",
+}
 
 
 @dataclass(frozen=True)
@@ -259,31 +269,62 @@ def role_assignments(platform: Platform) -> list[RoleAssignment]:
     """種まきが作る ID に与える権限。ここにないロールは与えない。"""
     control = naming.control_plane(platform)
     group_ids = naming.management_group_ids(platform)
+    root = naming.management_group_resource_id(group_ids["root"])
+    canary = naming.management_group_resource_id(group_ids["canary"])
     service_principals_only = roles.only_to_service_principals()
-
-    # bootstrap が、ほかの CI 用の ID にロールを割り当てる範囲。
-    delegation_scopes = [
-        *(naming.management_group_resource_id(group_id) for group_id in group_ids.values()),
-        *(
-            f"/subscriptions/{subscription_id}"
-            for subscription_id in platform.subscriptions.values()
-        ),
-        f"/subscriptions/{control.subscription_id}",
-    ]
     return [
         # plan: 全体を読めるが、何も変更できない。
         RoleAssignment("plan", tenant_root_id(platform), roles.READER),
         RoleAssignment("plan", control.state_storage_account_id, roles.STORAGE_BLOB_DATA_READER),
-        # bootstrap: state コンテナーと CI 用の ID を作り、ID にロールを割り当てる。
+        # bootstrap: state コンテナーと CI 用の ID を作る。
         RoleAssignment(
             "bootstrap", control.state_storage_account_id, roles.STORAGE_BLOB_DATA_CONTRIBUTOR
         ),
         RoleAssignment("bootstrap", control.resource_group_id, roles.MANAGED_IDENTITY_CONTRIBUTOR),
-        *(
-            RoleAssignment("bootstrap", scope, roles.RBAC_ADMINISTRATOR, service_principals_only)
-            for scope in delegation_scopes
+        # bootstrap: 最上位の管理グループの下に階層を作り、サブスクリプションを配置する。
+        RoleAssignment("bootstrap", root, roles.MANAGEMENT_GROUP_CONTRIBUTOR),
+        RoleAssignment("bootstrap", canary, roles.MANAGEMENT_GROUP_CONTRIBUTOR),
+        # サブスクリプションを管理グループの間で動かすには、そのサブスクリプションで、条件なしに
+        # ロール割り当てを書ける権限が要る（条件つきの権限では Azure が拒否する）。
+        # これを持つのは bootstrap だけにする。ほかの CI 用の ID には与えない。
+        RoleAssignment("bootstrap", root, roles.USER_ACCESS_ADMINISTRATOR),
+        # bootstrap: ほかの CI 用の ID にロールを割り当てる。割り当て先はサービスプリンシパルだけ。
+        RoleAssignment("bootstrap", canary, roles.RBAC_ADMINISTRATOR, service_principals_only),
+        RoleAssignment(
+            "bootstrap",
+            f"/subscriptions/{control.subscription_id}",
+            roles.RBAC_ADMINISTRATOR,
+            service_principals_only,
         ),
     ]
+
+
+def retired_role_assignments(platform: Platform) -> list[RoleAssignment]:
+    """以前の種まきが作り、今は要らなくなったロール割り当て。残っていれば消す。
+
+    基盤用サブスクリプションは最上位の管理グループの下に置くので、権限はそこから継承する。
+    """
+    root = naming.management_group_resource_id(naming.management_group_ids(platform)["root"])
+    return [
+        RoleAssignment("bootstrap", root, roles.RBAC_ADMINISTRATOR),
+        *(
+            RoleAssignment(
+                "bootstrap", f"/subscriptions/{subscription_id}", roles.RBAC_ADMINISTRATOR
+            )
+            for subscription_id in platform.subscriptions.values()
+        ),
+    ]
+
+
+def subscription_placement(platform: Platform, subscription_id: str) -> Resource:
+    """基盤用サブスクリプションを、最上位の管理グループの直下に置く。"""
+    root = naming.management_group_ids(platform)["root"]
+    return Resource(
+        title=f"サブスクリプション {subscription_id} を {root} の下へ移す",
+        path=f"{naming.management_group_resource_id(root)}/subscriptions/{subscription_id}",
+        api_version=MANAGEMENT_GROUP_API,
+        body={},
+    )
 
 
 def role_assignment(assignment: RoleAssignment, principal_id: str) -> Resource:
@@ -367,6 +408,41 @@ class Seeder:
             current = self._arm.put(resource.path, resource.api_version, dict(resource.body))
         return current
 
+    def absent(self, title: str, path: str, api_version: str) -> None:
+        """リソースがあれば消す。"""
+        if self._arm.get_or_none(path, api_version) is None:
+            return
+        self.result.changes.append(Change(DELETE, title, path))
+        if self._apply:
+            self._arm.delete(path, api_version)
+
+    def inside(self, platform: Platform) -> set[str] | None:
+        """最上位の管理グループの下（子孫を含む）にあるサブスクリプション。
+
+        管理グループがなければ None。
+        """
+        root = naming.management_group_resource_id(naming.management_group_ids(platform)["root"])
+        if self._arm.get_or_none(root, MANAGEMENT_GROUP_API) is None:
+            return None
+        return {
+            item["name"].lower()
+            for item in self._arm.list(f"{root}/descendants", MANAGEMENT_GROUP_API)
+            if item["type"].lower().endswith("/subscriptions")
+        }
+
+    def place(self, platform: Platform, subscription_id: str, inside: set[str] | None) -> None:
+        """基盤用サブスクリプションが階層の外にあれば、最上位の管理グループの直下へ移す。
+
+        すでに階層の中（子孫の管理グループを含む）にあれば動かさない。配置はパイプラインが行う。
+        """
+        resource = subscription_placement(platform, subscription_id)
+        if inside is not None and subscription_id.lower() in inside:
+            self.result.changes.append(Change(NONE, resource.title, resource.path))
+            return
+        self.result.changes.append(Change(UPDATE, resource.title, resource.path))
+        if self._apply:
+            self._arm.put(resource.path, resource.api_version, dict(resource.body))
+
     def pending(self, title: str) -> None:
         """前のリソースがまだないので、中身を決められないもの。plan でだけ起こる。"""
         self.result.changes.append(Change(PENDING, title, ""))
@@ -398,6 +474,10 @@ def run(platform: Platform, arm: ArmWriter, *, apply: bool) -> Result:
         seeder.ensure(group)
     seeder.ensure(hierarchy_settings(platform))
 
+    inside = seeder.inside(platform)
+    for subscription_id in platform.subscriptions.values():
+        seeder.place(platform, subscription_id, inside)
+
     for assignment in role_assignments(platform):
         if assignment.identity in principal_ids:
             seeder.ensure(role_assignment(assignment, principal_ids[assignment.identity]))
@@ -406,6 +486,12 @@ def run(platform: Platform, arm: ArmWriter, *, apply: bool) -> Result:
             seeder.pending(
                 f"{assignment.identity} に {role_name}: {_short_scope(assignment.scope)}"
             )
+
+    # 新しい権限を与えてから、古い権限を消す。
+    for assignment in retired_role_assignments(platform):
+        if assignment.identity in principal_ids:
+            retired = role_assignment(assignment, principal_ids[assignment.identity])
+            seeder.absent(f"（不要になった）{retired.title}", retired.path, retired.api_version)
 
     return seeder.result
 

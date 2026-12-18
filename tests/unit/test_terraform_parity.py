@@ -111,6 +111,13 @@ def test_terraform_and_python_resolve_the_same_values(
     assert from_terraform["management_group_ids"] == naming.management_group_ids(from_python)
     assert from_terraform["state_container_prefix"] + "x" == naming.state_container("x")
     assert from_terraform["stacks"] == [
-        asdict(stack) for stack in config.load_stacks(scratch_repo.config)
+        {**asdict(stack), "resource_types": list(stack.resource_types)}
+        for stack in config.load_stacks(scratch_repo.config)
     ]
+    hierarchy = config.load_hierarchy(scratch_repo.config)
+    assert from_terraform["hierarchies"] == naming.hierarchies(from_python, hierarchy)
+    assert from_terraform["platform_resources"] == naming.platform_resources(from_python)
+    assert from_terraform["excluded_policy_assignments"] == config.excluded_policy_assignments(
+        from_python, config.load_policy_gates(scratch_repo.config)
+    )
     assert from_terraform["policy_role_ids"] == list(config.load_policy_roles(scratch_repo.config))

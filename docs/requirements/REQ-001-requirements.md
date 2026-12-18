@@ -3,7 +3,7 @@ id: REQ-001
 title: 要件定義書
 status: draft
 audience: platform
-updated: 2026-12-17
+updated: 2026-12-18
 ---
 
 # 要件定義書
@@ -64,8 +64,8 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 |:--|:--|
 | FR-IAM-01 | CI/CD は OIDC で Azure に認証する |
 | FR-IAM-02 | plan 用と apply 用の ID を分け、PR では plan 用の ID だけを使う |
-| FR-IAM-03 | apply 用の ID を、信頼境界（ガバナンス、管理・セキュリティ、接続、払い出し）ごとに分ける |
-| FR-IAM-04 | 人にもパイプラインにも、テナントルートの所有者ロールを常設しない。ロール割り当てを作れる ID は、割り当てられるロールを条件で絞る |
+| FR-IAM-03 | apply 用の ID を、信頼境界（階層と CI 用の ID、ポリシー、管理・セキュリティ、接続、払い出し）ごとに分ける |
+| FR-IAM-04 | 人にもパイプラインにも、テナントルートの所有者ロールを常設しない。ロール割り当てを作れる ID は、割り当て先とロールを条件で絞る。例外は、管理グループの階層を作る ID 1 つだけとし、その範囲を基盤の最上位の管理グループに限る |
 | FR-IAM-05 | apply 用の ID は、その ID 専用の GitHub の環境で動くジョブからしか使えないようにする。apply は `main` ブランチからだけ行う。環境に承認者を設定すれば、apply の前に承認を挟める |
 | FR-IAM-06 | 人が行う初期作業は、最初の ID・フェデレーション・ロール割り当ての作成（種まき）に限る。それ以降の初期構築はパイプラインで行う |
 
@@ -187,7 +187,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-CICD-06 | 基盤全体のデプロイと削除は、専用のワークフローで行う。削除は手動の起動だけで動き、確認の入力を必要とする（環境に承認者を設定している場合は承認も）。通常の変更のパイプラインには含めない |
 | FR-CICD-07 | GitHub Actions のアクションは、コミットのハッシュで固定する |
 | FR-CICD-08 | 基盤全体を削除した後、同じ設定で再デプロイできる。名前の再利用や論理削除が原因で失敗しない |
-| FR-CICD-09 | 基盤の削除は、常設部分（ポータル、state、CI 用の ID）と、利用者のワークロードのデータに手を付けない。払い出したサブスクリプションは削除せず、階層の外へ戻す |
+| FR-CICD-09 | 基盤の削除は、常設部分（ポータル、state、CI 用の ID）と、利用者のワークロードのデータに手を付けない。サブスクリプション（基盤用、払い出したもの）は削除せず、最上位の管理グループの直下へ戻す |
 
 ## 5. 非機能要件
 
@@ -306,27 +306,39 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 テストのない要件は、対応するフェーズで実環境テストを先に書いて追加する。
 
 <!-- generated:traceability:start -->
-テストが対応している要件: 19 / 122
+テストが対応している要件: 31 / 122
 
 | 要件 | テスト |
 |:--|:--|
+| FR-CICD-02 | `tests/unit/test_ci.py::test_landing_zone_mode` |
+| FR-CICD-03 | `tests/unit/test_ci.py::test_landing_zone_mode` |
+| FR-CICD-06 | `tests/unit/test_ci.py::test_control_plane_workflow_never_destroys`, `tests/unit/test_ci.py::test_landing_zone_mode`, `tests/unit/test_ci.py::test_landing_zone_mode_refuses_unsafe_requests`, `tests/unit/test_ci.py::test_landing_zone_workflow_follows_the_stack_list` |
+| FR-CICD-09 | `tests/spec/test_destroyed.py::test_no_management_group_is_left_under_the_top`, `tests/spec/test_destroyed.py::test_no_policy_is_left_on_the_top_group`, `tests/spec/test_destroyed.py::test_platform_subscriptions_return_to_the_top_group` |
 | FR-DOC-02 | `tests/unit/test_docs.py::test_repository_documents_pass` |
 | FR-DOC-03 | `tests/unit/test_docs.py::test_generated_toggles_table_follows_schema_and_profiles` |
-| FR-GOV-05 | `tests/spec/test_bootstrap.py::test_new_subscriptions_land_inside_the_hierarchy`, `tests/unit/test_seed.py::test_new_subscriptions_default_into_the_hierarchy` |
+| FR-GOV-01 | `tests/spec/test_management_groups.py::test_groups_carry_their_display_names`, `tests/spec/test_management_groups.py::test_hierarchy_is_exactly_what_the_config_says`, `tests/spec/test_management_groups.py::test_no_resource_sits_directly_in_groups_that_only_group_others`, `tests/spec/test_management_groups.py::test_platform_subscriptions_sit_in_their_groups`, `tests/unit/test_config.py::test_repository_hierarchy_follows_the_alz_architecture`, `tests/unit/test_library.py::test_architecture_lists_every_group_under_the_existing_top_group`, `tests/unit/test_naming.py::test_both_hierarchies_have_the_same_shape`, `tests/unit/test_validate.py::test_every_platform_subscription_is_placed_exactly_once` |
+| FR-GOV-02 | `tests/plan/test_policy.py::test_policy_assignments_carry_no_placeholder_values`, `tests/spec/policy_checks.py::test_assignments_carry_no_placeholder_values`, `tests/spec/policy_checks.py::test_assignments_point_at_the_platform_resources`, `tests/spec/policy_checks.py::test_custom_definitions_live_at_the_top_group`, `tests/spec/policy_checks.py::test_expected_assignments_are_in_place`, `tests/unit/test_library.py::test_alz_library_version_is_pinned`, `tests/unit/test_plan.py::test_placeholder_values_in_policy_assignments_are_reported` |
+| FR-GOV-03 | `tests/spec/test_management_groups.py::test_canary_hierarchy_holds_no_subscriptions`, `tests/spec/test_management_groups.py::test_hierarchy_is_exactly_what_the_config_says`, `tests/spec/test_policy.py::test_real_hierarchy_carries_what_was_verified_on_the_canary`, `tests/unit/test_library.py::test_both_hierarchies_apply_the_same_archetypes`, `tests/unit/test_naming.py::test_both_hierarchies_have_the_same_shape`, `tests/unit/test_naming.py::test_subscriptions_are_placed_only_in_the_real_hierarchy` |
+| FR-GOV-05 | `tests/spec/test_bootstrap.py::test_new_subscriptions_land_inside_the_hierarchy`, `tests/spec/test_bootstrap.py::test_platform_subscriptions_are_inside_the_hierarchy`, `tests/spec/test_destroyed.py::test_platform_subscriptions_return_to_the_top_group`, `tests/unit/test_seed.py::test_new_subscriptions_default_into_the_hierarchy`, `tests/unit/test_seed.py::test_platform_subscriptions_outside_the_hierarchy_are_moved_under_the_root` |
+| FR-GOV-06 | `tests/spec/policy_checks.py::test_untagged_platform_resources_are_audited`, `tests/unit/test_library.py::test_platform_resources_without_the_common_tag_are_audited` |
+| FR-GOV-07 | `tests/spec/policy_checks.py::test_remediation_identities_hold_only_allowed_roles` |
+| FR-GOV-08 | `tests/spec/policy_checks.py::test_ai_guardrails_cover_platform_and_landing_zones` |
+| FR-GOV-09 | `tests/unit/test_config.py::test_repository_hierarchy_follows_the_alz_architecture` |
 | FR-IAM-01 | `tests/spec/test_bootstrap.py::test_identities_trust_only_their_own_github_environment`, `tests/unit/test_ci.py::test_sign_in_environment_uses_oidc_and_carries_no_secret`, `tests/unit/test_seed.py::test_identities_trust_only_their_own_github_environment` |
 | FR-IAM-02 | `tests/spec/test_bootstrap.py::test_plan_identity_cannot_change_anything`, `tests/unit/test_seed.py::test_plan_identity_can_only_read` |
-| FR-IAM-03 | `tests/spec/test_bootstrap.py::test_governance_identity_has_exactly_the_designed_roles` |
-| FR-IAM-04 | `tests/plan/test_role_assignments.py::test_cicd_identities_do_not_get_owner_like_roles`, `tests/plan/test_role_assignments.py::test_policy_identities_get_only_allowed_roles`, `tests/plan/test_role_assignments.py::test_role_delegation_is_always_conditional`, `tests/spec/test_bootstrap.py::test_anchor_management_groups_sit_under_the_tenant_root`, `tests/spec/test_bootstrap.py::test_role_delegation_is_limited_by_condition`, `tests/spec/test_bootstrap.py::test_seeded_identities_have_exactly_the_designed_roles`, `tests/unit/test_plan.py::test_role_assignment_rules`, `tests/unit/test_plan.py::test_role_assignments_are_read_from_the_plan`, `tests/unit/test_seed.py::test_bootstrap_identity_can_assign_roles_only_to_service_principals` |
-| FR-IAM-05 | `tests/spec/test_bootstrap.py::test_identities_trust_only_their_own_github_environment`, `tests/unit/test_seed.py::test_identities_trust_only_their_own_github_environment` |
+| FR-IAM-03 | `tests/spec/test_bootstrap.py::test_governance_identity_has_exactly_the_designed_roles`, `tests/unit/test_ci.py::test_landing_zone_workflow_follows_the_stack_list` |
+| FR-IAM-04 | `tests/plan/test_resource_types.py::test_stack_touches_only_the_resource_types_it_declares`, `tests/plan/test_role_assignments.py::test_cicd_identities_do_not_get_owner_like_roles`, `tests/plan/test_role_assignments.py::test_policy_identities_get_only_allowed_roles`, `tests/plan/test_role_assignments.py::test_policy_roles_go_only_to_service_principals`, `tests/plan/test_role_assignments.py::test_role_delegation_is_always_conditional`, `tests/spec/policy_checks.py::test_remediation_identities_hold_only_allowed_roles`, `tests/spec/test_bootstrap.py::test_anchor_management_groups_sit_under_the_tenant_root`, `tests/spec/test_bootstrap.py::test_control_plane_subscription_stays_outside_the_hierarchy`, `tests/spec/test_bootstrap.py::test_role_delegation_is_limited_by_condition`, `tests/spec/test_bootstrap.py::test_seeded_identities_have_exactly_the_designed_roles`, `tests/spec/test_management_groups.py::test_only_the_bootstrap_identity_owns_the_groups_it_created`, `tests/unit/test_plan.py::test_changes_outside_the_declared_resource_types_are_reported`, `tests/unit/test_plan.py::test_principal_type_must_be_spelled_out`, `tests/unit/test_plan.py::test_role_assignment_rules`, `tests/unit/test_plan.py::test_role_assignments_are_read_from_the_plan`, `tests/unit/test_seed.py::test_bootstrap_identity_holds_only_the_documented_roles` |
+| FR-IAM-05 | `tests/spec/test_bootstrap.py::test_identities_trust_only_their_own_github_environment`, `tests/unit/test_ci.py::test_landing_zone_mode_refuses_unsafe_requests`, `tests/unit/test_seed.py::test_identities_trust_only_their_own_github_environment` |
 | FR-IAM-06 | `tests/spec/test_bootstrap.py::test_seeded_identities_have_exactly_the_designed_roles`, `tests/unit/test_seed.py::test_apply_is_idempotent`, `tests/unit/test_seed.py::test_plan_reads_only_and_lists_everything_to_create` |
 | FR-MGT-03 | `tests/unit/test_validate.py::test_placeholders_are_warnings_by_default_and_errors_when_strict` |
+| NFR-CST-01 | `tests/spec/policy_checks.py::test_costly_assignments_follow_the_profile`, `tests/spec/policy_checks.py::test_defender_paid_plans_follow_the_profile`, `tests/unit/test_config.py::test_costly_policies_are_assigned_only_when_their_toggle_is_on` |
 | NFR-CST-03 | `tests/unit/test_config.py::test_overrides_apply_in_order_profile_global_region` |
 | NFR-MNT-03 | `tests/unit/test_validate.py::test_repository_config_passes_strict` |
 | NFR-OPS-03 | `tests/plan/test_destroy_guard.py::test_protected_resources_are_not_destroyed` |
 | NFR-OPS-05 | `tests/spec/test_bootstrap.py::test_state_can_be_recovered_after_overwrite_or_deletion`, `tests/unit/test_seed.py::test_state_storage_accepts_only_entra_id_and_keeps_history` |
 | NFR-OPS-06 | `tests/spec/test_bootstrap.py::test_every_stack_has_its_own_private_state_container`, `tests/spec/test_bootstrap.py::test_governance_identity_has_exactly_the_designed_roles` |
 | NFR-SEC-01 | `tests/unit/test_ci.py::test_sign_in_environment_uses_oidc_and_carries_no_secret` |
-| NFR-SEC-04 | `tests/spec/test_bootstrap.py::test_state_storage_accepts_only_entra_id_over_tls`, `tests/unit/test_seed.py::test_state_storage_accepts_only_entra_id_and_keeps_history` |
+| NFR-SEC-04 | `tests/plan/test_resource_types.py::test_stack_touches_only_the_resource_types_it_declares`, `tests/spec/test_bootstrap.py::test_state_storage_accepts_only_entra_id_over_tls`, `tests/unit/test_seed.py::test_state_storage_accepts_only_entra_id_and_keeps_history` |
 | NFR-TST-02 | `tests/spec/test_tenant.py::test_control_plane_subscription_is_enabled`, `tests/spec/test_tenant.py::test_credential_can_see_the_configured_tenant`, `tests/spec/test_tenant.py::test_platform_subscription_is_enabled` |
 | NFR-TST-04 | `tests/unit/test_terraform_parity.py::test_terraform_and_python_resolve_the_same_values` |
 <!-- generated:traceability:end -->

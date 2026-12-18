@@ -30,6 +30,10 @@ class RepoPaths:
         return self.root / "schemas"
 
     @property
+    def lib(self) -> Path:
+        return self.root / "lib"
+
+    @property
     def docs(self) -> Path:
         return self.root / "docs"
 

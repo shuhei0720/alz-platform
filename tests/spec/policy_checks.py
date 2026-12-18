@@ -1,0 +1,306 @@
+"""ポリシーの仕様。本番の階層と検証用の階層で、同じ検査を使う。
+
+test_policy.py と test_policy_canary.py が `PolicySpec` を継承し、対象の階層を決める。
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, ClassVar
+
+import pytest
+
+from alzkit import config, naming
+from alzkit.arm import ArmClient
+from alzkit.config import Platform
+
+CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
+ASSIGNMENT_API = "2024-04-01"
+DEFINITION_API = "2023-04-01"
+PLACEHOLDER = re.compile(
+    r"placeholder|changeme|00000000-0000-0000-0000-000000000000", re.IGNORECASE
+)
+
+# 設計が前提にしている割り当て。管理グループの名前（最上位は ""）ごとに、あるはずのもの。
+# 全部を並べてはいない。ライブラリの更新で消えたり移ったりすると困るものを挙げる。
+EXPECTED: Mapping[str, tuple[str, ...]] = {
+    "": (
+        "Deny-Classic-Resources",
+        "Deploy-AzActivity-Log",
+        "Deploy-MCSB2-Monitoring",
+        "Deploy-MDFC-Config-H224",
+        "Deploy-SvcHealth-BuiltIn",
+    ),
+    "platform": ("Audit-Tag-DeployedBy", "Audit-Tag-DeployedBy-Rg", "DenyAction-DeleteUAMIAMA"),
+    "landingzones": ("Deny-IP-forwarding", "Deny-Subnet-Without-Nsg", "Deploy-AzSqlDb-Auditing"),
+    "corp": ("Deny-Public-Endpoints", "Deploy-Private-DNS-Zones"),
+    "sandbox": ("Enforce-ALZ-Sandbox",),
+    "decommissioned": ("Enforce-ALZ-Decomm",),
+}
+# AI サービス向けのガードレール。利用者のサブスクリプションと、基盤の両方に掛ける。
+AI_GUARDRAILS = ("Enforce-GR-CogServ0", "Enforce-GR-MachLearn0", "Enforce-GR-OpenAI0")
+# 修復用の ID を持つが、ロールは対象のリソースができてから別のスタックが割り当てるもの。
+ROLES_ASSIGNED_LATER = {"Deploy-Private-DNS-Zones"}
+
+
+@dataclass(frozen=True)
+class Assigned:
+    """管理グループに直接割り当てられているポリシー。"""
+
+    group: str
+    """管理グループの名前。最上位は ""。"""
+    name: str
+    properties: Mapping[str, Any]
+    principal_id: str | None
+
+    @property
+    def key(self) -> tuple[str, str]:
+        return (self.group, self.name)
+
+    def parameter(self, name: str) -> Any:
+        return self.properties["parameters"][name]["value"]
+
+
+def list_assigned(arm: ArmClient, hierarchy: Mapping[str, Any]) -> list[Assigned]:
+    """階層の中の管理グループに、直接割り当てられているポリシーをすべて読む。"""
+    groups = {"": hierarchy["top_resource_id"]} | {
+        name: group["resource_id"] for name, group in hierarchy["groups"].items()
+    }
+    return [
+        Assigned(
+            group=name,
+            name=item["name"],
+            properties=item["properties"],
+            principal_id=(item.get("identity") or {}).get("principalId"),
+        )
+        for name, resource_id in groups.items()
+        for item in arm.list(
+            f"{resource_id}/providers/Microsoft.Authorization/policyAssignments",
+            ASSIGNMENT_API,
+            **{"$filter": "atExactScope()"},
+        )
+    ]
+
+
+def comparable(item: Assigned, top_id: str) -> dict[str, Any]:
+    """階層の間で比べるための形。最上位の ID だけが違うはずなので、そこを置き換える。"""
+    properties = item.properties
+    definition = properties["policyDefinitionId"].replace(
+        naming.management_group_resource_id(top_id), "<top>"
+    )
+    return {
+        "definition": definition.lower(),
+        "enforcement": properties.get("enforcementMode"),
+        "parameters": properties.get("parameters") or {},
+        "not_scopes": properties.get("notScopes") or [],
+        "has_identity": item.principal_id is not None,
+    }
+
+
+class PolicySpec:
+    """`hierarchy_key` に root（本番）か canary（検証用）を入れて継承する。"""
+
+    hierarchy_key: ClassVar[str]
+
+    @pytest.fixture(scope="class")
+    def hierarchy(self, hierarchies: dict[str, dict[str, Any]]) -> dict[str, Any]:
+        return hierarchies[self.hierarchy_key]
+
+    @pytest.fixture(scope="class")
+    def assigned(
+        self, arm: ArmClient, hierarchy: dict[str, Any]
+    ) -> dict[tuple[str, str], Assigned]:
+        return {item.key: item for item in list_assigned(arm, hierarchy)}
+
+    @pytest.mark.req("FR-GOV-02")
+    def test_expected_assignments_are_in_place(
+        self, assigned: dict[tuple[str, str], Assigned]
+    ) -> None:
+        """設計が前提にしている割り当てが、決めた管理グループにあること。"""
+        missing = [
+            (group, name)
+            for group, names in EXPECTED.items()
+            for name in names
+            if (group, name) not in assigned
+        ]
+        assert missing == []
+
+    @pytest.mark.req("FR-GOV-08")
+    def test_ai_guardrails_cover_platform_and_landing_zones(
+        self, assigned: dict[tuple[str, str], Assigned]
+    ) -> None:
+        """AI サービス向けのガードレールを、基盤と利用者の両方に割り当てていること。"""
+        missing = [
+            (group, name)
+            for group in ("platform", "landingzones")
+            for name in AI_GUARDRAILS
+            if (group, name) not in assigned
+        ]
+        assert missing == []
+
+    @pytest.mark.req("NFR-CST-01")
+    def test_costly_assignments_follow_the_profile(
+        self, platform: Platform, assigned: dict[tuple[str, str], Assigned]
+    ) -> None:
+        """費用のかかる機能を自動で有効にする割り当ては、切り替え項目が有効なときだけあること。"""
+        names = {name for _, name in assigned}
+        for gate in config.load_policy_gates(CONFIG_DIR):
+            present = sorted(names & set(gate.assignments))
+            if gate.is_open(platform.toggles):
+                assert present == sorted(gate.assignments), gate.toggle
+            else:
+                assert present == [], gate.toggle
+
+    @pytest.mark.req("NFR-CST-01")
+    def test_defender_paid_plans_follow_the_profile(
+        self, platform: Platform, assigned: dict[tuple[str, str], Assigned]
+    ) -> None:
+        """Defender for Cloud の有料プランを、切り替え項目が無効なら 1 つも有効にしないこと。"""
+        parameters = assigned[("", "Deploy-MDFC-Config-H224")].properties["parameters"]
+        plans = {
+            name: value["value"]
+            for name, value in parameters.items()
+            if name.startswith("enableAscFor")
+        }
+        expected = "DeployIfNotExists" if platform.toggles["defender_paid_plans"] else "Disabled"
+
+        assert len(plans) >= 12
+        assert set(plans.values()) == {expected}, plans
+
+    @pytest.mark.req("FR-GOV-02")
+    def test_assignments_carry_no_placeholder_values(
+        self, assigned: dict[tuple[str, str], Assigned]
+    ) -> None:
+        """割り当てのパラメーターに、ALZ ライブラリの仮の値が残っていないこと。"""
+
+        def strings(value: Any) -> list[str]:
+            if isinstance(value, str):
+                return [value]
+            if isinstance(value, Mapping):
+                return [found for item in value.values() for found in strings(item)]
+            if isinstance(value, list):
+                return [found for item in value for found in strings(item)]
+            return []
+
+        found = {
+            key: [
+                value
+                for value in strings(item.properties.get("parameters"))
+                if PLACEHOLDER.search(value)
+            ]
+            for key, item in assigned.items()
+        }
+        assert {key: values for key, values in found.items() if values} == {}
+
+    @pytest.mark.req("FR-GOV-02")
+    def test_assignments_point_at_the_platform_resources(
+        self, platform: Platform, assigned: dict[tuple[str, str], Assigned]
+    ) -> None:
+        """割り当てが、命名規則どおりの基盤のリソース（ログの保存先など）を指すこと。"""
+        resources = naming.platform_resources(platform)
+        workspace = resources["log_analytics_workspace_id"]
+
+        assert assigned[("", "Deploy-AzActivity-Log")].parameter("logAnalytics") == workspace
+        defender = assigned[("", "Deploy-MDFC-Config-H224")]
+        assert defender.parameter("logAnalytics") == workspace
+        assert defender.parameter("emailSecurityContact") == ";".join(platform.contacts["security"])
+        assert (
+            defender.parameter("ascExportResourceGroupName")
+            == (resources["defender_export_resource_group_name"])
+        )
+
+        dns = assigned[("corp", "Deploy-Private-DNS-Zones")]
+        assert dns.parameter("dnsZoneSubscriptionId") == platform.subscriptions["connectivity"]
+        assert dns.parameter("dnsZoneResourceGroupName") == resources["dns_resource_group_name"]
+        assert dns.parameter("dnsZoneRegion") == platform.primary_region.name
+
+        health = assigned[("", "Deploy-SvcHealth-BuiltIn")]
+        assert (
+            health.parameter("actionGroupResources")["actionGroupEmail"]
+            == (platform.contacts["platform_alerts"])
+        )
+        assert (
+            health.parameter("resourceGroupName")
+            == (resources["service_health_resource_group_name"])
+        )
+
+    @pytest.mark.req("FR-GOV-06")
+    def test_untagged_platform_resources_are_audited(
+        self, platform: Platform, assigned: dict[tuple[str, str], Assigned]
+    ) -> None:
+        """基盤のサブスクリプションで、共通タグのないリソースとリソースグループを検出していること。"""
+        assert "deployed_by" in platform.tags
+        for name in ("Audit-Tag-DeployedBy", "Audit-Tag-DeployedBy-Rg"):
+            item = assigned[("platform", name)]
+            assert item.parameter("mandatoryTags") == ["deployed_by"]
+            assert item.parameter("effect") == "Audit"
+            assert item.properties["enforcementMode"] == "Default"
+
+    @pytest.mark.req("FR-GOV-02")
+    def test_custom_definitions_live_at_the_top_group(
+        self, arm: ArmClient, hierarchy: dict[str, Any], assigned: dict[tuple[str, str], Assigned]
+    ) -> None:
+        """独自の定義は最上位の管理グループに置き、割り当ては自分の階層の定義だけを使うこと。"""
+        top = hierarchy["top_resource_id"]
+        definitions = "/providers/Microsoft.Authorization/"
+        for name in ("Audit-Tags-Mandatory", "Audit-Tags-Mandatory-Rg"):
+            assert arm.get(f"{top}{definitions}policyDefinitions/{name}", DEFINITION_API)
+
+        elsewhere = [
+            (key, item.properties["policyDefinitionId"])
+            for key, item in assigned.items()
+            if "/managementgroups/" in item.properties["policyDefinitionId"].lower()
+            and not item.properties["policyDefinitionId"].lower().startswith(top.lower() + "/")
+        ]
+        assert elsewhere == []
+
+    @pytest.mark.req("FR-IAM-04", "FR-GOV-07")
+    def test_remediation_identities_hold_only_allowed_roles(
+        self,
+        arm: ArmClient,
+        platform: Platform,
+        policy_roles: dict[str, str],
+        assigned: dict[tuple[str, str], Assigned],
+        eventually: Callable[..., Any],
+    ) -> None:
+        """修復に使うマネージド ID が、許可したロールだけを持ち、ロールを欠いていないこと。"""
+        identities = {
+            item.principal_id.lower(): key for key, item in assigned.items() if item.principal_id
+        }
+        assert identities, "修復用の ID を持つ割り当てがありません"
+
+        def check() -> None:
+            held: dict[tuple[str, str], set[str]] = {key: set() for key in identities.values()}
+            principal_ids = sorted(identities)
+            for start in range(0, len(principal_ids), 50):
+                chunk = ", ".join(f"'{value}'" for value in principal_ids[start : start + 50])
+                rows = arm.graph(
+                    "authorizationresources"
+                    " | where type =~ 'microsoft.authorization/roleassignments'"
+                    f" | where properties.principalId in~ ({chunk})"
+                    " | project principal = tostring(properties.principalId),"
+                    " role = tostring(properties.roleDefinitionId)",
+                    management_groups=[platform.tenant_id],
+                )
+                for row in rows:
+                    key = identities[row["principal"].lower()]
+                    held[key].add(row["role"].rsplit("/", 1)[-1].lower())
+
+            outside = {key: sorted(roles - set(policy_roles)) for key, roles in held.items()}
+            assert {key: roles for key, roles in outside.items() if roles} == {}
+
+            # ポリシーが「修復に要る」と宣言しているロールがあるのに、何も持っていないもの。
+            # ガードレール（Enforce-*）の一部は、ID を持つが修復にロールを求めない。
+            without = sorted(
+                key
+                for key, roles in held.items()
+                if not roles
+                and key[1] not in ROLES_ASSIGNED_LATER
+                and not key[1].startswith("Enforce-")
+            )
+            assert without == []
+
+        eventually(check)

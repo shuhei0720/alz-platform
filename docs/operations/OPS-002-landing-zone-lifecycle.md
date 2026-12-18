@@ -1,0 +1,81 @@
+---
+id: OPS-002
+title: 基盤のデプロイと削除の手順
+status: draft
+audience: platform
+updated: 2026-12-18
+---
+
+# 基盤のデプロイと削除の手順
+
+基盤（管理グループ、ポリシーなど）をまとめてデプロイ・削除する手順。常設部分（state、CI 用の ID、
+最上位の管理グループ）は対象外で、削除しても残る。設計は [DES-003](../design/DES-003-governance.md) の 4 章にある。
+
+## 前提
+
+| 必要なもの | 確認の方法 |
+|:--|:--|
+| 種まきと `bootstrap` スタックが済んでいる | [OPS-001](OPS-001-initial-setup.md) の「確かめる」 |
+| ワークフロー「Control plane」の `main` での最後の実行が成功している | GitHub の Actions |
+| リポジトリのワークフローを手動で実行できる権限 | |
+
+## デプロイする
+
+1. GitHub の Actions →「Landing zone」→ Run workflow を開く。
+2. ブランチは `main`、`action` は `deploy` を選んで実行する。
+3. スタックが上から順に適用される。スタックごとに、plan、plan の検査、apply、実環境テストが動く。
+   GitHub の環境に承認者を設定している場合は、apply の前に承認で止まる。
+
+コマンドで起動する場合。
+
+```bash
+gh workflow run landing-zone.yaml --ref main -f action=deploy
+```
+
+途中で失敗したら、原因を直して、もう一度 `deploy` を実行する。できているものはそのまま残り、続きから進む。
+
+## 変更を反映する
+
+設定やコードの変更は、PR を出して `main` にマージする。
+
+- PR では、すべてのスタックの plan と検査が動く。差分はジョブの要約に出る。
+- マージすると、**デプロイ済みのスタックにだけ** apply される。基盤をデプロイしていない間は、何も変わらない。
+
+## 削除する
+
+1. GitHub の Actions →「Landing zone」→ Run workflow を開く。
+2. ブランチは `main`、`action` は `destroy`、`confirm` に最上位の管理グループ ID
+   （`config/platform.yaml` の `root_id`）を入力して実行する。
+3. スタックが下から順に削除される。最後に、残っているものがないことと、常設部分が無事なことを確かめる。
+
+```bash
+gh workflow run landing-zone.yaml --ref main -f action=destroy -f confirm=<root_id>
+```
+
+削除で消えるものと、残るもの。
+
+| 消える | 残る |
+|:--|:--|
+| 最上位より下の管理グループ（本番、検証用） | 最上位の管理グループ（`alz`、`alz-canary`）と、管理グループの設定 |
+| ポリシーの割り当て、独自の定義、修復用の ID へのロール割り当て | state 用ストレージ、CI 用の ID とその権限 |
+| 基盤用サブスクリプションの配置（`alz` の直下に戻る） | サブスクリプションそのもの |
+
+`confirm` が合っていない、または `main` 以外から実行した場合は、最初のジョブで止まり、何も削除しない。
+
+## 確かめる
+
+デプロイ後。
+
+```bash
+uv run pytest --live tests/spec/test_management_groups.py tests/spec/test_policy_canary.py tests/spec/test_policy.py
+```
+
+削除後。
+
+```bash
+uv run pytest --live --after-destroy tests/spec/test_destroyed.py tests/spec/test_bootstrap.py
+```
+
+## 差分だけを見る
+
+`action` に `plan` を選ぶと、何も変えずに、設定と実環境の差分を表示する。どのブランチからでも実行できる。

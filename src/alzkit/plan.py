@@ -3,12 +3,15 @@
 - 作り直すと影響が大きい種類のリソースが、意図せず削除・作り直しになるのを止める。
   意図した削除は `config/destroy-allowlist.yaml` に期限つきで書く。
 - ロール割り当てが、決めた範囲に収まっていることを確かめる。
+- スタックが、宣言した種類のリソースだけを扱っていることを確かめる。
+- ポリシーの割り当てに、ライブラリの仮の値が残っていないことを確かめる。
 """
 
 from __future__ import annotations
 
 import datetime
 import json
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -43,6 +46,13 @@ class Change:
     before: Mapping[str, Any] | None
     after: Mapping[str, Any] | None
     after_unknown: Mapping[str, Any] | None = None
+    mode: str = "managed"
+    """managed はリソース、data はデータソース。"""
+
+    @property
+    def changes_something(self) -> bool:
+        """リソースを作成・更新・削除する（読むだけ、変更なしではない）。"""
+        return self.mode == "managed" and bool(set(self.actions) - {"no-op", "read"})
 
     @property
     def writes(self) -> bool:
@@ -72,6 +82,7 @@ def read_changes(plan: Mapping[str, Any]) -> list[Change]:
             before=item["change"].get("before"),
             after=item["change"].get("after"),
             after_unknown=item["change"].get("after_unknown"),
+            mode=item.get("mode", "managed"),
         )
         for item in plan.get("resource_changes", [])
     ]
@@ -114,6 +125,18 @@ def unexpected_destroys(
     ]
 
 
+def outside_declared_types(
+    changes: list[Change], declared: frozenset[str] | set[str] | tuple[str, ...]
+) -> list[Change]:
+    """スタックが宣言していない種類のリソースへの変更。azapi 以外のリソースも含める。"""
+    allowed = {value.lower() for value in declared}
+    return [
+        change
+        for change in changes
+        if change.changes_something and (change.arm_type or "").lower() not in allowed
+    ]
+
+
 # --- ロール割り当て ---------------------------------------------------------
 
 ROLE_ASSIGNMENT_TYPE = "Microsoft.Authorization/roleAssignments"
@@ -127,6 +150,8 @@ class PlannedRoleAssignment:
     role: str | None
     """ロール定義の ID（GUID）。plan の時点で決まっていなければ None。"""
     has_condition: bool
+    principal_type: str | None = None
+    """割り当て先の種類。plan に書かれていなければ None。"""
 
 
 def _mapping(value: Any) -> Mapping[str, Any]:
@@ -155,6 +180,7 @@ def role_assignments(changes: list[Change]) -> list[PlannedRoleAssignment]:
                 has_condition=bool(properties.get("condition"))
                 or unknown.get("condition") is True
                 or unknown_body is True,
+                principal_type=properties.get("principalType"),
             )
         )
     return found
@@ -181,3 +207,59 @@ def outside_allowlist(
 ) -> list[PlannedRoleAssignment]:
     """許可したロール以外の割り当て。ロールが決まっていないものも含める。"""
     return [item for item in assignments if item.role is None or item.role not in allowed]
+
+
+def not_to_service_principals(
+    assignments: list[PlannedRoleAssignment],
+) -> list[PlannedRoleAssignment]:
+    """割り当て先の種類が ServicePrincipal と明記されていない割り当て。
+
+    governance の ID は、割り当て先の種類を明記した割り当てしか作れない
+    （省略すると Azure が拒否する）。
+    """
+    return [item for item in assignments if item.principal_type != "ServicePrincipal"]
+
+
+# --- ポリシー ---------------------------------------------------------------
+
+POLICY_ASSIGNMENT_TYPE = "Microsoft.Authorization/policyAssignments"
+# ALZ ライブラリが、利用者に置き換えさせるために入れている仮の値。
+_PLACEHOLDER = re.compile(
+    r"placeholder|changeme|00000000-0000-0000-0000-000000000000", re.IGNORECASE
+)
+
+
+@dataclass(frozen=True)
+class PlaceholderValue:
+    address: str
+    path: str
+    """割り当ての中の場所（例: body.properties.parameters.ddosPlan.value）。"""
+    value: str
+
+
+def _strings(value: Any, path: str) -> list[tuple[str, str]]:
+    if isinstance(value, str):
+        return [(path, value)]
+    if isinstance(value, Mapping):
+        return [found for key, item in value.items() for found in _strings(item, f"{path}.{key}")]
+    if isinstance(value, list | tuple):
+        return [
+            found
+            for index, item in enumerate(value)
+            for found in _strings(item, f"{path}[{index}]")
+        ]
+    return []
+
+
+def placeholder_values(changes: list[Change]) -> list[PlaceholderValue]:
+    """plan が作成・更新するポリシーの割り当てに残っている、ライブラリの仮の値。
+
+    仮の値のまま割り当てると、修復が存在しないリソースを指して失敗する。
+    """
+    return [
+        PlaceholderValue(change.address, path, value)
+        for change in changes
+        if change.arm_type == POLICY_ASSIGNMENT_TYPE and change.writes
+        for path, value in _strings(_mapping(change.after).get("body"), "body")
+        if _PLACEHOLDER.search(value)
+    ]

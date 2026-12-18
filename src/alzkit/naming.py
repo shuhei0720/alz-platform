@@ -7,8 +7,9 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
+from typing import Any
 
-from alzkit.config import Platform
+from alzkit.config import Hierarchy, Platform
 
 GITHUB_OIDC_ISSUER = "https://token.actions.githubusercontent.com"
 ENTRA_TOKEN_EXCHANGE_AUDIENCE = "api://AzureADTokenExchange"
@@ -89,3 +90,100 @@ def management_group_ids(platform: Platform) -> dict[str, str]:
 
 def management_group_resource_id(management_group_id: str) -> str:
     return f"/providers/Microsoft.Management/managementGroups/{management_group_id}"
+
+
+CANARY_SUFFIX = " (canary)"
+
+
+def child_management_group_id(top_id: str, name: str) -> str:
+    """最上位の管理グループの下に作る管理グループの ID。"""
+    return f"{top_id}-{name}"
+
+
+def management_group_display_name(hierarchy_key: str, display_name: str) -> str:
+    """表示名。検証用の階層は、本番と見分けられるよう末尾に印を付ける。"""
+    return display_name if hierarchy_key == "root" else f"{display_name}{CANARY_SUFFIX}"
+
+
+def architecture_name(top_id: str) -> str:
+    """lib/ に置くアーキテクチャ定義の名前。ALZ ライブラリの定義（alz）と重ならない名前にする。"""
+    return f"{top_id}-hierarchy"
+
+
+def hierarchies(platform: Platform, hierarchy: Hierarchy) -> dict[str, dict[str, Any]]:
+    """管理グループの階層。root は本番、canary は検証用。Terraform の modules/config と同じ形。"""
+    result: dict[str, dict[str, Any]] = {}
+    for key, top_id in management_group_ids(platform).items():
+        result[key] = {
+            "top_id": top_id,
+            "top_resource_id": management_group_resource_id(top_id),
+            "architecture_name": architecture_name(top_id),
+            "groups": {
+                group.name: {
+                    "id": child_management_group_id(top_id, group.name),
+                    "resource_id": management_group_resource_id(
+                        child_management_group_id(top_id, group.name)
+                    ),
+                    "display_name": management_group_display_name(key, group.display_name),
+                    "parent_id": (
+                        top_id
+                        if group.parent is None
+                        else child_management_group_id(top_id, group.parent)
+                    ),
+                    "level": group.level,
+                    # 基盤用サブスクリプションを置くのは、本番の階層だけ。
+                    "subscriptions": (
+                        {name: platform.subscriptions[name] for name in group.subscriptions}
+                        if key == "root"
+                        else {}
+                    ),
+                }
+                for group in hierarchy.groups
+            },
+        }
+    return result
+
+
+def platform_resources(platform: Platform) -> dict[str, Any]:
+    """基盤のリソースの名前と ID。作るスタックと、それを参照するスタックが、同じ値を使う。
+
+    命名規則から決まるので、リソースがまだなくても参照できる。Terraform の modules/config と同じ形。
+    """
+    root = platform.root_id
+    short = platform.primary_region.short_name
+    management = f"/subscriptions/{platform.subscriptions['management']}"
+    connectivity = f"/subscriptions/{platform.subscriptions['connectivity']}"
+    logs_group = f"rg-{root}-logs-{short}"
+    logs_group_id = f"{management}/resourceGroups/{logs_group}"
+    dns_group = f"rg-{root}-dns-{short}"
+    network_group = f"rg-{root}-network-{short}"
+    workspace = f"law-{root}-{short}"
+    agent_identity = f"id-{root}-ama-{short}"
+    return {
+        "logs_resource_group_name": logs_group,
+        "logs_resource_group_id": logs_group_id,
+        "log_analytics_workspace_name": workspace,
+        "log_analytics_workspace_id": (
+            f"{logs_group_id}/providers/Microsoft.OperationalInsights/workspaces/{workspace}"
+        ),
+        "monitor_agent_identity_name": agent_identity,
+        "monitor_agent_identity_id": (
+            f"{logs_group_id}/providers/Microsoft.ManagedIdentity/"
+            f"userAssignedIdentities/{agent_identity}"
+        ),
+        "data_collection_rule_ids": {
+            name: (
+                f"{logs_group_id}/providers/Microsoft.Insights/"
+                f"dataCollectionRules/dcr-{root}-{name}-{short}"
+            )
+            for name in ("vminsights", "changetracking", "defendersql")
+        },
+        "dns_resource_group_name": dns_group,
+        "dns_resource_group_id": f"{connectivity}/resourceGroups/{dns_group}",
+        "ddos_protection_plan_id": (
+            f"{connectivity}/resourceGroups/{network_group}/providers/Microsoft.Network/"
+            f"ddosProtectionPlans/ddos-{root}-{short}"
+        ),
+        "defender_export_resource_group_name": f"rg-{root}-defender-export",
+        "service_health_resource_group_name": f"rg-{root}-service-health",
+    }

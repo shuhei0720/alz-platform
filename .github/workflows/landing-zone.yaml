@@ -1,0 +1,204 @@
+# 基盤（管理グループ、ポリシーなど）のパイプライン。常設部分は control-plane.yaml が扱う。
+#
+# - PR:              すべてのスタックの plan と、plan の検査
+# - main へのマージ: デプロイ済みのスタックにだけ apply する（基盤をデプロイしていなければ何もしない）
+# - 手動 deploy:     すべてのスタックを、上から順に apply し、実環境テストを通す
+# - 手動 destroy:    すべてのスタックを、下から順に削除する。確認の入力が要る
+# - 手動 plan:       差分を表示するだけ
+#
+# スタックの順序と ID は config/stacks.yaml と同じにする（tests/unit/test_ci.py が一致を確かめる）。
+# スタックを足すときは、デプロイのジョブを末尾に、削除のジョブを先頭に足す。
+name: Landing zone
+
+on:
+  pull_request:
+    paths: &paths
+      - stacks/**
+      - "!stacks/bootstrap/**"
+      - modules/**
+      - lib/**
+      - config/**
+      - schemas/**
+      - src/**
+      - tests/plan/**
+      - tests/spec/**
+      - pyproject.toml
+      - uv.lock
+      - .github/actions/**
+      - .github/workflows/landing-zone.yaml
+      - .github/workflows/terraform.yaml
+  push:
+    branches:
+      - main
+    paths: *paths
+  workflow_dispatch:
+    inputs:
+      action:
+        description: plan（差分の表示だけ）、deploy（デプロイ）、destroy（削除）
+        type: choice
+        options:
+          - plan
+          - deploy
+          - destroy
+        default: plan
+      confirm:
+        description: destroy のときだけ。最上位の管理グループ ID（config/platform.yaml の root_id）を入力する
+        type: string
+        required: false
+
+permissions: {}
+
+concurrency:
+  # デプロイと削除を同時に走らせない。apply の途中で止めると state が中途半端になるので、止めずに順番に実行する。
+  group: landing-zone-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  settings:
+    name: Settings
+    # フォークと Dependabot の PR には、Azure を読む ID を使わせない。以降のジョブも動かない。
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+       github.actor != 'dependabot[bot]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read # リポジトリを読む
+    outputs:
+      mode: ${{ steps.mode.outputs.mode }}
+      only_if_deployed: ${{ steps.mode.outputs.only_if_deployed }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up tools
+        uses: $/.github/actions/setup
+
+      - name: Decide what to do
+        id: mode
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          ACTION: ${{ inputs.action }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: uv run alzkit ci landing-zone-mode --event "$EVENT" --ref "$REF" --action "$ACTION" --confirm "$CONFIRM" >> "$GITHUB_OUTPUT"
+
+  # --- デプロイ（上から順）。plan だけのときも、この並びで実行する -----------------
+
+  management-groups:
+    name: management-groups
+    needs: settings
+    if: needs.settings.outputs.mode != 'destroy'
+    uses: $/.github/workflows/terraform.yaml
+    permissions:
+      contents: read # リポジトリを読む
+      id-token: write # Azure へ OIDC でサインインする
+    with:
+      stack: management-groups
+      identity: bootstrap
+      mode: ${{ needs.settings.outputs.mode }}
+      only_if_deployed: ${{ needs.settings.outputs.only_if_deployed == 'true' }}
+
+  policy-canary:
+    name: policy-canary
+    needs: [settings, management-groups]
+    if: needs.settings.outputs.mode != 'destroy'
+    uses: $/.github/workflows/terraform.yaml
+    permissions:
+      contents: read # リポジトリを読む
+      id-token: write # Azure へ OIDC でサインインする
+    with:
+      stack: policy-canary
+      identity: governance
+      mode: ${{ needs.settings.outputs.mode }}
+      only_if_deployed: ${{ needs.settings.outputs.only_if_deployed == 'true' }}
+
+  policy:
+    name: policy
+    needs: [settings, policy-canary]
+    if: needs.settings.outputs.mode != 'destroy'
+    uses: $/.github/workflows/terraform.yaml
+    permissions:
+      contents: read # リポジトリを読む
+      id-token: write # Azure へ OIDC でサインインする
+    with:
+      stack: policy
+      identity: governance
+      mode: ${{ needs.settings.outputs.mode }}
+      only_if_deployed: ${{ needs.settings.outputs.only_if_deployed == 'true' }}
+
+  # --- 削除（下から順）。手動で destroy を選び、確認の入力が合っているときだけ --------
+
+  destroy-policy:
+    name: destroy policy
+    needs: settings
+    if: needs.settings.outputs.mode == 'destroy'
+    uses: $/.github/workflows/terraform.yaml
+    permissions:
+      contents: read # リポジトリを読む
+      id-token: write # Azure へ OIDC でサインインする
+    with:
+      stack: policy
+      identity: governance
+      mode: destroy
+
+  destroy-policy-canary:
+    name: destroy policy-canary
+    needs: [settings, destroy-policy]
+    if: needs.settings.outputs.mode == 'destroy'
+    uses: $/.github/workflows/terraform.yaml
+    permissions:
+      contents: read # リポジトリを読む
+      id-token: write # Azure へ OIDC でサインインする
+    with:
+      stack: policy-canary
+      identity: governance
+      mode: destroy
+
+  destroy-management-groups:
+    name: destroy management-groups
+    needs: [settings, destroy-policy-canary]
+    if: needs.settings.outputs.mode == 'destroy'
+    uses: $/.github/workflows/terraform.yaml
+    permissions:
+      contents: read # リポジトリを読む
+      id-token: write # Azure へ OIDC でサインインする
+    with:
+      stack: management-groups
+      identity: bootstrap
+      mode: destroy
+
+  # 削除の後に、基盤のものが残っていないことと、常設部分が無事なことを確かめる。
+  verify-destroyed:
+    name: Verify nothing is left
+    needs: [settings, destroy-management-groups]
+    if: needs.settings.outputs.mode == 'destroy'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: plan
+    permissions:
+      contents: read # リポジトリを読む
+      id-token: write # Azure へ OIDC でサインインする
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up tools
+        uses: $/.github/actions/setup
+
+      - name: Sign-in settings
+        run: uv run alzkit ci env >> "$GITHUB_ENV"
+
+      - name: Live spec
+        run: >-
+          uv run pytest --live --after-destroy
+          tests/spec/test_tenant.py tests/spec/test_destroyed.py tests/spec/test_bootstrap.py

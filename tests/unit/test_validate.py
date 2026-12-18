@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+import yaml
 
 from alzkit.paths import RepoPaths
 from alzkit.problems import has_errors
@@ -161,8 +162,10 @@ def test_stacks_must_be_unique_and_never_apply_with_the_plan_identity(
     path = scratch_repo.config / "stacks.yaml"
     path.write_text(
         "stacks:\n"
-        "  - {name: policy, identity: governance, layer: landing-zone}\n"
-        "  - {name: policy, identity: plan, layer: landing-zone}\n",
+        "  - name: policy\n    identity: governance\n    layer: landing-zone\n"
+        "    resource_types: [Microsoft.X/y]\n"
+        "  - name: policy\n    identity: plan\n    layer: landing-zone\n"
+        "    resource_types: [Microsoft.X/y]\n",
         encoding="utf-8",
     )
 
@@ -184,3 +187,92 @@ def test_seed_file_is_validated_when_present(scratch_repo: RepoPaths) -> None:
     (scratch_repo.config / "seed.yaml").write_text("plan_client_id: nope\n", encoding="utf-8")
 
     assert has_errors(validate_config(scratch_repo))
+
+
+def _edit_hierarchy(paths: RepoPaths, change) -> None:
+    path = paths.config / "management-groups.yaml"
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    change(data["management_groups"])
+    path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+
+
+def _extra(name: str, parent: str | None = None) -> dict:
+    group = {"name": name, "display_name": name, "archetypes": ["sandbox"]}
+    return group if parent is None else {**group, "parent": parent}
+
+
+def test_management_group_names_are_unique(scratch_repo: RepoPaths) -> None:
+    _edit_hierarchy(scratch_repo, lambda groups: groups.append(_extra("corp")))
+    assert any("名前 'corp' が重複" in message for message in _messages(scratch_repo))
+
+
+def test_management_group_parent_comes_first(scratch_repo: RepoPaths) -> None:
+    _edit_hierarchy(scratch_repo, lambda groups: groups.insert(0, _extra("early", "platform")))
+    assert any("親 'platform' が、これより前にありません" in m for m in _messages(scratch_repo))
+
+    _edit_hierarchy(scratch_repo, lambda groups: groups.__setitem__(0, _extra("early", "nowhere")))
+    assert any("親 'nowhere' が、これより前にありません" in m for m in _messages(scratch_repo))
+
+
+def test_management_group_depth_is_limited(scratch_repo: RepoPaths) -> None:
+    def deepen(groups: list) -> None:
+        groups.append(_extra("teama", "corp"))
+        groups.append(_extra("teamb", "teama"))
+
+    _edit_hierarchy(scratch_repo, deepen)
+
+    messages = _messages(scratch_repo)
+    assert sum("階層が深すぎます" in message for message in messages) == 1
+
+
+@pytest.mark.req("FR-GOV-01")
+def test_every_platform_subscription_is_placed_exactly_once(scratch_repo: RepoPaths) -> None:
+    def misplace(groups: list) -> None:
+        for group in groups:
+            if group["name"] == "security":
+                group["subscriptions"] = []
+            if group["name"] == "identity":
+                group["subscriptions"] = ["identity", "management"]
+
+    _edit_hierarchy(scratch_repo, misplace)
+
+    messages = _messages(scratch_repo)
+    assert any("'security'" in m and "現在 0 個" in m for m in messages)
+    assert any("'management'" in m and "現在 2 個" in m for m in messages)
+
+
+def test_generated_library_must_match_the_hierarchy(scratch_repo: RepoPaths) -> None:
+    """階層を変えたのに lib/ を作り直していなければ、検証が失敗すること。"""
+    _edit_hierarchy(scratch_repo, lambda groups: groups.append(_extra("extra")))
+
+    problems = validate_config(scratch_repo)
+
+    assert has_errors(problems)
+    assert all(problem.source.startswith("lib/architecture_definitions/") for problem in problems)
+
+
+def test_log_replication_excludes_vm_insights(scratch_repo: RepoPaths, edit_platform) -> None:
+    edit_platform(
+        lambda data: data.update(toggle_overrides={"log_replication": True, "vm_insights": True})
+    )
+    assert any("併用できません" in message for message in _messages(scratch_repo))
+
+    edit_platform(lambda data: data.update(toggle_overrides={"log_replication": True}))
+    assert not any("併用できません" in message for message in _messages(scratch_repo))
+
+
+def test_policy_gates_use_existing_global_toggles(scratch_repo: RepoPaths) -> None:
+    path = scratch_repo.config / "policy.yaml"
+    path.write_text(
+        "gated_assignments:\n"
+        "  - {toggle: nothing, reason: x, assignments: [A]}\n"
+        "  - {toggle: firewall, reason: x, assignments: [B]}\n"
+        "  - {toggle: vm_backup, reason: x, assignments: [A]}\n",
+        encoding="utf-8",
+    )
+
+    messages = _messages(scratch_repo)
+
+    assert any("切り替え項目 'nothing' はありません" in message for message in messages)
+    assert any("'firewall' はリージョン単位の項目" in message for message in messages)
+    assert any("割り当て A が重複" in message for message in messages)

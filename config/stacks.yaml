@@ -1,19 +1,44 @@
 # スタックの一覧。上から順にデプロイし、下から順に削除する。
 #
-# identity: apply に使う CI 用の ID の名前。GitHub の環境の名前と同じ
-# layer:    control-plane = 常設部分（基盤を削除しても残す）
-#           landing-zone  = 基盤（まとめてデプロイ・削除する）
+# identity:       apply に使う CI 用の ID の名前。GitHub の環境の名前と同じ
+# layer:          control-plane = 常設部分（基盤を削除しても残す）
+#                 landing-zone  = 基盤（まとめてデプロイ・削除する）
+# resource_types: このスタックが作成・変更・削除してよいリソースの種類。
+#                 plan にこれ以外の種類があれば、plan の検査が失敗する
 #
 # bootstrap スタックが、ここにあるスタックの state の置き場所と ID を作る。
-# スタックを足すときは、ここに 1 行足し、stacks/<名前>/ を作る。
+# スタックを足すときは、ここに足し、stacks/<名前>/ を作り、
+# .github/workflows/landing-zone.yaml のジョブの並びに足す。
 
 stacks:
   - name: bootstrap
     identity: bootstrap
     layer: control-plane
+    resource_types:
+      - Microsoft.Authorization/roleAssignments
+      - Microsoft.ManagedIdentity/userAssignedIdentities
+      - Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials
+      - Microsoft.Storage/storageAccounts/blobServices/containers
+
+  # 管理グループの階層と、基盤用サブスクリプションの配置。
+  # サブスクリプションを動かせるのは bootstrap の ID だけなので、bootstrap で apply する。
   - name: management-groups
+    identity: bootstrap
+    layer: landing-zone
+    resource_types:
+      - Microsoft.Management/managementGroups
+      - Microsoft.Management/managementGroups/subscriptions
+
+  # ポリシー。検証用の階層に先に適用し、そのあと本番の階層に適用する。
+  - name: policy-canary
     identity: governance
     layer: landing-zone
+    resource_types: &policy_resource_types
+      - Microsoft.Authorization/policyAssignments
+      - Microsoft.Authorization/policyDefinitions
+      - Microsoft.Authorization/policySetDefinitions
+      - Microsoft.Authorization/roleAssignments
   - name: policy
     identity: governance
     layer: landing-zone
+    resource_types: *policy_resource_types

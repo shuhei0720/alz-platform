@@ -10,7 +10,7 @@
 |:--|:--|:--|:--|:--|
 | ADR-0001 | [リポジトリを公開する](adr/ADR-0001-public-repository.md) | 基盤管理者 | 承認済み | 2026-12-17 |
 | ADR-0002 | [Terraform のプロバイダーは azapi だけを使う](adr/ADR-0002-azapi-only.md) | 基盤管理者 | 承認済み | 2026-12-17 |
-| ADR-0003 | [スタック、state、ID を信頼境界ごとに分ける](adr/ADR-0003-stacks-and-identities.md) | 基盤管理者 | 承認済み | 2026-12-17 |
+| ADR-0003 | [スタック、state、ID を信頼境界ごとに分ける](adr/ADR-0003-stacks-and-identities.md) | 基盤管理者 | 承認済み | 2026-12-18 |
 | ADR-0004 | [入力は YAML にし、高額な部品はプロファイルで切り替える](adr/ADR-0004-yaml-and-profiles.md) | 基盤管理者 | 承認済み | 2026-12-17 |
 | ADR-0005 | [ネットワークを Azure Virtual Network Manager で管理する](adr/ADR-0005-network-manager.md) | 基盤管理者 | 承認済み | 2026-12-17 |
 | ADR-0006 | [Private DNS のインターネットへのフォールバックを有効にする](adr/ADR-0006-dns-internet-fallback.md) | 基盤管理者 | 承認済み | 2026-12-17 |
@@ -28,10 +28,13 @@
 | ADR-0018 | [同じ要件を満たせるなら安い方式を選ぶ](adr/ADR-0018-cost-efficiency.md) | 基盤管理者 | 作成中 | 2026-12-17 |
 | ADR-0019 | [模擬利用者とサンプルアプリで、申請から利用までを通しで確認する](adr/ADR-0019-mock-users-and-sample-apps.md) | 基盤管理者 | 作成中 | 2026-12-17 |
 | ADR-0020 | [構成図は、実環境と実行状況から毎回描く](adr/ADR-0020-live-architecture-diagram.md) | 基盤管理者 | 作成中 | 2026-12-17 |
-| DES-001 | [基本設計書（全体方式）](design/DES-001-architecture.md) | 基盤管理者 | 作成中 | 2026-12-17 |
-| DES-002 | [詳細設計書（常設部分の土台）](design/DES-002-control-plane.md) | 基盤管理者 | 作成中 | 2026-12-17 |
-| OPS-001 | [初期構築の手順（種まき）](operations/OPS-001-initial-setup.md) | 基盤管理者 | 作成中 | 2026-12-17 |
-| REQ-001 | [要件定義書](requirements/REQ-001-requirements.md) | 基盤管理者 | 作成中 | 2026-12-17 |
+| ADR-0021 | [管理グループの階層は bootstrap の ID で作り、governance はポリシーだけを扱う](adr/ADR-0021-hierarchy-is-built-by-bootstrap.md) | 基盤管理者 | 作成中 | 2026-12-18 |
+| DES-001 | [基本設計書（全体方式）](design/DES-001-architecture.md) | 基盤管理者 | 作成中 | 2026-12-18 |
+| DES-002 | [詳細設計書（常設部分の土台）](design/DES-002-control-plane.md) | 基盤管理者 | 作成中 | 2026-12-18 |
+| DES-003 | [詳細設計書（管理グループとポリシー）](design/DES-003-governance.md) | 基盤管理者 | 作成中 | 2026-12-18 |
+| OPS-001 | [初期構築の手順（種まき）](operations/OPS-001-initial-setup.md) | 基盤管理者 | 作成中 | 2026-12-18 |
+| OPS-002 | [基盤のデプロイと削除の手順](operations/OPS-002-landing-zone-lifecycle.md) | 基盤管理者 | 作成中 | 2026-12-18 |
+| REQ-001 | [要件定義書](requirements/REQ-001-requirements.md) | 基盤管理者 | 作成中 | 2026-12-18 |
 <!-- generated:index:end -->
 
 ## 文書の種類と置き場所

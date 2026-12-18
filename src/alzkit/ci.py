@@ -96,3 +96,40 @@ def state_exists(
         return False
     response.raise_for_status()
     return True
+
+
+class Refused(Exception):
+    """パイプラインが、その操作を受け付けない。"""
+
+
+MAIN_REF = "refs/heads/main"
+
+
+def landing_zone_mode(
+    platform: Platform, *, event: str, ref: str, action: str, confirm: str
+) -> dict[str, str]:
+    """基盤のパイプラインが、今回の実行で何をするか。
+
+    - PR: plan
+    - main へのマージ: デプロイ済みのスタックにだけ apply
+    - 手動: plan、deploy（すべて apply）、destroy（すべて削除）
+
+    apply と削除は main からだけ。削除は、最上位の管理グループ ID の入力が合っているときだけ。
+    """
+    if event == "push":
+        mode, only_if_deployed = "apply", True
+    elif event == "workflow_dispatch" and action == "deploy":
+        mode, only_if_deployed = "apply", False
+    elif event == "workflow_dispatch" and action == "destroy":
+        mode, only_if_deployed = "destroy", False
+    else:
+        mode, only_if_deployed = "plan", False
+
+    if mode != "plan" and ref != MAIN_REF:
+        raise Refused(f"デプロイと削除は main からだけ実行できます（今のブランチ: {ref}）")
+    if mode == "destroy" and confirm.strip() != platform.root_id:
+        raise Refused(
+            "基盤を削除するには、confirm に最上位の管理グループ ID"
+            "（config/platform.yaml の root_id）を入力してください"
+        )
+    return {"mode": mode, "only_if_deployed": "true" if only_if_deployed else "false"}

@@ -98,10 +98,24 @@ def test_identities_trust_only_their_own_github_environment(
         assert properties["audiences"] == [naming.ENTRA_TOKEN_EXCHANGE_AUDIENCE]
 
 
+def _created_group_ownership(hierarchies: dict[str, dict[str, Any]]) -> set[tuple[str, str]]:
+    """bootstrap の ID が作る管理グループの、所有者ロール。
+
+    管理グループを作った ID は、Azure の仕様でその管理グループの所有者になる。
+    基盤がデプロイされている間だけ存在し、基盤を削除すると管理グループと一緒に消える。
+    """
+    return {
+        (group["resource_id"].lower(), roles.OWNER)
+        for hierarchy in hierarchies.values()
+        for group in hierarchy["groups"].values()
+    }
+
+
 @pytest.mark.req("FR-IAM-04", "FR-IAM-06")
 def test_seeded_identities_have_exactly_the_designed_roles(
     arm: ArmClient,
     platform: Platform,
+    hierarchies: dict[str, dict[str, Any]],
     granted: Callable[[str], list[Any]],
     eventually: Callable[..., Any],
 ) -> None:
@@ -112,9 +126,15 @@ def test_seeded_identities_have_exactly_the_designed_roles(
             for assignment in seed.role_assignments(platform)
             if assignment.identity == name
         }
+        # 種まきが与えたもの以外に持ってよいのは、自分で作った管理グループの所有者だけ。
+        tolerated = _created_group_ownership(hierarchies) if name == "bootstrap" else set()
 
-        def check(principal_id: str = principal_id, expected: set = expected) -> None:
-            assert {item.key for item in granted(principal_id)} == expected
+        def check(
+            principal_id: str = principal_id, expected: set = expected, tolerated: set = tolerated
+        ) -> None:
+            actual = {item.key for item in granted(principal_id)}
+            assert expected <= actual
+            assert actual - expected <= tolerated
 
         eventually(check)
 
@@ -151,14 +171,11 @@ def test_governance_identity_has_exactly_the_designed_roles(
         for stack in stacks
         if stack.identity == "governance"
     ]
+    # ポリシーの定義と割り当て、その修復用の ID へのロール割り当て（条件つき）だけ。
+    # 管理グループを作る権限と、サブスクリプションを動かす権限は持たない。
     expected = {
-        *((scope.lower(), roles.MANAGEMENT_GROUP_CONTRIBUTOR) for scope in anchors),
         *((scope.lower(), roles.RESOURCE_POLICY_CONTRIBUTOR) for scope in anchors),
         *((scope.lower(), roles.RBAC_ADMINISTRATOR) for scope in anchors),
-        *(
-            (f"/subscriptions/{subscription_id}", roles.RBAC_ADMINISTRATOR)
-            for subscription_id in platform.subscriptions.values()
-        ),
         *((scope.lower(), roles.STORAGE_BLOB_DATA_CONTRIBUTOR) for scope in containers),
     }
 
@@ -174,18 +191,30 @@ def test_role_delegation_is_limited_by_condition(
     platform: Platform,
     stacks: list[Stack],
     policy_roles: dict[str, str],
+    hierarchies: dict[str, dict[str, Any]],
     granted: Callable[[str], list[Any]],
 ) -> None:
-    """ロールを割り当てる権限を持つ ID は、割り当て先（とロール）を条件で絞ってあること。"""
+    """ロールを割り当てる権限を持つ ID は、割り当て先（とロール）を条件で絞ってあること。
+
+    例外は bootstrap だけ。サブスクリプションを管理グループの間で動かすために、本番の階層で
+    条件のない権限（ユーザーアクセス管理者）を持つ。自分で作った管理グループの所有者にもなる。
+    """
     principal_ids = {
         name: _identity(arm, platform, name)["properties"]["principalId"]
         for name in _identity_names(stacks)
     }
+    root = naming.management_group_resource_id(naming.management_group_ids(platform)["root"])
+    bootstrap_only = {
+        (root.lower(), roles.USER_ACCESS_ADMINISTRATOR),
+        *_created_group_ownership(hierarchies),
+    }
 
     for name, principal_id in principal_ids.items():
         for item in granted(principal_id):
-            # 所有者に相当するロールは、どの CI 用の ID にも与えない。
-            assert item.role not in {roles.OWNER, roles.USER_ACCESS_ADMINISTRATOR}, name
+            if item.role in {roles.OWNER, roles.USER_ACCESS_ADMINISTRATOR}:
+                # 所有者に相当するロールは、bootstrap の決まった場所以外には与えない。
+                assert name == "bootstrap" and item.key in bootstrap_only, (name, item.scope)
+                continue
             if item.role != roles.RBAC_ADMINISTRATOR:
                 continue
             assert item.condition, f"{name}: {item.scope} の割り当てに条件がない"
@@ -210,6 +239,30 @@ def test_anchor_management_groups_sit_under_the_tenant_root(
         group = arm.get(naming.management_group_resource_id(group_id), MANAGEMENT_GROUP_API)
         parent = group["properties"]["details"]["parent"]["id"]
         assert parent.lower() == seed.tenant_root_id(platform).lower(), group_id
+
+
+@pytest.mark.req("FR-IAM-04")
+def test_control_plane_subscription_stays_outside_the_hierarchy(
+    platform: Platform, descendants: Callable[[str], list[dict[str, Any]]]
+) -> None:
+    """常設部分のサブスクリプションが、基盤の階層（本番、検証用）の外にあること。
+
+    基盤のポリシーと、基盤を作る ID の権限が、常設部分に及ばないようにするため。
+    """
+    for group_id in naming.management_group_ids(platform).values():
+        inside = {item["name"].lower() for item in descendants(group_id)}
+        assert platform.control_plane_subscription_id.lower() not in inside, group_id
+
+
+@pytest.mark.req("FR-GOV-05")
+def test_platform_subscriptions_are_inside_the_hierarchy(
+    platform: Platform, descendants: Callable[[str], list[dict[str, Any]]]
+) -> None:
+    """基盤用サブスクリプションが、基盤をデプロイしていない間も、最上位の管理グループの下にあること。"""
+    root = naming.management_group_ids(platform)["root"]
+    inside = {item["name"].lower() for item in descendants(root)}
+
+    assert {value.lower() for value in platform.subscriptions.values()} <= inside
 
 
 @pytest.mark.req("FR-GOV-05")

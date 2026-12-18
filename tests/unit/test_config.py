@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 
 from alzkit import config
@@ -85,3 +87,86 @@ def test_repository_config_loads(repo: RepoPaths) -> None:
     assert set(platform.subscriptions) == {"management", "connectivity", "identity", "security"}
     assert platform.control_plane_subscription_id not in platform.subscriptions.values()
     assert set(platform.toggles) == set(config.read_toggle_keys(repo.schemas).all)
+
+
+def _hierarchy(*groups: dict) -> dict:
+    return {"root": {"archetypes": ["root"]}, "management_groups": list(groups)}
+
+
+def _group(name: str, parent: str | None = None, **extra: object) -> dict:
+    item = {"name": name, "display_name": name.title(), "archetypes": [name], **extra}
+    return item if parent is None else {**item, "parent": parent}
+
+
+def test_hierarchy_depth_follows_parents() -> None:
+    hierarchy = config.resolve_hierarchy(
+        _hierarchy(
+            _group("platform"),
+            _group("management", "platform", subscriptions=["management"]),
+            _group("deep", "management"),
+            # 親が後ろにある（または、ない）ものは、深さを決められない。
+            _group("orphan", "later"),
+            _group("later"),
+        )
+    )
+
+    assert {group.name: group.level for group in hierarchy.groups} == {
+        "platform": 1,
+        "management": 2,
+        "deep": 3,
+        "orphan": 0,
+        "later": 1,
+    }
+    assert hierarchy.root_archetypes == ("root",)
+    assert hierarchy.group("management").subscriptions == ("management",)
+    assert hierarchy.group("platform").subscriptions == ()
+
+
+@pytest.mark.req("FR-GOV-01", "FR-GOV-09")
+def test_repository_hierarchy_follows_the_alz_architecture(repo: RepoPaths) -> None:
+    """ALZ の現行アーキテクチャどおりの階層で、AI 専用の管理グループを持たないこと。"""
+    hierarchy = config.load_hierarchy(repo.config)
+
+    assert {group.name: group.parent for group in hierarchy.groups} == {
+        "platform": None,
+        "management": "platform",
+        "connectivity": "platform",
+        "identity": "platform",
+        "security": "platform",
+        "landingzones": None,
+        "corp": "landingzones",
+        "online": "landingzones",
+        "sandbox": None,
+        "decommissioned": None,
+    }
+    # 基盤用サブスクリプションは、同じ名前の管理グループに置く。
+    assert {
+        group.name: group.subscriptions for group in hierarchy.groups if group.subscriptions
+    } == {name: (name,) for name in ("management", "connectivity", "identity", "security")}
+
+
+@pytest.mark.req("NFR-CST-01")
+def test_costly_policies_are_assigned_only_when_their_toggle_is_on(repo: RepoPaths) -> None:
+    """費用のかかる機能を自動で有効にするポリシーは、切り替え項目が有効なときだけ割り当てること。"""
+    gates = config.load_policy_gates(repo.config)
+    platform = config.load(repo.config, repo.schemas)
+
+    def excluded(**toggles: object) -> list[str]:
+        changed = dataclasses.replace(platform, toggles={**platform.toggles, **toggles})
+        return config.excluded_policy_assignments(changed, gates)
+
+    everything = sorted(name for gate in gates for name in gate.assignments)
+    off = {
+        "defender_paid_plans": False,
+        "ddos_protection": "none",
+        "vm_insights": False,
+        "change_tracking": False,
+        "vm_backup": False,
+    }
+    on = {**dict.fromkeys(off, True), "ddos_protection": "network"}
+
+    assert excluded(**off) == everything
+    assert excluded(**on) == []
+    # 選択式の項目は、指定した値のときだけ割り当てる。
+    assert excluded(**{**on, "ddos_protection": "ip"}) == ["Enable-DDoS-VNET"]
+    assert "Deploy-VM-Backup" in excluded(**{**on, "vm_backup": False})
