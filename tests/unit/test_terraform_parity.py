@@ -108,6 +108,7 @@ def test_terraform_and_python_resolve_the_same_values(
     assert from_terraform["hierarchies"] == naming.hierarchies(from_python, hierarchy)
     assert from_terraform["platform_resources"] == naming.platform_resources(from_python)
     assert from_terraform["excluded_policy_assignments"] == config.excluded_policy_assignments(
-        from_python, config.load_policy_gates(scratch_repo.config)
+        from_python, scratch_repo.config
     )
+    assert from_terraform["defender_plans"] == naming.DEFENDER_PLANS
     assert from_terraform["policy_role_ids"] == list(config.load_policy_roles(scratch_repo.config))

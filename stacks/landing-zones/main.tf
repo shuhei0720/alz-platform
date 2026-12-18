@@ -2,7 +2,7 @@
 #
 # - 定義は config/landing-zones/<名前>.yaml。このスタックを、払い出しごとに 1 回ずつ実行する（state も 1 つずつ）
 # - サブスクリプションは、新しく作るか、既存のものを使う
-# - 管理グループへの配置、リソースプロバイダーの登録、使う人へのロール割り当て、予算
+# - 管理グループへの配置、リソースプロバイダーの登録、使う人へのロール割り当て、予算、Defender for Cloud の設定
 # - VNet（network.tf）。アドレスは、基盤が空いている範囲から割り当てる
 #
 # 定義で取り消し（removed: true）を指定するか、定義のファイルを消して apply すると、ここで作ったものを消す。
@@ -184,4 +184,23 @@ resource "azapi_resource" "budget" {
   lifecycle {
     ignore_changes = [body.properties.timePeriod]
   }
+}
+
+# --- Defender for Cloud ---------------------------------------------------------
+
+# 脅威を検知するプランと、通知先。
+# プランは、定義の defender_plans。書いていなければ、全体の既定（プロファイルの defender_plans）と同じ。
+# 通知は、基盤のセキュリティ担当と、この払い出しの責任者に届く。
+# 取り消すと、プランは無料の段階に戻り、通知先の設定は消える。
+module "defender" {
+  count = local.defined ? 1 : 0
+
+  source          = "../../modules/defender"
+  config_dir      = "${path.root}/../../config"
+  subscription_id = local.subscription
+  plans           = try(local.definition.defender_plans, null)
+  extra_emails    = [local.definition.owner]
+  retry_errors    = concat(local.retry_not_ready, ["AuthorizationFailed"])
+
+  depends_on = [azapi_resource_action.provider]
 }

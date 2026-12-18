@@ -63,10 +63,14 @@
       "description": "セキュリティ用サブスクリプションのワークスペースで Sentinel を有効にする。",
       "type": "boolean"
     },
-    "defender_paid_plans": {
+    "defender_plans": {
       "title": "Defender for Cloud の有料プラン",
-      "description": "無効のときは無料の基本機能だけを使う。",
-      "type": "boolean"
+      "description": "基盤用のサブスクリプションと、払い出したサブスクリプションで、既定で有効にするプラン。書いたものだけを有効にする。費用は、それぞれのサブスクリプションに掛かる。払い出しごとに変えるときは、払い出しの定義に書く。",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/defender_plan"
+      }
     },
     "log_replication": {
       "title": "ログのリージョン複製",
@@ -107,6 +111,27 @@
       "title": "仮想マシンの自動バックアップ",
       "description": "バックアップのない仮想マシンに、ポリシーで自動的にバックアップを設定する。バックアップの費用がかかる。",
       "type": "boolean"
+    }
+  },
+  "$defs": {
+    "defender_plan": {
+      "title": "Defender for Cloud のプラン",
+      "description": "resource_manager: 管理操作 / key_vault: Key Vault / servers_p1・servers_p2: 仮想マシン（P2 は、エージェントなしのスキャンなどが加わる） / storage: ストレージ / app_service: App Service / sql: Azure SQL / sql_on_vm: 仮想マシン上の SQL Server / open_source_databases: PostgreSQL・MySQL・MariaDB / cosmos_db: Cosmos DB / containers: コンテナー / cspm: 攻撃パスと規制基準の評価 / ai: AI サービス。",
+      "enum": [
+        "resource_manager",
+        "key_vault",
+        "servers_p1",
+        "servers_p2",
+        "storage",
+        "app_service",
+        "sql",
+        "sql_on_vm",
+        "open_source_databases",
+        "cosmos_db",
+        "containers",
+        "cspm",
+        "ai"
+      ]
     }
   }
 }

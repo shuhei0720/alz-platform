@@ -12,6 +12,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import defender_checks
 import pytest
 
 from alzkit import naming
@@ -128,6 +129,19 @@ def test_no_budget_is_left(arm: ArmClient, platform: Platform) -> None:
     assert left == []
 
 
+@pytest.mark.req("FR-CICD-09", "FR-SEC-02")
+def test_no_defender_setting_is_left(arm: ArmClient, platform: Platform) -> None:
+    """基盤用サブスクリプションで、有料のプランが無料の段階に戻り、通知先の設定が消えていること。"""
+    left = {
+        name: [
+            *sorted(defender_checks.paid_plans(arm, subscription_id)),
+            *(["通知先"] if defender_checks.contact_emails(arm, subscription_id) else []),
+        ]
+        for name, subscription_id in platform.subscriptions.items()
+    }
+    assert {name: found for name, found in left.items() if found} == {}
+
+
 @pytest.mark.req("FR-CICD-09", "FR-VND-07")
 def test_nothing_made_for_a_landing_zone_is_left(
     platform: Platform,
@@ -136,7 +150,7 @@ def test_nothing_made_for_a_landing_zone_is_left(
     descendants: Callable[[str], list[dict[str, Any]]],
     eventually: Callable[..., Any],
 ) -> None:
-    """払い出しのために作ったもの（ネットワーク、予算）が残っていないこと。
+    """払い出しのために作ったもの（ネットワーク、予算、Defender の設定）が残っていないこと。
 
     サブスクリプションそのものは消さない。最上位の管理グループの直下に戻る。
     """

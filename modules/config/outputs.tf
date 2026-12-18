@@ -66,8 +66,13 @@ output "policy_role_ids" {
 }
 
 output "excluded_policy_assignments" {
-  description = "切り替え項目が無効なので、割り当てないポリシーの割り当て名（config/policy.yaml）。"
+  description = "割り当てないポリシーの割り当て名（config/policy.yaml）。この基盤では使わないものと、切り替え項目が無効のもの。"
   value       = local.excluded_policy_assignments
+}
+
+output "defender_plans" {
+  description = "Defender for Cloud のプラン。設定での名前 => Azure での名前（name）、種類（sub_plan）、拡張機能の有効・無効（extensions）。"
+  value       = local.defender_plans
 }
 
 output "regions" {

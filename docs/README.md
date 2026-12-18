@@ -23,7 +23,7 @@
 | ADR-0013 | [文書はリポジトリで管理し、ポータルで見せる](adr/ADR-0013-documentation.md) | 承認済み | 2026-12-17 |
 | ADR-0014 | [常設部分を基盤の外に置き、基盤は作って消せるようにする](adr/ADR-0014-control-plane-outside-landing-zone.md) | 作成中 | 2026-12-17 |
 | ADR-0015 | [基盤の費用を、利用者の費用に比例して配賦する](adr/ADR-0015-platform-cost-allocation.md) | 作成中 | 2026-12-18 |
-| ADR-0016 | [Defender for Cloud は無料の基本機能を全体で使い、適用除外は申請と PR で管理する](adr/ADR-0016-defender-for-cloud.md) | 作成中 | 2026-12-17 |
+| ADR-0016 | [Defender for Cloud のプランと通知先は Terraform が設定し、適用除外は申請と PR で管理する](adr/ADR-0016-defender-for-cloud.md) | 作成中 | 2026-12-18 |
 | ADR-0017 | [費用と準拠のダッシュボード、定期通知は、ポータルが Azure から読んで作る](adr/ADR-0017-dashboards-and-notifications.md) | 作成中 | 2026-12-17 |
 | ADR-0018 | [同じ要件を満たせるなら安い方式を選ぶ](adr/ADR-0018-cost-efficiency.md) | 作成中 | 2026-12-18 |
 | ADR-0019 | [模擬利用者とサンプルアプリで、申請から利用までを通しで確認する](adr/ADR-0019-mock-users-and-sample-apps.md) | 作成中 | 2026-12-17 |

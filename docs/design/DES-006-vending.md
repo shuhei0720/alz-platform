@@ -27,6 +27,7 @@ flowchart LR
     RBAC[使う人へのロール割り当て]
     BUDGET[予算と通知]
     RP[リソースプロバイダーの登録]
+    DFC[Defender for Cloud の<br>プランと通知先]
     VNET[VNet、サブネット、NSG]
   end
   VNET -. アドレスを割り当てる .-> POOL[払い出し用のプール]
@@ -63,6 +64,7 @@ owner: owner@example.com # 責任者。予算の通知を受け取る
 management_group: corp # corp、online、sandbox
 subscription_id: 00000000-0000-0000-0000-000000000000 # 既存のものを使うときだけ。省略すると新しく作る
 budget: 3000 # 1 か月の予算（請求の通貨）
+defender_plans: [resource_manager, key_vault, storage] # 省略できる。省略すると、全体の既定と同じ
 access:
   - principal_id: 00000000-0000-0000-0000-000000000000 # Entra ID のオブジェクト ID
     principal_type: Group # Group、User、ServicePrincipal
@@ -78,11 +80,12 @@ networks: # 省略できる
 | 項目 | 必須 | 作った後に変えると |
 |:--|:--|:--|
 | `display_name` | ○ | ポータルの表示に使う。Azure のリソースには影響しない |
-| `owner` | ○ | 予算の通知先が変わる |
+| `owner` | ○ | 予算と、Defender for Cloud の通知先が変わる |
 | `management_group` | ○ | 管理グループを移し、ネットワークグループの所属と DNS のリンクを付け替える（6 章） |
 | `subscription_id` | | 変えない。別のサブスクリプションにするときは、別の払い出しとして作る |
 | `workload` | | 新しく作るときだけ使う（`Production` か `DevTest`）。作った後は反映しない |
 | `budget` | ○ | 予算の金額が変わる |
+| `defender_plans` | | 有効な Defender for Cloud のプランが変わる。外したプランは、無料の段階に戻る（5 章） |
 | `access` | ○ | ロール割り当てを足し引きする |
 | `networks.<リージョン>.size` | | **反映しない**。払い出した後に広げる方法は、まだ用意していない（12 章） |
 | `networks.<リージョン>.subnets` | | 最後に足したものを作る。途中に足す、順序を変える、大きさを変えるのは不可 |
@@ -95,6 +98,7 @@ networks: # 省略できる
 - 新しく作る払い出しがあるなら、請求先が設定されていること
 - 基盤用・常設部分のサブスクリプションや、ほかの払い出しと同じサブスクリプションを指していないこと
 - 同じ相手に同じロールを 2 回書いていないこと
+- Defender for Cloud のプランで、同じプランの段階（`servers_p1` と `servers_p2`）を両方書いていないこと
 - `sandbox` に VNet がないこと、リージョンが `config/platform.yaml` にあること
 - サブネットの名前が重ならず、VNet の大きさに収まること
 
@@ -152,7 +156,7 @@ networks: # 省略できる
 （5 個）に達していて、作成が `SubscriptionCountReachedLimit` で断られるため
 （[OPS-001](../operations/OPS-001-initial-setup.md)）。既存のものを使う流れは、作成から変更、廃止、取り消しまで確かめた。
 
-## 5. 使う人、予算、リソースプロバイダー
+## 5. 使う人、予算、リソースプロバイダー、Defender for Cloud
 
 - **使う人**: `access` の相手に、サブスクリプションの範囲でロールを割り当てる。ロールは所有者、共同作成者、閲覧者の 3 つ。
   相手の種類（グループ、ユーザー、サービスプリンシパル）は、定義に書く。人ではなくグループに割り当てることを勧める。
@@ -161,6 +165,15 @@ networks: # 省略できる
 - **リソースプロバイダー**: `config/stacks.yaml` の `landing-zones` の `resource_providers` にあるものを登録する
   （基盤のポリシーと、ここで作るリソースに要るもの）。ほかのリソースプロバイダーは、利用者が自分で登録する
   （所有者と共同作成者は、登録できる）。
+- **Defender for Cloud**: 脅威を検知する有料のプランと、通知先を設定する
+  （[ADR-0016](../adr/ADR-0016-defender-for-cloud.md)）。
+  - 有効にするプランは、定義の `defender_plans`。書かなければ、全体の既定（プロファイルの `defender_plans`。
+    `free` は管理操作と Key Vault、`production` はすべて）と同じになる。
+    書くと、既定の代わりに、その内容になる（外す、足す、上位の段階にする）。空（`[]`）なら、1 つも有効にしない。
+  - 書ける名前と意味は、`schemas/toggles.schema.json` の `defender_plan` にある。
+  - 費用は、払い出したサブスクリプションに掛かる。
+  - 定義に書いていないプランには、基盤は触らない。利用者が自分で有効にしたプランは、そのまま残る。
+  - 通知は、基盤のセキュリティ担当と、責任者（`owner`）に、メールで届く。サブスクリプションの所有者にも届く。
 
 ## 6. 置き場所と廃止
 
@@ -211,10 +224,11 @@ VNet は、リージョンごとに 1 つ。
 
 | 消えるもの | 残るもの |
 |:--|:--|
-| ロール割り当て、予算 | サブスクリプションそのもの（最上位の管理グループの直下に戻る） |
+| ロール割り当て、予算、Defender for Cloud の通知先 | サブスクリプションそのもの（最上位の管理グループの直下に戻る） |
 | ネットワークのリソースグループ（VNet、サブネット、NSG） | 利用者が作ったリソース |
 | ネットワークグループの所属、DNS のリンク | リソースプロバイダーの登録 |
-| | ポリシーの修復がサブスクリプションに作ったもの（サービス正常性のアラート、Defender for Cloud の書き出しの設定、アクティビティログを送る設定）。無料。消し方は [OPS-002](../operations/OPS-002-landing-zone-lifecycle.md) の表と同じ |
+| 基盤が有効にした Defender for Cloud のプラン（無料の段階に戻る） | 利用者が自分で有効にした Defender for Cloud のプラン |
+| | ポリシーの修復がサブスクリプションに作ったもの（サービス正常性のアラート、アクティビティログを送る設定）。無料。消し方は [OPS-002](../operations/OPS-002-landing-zone-lifecycle.md) の表と同じ |
 
 - 取り消した払い出しは、定義がないものとして扱う（Terraform も、検証も、テストも）。
   消し終えると、パイプラインの対象から外れる。その後は、定義のファイルを消してよい。
@@ -263,17 +277,19 @@ Microsoft.Network/privateDnsZones/virtualNetworkLinks/delete
 | もの | 料金 |
 |:--|:--|
 | サブスクリプション、管理グループ、ロール割り当て、予算 | 無料 |
+| Defender for Cloud のプラン | `free` の既定（管理操作と Key Vault）では、サブスクリプション 1 つにつき月に約 5 ドルと、Key Vault 1 つにつき月に約 0.25 ドル。ほかのプランは、守るリソースの数に応じてかかる |
 | VNet、サブネット、NSG | 無料 |
 | AVNM | 構成が反映されている VNet 1 つあたり、月に約 15 ドル（`corp` と `online` の VNet） |
 | IPAM | 使用中の IP アドレス 1 つあたり、月に約 0.2 ドル |
 | Private DNS ゾーンへのリンク | 無料（料金はゾーンと問い合わせの数にかかる） |
 
 AVNM の料金は、基盤の費用として、利用額に比例して配分する（[ADR-0015](../adr/ADR-0015-platform-cost-allocation.md)）。
+Defender for Cloud の料金は、払い出したサブスクリプションそのものに掛かるので、配分はしない。
 
 ## 11. テスト
 
 - 実環境テストは `tests/spec/test_landing_zones.py`。払い出しごとに、置き場所、使う人、予算、リソースプロバイダー、
-  VNet のアドレス、サブネット、ハブとの接続、DNS のリンクを確かめる。パイプラインは、apply した払い出しだけを確かめる。
+  Defender for Cloud のプランと通知先、VNet のアドレス、サブネット、ハブとの接続、DNS のリンクを確かめる。パイプラインは、apply した払い出しだけを確かめる。
 - 基盤全体を削除した後は `tests/spec/test_destroyed.py` が、払い出しのために作ったものが残っていないことを確かめる。
 - vending の権限は `tests/spec/test_bootstrap.py` が確かめる。
 - 確かめることと、要件との対応は、[要件定義書の 9 章](../requirements/REQ-001-requirements.md)（自動生成）にある。

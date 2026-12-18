@@ -4,15 +4,17 @@
 # （config/management-groups.yaml の archetypes）。ここには、それを基盤の設定に合わせて
 # 調整する内容を書く。
 
-# 切り替え項目が有効なときだけ割り当てるポリシー。無効なら割り当てない。
-# どれも、対象のリソースに対して費用のかかる機能を自動で有効にするもの。
+# 割り当てないポリシー。ALZ ライブラリにはあるが、この基盤では使わないもの。
 #
-# toggle:      切り替え項目（config/profiles/*.yaml の toggles）
-# equals:      項目がこの値のときだけ割り当てる（省略時は、項目が true のとき）
 # assignments: 割り当ての名前
-gated_assignments:
-  - toggle: defender_paid_plans
-    reason: Defender for Cloud の有料プランと、それを前提にする設定
+removed_assignments:
+  # Defender for Cloud のプランと連絡先は、Terraform が設定する（modules/defender）。
+  # どのサブスクリプションで何を有効にするかは、設定（プロファイルと払い出しの定義）で決め、plan に出す。
+  # ポリシーには有効にさせない（docs/adr/ADR-0016-defender-for-cloud.md）。
+  - reason: Defender for Cloud のプラン、連絡先、ワークスペースへの書き出しを、サブスクリプションに自動で設定する
+    assignments:
+      - Deploy-MDFC-Config-H224
+  - reason: Defender for Cloud の保護やエージェントを、リソースに自動で設定する（プランを有効にしていないサブスクリプションにも掛かる）
     assignments:
       - Deploy-MDEndpoints
       - Deploy-MDEndpointsAMA
@@ -21,6 +23,13 @@ gated_assignments:
       - Deploy-MDFC-SqlAtp
       - Deploy-SQL-Threat
 
+# 切り替え項目が有効なときだけ割り当てるポリシー。無効なら割り当てない。
+# どれも、対象のリソースに対して費用のかかる機能を自動で有効にするもの。
+#
+# toggle:      切り替え項目（config/profiles/*.yaml の toggles）
+# equals:      項目がこの値のときだけ割り当てる（省略時は、項目が true のとき）
+# assignments: 割り当ての名前
+gated_assignments:
   - toggle: ddos_protection
     equals: network
     reason: DDoS ネットワーク保護プランへの VNet の関連付け。プランがあるときだけ

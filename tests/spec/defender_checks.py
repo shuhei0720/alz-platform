@@ -1,0 +1,79 @@
+"""Defender for Cloud の設定の検査。サブスクリプションを受け持つスタックの仕様から使う。"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+from alzkit import naming
+from alzkit.arm import ArmClient
+from alzkit.config import Platform
+
+PRICING_API = "2026-07-01"
+CONTACT_API = "2023-12-01-preview"
+# 料金がかからず、はじめから有効になっているプラン。
+FREE_PLANS = {"Discovery", "FoundationalCspm"}
+
+
+def paid_plans(arm: ArmClient, subscription_id: str) -> dict[str, Mapping[str, Any]]:
+    """有効になっている有料プラン。Azure 側のプランの名前 => 設定の内容。"""
+    return {
+        item["name"]: item["properties"]
+        for item in arm.list(
+            f"/subscriptions/{subscription_id}/providers/Microsoft.Security/pricings", PRICING_API
+        )
+        if item["properties"]["pricingTier"] != "Free" and item["name"] not in FREE_PLANS
+    }
+
+
+def contact_emails(arm: ArmClient, subscription_id: str) -> list[str]:
+    """通知先のメールアドレス。設定がなければ空。"""
+    return sorted(
+        address
+        for contact in arm.list(
+            f"/subscriptions/{subscription_id}/providers/Microsoft.Security/securityContacts",
+            CONTACT_API,
+        )
+        for address in contact["properties"].get("emails", "").split(";")
+        if address
+    )
+
+
+def problems(
+    arm: ArmClient,
+    platform: Platform,
+    subscription_id: str,
+    definition: Mapping[str, Any] | None = None,
+    *,
+    only_these_plans: bool = True,
+) -> list[str]:
+    """プランと通知先のうち、設定どおりでないところ。なければ空。
+
+    `definition` は払い出しの定義。基盤用サブスクリプションでは渡さない。
+    `only_these_plans` が偽なら、設定にないプランが有効でも問題にしない
+    （払い出したサブスクリプションでは、利用者が自分で足したプランに基盤は触らない）。
+    """
+    expected = naming.defender_plans(platform, definition)
+    live = paid_plans(arm, subscription_id)
+    found = [f"プラン {name} が有効になっていない" for name in sorted(set(expected) - set(live))]
+    if only_these_plans:
+        found += [f"設定にないプラン {name} が有効" for name in sorted(set(live) - set(expected))]
+
+    for name in sorted(set(expected) & set(live)):
+        plan, properties = expected[name], live[name]
+        if plan["sub_plan"] and properties.get("subPlan") != plan["sub_plan"]:
+            found.append(f"プラン {name} の段階が {properties.get('subPlan')}")
+        switches = {
+            item["name"]: item["isEnabled"] == "True" for item in properties.get("extensions", [])
+        }
+        found += [
+            f"プラン {name} の {extension} が設定と違う"
+            for extension, enabled in plan["extensions"].items()
+            if switches.get(extension) != enabled
+        ]
+
+    if contact_emails(arm, subscription_id) != sorted(
+        naming.defender_contacts(platform, definition)
+    ):
+        found.append("通知先が設定と違う")
+    return found

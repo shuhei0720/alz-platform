@@ -21,7 +21,6 @@ locals {
     ama_user_assigned_managed_identity_name     = local.resources.monitor_agent_identity_name
     ama_vm_insights_data_collection_rule_id     = local.resources.data_collection_rule_ids.vminsights
     ama_change_tracking_data_collection_rule_id = local.resources.data_collection_rule_ids.changetracking
-    ama_mdfc_sql_data_collection_rule_id        = local.resources.data_collection_rule_ids.defendersql
     # Private DNS ゾーン
     private_dns_zone_subscription_id     = module.config.subscriptions.connectivity
     private_dns_zone_resource_group_name = local.resources.dns_resource_group_name
@@ -30,10 +29,7 @@ locals {
     ddos_protection_plan_id = local.resources.ddos_protection_plan_id
     # ポリシーが各サブスクリプションに作るリソースグループ
     resource_group_location                   = local.location
-    resource_group_name_mdfc                  = local.resources.defender_export_resource_group_name
     resource_group_name_service_health_alerts = local.resources.service_health_resource_group_name
-    # Defender for Cloud の通知先
-    email_security_contact = join(";", local.contacts.security)
   }
   policy_default_values = {
     for name, value in local.default_values : name => jsonencode({ value = value })
@@ -41,25 +37,6 @@ locals {
 
   # 切り替え項目が無効のときに、割り当てないもの（config/policy.yaml の gated_assignments）。
   excluded_assignments = toset(module.config.excluded_policy_assignments)
-
-  # Defender for Cloud の有料プラン。有効・無効は、切り替え項目 defender_paid_plans で決める。
-  # ライブラリの割り当てやイニシアティブの既定には任せず、すべてに値を渡す
-  # （既定が有効のプランがあり、修復タスクがそれを有効にしてしまうため）。
-  defender_plan_parameters = [
-    "enableAscForAI",
-    "enableAscForServers",
-    "enableAscForServersVulnerabilityAssessments",
-    "enableAscForSql",
-    "enableAscForSqlOnVm",
-    "enableAscForOssDb",
-    "enableAscForCosmosDbs",
-    "enableAscForAppServices",
-    "enableAscForStorage",
-    "enableAscForContainers",
-    "enableAscForKeyVault",
-    "enableAscForArm",
-    "enableAscForCspm",
-  ]
 
   # ライブラリの割り当てが持つ仮の値のうち、使われないので落とすもの（割り当て名 => パラメーター名の正規表現）。
   unused_parameters = {
@@ -87,40 +64,30 @@ locals {
     (local.hierarchy.groups["platform"].id)     = local.network_guardrail
     (local.hierarchy.groups["landingzones"].id) = local.network_guardrail
     (local.hierarchy.top_id) = {
-      policy_assignments = merge(
-        {
-          # 監査ログの送り先（この基盤だけの割り当てなので、ライブラリの「既定値」では渡らない）
-          "Deploy-Diag-LogsAudit" = {
-            parameters = {
-              logAnalytics = jsonencode({ value = local.resources.log_analytics_workspace_id })
-            }
+      policy_assignments = {
+        # 監査ログの送り先（この基盤だけの割り当てなので、ライブラリの「既定値」では渡らない）
+        "Deploy-Diag-LogsAudit" = {
+          parameters = {
+            logAnalytics = jsonencode({ value = local.resources.log_analytics_workspace_id })
           }
-          # サービス正常性のアラートの通知先
-          "Deploy-SvcHealth-BuiltIn" = {
-            parameters = {
-              actionGroupResources = jsonencode({
-                value = {
-                  actionGroupEmail    = local.contacts.platform_alerts
-                  webhookServiceUri   = []
-                  eventHubResourceId  = []
-                  logicappResourceId  = ""
-                  logicappCallbackUrl = ""
-                  functionResourceId  = ""
-                  functionTriggerUrl  = ""
-                }
-              })
-            }
+        }
+        # サービス正常性のアラートの通知先
+        "Deploy-SvcHealth-BuiltIn" = {
+          parameters = {
+            actionGroupResources = jsonencode({
+              value = {
+                actionGroupEmail    = local.contacts.platform_alerts
+                webhookServiceUri   = []
+                eventHubResourceId  = []
+                logicappResourceId  = ""
+                logicappCallbackUrl = ""
+                functionResourceId  = ""
+                functionTriggerUrl  = ""
+              }
+            })
           }
-        },
-        {
-          for name in ["Deploy-MDFC-Config-H224"] : name => {
-            parameters = {
-              for parameter in local.defender_plan_parameters :
-              parameter => jsonencode({ value = local.toggles.defender_paid_plans ? "DeployIfNotExists" : "Disabled" })
-            }
-          }
-        },
-      )
+        }
+      }
     }
   }
 }

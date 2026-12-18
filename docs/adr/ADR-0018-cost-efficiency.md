@@ -32,7 +32,7 @@ updated: 2026-12-18
 | ログの保持 | 分析用の保持は 30 日（取り込み料金に含まれる範囲）。長期保管が要るテーブルだけ、合計保持期間を延ばす |
 | ログの歯止め | ワークスペースに 1 日あたりの取り込み上限を設定し、近づいたら通知する。上限は通常時には達しない値にする |
 | 詳細な監視 | VM の詳細監視、Traffic Analytics、Microsoft Sentinel は切り替え項目。`free` では無効 |
-| Defender for Cloud | `free` は無料の基本機能だけ（[ADR-0016](ADR-0016-defender-for-cloud.md)） |
+| Defender for Cloud | 無料の基本機能は全体で使う。有料のプランは、`free` では必要なもの（管理操作と Key Vault）だけを既定にし、ほかは、要るサブスクリプションだけで有効にする（[ADR-0016](ADR-0016-defender-for-cloud.md)） |
 | ネットワーク | `free` は Azure Firewall、Bastion、ゲートウェイ、DDoS 保護を置かない |
 | 予算 | 基盤用と常設部分用のサブスクリプションに予算を設定し、超過の見込みを通知する |
 

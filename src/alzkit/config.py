@@ -157,11 +157,24 @@ def load_policy_gates(config_dir: Path) -> list[PolicyGate]:
     ]
 
 
-def excluded_policy_assignments(platform: Platform, gates: list[PolicyGate]) -> list[str]:
-    """切り替え項目が無効なので、割り当てないポリシー。Terraform の modules/config と同じ規則。"""
-    return sorted(
-        {name for gate in gates if not gate.is_open(platform.toggles) for name in gate.assignments}
-    )
+def load_removed_policy_assignments(config_dir: Path) -> list[str]:
+    """`config/policy.yaml` の removed_assignments。この基盤では使わないポリシー。"""
+    data = read_yaml(config_dir / "policy.yaml")
+    return [name for item in data["removed_assignments"] for name in item["assignments"]]
+
+
+def excluded_policy_assignments(platform: Platform, config_dir: Path) -> list[str]:
+    """割り当てないポリシー。この基盤では使わないものと、切り替え項目が無効のもの。
+
+    Terraform の modules/config と同じ規則。
+    """
+    closed = {
+        name
+        for gate in load_policy_gates(config_dir)
+        if not gate.is_open(platform.toggles)
+        for name in gate.assignments
+    }
+    return sorted({*load_removed_policy_assignments(config_dir), *closed})
 
 
 def load_plan_client_id(config_dir: Path) -> str | None:

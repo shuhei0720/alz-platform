@@ -37,13 +37,48 @@ locals {
 
 # ポリシーの設定（config/policy.yaml）。
 locals {
-  policy_gates = yamldecode(file("${var.config_dir}/policy.yaml")).gated_assignments
-  # 切り替え項目が無効なので、割り当てないポリシー。
+  policy = yamldecode(file("${var.config_dir}/policy.yaml"))
+  # 割り当てないポリシー。この基盤では使わないもの（removed_assignments）と、切り替え項目が無効のもの
+  # （gated_assignments）。
   # equals があれば、項目がその値のときだけ割り当てる。なければ、項目が true のときに割り当てる。
-  excluded_policy_assignments = sort(distinct(flatten([
-    for gate in local.policy_gates : gate.assignments
-    if tostring(local.toggles[gate.toggle]) != tostring(try(gate.equals, true))
-  ])))
+  excluded_policy_assignments = sort(distinct(flatten(concat(
+    [for item in local.policy.removed_assignments : item.assignments],
+    [
+      for gate in local.policy.gated_assignments : gate.assignments
+      if tostring(local.toggles[gate.toggle]) != tostring(try(gate.equals, true))
+    ],
+  ))))
+}
+
+# Defender for Cloud の有料プラン。設定に書く名前 => Azure 側のプランの名前と、その中身。
+# Python の alzkit.naming.DEFENDER_PLANS と同じ内容（tests/unit/test_terraform_parity.py が一致を確認する）。
+locals {
+  # sub_plan は、プランに段階があるときの段階。extensions は、プランの中で個別に入り切りする機能。
+  # 書いていない機能は、Azure の既定のままにする。
+  defender_plans = {
+    resource_manager      = { name = "Arm", sub_plan = "PerSubscription", extensions = {} }
+    key_vault             = { name = "KeyVaults", sub_plan = "PerKeyVault", extensions = {} }
+    servers_p1            = { name = "VirtualMachines", sub_plan = "P1", extensions = {} }
+    servers_p2            = { name = "VirtualMachines", sub_plan = "P2", extensions = {} }
+    app_service           = { name = "AppServices", sub_plan = null, extensions = {} }
+    sql                   = { name = "SqlServers", sub_plan = null, extensions = {} }
+    sql_on_vm             = { name = "SqlServerVirtualMachines", sub_plan = null, extensions = {} }
+    open_source_databases = { name = "OpenSourceRelationalDatabases", sub_plan = null, extensions = {} }
+    cosmos_db             = { name = "CosmosDbs", sub_plan = null, extensions = {} }
+    containers            = { name = "Containers", sub_plan = null, extensions = {} }
+    cspm                  = { name = "CloudPosture", sub_plan = null, extensions = {} }
+    ai                    = { name = "AI", sub_plan = null, extensions = {} }
+    # アップロード時のマルウェアスキャンは、スキャンした量に応じて別に費用がかかり、
+    # ストレージアカウントのリソースグループに Event Grid のリソースを作るので、無効にする。
+    storage = {
+      name     = "StorageAccounts"
+      sub_plan = "DefenderForStorageV2"
+      extensions = {
+        OnUploadMalwareScanning = false
+        SensitiveDataDiscovery  = true
+      }
+    }
+  }
 }
 
 # スタックの一覧（config/stacks.yaml）。
@@ -130,7 +165,7 @@ locals {
     monitor_agent_identity_name = "id-${local.root_id}-ama-${local.primary_short}"
     monitor_agent_identity_id   = "${local.logs_resource_group_id}/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-${local.root_id}-ama-${local.primary_short}"
     data_collection_rule_ids = {
-      for name in ["vminsights", "changetracking", "defendersql"] :
+      for name in ["vminsights", "changetracking"] :
       name => "${local.logs_resource_group_id}/providers/Microsoft.Insights/dataCollectionRules/dcr-${local.root_id}-${name}-${local.primary_short}"
     }
     # 基盤管理者への通知先と、ログの取り込み量の通知
@@ -179,8 +214,7 @@ locals {
     # DDoS ネットワーク保護プラン（ddos_protection が network のときだけ作る）
     ddos_protection_plan_id = "${local.connectivity_subscription}/resourceGroups/${local.network_resource_group}/providers/Microsoft.Network/ddosProtectionPlans/ddos-${local.root_id}-${local.primary_short}"
     # ポリシーが、各サブスクリプションに作るリソースグループ
-    defender_export_resource_group_name = "rg-${local.root_id}-defender-export"
-    service_health_resource_group_name  = "rg-${local.root_id}-service-health"
+    service_health_resource_group_name = "rg-${local.root_id}-service-health"
   }
 }
 

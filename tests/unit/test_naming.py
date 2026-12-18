@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from alzkit import config, naming
@@ -123,11 +125,7 @@ def test_platform_resources_are_named_by_convention(repo: RepoPaths) -> None:
         "/providers/Microsoft.OperationalInsights/workspaces/law-alz-jpe"
     )
     assert resources["monitor_agent_identity_name"] == "id-alz-ama-jpe"
-    assert set(resources["data_collection_rule_ids"]) == {
-        "vminsights",
-        "changetracking",
-        "defendersql",
-    }
+    assert set(resources["data_collection_rule_ids"]) == {"vminsights", "changetracking"}
     assert resources["dns_resource_group_id"] == f"{connectivity}/resourceGroups/rg-alz-dns-jpe"
     assert resources["ddos_protection_plan_id"].endswith(
         "/resourceGroups/rg-alz-network-jpe/providers/Microsoft.Network"
@@ -225,3 +223,47 @@ def test_sandbox_landing_zone_joins_no_network_group(repo: RepoPaths) -> None:
     zone = naming.landing_zone(platform, "lab", definition, "9" * 8 + "-9999-9999-9999-" + "9" * 12)
 
     assert zone["networks"]["japaneast"]["member_id"] is None
+
+
+@pytest.mark.req("FR-SEC-02")
+def test_defender_plans_default_to_the_profile_and_follow_the_definition(repo: RepoPaths) -> None:
+    """払い出しのプランは、定義に書けばその内容、書かなければ全体の既定になること。"""
+    platform = _platform(repo)
+    default = naming.defender_plans(platform)
+
+    assert set(default) == {
+        naming.DEFENDER_PLANS[key]["name"] for key in platform.toggles["defender_plans"]
+    }
+    assert naming.defender_plans(platform, {"owner": "owner@contoso.co.jp"}) == default
+    assert naming.defender_plans(platform, {"defender_plans": []}) == {}
+
+    chosen = naming.defender_plans(platform, {"defender_plans": ["servers_p2", "storage"]})
+    assert chosen["VirtualMachines"]["sub_plan"] == "P2"
+    # アップロード時のマルウェアスキャンは、量に応じた費用がかかるので、有効にしない。
+    assert chosen["StorageAccounts"]["extensions"]["OnUploadMalwareScanning"] is False
+
+    # 通知は、基盤のセキュリティ担当に届く。払い出しでは、責任者にも届く。
+    security = list(platform.contacts["security"])
+    assert naming.defender_contacts(platform) == security
+    assert naming.defender_contacts(platform, {"owner": "owner@contoso.co.jp"}) == [
+        *security,
+        "owner@contoso.co.jp",
+    ]
+    assert naming.defender_contacts(platform, {"owner": security[0]}) == security
+
+
+@pytest.mark.req("FR-SEC-02", "NFR-CST-01")
+def test_defender_plans_of_each_profile(repo: RepoPaths) -> None:
+    """設定に書けるプランと、プロファイルごとの既定。"""
+    schema = json.loads((repo.schemas / "toggles.schema.json").read_text(encoding="utf-8"))
+    assert set(schema["$defs"]["defender_plan"]["enum"]) == set(naming.DEFENDER_PLANS)
+
+    def default(profile: str) -> set[str]:
+        toggles = config.read_yaml(repo.config / "profiles" / f"{profile}.yaml")["toggles"]
+        return {naming.DEFENDER_PLANS[key]["name"] for key in toggles["defender_plans"]}
+
+    # free は、必要なものだけ（管理操作と Key Vault）。
+    # 守るリソースの数で費用が膨らむプランは、既定にしない。
+    assert default("free") == {"Arm", "KeyVaults"}
+    # production は、すべて。
+    assert default("production") == {plan["name"] for plan in naming.DEFENDER_PLANS.values()}

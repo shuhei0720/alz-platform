@@ -12,7 +12,7 @@ from collections import Counter
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from alzkit import config, library, schema
+from alzkit import config, library, naming, schema
 from alzkit.paths import RepoPaths
 from alzkit.problems import Problem, has_errors
 
@@ -127,10 +127,12 @@ def _check_optional_files(paths: RepoPaths) -> list[Problem]:
                 if gate["toggle"] not in keys
             ]
             names = Counter(
-                name for gate in data["gated_assignments"] for name in gate["assignments"]
+                name
+                for item in (*data["removed_assignments"], *data["gated_assignments"])
+                for name in item["assignments"]
             )
             found += [
-                Problem(source, "/gated_assignments", f"割り当て {name} が重複しています")
+                Problem(source, "", f"割り当て {name} が重複しています")
                 for name, count in names.items()
                 if count > 1
             ]
@@ -286,6 +288,8 @@ def _check_landing_zones(paths: RepoPaths, platform: Mapping[str, Any]) -> list[
         else:
             owners[subscription_id] = source
 
+        problems += _check_defender_plans(definition.get("defender_plans", []), source, "")
+
         grants = Counter((item["principal_id"], item["role"]) for item in definition["access"])
         for (principal_id, role), count in grants.items():
             if count > 1:
@@ -398,7 +402,24 @@ def _check_profile(toggles: Mapping[str, Any], keys: Iterable[str], source: str)
                 "（複製先のワークスペースが VM Insights に対応していない）",
             )
         )
+    problems += _check_defender_plans(toggles.get("defender_plans", []), source, "/toggles")
     return problems
+
+
+def _check_defender_plans(selected: Iterable[str], source: str, pointer: str) -> list[Problem]:
+    """同じプランの段階（サーバーの P1 と P2 など）は、どちらか 1 つだけを選ぶ。"""
+    chosen: dict[str, list[str]] = {}
+    for key in selected:
+        chosen.setdefault(naming.DEFENDER_PLANS[key]["name"], []).append(key)
+    return [
+        Problem(
+            source,
+            f"{pointer}/defender_plans",
+            f"{' と '.join(keys)} は、どちらか 1 つにしてください（同じプランの段階）",
+        )
+        for keys in chosen.values()
+        if len(keys) > 1
+    ]
 
 
 def _check_placeholders(platform: Mapping[str, Any], source: str, *, strict: bool) -> list[Problem]:

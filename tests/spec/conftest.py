@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import defender_checks
 import pytest
 
 from alzkit import config, naming
@@ -116,11 +117,15 @@ def landing_zone_subscriptions(arm: ArmClient, platform: config.Platform) -> dic
 def landing_zone_leftovers(
     arm: ArmClient, platform: config.Platform, landing_zone_subscriptions: dict[str, str]
 ) -> Callable[[str], list[str]]:
-    """払い出しのために作ったもの（予算、ネットワークのリソースグループ）のうち、残っているもの。"""
+    """払い出しのために作ったもののうち、残っているもの。
+
+    予算、ネットワークのリソースグループ、Defender for Cloud のプランと通知先。
+    """
     files = config.read_landing_zone_files(PATHS.config)
 
     def find(name: str) -> list[str]:
-        zone = naming.landing_zone(platform, name, files[name], landing_zone_subscriptions[name])
+        subscription_id = landing_zone_subscriptions[name]
+        zone = naming.landing_zone(platform, name, files[name], subscription_id)
         made = [
             (zone["budget_id"], "2023-11-01"),
             *(
@@ -128,10 +133,24 @@ def landing_zone_leftovers(
                 for network in zone["networks"].values()
             ),
         ]
+        # 基盤が有効にしたプランは、無料の段階に戻っているはず。
+        # 利用者が自分で足したプランは数えない。
+        enabled = set(naming.defender_plans(platform, files[name]))
         return [
-            resource_id
-            for resource_id, api_version in made
-            if arm.get_or_none(resource_id, api_version) is not None
+            *(
+                resource_id
+                for resource_id, api_version in made
+                if arm.get_or_none(resource_id, api_version) is not None
+            ),
+            *(
+                f"Defender for Cloud のプラン {plan}"
+                for plan in sorted(enabled & set(defender_checks.paid_plans(arm, subscription_id)))
+            ),
+            *(
+                ["Defender for Cloud の通知先"]
+                if defender_checks.contact_emails(arm, subscription_id)
+                else []
+            ),
         ]
 
     return find

@@ -112,15 +112,18 @@ def test_repository_hierarchy_follows_the_alz_architecture(repo: RepoPaths) -> N
 def test_costly_policies_are_assigned_only_when_their_toggle_is_on(repo: RepoPaths) -> None:
     """費用のかかる機能を自動で有効にするポリシーは、切り替え項目が有効なときだけ割り当てること。"""
     gates = config.load_policy_gates(repo.config)
+    removed = config.load_removed_policy_assignments(repo.config)
     platform = config.load(repo.config)
 
     def excluded(**toggles: object) -> list[str]:
+        """切り替え項目で外れるもの（この基盤では使わないものを除く）。"""
         changed = dataclasses.replace(platform, toggles={**platform.toggles, **toggles})
-        return config.excluded_policy_assignments(changed, gates)
+        names = config.excluded_policy_assignments(changed, repo.config)
+        assert set(removed) <= set(names)
+        return [name for name in names if name not in removed]
 
     everything = sorted(name for gate in gates for name in gate.assignments)
     off = {
-        "defender_paid_plans": False,
         "ddos_protection": "none",
         "vm_insights": False,
         "change_tracking": False,

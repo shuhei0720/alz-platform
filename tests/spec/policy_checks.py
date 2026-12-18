@@ -27,7 +27,6 @@ EXPECTED: Mapping[str, tuple[str, ...]] = {
         "Deny-Classic-Resources",
         "Deploy-AzActivity-Log",
         "Deploy-MCSB2-Monitoring",
-        "Deploy-MDFC-Config-H224",
         "Deploy-SvcHealth-BuiltIn",
     ),
     "platform": ("Audit-Tag-DeployedBy", "Audit-Tag-DeployedBy-Rg", "DenyAction-DeleteUAMIAMA"),
@@ -151,31 +150,18 @@ class PolicySpec:
             else:
                 assert present == [], gate.toggle
 
-    @pytest.mark.req("NFR-CST-01")
-    def test_defender_paid_plans_follow_the_profile(
-        self, arm: ArmClient, platform: Platform, assigned: dict[tuple[str, str], Assigned]
+    @pytest.mark.req("FR-SEC-02", "NFR-CST-01")
+    def test_assignments_the_platform_does_not_use_are_absent(
+        self, assigned: dict[tuple[str, str], Assigned]
     ) -> None:
-        """Defender for Cloud の有料プランを、切り替え項目が無効なら 1 つも有効にしないこと。
+        """使わないと決めた割り当て（Defender for Cloud を自動で有効にするもの）が、1 つもないこと。
 
-        イニシアティブが持つプランのすべてに、割り当てが値を渡していること
-        （渡していないプランは、イニシアティブの既定で有効になる）。
+        Defender for Cloud のプランと通知先は、Terraform が設定する。ポリシーには設定させない。
         """
-        properties = assigned[("", "Deploy-MDFC-Config-H224")].properties
-        definition = arm.get(properties["policyDefinitionId"], DEFINITION_API)
-        plans = {
-            name
-            for name in definition["properties"]["parameters"]
-            if name.startswith("enableAscFor")
-        }
-        passed = {
-            name: value["value"]
-            for name, value in properties["parameters"].items()
-            if name.startswith("enableAscFor")
-        }
-        expected = "DeployIfNotExists" if platform.toggles["defender_paid_plans"] else "Disabled"
+        removed = set(config.load_removed_policy_assignments(CONFIG_DIR))
 
-        assert len(plans) >= 13
-        assert passed == dict.fromkeys(plans, expected)
+        assert "Deploy-MDFC-Config-H224" in removed
+        assert sorted(key for key in assigned if key[1] in removed) == []
 
     @pytest.mark.req("FR-GOV-02")
     def test_assignments_carry_no_placeholder_values(
@@ -201,13 +187,6 @@ class PolicySpec:
         workspace = resources["log_analytics_workspace_id"]
 
         assert assigned[("", "Deploy-AzActivity-Log")].parameter("logAnalytics") == workspace
-        defender = assigned[("", "Deploy-MDFC-Config-H224")]
-        assert defender.parameter("logAnalytics") == workspace
-        assert defender.parameter("emailSecurityContact") == ";".join(platform.contacts["security"])
-        assert (
-            defender.parameter("ascExportResourceGroupName")
-            == (resources["defender_export_resource_group_name"])
-        )
 
         dns = assigned[("corp", "Deploy-Private-DNS-Zones")]
         assert dns.parameter("dnsZoneSubscriptionId") == platform.subscriptions["connectivity"]

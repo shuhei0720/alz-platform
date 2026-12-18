@@ -249,6 +249,8 @@ def _check_requirements(paths: RepoPaths) -> list[Problem]:
 def _cell(value: Any) -> str:
     if isinstance(value, bool):
         return "有効" if value else "無効"
+    if isinstance(value, list):
+        return "、".join(_cell(item) for item in value) or "なし"
     return str(value).replace("|", "\\|").replace("\n", " ")
 
 

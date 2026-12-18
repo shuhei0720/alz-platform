@@ -240,7 +240,7 @@ def platform_resources(platform: Platform) -> dict[str, Any]:
                 f"{logs_group_id}/providers/Microsoft.Insights/"
                 f"dataCollectionRules/dcr-{root}-{name}-{short}"
             )
-            for name in ("vminsights", "changetracking", "defendersql")
+            for name in ("vminsights", "changetracking")
         },
         "platform_action_group_name": action_group,
         "platform_action_group_id": (
@@ -269,7 +269,6 @@ def platform_resources(platform: Platform) -> dict[str, Any]:
             f"{connectivity}/resourceGroups/{network_group}/providers/Microsoft.Network/"
             f"ddosProtectionPlans/ddos-{root}-{short}"
         ),
-        "defender_export_resource_group_name": f"rg-{root}-defender-export",
         "service_health_resource_group_name": f"rg-{root}-service-health",
     }
 
@@ -306,6 +305,53 @@ def landing_zone(
         "budget_id": f"{subscription}/providers/Microsoft.Consumption/budgets/budget-{name}",
         "networks": networks,
     }
+
+
+# Defender for Cloud の有料プラン。設定に書く名前 => Azure 側のプランの名前と、その中身。
+# sub_plan は、プランに段階があるときの段階。extensions は、プランの中で個別に入り切りする機能
+# （書いていない機能は、Azure の既定のまま）。Terraform の modules/config と同じ内容。
+def _plan(
+    name: str, sub_plan: str | None = None, extensions: Mapping[str, bool] | None = None
+) -> dict[str, Any]:
+    return {"name": name, "sub_plan": sub_plan, "extensions": dict(extensions or {})}
+
+
+DEFENDER_PLANS: Mapping[str, Mapping[str, Any]] = {
+    "resource_manager": _plan("Arm", "PerSubscription"),
+    "key_vault": _plan("KeyVaults", "PerKeyVault"),
+    "servers_p1": _plan("VirtualMachines", "P1"),
+    "servers_p2": _plan("VirtualMachines", "P2"),
+    "app_service": _plan("AppServices"),
+    "sql": _plan("SqlServers"),
+    "sql_on_vm": _plan("SqlServerVirtualMachines"),
+    "open_source_databases": _plan("OpenSourceRelationalDatabases"),
+    "cosmos_db": _plan("CosmosDbs"),
+    "containers": _plan("Containers"),
+    "cspm": _plan("CloudPosture"),
+    "ai": _plan("AI"),
+    "storage": _plan(
+        "StorageAccounts",
+        "DefenderForStorageV2",
+        {"OnUploadMalwareScanning": False, "SensitiveDataDiscovery": True},
+    ),
+}
+
+
+def defender_plans(
+    platform: Platform, definition: Mapping[str, Any] | None = None
+) -> dict[str, Mapping[str, Any]]:
+    """サブスクリプションで有効にするプラン。キーは Azure 側のプランの名前。
+
+    払い出しの定義に defender_plans があれば、その内容。なければ、全体の既定（プロファイル）。
+    """
+    selected = (definition or {}).get("defender_plans", platform.toggles["defender_plans"])
+    return {DEFENDER_PLANS[key]["name"]: DEFENDER_PLANS[key] for key in selected}
+
+
+def defender_contacts(platform: Platform, definition: Mapping[str, Any] | None = None) -> list[str]:
+    """Defender for Cloud の通知先。基盤のセキュリティ担当と、払い出しなら、その責任者。"""
+    extra = [definition["owner"]] if definition else []
+    return list(dict.fromkeys([*platform.contacts["security"], *extra]))
 
 
 def landing_zone_subscription_name(platform: Platform, name: str) -> str:

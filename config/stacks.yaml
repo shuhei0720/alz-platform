@@ -50,7 +50,8 @@ stacks:
     layer: landing-zone
     resource_types: *hierarchy_resource_types
 
-  # 運用ログの保存先、仮想マシンの監視に使うデータ収集ルール、基盤管理者への通知、予算。
+  # 運用ログの保存先、仮想マシンの監視に使うデータ収集ルール、基盤管理者への通知、予算、
+  # 管理用とセキュリティ用のサブスクリプションの Defender for Cloud の設定。
   # ポリシーより先に置く。ポリシーは、ここで作るリソースを参照し、削除から守る。
   - name: management
     identity: management
@@ -61,6 +62,7 @@ stacks:
       - Microsoft.ManagedIdentity
       - Microsoft.OperationalInsights
       - Microsoft.OperationsManagement
+      - Microsoft.Security
     resource_types:
       - Microsoft.Consumption/budgets
       - Microsoft.Insights/actionGroups
@@ -72,6 +74,8 @@ stacks:
       - Microsoft.OperationalInsights/workspaces/tables
       - Microsoft.OperationsManagement/solutions
       - Microsoft.Resources/resourceGroups
+      - Microsoft.Security/pricings
+      - Microsoft.Security/securityContacts
 
   # ネットワークの土台。ネットワークの管理（AVNM）、アドレスのプール、ハブ VNet、Private DNS ゾーン。
   # ポリシーより先に置く。ポリシーは、ここで作るゾーンを対象に、修復用の ID へロールを割り当てる。
@@ -80,6 +84,7 @@ stacks:
     layer: landing-zone
     resource_providers:
       - Microsoft.Network
+      - Microsoft.Security
     resource_types:
       - Microsoft.Network/networkManagers
       - Microsoft.Network/networkManagers/connectivityConfigurations
@@ -91,6 +96,8 @@ stacks:
       - Microsoft.Network/privateDnsZones
       - Microsoft.Network/virtualNetworks
       - Microsoft.Resources/resourceGroups
+      - Microsoft.Security/pricings
+      - Microsoft.Security/securityContacts
 
   # ポリシー。検証用の階層（上の policy-canary）と同じものを、本番の階層に適用する。
   # 参照先のリソース（ログの保存先など）を作るスタックより後に置く。削除は、ポリシーが先になる。
@@ -123,4 +130,6 @@ stacks:
       - Microsoft.Network/virtualNetworks
       - Microsoft.Network/virtualNetworks/subnets
       - Microsoft.Resources/resourceGroups
+      - Microsoft.Security/pricings
+      - Microsoft.Security/securityContacts
       - Microsoft.Subscription/aliases

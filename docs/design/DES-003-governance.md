@@ -135,7 +135,7 @@ ALZ の割り当ては、ログの保存先などを仮の値で持っている�
 | 監視エージェントの ID、データ収集ルール | `id-<root_id>-ama-<リージョン>`、`dcr-<root_id>-<用途>-<リージョン>` |
 | Private DNS ゾーンの置き場所 | 接続用サブスクリプションの `rg-<root_id>-dns-<リージョン>`。ゾーンごとの ID は渡さない（ポリシーが置き場所から組み立てる） |
 | DDoS 保護プラン | プランがあるとき（`ddos_protection: network`）だけ渡す。ないときは、VNet を関連付けるポリシーを無効にする |
-| Defender for Cloud の通知先、サービス正常性の通知先 | `config/platform.yaml` の `contacts` |
+| サービス正常性の通知先 | `config/platform.yaml` の `contacts` |
 
 仮の値が残っていないことは、plan の検査と実環境テストの両方で確かめる。
 
@@ -146,7 +146,6 @@ ALZ の割り当ては、ログの保存先などを仮の値で持っている�
 
 | 切り替え項目 | 割り当て | `free` | `production` |
 |:--|:--|:--|:--|
-| `defender_paid_plans` | `Deploy-MDEndpoints`、`Deploy-MDEndpointsAMA`、`Deploy-MDFC-DefSQL-AMA`、`Deploy-MDFC-OssDb`、`Deploy-MDFC-SqlAtp`、`Deploy-SQL-Threat` | 割り当てない | 割り当てる |
 | `ddos_protection`（`network` のとき） | `Enable-DDoS-VNET` | 割り当てない | 割り当てる |
 | `vm_insights` | `Deploy-VM-Monitoring`、`Deploy-VMSS-Monitoring`、`Deploy-vmHybr-Monitoring` | 割り当てない | 割り当てる |
 | `change_tracking` | `Deploy-VM-ChangeTrack`、`Deploy-VMSS-ChangeTrack`、`Deploy-vmArc-ChangeTrack` | 割り当てない | 割り当てる |
@@ -156,11 +155,18 @@ ALZ の割り当ては、ログの保存先などを仮の値で持っている�
 
 診断ログは取り込んだ量に応じて費用がかかる。`free` は監査の種類だけを集める。
 
-Defender for Cloud の構成（`Deploy-MDFC-Config-H224`）は、どちらのプロファイルでも割り当てる。
-有料プランを有効にするパラメーターは、`defender_paid_plans` が有効なときだけ有効にする。
-イニシアティブが持つプランのすべてに、割り当てが値を渡す。イニシアティブの既定には任せない
-（既定が有効のプランがあり、渡さないと、修復がそのプランを有効にする）。
-無料の基本機能（セキュアスコア、推奨事項）は、どちらでも使える（[ADR-0016](../adr/ADR-0016-defender-for-cloud.md)）。
+ALZ のライブラリにあるが、この基盤では割り当てないものは、`config/policy.yaml` の `removed_assignments` に書く。
+プロファイルに関係なく、割り当てない。
+
+| 割り当て | 割り当てない理由 |
+|:--|:--|
+| `Deploy-MDFC-Config-H224` | Defender for Cloud のプラン、通知先、ログの保存先への書き出しを、サブスクリプションに自動で設定する |
+| `Deploy-MDEndpoints`、`Deploy-MDEndpointsAMA`、`Deploy-MDFC-DefSQL-AMA`、`Deploy-MDFC-OssDb`、`Deploy-MDFC-SqlAtp`、`Deploy-SQL-Threat` | Defender for Cloud の保護やエージェントを、リソースに自動で設定する。プランを有効にしていないサブスクリプションにも掛かる |
+
+Defender for Cloud のプランと通知先は、Terraform が設定する。どのサブスクリプションで何を有効にするかは、
+設定（プロファイルの `defender_plans` と、払い出しの定義）で決め、plan に出す
+（[ADR-0016](../adr/ADR-0016-defender-for-cloud.md)）。
+無料の基本機能（セキュアスコア、推奨事項）は、ポリシーの割り当て（`Deploy-MCSB2-Monitoring`）で評価する。
 
 ### 3.5 修復用の ID とロール
 
@@ -208,8 +214,8 @@ ALZ のガードレール（`Enforce-GR-*`、`Enforce-Encrypt-CMK0` など）は
 - 評価と修復に要るリソースプロバイダー（`Microsoft.PolicyInsights`）は、`policy` スタックが
   基盤用サブスクリプションのすべてに登録する（[ADR-0023](../adr/ADR-0023-resource-providers-declared-per-stack.md)）。
 - 手元からも同じコマンドで実行できる（`uv run alzkit policy remediate`）。
-- 修復が作るもの（サブスクリプションのアクティビティログを送る設定、Defender for Cloud の設定、
-  サービス正常性のアラート）は、Terraform の state に入らない。基盤を削除しても残る
+- 修復が作るもの（サブスクリプションのアクティビティログを送る設定、サービス正常性のアラート）は、
+  Terraform の state に入らない。基盤を削除しても残る
   （[OPS-002](../operations/OPS-002-landing-zone-lifecycle.md)）。
 
 ## 4. デプロイと削除

@@ -151,12 +151,11 @@ flowchart TB
 |:--|:--|:--|:--|
 | `vminsights` | 性能、プロセスと通信の依存関係 | 常に | `vm_insights` が有効 |
 | `changetracking` | ファイル・ソフトウェア・サービスの変更、インベントリ | `change_tracking` が有効 | `change_tracking` が有効 |
-| `defendersql` | 仮想マシン上の SQL Server の Defender for SQL のデータ | `defender_paid_plans` が有効 | `defender_paid_plans` が有効 |
 
 - ルールを置くだけでは、何も集まらず、費用もかからない。`free` では、関連付けるポリシーを割り当てない
   （[DES-003](DES-003-governance.md) の 3.4）。
-- `changetracking` と `defendersql` は、書き込み先のテーブルを用意するソリューション
-  （`ChangeTracking`、`SQLVulnerabilityAssessment`）がワークスペースに要る。ルールと同じ条件で入れる。
+- `changetracking` は、書き込み先のテーブルを用意するソリューション（`ChangeTracking`）が
+  ワークスペースに要る。ルールと同じ条件で入れる。
   ソリューションを入れてからテーブルができるまで数十秒かかるので、ルールの作成は再試行する。
 - 監視エージェント用の ID は、ALZ のポリシー（`DenyAction-DeleteUAMIAMA`）が削除から守る。
 
@@ -169,6 +168,13 @@ flowchart TB
 
 - 宛先に仮のアドレスが残っていると、デプロイ前の検証（`alzkit validate --strict`）が失敗する。
 - サービス正常性の通知とその通知先は、ポリシーが各サブスクリプションに作る（[DES-003](DES-003-governance.md)）。
+
+### Defender for Cloud の通知先
+
+脅威の警告は、Defender for Cloud が、基盤のセキュリティ担当（`contacts.security`）と、サブスクリプションの所有者に、
+メールで知らせる。このスタックは、管理用とセキュリティ用のサブスクリプションに、有料のプランと通知先を設定する。
+接続用は `connectivity` スタック、払い出したサブスクリプションは `landing-zones` スタックが設定する。
+有効にするプランと、その決め方は [ADR-0016](../adr/ADR-0016-defender-for-cloud.md) にある。
 
 ## 7. 予算
 
@@ -203,6 +209,7 @@ flowchart TB
 
 消えるものと残るものの一覧は [OPS-002](../operations/OPS-002-landing-zone-lifecycle.md) にある。
 
+- Defender for Cloud の有料のプランは無料の段階に戻し、通知先の設定は消す。
 - 削除は、ポリシーが先。監視エージェント用の ID の削除を拒否するポリシーが消えてから、このスタックを削除する。
 - ワークスペースは、削除から 14 日間は復元できる状態で残る（Azure の論理削除）。同じ名前で作り直すと、ログごと戻る。
   復元できない形で消す（完全削除）ことは、パイプラインではしない。監査のログを、基盤の作り直しで失わないため。

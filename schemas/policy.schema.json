@@ -6,9 +6,40 @@
   "type": "object",
   "additionalProperties": false,
   "required": [
+    "removed_assignments",
     "gated_assignments"
   ],
   "properties": {
+    "removed_assignments": {
+      "title": "割り当てないポリシー",
+      "description": "ALZ ライブラリにはあるが、この基盤では使わないもの。",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "reason",
+          "assignments"
+        ],
+        "properties": {
+          "reason": {
+            "title": "割り当てない理由",
+            "type": "string",
+            "minLength": 1
+          },
+          "assignments": {
+            "title": "割り当ての名前",
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9-]{1,24}$"
+            }
+          }
+        }
+      }
+    },
     "gated_assignments": {
       "title": "切り替え項目が有効なときだけ割り当てるポリシー",
       "type": "array",

@@ -8,6 +8,7 @@ from __future__ import annotations
 import ipaddress
 from typing import Any
 
+import defender_checks
 import pytest
 
 from alzkit import naming
@@ -123,6 +124,13 @@ def test_parts_that_are_switched_off_do_not_exist(arm: ArmClient, platform: Plat
         switched_off.add("microsoft.network/ddosprotectionplans")
 
     assert found & switched_off == set()
+
+
+@pytest.mark.req("FR-SEC-02")
+def test_defender_plans_and_contacts_follow_the_config(arm: ArmClient, platform: Platform) -> None:
+    """接続用サブスクリプションで、有効なプランと通知先が、設定どおりであること。"""
+    subscription_id = platform.subscriptions["connectivity"]
+    assert defender_checks.problems(arm, platform, subscription_id) == []
 
 
 @pytest.mark.req("FR-NET-01", "FR-NET-04")
