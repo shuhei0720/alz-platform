@@ -34,6 +34,8 @@ class TokenCredential(Protocol):
 class ArmError(Exception):
     def __init__(self, response: httpx.Response) -> None:
         self.status_code = response.status_code
+        self.text = response.text
+        """応答の本文。入れ子になった原因（ポリシーによる拒否など）を調べるときに使う。"""
         try:
             error = response.json()["error"]
             self.code = error["code"]
@@ -122,10 +124,11 @@ class ArmClient:
     def check(self, path: str, api_version: str, body: dict[str, Any]) -> dict[str, Any]:
         """POST で判定を問い合わせる（この内容のリソースを、ポリシーが拒否するかなど）。
 
-        何も変更しない操作（名前が check で始まるもの）だけを受け付ける。
+        何も変更しない操作だけを受け付ける。
+        名前が check で始まるものと、デプロイの事前検証（validate）。
         """
         action = path.rsplit("/", 1)[-1]
-        if not action.startswith("check"):
+        if not (action.startswith("check") or action == "validate"):
             raise ValueError(f"読み取りの操作ではありません: {action}")
         return self._request("POST", path, params={"api-version": api_version}, json=body).json()
 

@@ -9,7 +9,7 @@
     "displayName": "VNet のアドレスは、基盤の IPAM プールから取ること",
     "description": "VNet のアドレス空間を、基盤の Network Manager の IPAM プールから取っていない VNet を拒否する。プールから取ったアドレスに、手で書いたアドレスを足した VNet も拒否する。アドレスの重複を防ぐために使う。",
     "metadata": {
-      "version": "1.0.0",
+      "version": "1.0.1",
       "category": "Network"
     },
     "parameters": {
@@ -63,14 +63,8 @@
                 "count": {
                   "field": "Microsoft.Network/virtualNetworks/addressSpace.addressPrefixes[*]",
                   "where": {
-                    "count": {
-                      "field": "Microsoft.Network/virtualnetworks/addressSpace.ipamPoolPrefixAllocations[*].allocatedAddressPrefixes[*]",
-                      "where": {
-                        "field": "Microsoft.Network/virtualnetworks/addressSpace.ipamPoolPrefixAllocations[*].allocatedAddressPrefixes[*]",
-                        "equals": "[current('Microsoft.Network/virtualNetworks/addressSpace.addressPrefixes[*]')]"
-                      }
-                    },
-                    "equals": 0
+                    "field": "Microsoft.Network/virtualNetworks/addressSpace.addressPrefixes[*]",
+                    "notIn": "[field('Microsoft.Network/virtualnetworks/addressSpace.ipamPoolPrefixAllocations[*].allocatedAddressPrefixes[*]')]"
                   }
                 },
                 "greater": 0

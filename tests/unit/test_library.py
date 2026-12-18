@@ -160,3 +160,61 @@ def test_landing_zone_networks_must_take_addresses_from_the_pools(repo: RepoPath
     assert assignment["policyDefinitionId"].endswith(f"/policyDefinitions/{name}")
     assert assignment["enforcementMode"] == "Default"
     assert assignment["parameters"]["effect"]["value"] == "Deny"
+
+
+def _count_scope_problems(condition: object, outer: str | None = None) -> list[str]:
+    """`count.where` の中の `count` が、外側の配列の外を数えていないか。
+
+    Azure は、数えている配列の中にない配列を、内側の `count` で数える定義を受け付けない
+    （InvalidCountExpression）。割り当てるまで分からないので、ここで先に見つける。
+    """
+    problems: list[str] = []
+    if isinstance(condition, list):
+        for item in condition:
+            problems += _count_scope_problems(item, outer)
+    elif isinstance(condition, dict):
+        count = condition.get("count")
+        if isinstance(count, dict) and "field" in count:
+            field = count["field"]
+            if outer is not None and not field.lower().startswith(outer.lower()):
+                problems.append(f"{field} は、{outer} の外の配列")
+            problems += _count_scope_problems(count.get("where"), field)
+        for key, value in condition.items():
+            if key != "count":
+                problems += _count_scope_problems(value, outer)
+    return problems
+
+
+@pytest.mark.req("FR-GOV-02")
+def test_custom_definitions_count_only_inside_the_array_they_walk(repo: RepoPaths) -> None:
+    files = sorted((repo.lib / "policy_definitions").glob("*.json"))
+    assert files
+
+    for path in files:
+        rule = json.loads(path.read_text(encoding="utf-8"))["properties"]["policyRule"]
+        assert _count_scope_problems(rule["if"]) == [], path.name
+
+
+def test_count_scope_check_finds_the_mistake() -> None:
+    """上の検査が、実際に Azure に断られた書き方を見つけること。"""
+    prefixes = "Microsoft.Network/virtualNetworks/addressSpace.addressPrefixes[*]"
+    allocated = (
+        "Microsoft.Network/virtualnetworks/addressSpace"
+        ".ipamPoolPrefixAllocations[*].allocatedAddressPrefixes[*]"
+    )
+    nested = "Microsoft.Network/virtualNetworks/subnets[*].ipConfigurations[*]"
+    refused = {"count": {"field": prefixes, "where": {"count": {"field": allocated}, "equals": 0}}}
+    accepted = {
+        "anyOf": [
+            {"count": {"field": prefixes, "where": {"field": prefixes, "notIn": "[field('x')]"}}},
+            {
+                "count": {
+                    "field": "Microsoft.Network/virtualNetworks/subnets[*]",
+                    "where": {"count": {"field": nested}, "greater": 0},
+                }
+            },
+        ]
+    }
+
+    assert len(_count_scope_problems(refused)) == 1
+    assert _count_scope_problems(accepted) == []

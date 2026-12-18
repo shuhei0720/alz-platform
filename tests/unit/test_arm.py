@@ -181,6 +181,27 @@ def test_check_asks_without_changing_anything() -> None:
         client.check("/x/delete", "2024-10-01", {})
     assert len(seen) == 1
 
+    # デプロイの事前検証も、何も変更しない。
+    client.check("/x/deployments/y/validate", "2024-11-01", {})
+    assert seen[-1].url.path == "/x/deployments/y/validate"
+
+
+def test_error_keeps_the_response_text() -> None:
+    """原因が入れ子になっているエラー（ポリシーによる拒否など）を、本文から調べられること。"""
+    body = {
+        "error": {
+            "code": "InvalidTemplateDeployment",
+            "details": [{"code": "RequestDisallowedByPolicy"}],
+        }
+    }
+    client = _client(lambda request: httpx.Response(400, json=body))
+
+    with pytest.raises(ArmError) as caught:
+        client.check("/x/deployments/y/validate", "2024-11-01", {})
+
+    assert caught.value.code == "InvalidTemplateDeployment"
+    assert "RequestDisallowedByPolicy" in caught.value.text
+
 
 def test_token_is_reused_until_close_to_expiry() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
