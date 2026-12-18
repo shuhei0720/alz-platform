@@ -7,7 +7,13 @@ from typing import Any
 
 import defender_checks
 import pytest
-from policy_checks import DEFINITION_API, PolicySpec, comparable, list_assigned
+from policy_checks import (
+    DEFINITION_API,
+    PolicySpec,
+    comparable,
+    list_assigned,
+    would_be_denied,
+)
 
 from alzkit import naming
 from alzkit.arm import ArmClient
@@ -92,7 +98,7 @@ def test_policy_leaves_the_defender_settings_alone(arm: ArmClient, platform: Pla
     assert {name: problems for name, problems in found.items() if problems} == {}
 
 
-@pytest.mark.req("FR-GOV-02")
+@pytest.mark.req("FR-GOV-02", "FR-GOV-10")
 def test_platform_resources_pass_the_enforced_guardrails(
     arm: ArmClient, platform: Platform, hierarchies: dict[str, dict[str, Any]]
 ) -> None:
@@ -100,28 +106,8 @@ def test_platform_resources_pass_the_enforced_guardrails(
 
     違反していると、いまは動いていても、次に更新するときに拒否される。
     """
-    enforced = {
-        item.name.lower()
-        for item in list_assigned(arm, hierarchies["root"])
-        if item.properties.get("enforcementMode") != "DoNotEnforce"
-    }
     subscriptions = list(platform.subscriptions.values())
-    rows = arm.graph(
-        "policyresources"
-        " | where type =~ 'microsoft.policyinsights/policystates'"
-        " | where properties.complianceState =~ 'NonCompliant'"
-        " | where properties.policyDefinitionAction =~ 'deny'"
-        " | project resource = tostring(properties.resourceId),"
-        " assignment = tostring(properties.policyAssignmentName),"
-        " policy = tostring(properties.policyDefinitionReferenceId)",
-        subscriptions=subscriptions,
-    )
-    violations = sorted(
-        (row["resource"], row["assignment"], row["policy"])
-        for row in rows
-        if row["assignment"].lower() in enforced
-    )
-    assert violations == []
+    assert would_be_denied(arm, hierarchies["root"], subscriptions) == []
 
 
 @pytest.mark.req("FR-NET-09")
