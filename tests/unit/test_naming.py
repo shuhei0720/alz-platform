@@ -133,3 +133,43 @@ def test_platform_resources_are_named_by_convention(repo: RepoPaths) -> None:
         "/resourceGroups/rg-alz-network-jpe/providers/Microsoft.Network"
         "/ddosProtectionPlans/ddos-alz-jpe"
     )
+
+
+@pytest.mark.req("FR-NET-02")
+def test_network_resources_are_named_by_convention(repo: RepoPaths) -> None:
+    """ネットワークの管理、アドレスのプール、スポークのグループの名前と範囲。"""
+    platform = _platform(repo)
+    resources = naming.platform_resources(platform)
+    manager = resources["network_manager_id"]
+
+    assert manager.endswith(
+        "/resourceGroups/rg-alz-network-jpe/providers/Microsoft.Network/networkManagers/avnm-alz"
+    )
+    assert resources["ipam_root_pool_id"] == f"{manager}/ipamPools/ipam-alz"
+    assert set(resources["network_regions"]) == set(platform.regions)
+
+    east = resources["network_regions"]["japaneast"]
+    assert east["hub_virtual_network_id"].endswith(
+        "/resourceGroups/rg-alz-network-jpe/providers/Microsoft.Network"
+        "/virtualNetworks/vnet-alz-hub-jpe"
+    )
+    # リージョンの範囲の先頭の 16 分の 1 が基盤用、後ろ半分が払い出し用。
+    assert east["ipam_pools"] == {
+        "region": {"id": f"{manager}/ipamPools/ipam-alz-jpe", "address_prefix": "10.10.0.0/16"},
+        "platform": {
+            "id": f"{manager}/ipamPools/ipam-alz-jpe-platform",
+            "address_prefix": "10.10.0.0/20",
+        },
+        "landingzones": {
+            "id": f"{manager}/ipamPools/ipam-alz-jpe-landingzones",
+            "address_prefix": "10.10.128.0/17",
+        },
+    }
+    assert east["network_group_ids"] == {
+        "corp": f"{manager}/networkGroups/ng-alz-corp-jpe",
+        "online": f"{manager}/networkGroups/ng-alz-online-jpe",
+    }
+    # もう一方のリージョンのプールも、主リージョンにあるネットワークの管理の下に置く。
+    west = resources["network_regions"]["japanwest"]
+    assert west["resource_group_id"].endswith("/resourceGroups/rg-alz-network-jpw")
+    assert west["ipam_pools"]["region"]["id"] == f"{manager}/ipamPools/ipam-alz-jpw"

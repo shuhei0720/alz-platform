@@ -31,6 +31,8 @@ class Region:
     name: str
     role: str
     short_name: str
+    address_space: str
+    """このリージョンの VNet に割り当てるアドレスの範囲（CIDR）。"""
 
 
 @dataclass(frozen=True)
@@ -68,7 +70,12 @@ class Platform:
 def resolve(platform: Mapping[str, Any], profile: Mapping[str, Any]) -> Platform:
     """検証済みの設定とプロファイルから `Platform` を作る。"""
     regions = {
-        name: Region(name=name, role=region["role"], short_name=region["short_name"])
+        name: Region(
+            name=name,
+            role=region["role"],
+            short_name=region["short_name"],
+            address_space=region["address_space"],
+        )
         for name, region in platform["regions"].items()
     }
     return Platform(

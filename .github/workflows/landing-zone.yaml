@@ -124,9 +124,23 @@ jobs:
       mode: ${{ needs.settings.outputs.mode }}
       only_if_deployed: ${{ needs.settings.outputs.only_if_deployed == 'true' }}
 
+  connectivity:
+    name: connectivity
+    needs: [settings, management]
+    if: needs.settings.outputs.mode != 'destroy'
+    uses: $/.github/workflows/terraform.yaml
+    permissions:
+      contents: read # リポジトリを読む
+      id-token: write # Azure へ OIDC でサインインする
+    with:
+      stack: connectivity
+      identity: connectivity
+      mode: ${{ needs.settings.outputs.mode }}
+      only_if_deployed: ${{ needs.settings.outputs.only_if_deployed == 'true' }}
+
   policy-canary:
     name: policy-canary
-    needs: [settings, management]
+    needs: [settings, connectivity]
     if: needs.settings.outputs.mode != 'destroy'
     uses: $/.github/workflows/terraform.yaml
     permissions:
@@ -156,7 +170,7 @@ jobs:
   # main へのマージと定期実行の結果を、Issue で知らせる。正常なら、開いている Issue を閉じる。
   report:
     name: Report
-    needs: [management-groups, management, policy-canary, policy]
+    needs: [management-groups, management, connectivity, policy-canary, policy]
     if: always() && (github.event_name == 'schedule' || github.event_name == 'push')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -198,9 +212,22 @@ jobs:
       identity: governance
       mode: destroy
 
+  destroy-connectivity:
+    name: destroy connectivity
+    needs: [settings, destroy-policy-canary]
+    if: needs.settings.outputs.mode == 'destroy'
+    uses: $/.github/workflows/terraform.yaml
+    permissions:
+      contents: read # リポジトリを読む
+      id-token: write # Azure へ OIDC でサインインする
+    with:
+      stack: connectivity
+      identity: connectivity
+      mode: destroy
+
   destroy-management:
     name: destroy management
-    needs: [settings, destroy-policy-canary]
+    needs: [settings, destroy-connectivity]
     if: needs.settings.outputs.mode == 'destroy'
     uses: $/.github/workflows/terraform.yaml
     permissions:

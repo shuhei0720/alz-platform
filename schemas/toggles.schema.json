@@ -8,7 +8,7 @@
   "properties": {
     "firewall": {
       "title": "Azure Firewall",
-      "description": "ハブに Azure Firewall を置く。無効のリージョンには Corp の払い出しをしない。",
+      "description": "ハブに Azure Firewall を置く。無効のときは、corp のスポークはインターネットへの出口を持たない。",
       "type": "boolean"
     },
     "firewall_sku": {

@@ -206,7 +206,9 @@ resource "azapi_resource" "role_assignment" {
 
   body = {
     properties = {
-      roleDefinitionId = "/providers/Microsoft.Authorization/roleDefinitions/${each.value.role_id}"
+      # サブスクリプションより下のスコープでは、Azure はサブスクリプションつきの ID を返す。同じ形で書く
+      # （違う形で書くと、毎回「変わった」と判定されて、作り直しになる）。
+      roleDefinitionId = "${try(regex("^/subscriptions/[^/]+", each.value.scope), "")}/providers/Microsoft.Authorization/roleDefinitions/${each.value.role_id}"
       principalId      = azapi_resource.assignment[each.value.assignment_key].identity[0].principal_id
       # 必ず書く。apply に使う ID は、割り当て先の種類を明記した割り当てしか作れない。
       principalType = "ServicePrincipal"

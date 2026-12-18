@@ -46,7 +46,7 @@ flowchart TB
 
 | 主体 | 作るもの | 実行する人 |
 |:--|:--|:--|
-| 種まき（`uv run alzkit seed apply`） | リソースグループ、state 用ストレージと、それを削除させないポリシー、`bootstrap` の state コンテナー、ID `plan`・`bootstrap` と GitHub への信頼、最上位の管理グループ、管理グループの設定、基盤用サブスクリプションの最上位の管理グループへの移動、2 つの ID へのロール割り当て | 人（テナントルートの所有者）。最初の 1 回と、種まきの内容を変えたとき |
+| 種まき（`uv run alzkit seed apply`） | リソースグループ、state 用ストレージと、それを削除させないポリシー、`bootstrap` の state コンテナー、ID `plan`・`bootstrap` と GitHub への信頼、最上位の管理グループ、管理グループの設定、最上位の管理グループへのリソースプロバイダー（`Microsoft.Network`）の登録、基盤用サブスクリプションの最上位の管理グループへの移動、2 つの ID へのロール割り当て | 人（テナントルートの所有者）。最初の 1 回と、種まきの内容を変えたとき |
 | `bootstrap` スタック | 残りのスタックの state コンテナー、残りの ID と GitHub への信頼、その ID へのロール割り当て | パイプライン |
 
 種まきは Terraform を使わない。Terraform の state を置く場所そのものを作るため。
@@ -128,6 +128,8 @@ subject に所有者とリポジトリの ID を含むので、名前を取り�
 | management | コスト管理の共同作成者 | 接続用、ID 用のサブスクリプション | |
 | management | 監視の共同作成者 | `alz` | 管理グループの診断設定のため |
 | management | ストレージ BLOB データ共同作成者 | `tfstate-management` | |
+| connectivity | 共同作成者 | 接続用のサブスクリプション | |
+| connectivity | ストレージ BLOB データ共同作成者 | `tfstate-connectivity` | |
 
 governance がロールを割り当て・削除できるのは、次をすべて満たす場合だけ。
 

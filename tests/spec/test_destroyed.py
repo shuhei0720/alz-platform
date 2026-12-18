@@ -96,11 +96,17 @@ def test_no_policy_is_left_on_the_top_group(
 def test_no_platform_resource_group_is_left(
     arm: ArmClient, platform: Platform, eventually: Callable[..., Any]
 ) -> None:
-    """基盤のリソースグループ（ログの保存先）が残っていないこと。"""
+    """基盤のリソースグループ（ログの保存先、ネットワーク、DNS）が残っていないこと。"""
     resources = naming.platform_resources(platform)
+    groups = [
+        resources["logs_resource_group_id"],
+        resources["dns_resource_group_id"],
+        *(region["resource_group_id"] for region in resources["network_regions"].values()),
+    ]
 
     def check() -> None:
-        assert arm.get_or_none(resources["logs_resource_group_id"], "2021-04-01") is None
+        left = [group for group in groups if arm.get_or_none(group, "2021-04-01") is not None]
+        assert left == []
 
     eventually(check)
 

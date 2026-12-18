@@ -1,0 +1,220 @@
+"""connectivity スタックの仕様。ネットワークの管理、アドレスのプール、ハブ、Private DNS ゾーン。
+
+uv run pytest tests/spec/test_connectivity.py --live
+"""
+
+from __future__ import annotations
+
+import ipaddress
+from typing import Any
+
+import pytest
+
+from alzkit import naming
+from alzkit.arm import ArmClient
+from alzkit.config import Platform
+
+NETWORK_API = "2026-03-01"
+DNS_ZONE_API = "2024-06-01"
+RESOURCES_API = "2025-04-01"
+
+# 切り替え項目が無効なら、接続用サブスクリプションに 1 つもあってはいけない種類。
+COSTLY_TYPES = {
+    "microsoft.network/azurefirewalls": ("firewall",),
+    "microsoft.network/bastionhosts": ("bastion",),
+    "microsoft.network/dnsresolvers": ("dns_private_resolver",),
+    "microsoft.network/virtualnetworkgateways": ("expressroute_gateway", "vpn_gateway"),
+}
+# インターネットから受け付けないポート。
+DENIED_PORTS = {"22", "3389", "5985", "5986", "445"}
+
+
+@pytest.fixture(scope="module")
+def resources(platform: Platform) -> dict[str, Any]:
+    return naming.platform_resources(platform)
+
+
+@pytest.fixture(scope="module")
+def manager(arm: ArmClient, resources: dict[str, Any]) -> dict[str, Any]:
+    return arm.get(resources["network_manager_id"], NETWORK_API)
+
+
+@pytest.fixture(scope="module")
+def pools(arm: ArmClient, resources: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """アドレスのプール。名前から、プロパティを引く。"""
+    found = arm.list(f"{resources['network_manager_id']}/ipamPools", NETWORK_API)
+    return {pool["name"]: pool["properties"] for pool in found}
+
+
+def _name(resource_id: str) -> str:
+    return resource_id.rsplit("/", 1)[-1]
+
+
+@pytest.mark.req("FR-NET-04", "FR-NET-07")
+def test_network_manager_covers_the_whole_hierarchy(
+    platform: Platform, manager: dict[str, Any], hierarchies: dict[str, dict[str, Any]]
+) -> None:
+    """管理する範囲は、本番の階層の全体。払い出したサブスクリプションの VNet も入る。"""
+    properties = manager["properties"]
+    assert manager["location"] == platform.primary_region.name
+    scopes = properties["networkManagerScopes"]
+    assert [scope.lower() for scope in scopes["managementGroups"]] == [
+        hierarchies["root"]["top_resource_id"].lower()
+    ]
+    assert not scopes.get("subscriptions")
+    assert set(properties["networkManagerScopeAccesses"]) == {"Connectivity", "SecurityAdmin"}
+
+
+@pytest.mark.req("FR-NET-02")
+def test_address_pools_form_three_levels(
+    platform: Platform, resources: dict[str, Any], pools: dict[str, dict[str, Any]]
+) -> None:
+    """プールは、全体、リージョン、用途の 3 段。範囲は設定から決まる。"""
+    regions = resources["network_regions"]
+    root = _name(resources["ipam_root_pool_id"])
+    expected = {root: ("", sorted(region.address_space for region in platform.regions.values()))}
+    for region in regions.values():
+        by_purpose = region["ipam_pools"]
+        region_pool = _name(by_purpose["region"]["id"])
+        expected[region_pool] = (root, [by_purpose["region"]["address_prefix"]])
+        for purpose in ("platform", "landingzones"):
+            expected[_name(by_purpose[purpose]["id"])] = (
+                region_pool,
+                [by_purpose[purpose]["address_prefix"]],
+            )
+
+    actual = {
+        name: (pool.get("parentPoolName") or "", sorted(pool["addressPrefixes"]))
+        for name, pool in pools.items()
+    }
+    assert actual == expected
+
+
+@pytest.mark.req("FR-NET-01", "FR-NET-02")
+def test_every_region_has_a_hub_with_an_address_from_the_platform_pool(
+    arm: ArmClient, resources: dict[str, Any]
+) -> None:
+    for name, region in resources["network_regions"].items():
+        hub = arm.get(region["hub_virtual_network_id"], NETWORK_API)
+        assert hub["location"] == name
+        space = hub["properties"]["addressSpace"]
+        allocations = space["ipamPoolPrefixAllocations"]
+        assert [item["pool"]["id"].lower() for item in allocations] == [
+            region["ipam_pools"]["platform"]["id"].lower()
+        ]
+        # 手で書いたアドレスがないこと。すべて、プールから割り当てたもの。
+        assert space["addressPrefixes"] == allocations[0]["allocatedAddressPrefixes"]
+        pool = ipaddress.IPv4Network(region["ipam_pools"]["platform"]["address_prefix"])
+        for prefix in space["addressPrefixes"]:
+            assert ipaddress.IPv4Network(prefix).subnet_of(pool), (name, prefix)
+
+
+@pytest.mark.req("FR-NET-12", "NFR-CST-01")
+def test_parts_that_are_switched_off_do_not_exist(arm: ArmClient, platform: Platform) -> None:
+    """切り替え項目が無効な部品（ファイアウォール、ゲートウェイなど）が、1 つもないこと。"""
+    subscription = f"/subscriptions/{platform.subscriptions['connectivity']}"
+    found = {item["type"].lower() for item in arm.list(f"{subscription}/resources", RESOURCES_API)}
+    switched_off = {
+        resource_type
+        for resource_type, toggles in COSTLY_TYPES.items()
+        if not any(platform.toggles[toggle] for toggle in toggles)
+    }
+    if platform.toggles["ddos_protection"] == "none":
+        switched_off.add("microsoft.network/ddosprotectionplans")
+
+    assert found & switched_off == set()
+
+
+@pytest.mark.req("FR-NET-01", "FR-NET-04")
+def test_corp_spokes_connect_only_to_the_hub_of_their_region(
+    arm: ArmClient, platform: Platform, resources: dict[str, Any]
+) -> None:
+    """corp のグループの VNet は、同じリージョンのハブにつながる。スポークどうしは、つながない。"""
+    manager_id = resources["network_manager_id"]
+    groups = {
+        group["id"].lower(): group["properties"]
+        for group in arm.list(f"{manager_id}/networkGroups", NETWORK_API)
+    }
+    expected_groups = {
+        group_id.lower()
+        for region in resources["network_regions"].values()
+        for group_id in region["network_group_ids"].values()
+    }
+    assert set(groups) == expected_groups
+    assert {group["memberType"] for group in groups.values()} == {"VirtualNetwork"}
+
+    configurations = [
+        item["properties"]
+        for item in arm.list(f"{manager_id}/connectivityConfigurations", NETWORK_API)
+    ]
+    use_gateway = platform.toggles["expressroute_gateway"] or platform.toggles["vpn_gateway"]
+    actual = {
+        (
+            configuration["connectivityTopology"],
+            tuple(hub["resourceId"].lower() for hub in configuration["hubs"]),
+            tuple(
+                (
+                    group["networkGroupId"].lower(),
+                    group["groupConnectivity"],
+                    group["useHubGateway"],
+                )
+                for group in configuration["appliesToGroups"]
+            ),
+        )
+        for configuration in configurations
+    }
+    assert actual == {
+        (
+            "HubAndSpoke",
+            (region["hub_virtual_network_id"].lower(),),
+            ((region["network_group_ids"]["corp"].lower(), "None", str(use_gateway)),),
+        )
+        for region in resources["network_regions"].values()
+    }
+
+
+@pytest.mark.req("FR-NET-07")
+def test_management_ports_are_denied_from_the_internet_on_every_spoke(
+    arm: ArmClient, resources: dict[str, Any]
+) -> None:
+    """管理用のポートへのインターネットからの接続を、すべてのスポークで拒否すること。"""
+    manager_id = resources["network_manager_id"]
+    configurations = list(arm.list(f"{manager_id}/securityAdminConfigurations", NETWORK_API))
+    assert len(configurations) == 1
+    collections = list(arm.list(f"{configurations[0]['id']}/ruleCollections", NETWORK_API))
+    assert len(collections) == 1
+    applied = {
+        group["networkGroupId"].lower() for group in collections[0]["properties"]["appliesToGroups"]
+    }
+    assert applied == {
+        group_id.lower()
+        for region in resources["network_regions"].values()
+        for group_id in region["network_group_ids"].values()
+    }
+
+    denied: set[str] = set()
+    for rule in arm.list(f"{collections[0]['id']}/rules", NETWORK_API):
+        properties = rule["properties"]
+        assert (properties["access"], properties["direction"]) == ("Deny", "Inbound"), rule["name"]
+        assert [
+            (source["addressPrefixType"], source["addressPrefix"])
+            for source in properties["sources"]
+        ] == [("ServiceTag", "Internet")], rule["name"]
+        denied.update(properties["destinationPortRanges"])
+    assert denied == DENIED_PORTS
+
+
+@pytest.mark.req("FR-NET-09")
+def test_private_dns_zones_are_in_one_place(arm: ArmClient, resources: dict[str, Any]) -> None:
+    """Private Link 用のゾーンは 1 組だけ。DNS 用のリソースグループにあり、ほかの種類のものはない。
+
+    ポリシーが登録先にするゾーンがすべてあることは、ポリシーの仕様（test_policy.py）で確かめる。
+    """
+    group = resources["dns_resource_group_id"]
+    found = list(arm.list(f"{group}/resources", RESOURCES_API))
+    assert {item["type"].lower() for item in found} == {"microsoft.network/privatednszones"}
+    zones = list(arm.list(f"{group}/providers/Microsoft.Network/privateDnsZones", DNS_ZONE_API))
+    assert len(zones) == len(found)
+    assert all(
+        zone["name"].startswith("privatelink.") or ".privatelink." in zone["name"] for zone in zones
+    )

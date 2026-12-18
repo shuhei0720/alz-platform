@@ -36,11 +36,11 @@ EXPECTED: Mapping[str, tuple[str, ...]] = {
     "sandbox": ("Enforce-ALZ-Sandbox",),
     "decommissioned": ("Enforce-ALZ-Decomm",),
 }
+# 修復用の ID のロールが、基盤のリソース（Private DNS ゾーン）だけを対象にするもの。
+# 検証用の階層では、リソースを対象にしたロールを割り当てない（修復が動かないため）。
+ROLES_ONLY_ON_RESOURCES = {"Deploy-Private-DNS-Zones"}
 # AI サービス向けのガードレール。利用者のサブスクリプションと、基盤の両方に掛ける。
 AI_GUARDRAILS = ("Enforce-GR-CogServ0", "Enforce-GR-MachLearn0", "Enforce-GR-OpenAI0")
-# 修復用の ID を持つが、ロールの対象のリソース（Private DNS ゾーン）を作るスタックがまだないので、
-# ロールを割り当てていないもの。
-ROLES_ASSIGNED_LATER = {"Deploy-Private-DNS-Zones"}
 
 
 @dataclass(frozen=True)
@@ -295,8 +295,8 @@ class PolicySpec:
                 key
                 for key, roles in held.items()
                 if not roles
-                and key[1] not in ROLES_ASSIGNED_LATER
                 and not key[1].startswith("Enforce-")
+                and not (self.hierarchy_key == "canary" and key[1] in ROLES_ONLY_ON_RESOURCES)
             )
             assert without == []
 

@@ -20,8 +20,12 @@ def _platform(**overrides: object) -> dict:
         "control_plane": {"subscription_id": "c"},
         "github": {"owner": "o", "owner_id": 1, "repository": "r", "repository_id": 2},
         "regions": {
-            "japaneast": {"role": "primary", "short_name": "jpe"},
-            "japanwest": {"role": "secondary", "short_name": "jpw"},
+            "japaneast": {"role": "primary", "short_name": "jpe", "address_space": "10.10.0.0/16"},
+            "japanwest": {
+                "role": "secondary",
+                "short_name": "jpw",
+                "address_space": "10.20.0.0/16",
+            },
         },
         "budgets": {"management": 1000},
         "contacts": {"security": ["a@b.jp"]},

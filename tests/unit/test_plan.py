@@ -254,10 +254,12 @@ def test_only_declared_resource_providers_can_be_registered() -> None:
             "resource_changes": [
                 _action("declared", subscription, "providers/Microsoft.Insights/register"),
                 _action("undeclared", subscription, "providers/Microsoft.Compute/register"),
-                # 登録以外の操作は、種類を宣言していても通さない。
+                # サブスクリプションへの操作は、種類を宣言していても登録しか通さない。
                 _action("unregister", subscription, "providers/Microsoft.Insights/unregister"),
-                _action("other", "Microsoft.Network/networkManagers", "commit"),
                 _action("not-post", subscription, "providers/Microsoft.Insights/register", "PUT"),
+                # ほかのリソースへの操作は、その種類を宣言していれば通す（構成の反映など）。
+                _action("commit", "Microsoft.Network/networkManagers", "commit"),
+                _action("restart", "Microsoft.Compute/virtualMachines", "restart"),
             ]
         }
     )
@@ -268,7 +270,7 @@ def test_only_declared_resource_providers_can_be_registered() -> None:
         resource_providers={"microsoft.insights"},
     )
 
-    assert sorted(_addresses(found)) == ["not-post", "other", "undeclared", "unregister"]
+    assert sorted(_addresses(found)) == ["not-post", "restart", "undeclared", "unregister"]
     assert plan.outside_declared_types(changes[:1], declared=set()) == changes[:1]
 
 

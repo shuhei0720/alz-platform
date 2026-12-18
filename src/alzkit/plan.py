@@ -151,13 +151,14 @@ def outside_declared_types(
 ) -> list[Change]:
     """スタックが宣言していない種類のリソースへの変更。azapi 以外のリソースも含める。
 
-    操作だけを行うリソース（azapi_resource_action）は、宣言したリソースプロバイダーの登録だけを通す。
+    操作だけを行うリソース（azapi_resource_action）は、宣言したリソースプロバイダーの登録と、
+    宣言した種類のリソースへの操作（構成の反映など）だけを通す。サブスクリプションへの操作は、登録だけ。
     """
     types = {value.lower() for value in declared}
     providers = {value.lower() for value in resource_providers}
 
     def is_declared(change: Change) -> bool:
-        if change.terraform_type == ACTION_RESOURCE:
+        if change.arm_type == SUBSCRIPTION_TYPE and change.terraform_type == ACTION_RESOURCE:
             return (change.registers_provider or "").lower() in providers
         return (change.arm_type or "").lower() in types
 

@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from typing import Any
@@ -230,6 +231,23 @@ def _check_regions(platform: Mapping[str, Any], source: str) -> list[Problem]:
             problems.append(
                 Problem(source, "/regions", f"short_name '{short_name}' が重複しています")
             )
+
+    spaces: dict[str, ipaddress.IPv4Network] = {}
+    for name, region in regions.items():
+        pointer = f"/regions/{name}/address_space"
+        try:
+            space = ipaddress.IPv4Network(region["address_space"])
+        except ValueError as error:
+            problems.append(Problem(source, pointer, f"CIDR として読めません: {error}"))
+            continue
+        if not space.is_private or not 8 <= space.prefixlen <= 20:
+            problems.append(
+                Problem(source, pointer, "プライベートアドレスの /8〜/20 にしてください")
+            )
+        for other, taken in spaces.items():
+            if space.overlaps(taken):
+                problems.append(Problem(source, pointer, f"{other} の範囲と重なっています"))
+        spaces[name] = space
     return problems
 
 

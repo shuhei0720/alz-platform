@@ -61,7 +61,10 @@ class FakeCredential:
 class FakeArm:
     """メモリ上の Azure Resource Manager。PUT したものを GET で返す。"""
 
-    _PROVIDER = re.compile(r"^/subscriptions/[^/]+/providers/[^/]+(/register)?$")
+    _PROVIDER = re.compile(
+        r"^(/subscriptions/[^/]+|/providers/Microsoft.Management/managementGroups/[^/]+)"
+        r"/providers/[^/]+(/register)?$"
+    )
 
     def __init__(self) -> None:
         self.resources: dict[str, dict[str, Any]] = {}

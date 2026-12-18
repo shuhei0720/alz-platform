@@ -9,6 +9,7 @@ locals {
   # ロールを割り当てる。config/stacks.yaml で、ポリシーより上にあるスタックが作るものだけを書く。
   resource_groups_ready = [
     local.resources.logs_resource_group_id, # management
+    local.resources.dns_resource_group_id,  # connectivity
   ]
 
   # ライブラリが「既定値」として受け取る値。参照先のリソースの ID は命名規則から組み立てるので、
