@@ -125,7 +125,7 @@ subject に所有者とリポジトリの ID を含むので、名前を取り�
 | governance | ロールベースのアクセス制御の管理者 | `alz`、`alz-canary` | 下の 3 つをすべて満たす割り当てだけ |
 | governance | ストレージ BLOB データ共同作成者 | `tfstate-policy-canary`、`tfstate-policy` | |
 | management | 共同作成者 | 管理用、セキュリティ用のサブスクリプション | |
-| management | コスト管理の共同作成者 | 接続用、ID 用のサブスクリプション | |
+| management | コスト管理の共同作成者 | 接続用のサブスクリプション（ID 用があれば、それも） | |
 | management | 監視の共同作成者 | `alz` | 管理グループの診断設定のため |
 | management | ストレージ BLOB データ共同作成者 | `tfstate-management` | |
 | connectivity | 共同作成者 | 接続用のサブスクリプション | |

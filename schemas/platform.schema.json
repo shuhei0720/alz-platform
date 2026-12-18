@@ -44,11 +44,15 @@
       "title": "基盤のサブスクリプション",
       "type": "object",
       "additionalProperties": false,
-      "required": ["management", "connectivity", "identity", "security"],
+      "required": ["management", "connectivity", "security"],
       "properties": {
         "management": { "title": "管理用", "$ref": "#/$defs/guid" },
         "connectivity": { "title": "接続用", "$ref": "#/$defs/guid" },
-        "identity": { "title": "ID 用", "$ref": "#/$defs/guid" },
+        "identity": {
+          "title": "ID 用",
+          "description": "ドメインコントローラーなど、ID の基盤を置く。置くものがなければ省略できる。",
+          "$ref": "#/$defs/guid"
+        },
         "security": { "title": "セキュリティ用", "$ref": "#/$defs/guid" }
       }
     },
@@ -108,7 +112,7 @@
       "description": "基盤用サブスクリプションごとの、1 か月の予算。単位は請求の通貨。実際の費用か月末の見込みが超えると、contacts.platform_alerts に通知する。",
       "type": "object",
       "additionalProperties": false,
-      "required": ["management", "connectivity", "identity", "security"],
+      "required": ["management", "connectivity", "security"],
       "properties": {
         "management": { "title": "管理用", "$ref": "#/$defs/amount" },
         "connectivity": { "title": "接続用", "$ref": "#/$defs/amount" },

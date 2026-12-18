@@ -15,12 +15,23 @@ updated: 2026-12-18
 | 必要なもの | 確認の方法 |
 |:--|:--|
 | テナントルート（`/`）の所有者、またはユーザー アクセス管理者と共同作成者 | Azure ポータルの「管理グループ」→ テナントルート →「アクセス制御」 |
-| 設定の 5 つのサブスクリプション（基盤用 4 つ、常設部分 1 つ）が有効 | `uv run pytest tests/spec/test_tenant.py --live` |
+| 設定に書いたサブスクリプション（基盤用と常設部分）が有効 | `uv run pytest tests/spec/test_tenant.py --live` |
 | `uv`、Azure CLI | `uv --version`、`az version` |
 | `config/platform.yaml` に実際の値が入っている | `uv run alzkit validate --strict` |
 
 グローバル管理者は、Entra ID の「プロパティ」→「Azure リソースのアクセス管理」を有効にすると、
 テナントルートのユーザー アクセス管理者になれる。種まきが終わったら無効に戻してよい。
+
+### サブスクリプションの数
+
+最小は 4 つ（常設部分用、管理用、接続用、セキュリティ用）。ID 用（ドメインコントローラーなど、ID の基盤を置く）は、
+置くものがなければ省略できる。省略するときは、`config/platform.yaml` の `subscriptions` と `budgets`、
+`config/management-groups.yaml` の `subscriptions: [identity]` を書かない。
+
+課金アカウントには、持てるサブスクリプションの数の上限がある（契約の種類によって違う。この基盤を検証した
+Microsoft Customer Agreement の環境では、5 つで上限に達した）。上限に達していると、払い出しでサブスクリプションを新しく作れない
+（`SubscriptionCountReachedLimit`）。その場合は、既存のサブスクリプションを使う払い出しにするか、
+Azure サポートに上限の引き上げを依頼する。
 
 ## 手順
 

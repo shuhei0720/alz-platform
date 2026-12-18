@@ -12,9 +12,9 @@ from alzkit.validate import is_placeholder_email, validate_config
 REAL_IDS = {
     "management": "22222222-2222-2222-2222-222222222222",
     "connectivity": "33333333-3333-3333-3333-333333333333",
-    "identity": "44444444-4444-4444-4444-444444444444",
     "security": "55555555-5555-5555-5555-555555555555",
 }
+IDENTITY_ID = "44444444-4444-4444-4444-444444444444"
 CONTROL_PLANE_ID = "66666666-6666-6666-6666-666666666666"
 
 
@@ -60,7 +60,6 @@ def test_placeholders_are_warnings_by_default_and_errors_when_strict(
         "/tenant_id",
         "/subscriptions/management",
         "/subscriptions/connectivity",
-        "/subscriptions/identity",
         "/subscriptions/security",
         "/control_plane/subscription_id",
         "/contacts/security/0",
@@ -259,6 +258,31 @@ def test_every_platform_subscription_is_placed_exactly_once(scratch_repo: RepoPa
     messages = _messages(scratch_repo)
     assert any("'security'" in m and "現在 0 個" in m for m in messages)
     assert any("'management'" in m and "現在 2 個" in m for m in messages)
+    # 設定にないサブスクリプションは置けない。
+    assert any("'identity'" in m and "config/platform.yaml にありません" in m for m in messages)
+
+
+@pytest.mark.req("FR-GOV-01", "NFR-CST-06")
+def test_identity_subscription_is_optional_but_needs_a_place_and_a_budget(
+    scratch_repo: RepoPaths, edit_platform
+) -> None:
+    """ID 用サブスクリプションは省略できる。使うなら、置く管理グループと予算を書く。"""
+    assert not has_errors(validate_config(scratch_repo))
+
+    edit_platform(lambda data: data["subscriptions"].update(identity=IDENTITY_ID))
+    messages = _messages(scratch_repo)
+    assert any("'identity'" in m and "現在 0 個" in m for m in messages)
+    assert any("/budgets/identity" in m for m in messages)
+
+    edit_platform(lambda data: data["budgets"].update(identity=1000))
+
+    def place(groups: list) -> None:
+        for group in groups:
+            if group["name"] == "identity":
+                group["subscriptions"] = ["identity"]
+
+    _edit_hierarchy(scratch_repo, place)
+    assert not has_errors(validate_config(scratch_repo))
 
 
 def test_generated_library_must_match_the_hierarchy(scratch_repo: RepoPaths) -> None:

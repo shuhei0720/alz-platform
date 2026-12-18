@@ -11,10 +11,11 @@ tenant_id: d6dbddb8-cd0c-4335-baa7-12ad416687d9
 # free: 高額な部品を置かない / production: すべて置く
 profile: free
 
+# identity（ID 用。ドメインコントローラーなどを置く）は、置くものがなければ省略できる。
+# この環境では省略し、その分のサブスクリプションを払い出しに回している。
 subscriptions:
   management: 5f1b809c-f59f-4489-8211-4bef16a0463a
   connectivity: bfda36ec-1aed-4b0c-a907-4d4809c63888
-  identity: 77041c75-af20-40df-a399-e0b3ce0611c9
   security: 0ed31f59-fa75-43d3-abe7-6a78d4bb2e84
 
 # 常設部分（ポータル、state、CI 用の ID）を置くサブスクリプション。
@@ -46,7 +47,6 @@ regions:
 budgets:
   management: 3000
   connectivity: 5000
-  identity: 1000
   security: 1000
 
 contacts:

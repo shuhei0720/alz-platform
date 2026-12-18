@@ -16,7 +16,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 ## 2. 範囲と前提
 
 - 対象は Azure テナント 1 つ。
-- 基盤用のサブスクリプション 4 つ（管理用、接続用、ID 用、セキュリティ用）と、常設部分用のサブスクリプション 1 つは作成済みで、ID を設定として与える。
+- 基盤用のサブスクリプション（管理用、接続用、セキュリティ用。ID の基盤を置くなら ID 用も）と、常設部分用のサブスクリプション 1 つは作成済みで、ID を設定として与える。
 - 学習・検証用の環境で、基盤は作成と削除を繰り返す。設計と運用は本番と同じ水準にする。
 - ポータルと、パイプラインの土台（state、CI 用の ID）は常設部分として基盤の外に置く。基盤を削除しても残る。
 - 新規構築であり、既存環境からの移行はない。
@@ -326,7 +326,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-CICD-09 | `tests/spec/test_destroyed.py::test_no_budget_is_left`, `tests/spec/test_destroyed.py::test_no_management_group_is_left_under_the_top`, `tests/spec/test_destroyed.py::test_no_platform_resource_group_is_left`, `tests/spec/test_destroyed.py::test_no_policy_is_left_on_the_top_group`, `tests/spec/test_destroyed.py::test_platform_subscriptions_return_to_the_top_group` |
 | FR-DOC-02 | `tests/unit/test_docs.py::test_repository_documents_pass` |
 | FR-DOC-03 | `tests/unit/test_docs.py::test_generated_toggles_table_follows_schema_and_profiles` |
-| FR-GOV-01 | `tests/spec/test_management_groups.py::test_groups_carry_their_display_names`, `tests/spec/test_management_groups.py::test_hierarchy_is_exactly_what_the_config_says`, `tests/spec/test_management_groups.py::test_no_resource_sits_directly_in_groups_that_only_group_others`, `tests/spec/test_management_groups.py::test_platform_subscriptions_sit_in_their_groups`, `tests/unit/test_config.py::test_repository_hierarchy_follows_the_alz_architecture`, `tests/unit/test_library.py::test_architecture_lists_every_group_under_the_existing_top_group`, `tests/unit/test_naming.py::test_both_hierarchies_have_the_same_shape`, `tests/unit/test_validate.py::test_every_platform_subscription_is_placed_exactly_once` |
+| FR-GOV-01 | `tests/spec/test_management_groups.py::test_groups_carry_their_display_names`, `tests/spec/test_management_groups.py::test_hierarchy_is_exactly_what_the_config_says`, `tests/spec/test_management_groups.py::test_no_resource_sits_directly_in_groups_that_only_group_others`, `tests/spec/test_management_groups.py::test_platform_subscriptions_sit_in_their_groups`, `tests/unit/test_config.py::test_repository_hierarchy_follows_the_alz_architecture`, `tests/unit/test_library.py::test_architecture_lists_every_group_under_the_existing_top_group`, `tests/unit/test_naming.py::test_both_hierarchies_have_the_same_shape`, `tests/unit/test_validate.py::test_every_platform_subscription_is_placed_exactly_once`, `tests/unit/test_validate.py::test_identity_subscription_is_optional_but_needs_a_place_and_a_budget` |
 | FR-GOV-02 | `tests/plan/test_policy.py::test_policy_assignments_carry_no_placeholder_values`, `tests/spec/policy_checks.py::test_assignments_carry_no_placeholder_values`, `tests/spec/policy_checks.py::test_assignments_point_at_the_platform_resources`, `tests/spec/policy_checks.py::test_custom_definitions_live_at_the_top_group`, `tests/spec/policy_checks.py::test_expected_assignments_are_in_place`, `tests/spec/test_policy.py::test_platform_resources_pass_the_enforced_guardrails`, `tests/unit/test_library.py::test_alz_library_version_is_pinned`, `tests/unit/test_plan.py::test_placeholder_values_in_policy_assignments_are_reported` |
 | FR-GOV-03 | `tests/spec/test_management_groups.py::test_canary_hierarchy_holds_no_subscriptions`, `tests/spec/test_management_groups.py::test_hierarchy_is_exactly_what_the_config_says`, `tests/spec/test_policy.py::test_real_hierarchy_carries_what_was_verified_on_the_canary`, `tests/unit/test_library.py::test_both_hierarchies_apply_the_same_archetypes`, `tests/unit/test_naming.py::test_both_hierarchies_have_the_same_shape`, `tests/unit/test_naming.py::test_subscriptions_are_placed_only_in_the_real_hierarchy` |
 | FR-GOV-05 | `tests/spec/test_bootstrap.py::test_new_subscriptions_land_inside_the_hierarchy`, `tests/spec/test_bootstrap.py::test_platform_subscriptions_are_inside_the_hierarchy`, `tests/spec/test_destroyed.py::test_platform_subscriptions_return_to_the_top_group`, `tests/unit/test_seed.py::test_new_subscriptions_default_into_the_hierarchy`, `tests/unit/test_seed.py::test_platform_subscriptions_outside_the_hierarchy_are_moved_under_the_root` |
@@ -356,7 +356,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-SEC-02 | `tests/spec/test_policy.py::test_platform_subscriptions_have_the_security_contact` |
 | NFR-CST-01 | `tests/spec/policy_checks.py::test_costly_assignments_follow_the_profile`, `tests/spec/policy_checks.py::test_defender_paid_plans_follow_the_profile`, `tests/spec/test_connectivity.py::test_parts_that_are_switched_off_do_not_exist`, `tests/spec/test_management.py::test_data_collection_rules_follow_the_profile`, `tests/spec/test_management.py::test_replication_follows_the_profile`, `tests/spec/test_policy.py::test_platform_subscriptions_run_no_paid_defender_plans`, `tests/unit/test_config.py::test_costly_policies_are_assigned_only_when_their_toggle_is_on` |
 | NFR-CST-04 | `tests/spec/test_management.py::test_workspace_sits_in_the_management_subscription_and_bills_by_usage` |
-| NFR-CST-06 | `tests/spec/test_management.py::test_platform_subscriptions_have_budgets_that_notify`, `tests/unit/test_config.py::test_every_platform_subscription_has_a_budget` |
+| NFR-CST-06 | `tests/spec/test_management.py::test_platform_subscriptions_have_budgets_that_notify`, `tests/unit/test_config.py::test_every_platform_subscription_has_a_budget`, `tests/unit/test_validate.py::test_identity_subscription_is_optional_but_needs_a_place_and_a_budget` |
 | NFR-MNT-03 | `tests/unit/test_validate.py::test_repository_config_passes_strict` |
 | NFR-OPS-03 | `tests/plan/test_destroy_guard.py::test_protected_resources_are_not_destroyed` |
 | NFR-OPS-04 | `tests/unit/test_versions.py` |
@@ -365,6 +365,6 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | NFR-OPS-08 | `tests/unit/test_ci.py::test_scheduled_runs_report_every_stack` |
 | NFR-SEC-01 | `tests/unit/test_ci.py::test_sign_in_environment_uses_oidc_and_carries_no_secret` |
 | NFR-SEC-04 | `tests/plan/test_resource_types.py::test_stack_touches_only_the_resource_types_it_declares`, `tests/spec/test_bootstrap.py::test_state_storage_accepts_only_entra_id_over_tls`, `tests/spec/test_management.py::test_workspace_accepts_only_entra_id`, `tests/unit/test_seed.py::test_state_storage_accepts_only_entra_id_and_keeps_history` |
-| NFR-TST-02 | `tests/spec/test_tenant.py::test_control_plane_subscription_is_enabled`, `tests/spec/test_tenant.py::test_credential_can_see_the_configured_tenant`, `tests/spec/test_tenant.py::test_platform_subscription_is_enabled` |
+| NFR-TST-02 | `tests/spec/test_tenant.py::test_control_plane_subscription_is_enabled`, `tests/spec/test_tenant.py::test_credential_can_see_the_configured_tenant`, `tests/spec/test_tenant.py::test_platform_subscriptions_are_enabled` |
 | NFR-TST-04 | `tests/unit/test_terraform_parity.py::test_terraform_and_python_resolve_the_same_values` |
 <!-- generated:traceability:end -->

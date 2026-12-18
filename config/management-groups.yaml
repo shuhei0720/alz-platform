@@ -27,11 +27,11 @@ management_groups:
     parent: platform
     archetypes: [connectivity]
     subscriptions: [connectivity]
+  # ID 用サブスクリプションを使うときは、subscriptions: [identity] を足す。
   - name: identity
     display_name: Identity
     parent: platform
     archetypes: [identity]
-    subscriptions: [identity]
   - name: security
     display_name: Security
     parent: platform
