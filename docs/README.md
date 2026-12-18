@@ -32,6 +32,7 @@
 | ADR-0022 | [state 用ストレージは、削除ロックではなくポリシーで削除から守る](adr/ADR-0022-state-storage-protected-by-policy.md) | 作成中 | 2026-12-18 |
 | ADR-0023 | [リソースプロバイダーは、スタックが宣言して登録する](adr/ADR-0023-resource-providers-declared-per-stack.md) | 作成中 | 2026-12-18 |
 | ADR-0024 | [ポリシーは、基盤のリソースの後にデプロイし、先に削除する](adr/ADR-0024-policy-after-platform-resources.md) | 作成中 | 2026-12-18 |
+| ADR-0025 | [1 つのリポジトリが 1 つの基盤に対応する。ほかの環境へは、フォークしてデプロイする](adr/ADR-0025-one-repository-per-platform.md) | 作成中 | 2026-12-18 |
 | DES-001 | [基本設計書（全体方式）](design/DES-001-architecture.md) | 作成中 | 2026-12-18 |
 | DES-002 | [詳細設計書（常設部分の土台）](design/DES-002-control-plane.md) | 作成中 | 2026-12-18 |
 | DES-003 | [詳細設計書（管理グループとポリシー）](design/DES-003-governance.md) | 作成中 | 2026-12-18 |
