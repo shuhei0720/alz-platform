@@ -244,11 +244,12 @@ class PolicySpec:
     def test_assignments_carry_no_placeholder_values(
         self, assigned: dict[tuple[str, str], Assigned]
     ) -> None:
-        """割り当てのパラメーターに、ALZ ライブラリの仮の値が残っていないこと。"""
+        """割り当てのパラメーターと違反のメッセージに、ALZ ライブラリの仮の値が残っていないこと。"""
         found = {
             key: [
                 value
-                for _, value in plan.strings(item.properties.get("parameters"), "")
+                for part in ("parameters", "nonComplianceMessages")
+                for _, value in plan.strings(item.properties.get(part), "")
                 if plan.PLACEHOLDER.search(value)
             ]
             for key, item in assigned.items()

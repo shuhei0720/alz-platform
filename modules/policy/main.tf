@@ -75,6 +75,19 @@ locals {
           for property in ["enforcementMode"] : property => "Default"
           if local.toggles.guardrails_enforced && try(item.content.properties.enforcementMode, "") == "DoNotEnforce"
         },
+        {
+          # 違反したときに利用者が読むメッセージ。ライブラリの文は、強制するかどうかで言い回しを
+          # 変えるための印（{enforcementMode}）を持つ。強制するなら must、記録するだけなら should にする。
+          for property in ["nonComplianceMessages"] : property => [
+            for message in item.content.properties.nonComplianceMessages : merge(message, {
+              message = replace(
+                message.message, "{enforcementMode}",
+                local.toggles.guardrails_enforced || try(item.content.properties.enforcementMode, "") != "DoNotEnforce" ? "must" : "should",
+              )
+            })
+          ]
+          if try(length(item.content.properties.nonComplianceMessages), 0) > 0
+        },
       )
     }
   }

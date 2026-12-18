@@ -462,3 +462,22 @@ def test_placeholder_values_in_policy_assignments_are_reported() -> None:
         ("plan_id", "body.properties.parameters.ddosPlan.value"),
         ("region", "body.properties.parameters.regions.value[1]"),
     ]
+
+
+@pytest.mark.req("FR-GOV-02")
+def test_wording_marker_left_in_a_message_is_reported() -> None:
+    """違反のメッセージに、言い回しを入れる場所の印が残っていれば、見つける。"""
+    marked = _policy_assignment("marked", {})
+    marked["change"]["after"]["body"]["properties"]["nonComplianceMessages"] = [
+        {"message": "Subnets {enforcementMode} have a Network Security Group."}
+    ]
+    worded = _policy_assignment("worded", {})
+    worded["change"]["after"]["body"]["properties"]["nonComplianceMessages"] = [
+        {"message": "Subnets must have a Network Security Group."}
+    ]
+
+    found = plan.placeholder_values(plan.read_changes({"resource_changes": [marked, worded]}))
+
+    assert [(item.address, item.path) for item in found] == [
+        ("marked", "body.properties.nonComplianceMessages[0].message")
+    ]

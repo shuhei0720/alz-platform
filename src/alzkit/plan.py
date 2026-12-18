@@ -333,9 +333,11 @@ def exemptions_without_expiry(changes: list[Change]) -> list[str]:
 # --- ポリシー ---------------------------------------------------------------
 
 POLICY_ASSIGNMENT_TYPE = "Microsoft.Authorization/policyAssignments"
-# ALZ ライブラリが、利用者に置き換えさせるために入れている仮の値。
+# ALZ ライブラリが、利用者に置き換えさせるために入れている仮の値と、
+# 違反のメッセージの、言い回しを入れる場所の印。
 PLACEHOLDER = re.compile(
-    r"placeholder|changeme|00000000-0000-0000-0000-000000000000", re.IGNORECASE
+    r"placeholder|changeme|00000000-0000-0000-0000-000000000000|\{enforcementMode\}",
+    re.IGNORECASE,
 )
 
 
