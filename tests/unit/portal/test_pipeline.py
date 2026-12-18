@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import time
+from collections.abc import Iterable
 from typing import Any
 
 import httpx
@@ -20,7 +21,10 @@ from alzportal.pipeline import (
     CHANGE,
     DAILY,
     DEPLOY,
+    DEPLOYING,
     DESTROY,
+    DESTROYING,
+    DRIFTED,
     FAILED,
     MANUAL,
     QUEUED,
@@ -44,18 +48,6 @@ def ready(hub: demo.DemoGitHub, vault: demo.DemoVault) -> None:
     hub.exists = hub.installed = True
     tags = {"app_id": str(hub.APP_ID), "slug": hub.SLUG}
     vault.key = {"key": demo.jwk(hub.key), "tags": tags}
-
-
-@pytest.fixture
-def later(hub: demo.DemoGitHub) -> Any:
-    """見本のパイプラインの時計を、ジョブ何個分か進める。"""
-    now = [time.time()]
-    hub.clock = lambda: now[0]
-
-    def advance(jobs: float) -> None:
-        now[0] += jobs * demo.PACE
-
-    return advance
 
 
 def _names(repo: RepoPaths, layer: str | None = None) -> list[str]:
@@ -261,21 +253,72 @@ def test_finishing_tells_the_portal_to_read_the_platform_again(
 # --- GitHub の実際の答えの形 ------------------------------------------------
 
 
-class Canned:
-    """決まった答えを返す GitHub。実環境で見た、ジョブの並びを確かめるのに使う。"""
+Job = tuple[str, str, str | None]
 
-    def __init__(self, run: dict[str, Any], jobs: list[tuple[str, str, str | None]]) -> None:
-        self._run = run
-        self._jobs = [
-            {"name": name, "status": status, "conclusion": conclusion, "html_url": f"log/{name}"}
-            for name, status, conclusion in jobs
-        ]
+
+class Canned:
+    """決まった答えを返す GitHub。実環境で見た、ジョブの並びを確かめるのに使う。
+
+    `vending` は、払い出しのパイプラインの、いちばん新しい実行と、そのジョブ。
+    `drifted` は、plan のジョブのうち、差分を見つけたもの。
+    """
+
+    def __init__(
+        self,
+        run: dict[str, Any],
+        jobs: list[Job],
+        *,
+        vending: tuple[dict[str, Any], list[Job]] | None = None,
+        drifted: Iterable[str] = (),
+    ) -> None:
+        self._runs = {pipeline.WORKFLOW: [run], pipeline.VENDING: [vending[0]] if vending else []}
+        self._jobs = {
+            found["id"]: listed for found, listed in [(run, jobs), *filter(None, [vending])]
+        }
+        self._drifted = set(drifted)
+        self.asked: list[str] = []
+        """聞かれたこと。"""
 
     def status(self) -> AppStatus:
         return AppStatus(INSTALLED, "portal")
 
     def request(self, method: str, path: str, **kwargs: Any) -> Any:
-        return {"workflow_runs": [self._run]} if path.endswith("/runs") else {"jobs": self._jobs}
+        self.asked.append(path)
+        listed = re.fullmatch(r"/actions/workflows/(.+)/runs", path)
+        if listed:
+            return {"workflow_runs": self._runs[listed[1]]}
+        jobs = self._jobs[int(path.split("/")[3])]
+        return {
+            "jobs": [
+                {
+                    "name": name,
+                    "status": status,
+                    "conclusion": conclusion,
+                    "html_url": f"log/{name}",
+                    "steps": [
+                        {"name": "Plan", "conclusion": "success"},
+                        {
+                            "name": pipeline.DRIFT_STEP,
+                            "conclusion": "success" if name in self._drifted else "skipped",
+                        },
+                    ],
+                }
+                for name, status, conclusion in jobs
+            ]
+        }
+
+
+def _a_run(run_id: int, title: str, status: str, conclusion: str | None, at: str) -> dict[str, Any]:
+    return {
+        "id": run_id,
+        "event": "workflow_dispatch" if pipeline._TITLE.fullmatch(title) else "push",
+        "display_title": title,
+        "status": status,
+        "conclusion": conclusion,
+        "created_at": at,
+        "html_url": f"run/{run_id}",
+        "triggering_actor": {"login": "portal[bot]"},
+    }
 
 
 def _steps(
@@ -284,19 +327,9 @@ def _steps(
     title: str,
     status: str,
     conclusion: str | None,
-    jobs: list[tuple[str, str, str | None]],
+    jobs: list[Job],
 ) -> tuple[Run, dict[str, pipeline.Step]]:
-    run = {
-        "id": 7,
-        "event": "workflow_dispatch",
-        "display_title": title,
-        "status": status,
-        "conclusion": conclusion,
-        "created_at": "2026-12-18T06:36:34Z",
-        "html_url": "run/7",
-        "triggering_actor": {"login": "portal[bot]"},
-    }
-    canned: Any = Canned(run, jobs)
+    canned: Any = Canned(_a_run(7, title, status, conclusion, "2026-12-18T06:36:34Z"), jobs)
     made = Pipeline(canned, records, config.load_stacks(repo.config), remember=0)
     shown = made.shown()
     assert shown
@@ -404,3 +437,157 @@ def test_workflow_titles_its_runs_the_way_the_portal_reads_them(repo: RepoPaths)
     assert workflow["run-name"] == expected
     for title in ("deploy 0a1b2c3d", "destroy 0a1b2c3d", "plan"):
         assert pipeline._TITLE.fullmatch(title)
+
+
+# --- スタックごとの、いまの状態（構成図が使う） -----------------------------
+
+EARLIER, NOW = "2026-12-18T01:00:00Z", "2026-12-18T06:36:34Z"
+
+
+def _states(found: dict[tuple[str, str], pipeline.Activity]) -> dict[tuple[str, str], str]:
+    return {target: activity.state for target, activity in found.items()}
+
+
+@pytest.mark.req("FR-PRT-21")
+def test_activity_follows_a_deploy_stack_by_stack(
+    pipeline: Pipeline, repo: RepoPaths, later: Any
+) -> None:
+    first, second = _names(repo)[:2]
+    # 何も動いていない。毎日の確認が、1 つのスタックに差分を見つけている。
+    found, active = pipeline.activity()
+    assert (_states(found), active) == ({(demo.DRIFTED_STACK, ""): DRIFTED}, False)
+
+    run = pipeline.start(TANAKA, DEPLOY)
+    # plan の間は、まだ何も変えていない。パイプラインは動いている。
+    later(1.5)
+    assert pipeline.activity() == ({}, True)
+
+    later(1)
+    found, active = pipeline.activity()
+    assert (_states(found), active) == ({(first, ""): DEPLOYING}, True)
+    assert found[first, ""].run.id == run.id
+
+    # 1 つ目が終わり、2 つ目の apply が動いている。
+    later(3)
+    assert _states(pipeline.activity()[0]) == {(second, ""): DEPLOYING}
+
+    # 終われば、差分もなくなっている。
+    later(100)
+    assert pipeline.activity() == ({}, False)
+
+
+@pytest.mark.req("FR-PRT-21")
+def test_activity_follows_a_destroy_from_the_bottom(
+    pipeline: Pipeline, repo: RepoPaths, later: Any
+) -> None:
+    pipeline.start(TANAKA, DESTROY)
+
+    # 削除は、plan の間も「削除中」。払い出しのスタックは、払い出しごと。
+    later(1.5)
+    assert _states(pipeline.activity()[0]) == {
+        ("landing-zones", name): DESTROYING for name in demo.LANDING_ZONES
+    }
+
+    # 削除が終わったスタックには、何も起きていない（もう、ない）。
+    later(3)
+    assert _states(pipeline.activity()[0]) == {(_names(repo, "landing-zone")[-2], ""): DESTROYING}
+
+
+def _activity(canned: Canned, repo: RepoPaths, records: Records) -> dict[tuple[str, str], str]:
+    fake: Any = canned
+    made = Pipeline(fake, records, config.load_stacks(repo.config), remember=0, activity_remember=0)
+    return _states(made.activity()[0])
+
+
+@pytest.mark.req("FR-PRT-21")
+def test_differences_show_until_they_are_applied(repo: RepoPaths, records: Records) -> None:
+    """毎日の確認（plan だけ）が、差分を見つけた。apply のジョブは、飛ばされている。"""
+    daily = _a_run(7, "Landing zone", DONE, OK, NOW) | {"event": "schedule"}
+    jobs: list[Job] = [
+        ("management / Plan", DONE, OK),
+        ("management / Apply", DONE, SKIP),
+        ("connectivity / Plan", DONE, OK),
+        ("connectivity / Apply", DONE, SKIP),
+        ("landing-zones (sales-portal) / Plan", DONE, OK),
+    ]
+    drifted = ["management / Plan", "landing-zones (sales-portal) / Plan"]
+
+    found = _activity(Canned(daily, jobs, drifted=drifted), repo, records)
+
+    assert found == {("management", ""): DRIFTED, ("landing-zones", "sales-portal"): DRIFTED}
+
+    # 差分を反映し終えた実行では、差分は残っていない。反映の途中は「デプロイ中」。
+    change = _a_run(8, "feat: 保存期間を延ばす", "in_progress", None, NOW)
+    jobs = [
+        ("management / Plan", DONE, OK),
+        ("management / Apply", DONE, OK),
+        ("connectivity / Plan", DONE, OK),
+        ("connectivity / Apply", "in_progress", None),
+    ]
+    drifted = ["management / Plan", "connectivity / Plan"]
+
+    found = _activity(Canned(change, jobs, drifted=drifted), repo, records)
+
+    assert found == {("connectivity", ""): DEPLOYING}
+
+
+@pytest.mark.req("FR-PRT-21")
+def test_failure_stays_until_a_later_run_handles_the_stack(
+    repo: RepoPaths, records: Records
+) -> None:
+    """払い出しの適用が失敗した。そのあとの基盤の実行が扱ったスタックは、新しいほうに従う。"""
+    vending = _a_run(21, "申請 #12", DONE, "failure", EARLIER)
+    vending_jobs: list[Job] = [
+        ("sales-portal / Plan", DONE, OK),
+        ("sales-portal / Apply", DONE, "failure"),
+        ("data-lab / Plan", DONE, OK),
+        ("data-lab / Apply", DONE, "failure"),
+    ]
+    daily = _a_run(7, "Landing zone", DONE, OK, NOW) | {"event": "schedule"}
+    jobs: list[Job] = [
+        ("management / Plan", DONE, OK),
+        ("landing-zones (sales-portal) / Plan", DONE, OK),
+    ]
+
+    found = _activity(Canned(daily, jobs, vending=(vending, vending_jobs)), repo, records)
+
+    # sales-portal は、あとの実行で差分がなかった。data-lab は、あとの実行が扱っていない。
+    assert found == {("landing-zones", "data-lab"): FAILED}
+
+    # 順序が逆なら、新しいほう（払い出し）に従う。
+    daily, vending = daily | {"created_at": EARLIER}, vending | {"created_at": NOW}
+    canned = Canned(daily, jobs, vending=(vending, vending_jobs), drifted=[jobs[1][0]])
+
+    found = _activity(canned, repo, records)
+
+    assert found[("landing-zones", "sales-portal")] == FAILED
+
+
+def test_finished_runs_are_read_once(repo: RepoPaths, records: Records) -> None:
+    """構成図は、開いている間、聞き続ける。終わった実行のジョブは、もう変わらない。"""
+    canned = Canned(_a_run(7, "deploy", DONE, OK, NOW), [("management / Plan", DONE, OK)])
+    fake: Any = canned
+    made = Pipeline(fake, records, config.load_stacks(repo.config), remember=0, activity_remember=0)
+
+    made.activity()
+    made.activity()
+
+    assert canned.asked.count("/actions/runs/7/jobs") == 1
+
+
+@pytest.mark.req("FR-PRT-21")
+def test_workflows_name_jobs_and_steps_the_way_the_portal_reads_them(repo: RepoPaths) -> None:
+    """「差分あり」を読むステップと、払い出しのジョブの名前が、ワークフローと合っていること。"""
+    workflows = repo.root / ".github" / "workflows"
+    terraform = yaml.safe_load((workflows / "terraform.yaml").read_text(encoding="utf-8"))
+    plan = terraform["jobs"]["plan"]
+    step = next(step for step in plan["steps"] if step["name"] == pipeline.DRIFT_STEP)
+    # デプロイ済みのスタックに、差分があったときだけ動く。
+    assert step["if"] == (
+        "steps.plan.outputs.changes == 'true' && steps.state.outputs.deployed == 'true'"
+    )
+    assert set(pipeline._PHASES) == {job["name"] for job in terraform["jobs"].values()}
+
+    vending = yaml.safe_load((workflows / pipeline.VENDING).read_text(encoding="utf-8"))
+    named = [job for job in vending["jobs"].values() if job.get("name") == "${{ matrix.name }}"]
+    assert len(named) == 1 and named[0]["uses"].endswith("/terraform.yaml")

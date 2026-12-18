@@ -29,6 +29,7 @@ from alzkit.paths import RepoPaths, find_repo_root
 from alzportal import demo
 from alzportal.app import Services, create_app
 from alzportal.auth import Principal, encode_principal
+from alzportal.diagram import Diagram
 from alzportal.directory import Directory
 from alzportal.documents import Library
 from alzportal.forms import Forms
@@ -51,16 +52,18 @@ def build(args: argparse.Namespace) -> Services:
     portal_url = f"https://{config.load_seed(repo.config).get('portal_hostname', '')}"
 
     stacks = config.load_stacks(repo.config)
+    hierarchy = config.load_hierarchy(repo.config)
     forms = Forms(repo, platform)
 
     if args.demo:
         credential = demo.DemoCredential()
-        azure, hub = demo.DemoAzure(platform), demo.DemoGitHub(platform, stacks)
+        azure, hub = demo.DemoAzure(platform, hierarchy), demo.DemoGitHub(platform, stacks)
         vault, table = demo.DemoVault(), demo.DemoTable()
+        # 見本のパイプラインは、数秒で 1 段進む。読み取り結果を覚えておく時間を、それに合わせる。
+        quick = demo.PACE / 2
+        arm = ArmClient(credential, transport=azure.transport())
         # 払い出しの定義は、見本の GitHub の `main` にあるもの。承認された申請が、すぐに映る。
-        directory = Directory(
-            platform, ArmClient(credential, transport=azure.transport()), hub.definitions
-        )
+        directory = Directory(platform, arm, hub.definitions, remember=quick)
         local_url = f"http://127.0.0.1:{port()}"
         github = GitHubApp(
             platform,
@@ -70,11 +73,28 @@ def build(args: argparse.Namespace) -> Services:
             transport=hub.transport(),
         )
         records = Records(table.URL, "records", credential, transport=table.transport())
-        pipeline = Pipeline(github, records, stacks, on_finish=directory.forget)
+        pipeline = Pipeline(
+            github, records, stacks, on_finish=lambda: forget_azure(), activity_remember=quick
+        )
         requests = Requests(github, records, forms, local_url)
+        diagram = Diagram(
+            platform,
+            hierarchy,
+            stacks,
+            arm,
+            directory,
+            hub.definitions,
+            pipeline,
+            github,
+            remember=quick,
+        )
+
+        def forget_azure() -> None:
+            directory.forget()
+            diagram.forget()
 
         def forget() -> None:
-            directory.forget()
+            forget_azure()
             github.forget()
             pipeline.forget()
             requests.forget()
@@ -86,6 +106,7 @@ def build(args: argparse.Namespace) -> Services:
             github=github,
             pipeline=pipeline,
             requests=requests,
+            diagram=diagram,
             static_dir=static_dir,
             principal_header=demo.principal_header,
             demo=demo.Demo(azure, hub, vault, table, forget),
@@ -96,18 +117,29 @@ def build(args: argparse.Namespace) -> Services:
 
     def services(credential: Any, **more: Any) -> Services:
         """Azure と GitHub に、本当につなぐ。`credential` は、Azure へのサインイン。"""
-        directory = Directory(platform, ArmClient(credential), landing_zones)
+        arm = ArmClient(credential)
+        directory = Directory(platform, arm, landing_zones)
         github = GitHubApp(
             platform, SigningKey(portal.vault_uri, credential), portal_url=portal_url
         )
         records = Records(portal.tables_uri, portal.records_table_name, credential)
+        pipeline = Pipeline(github, records, stacks, on_finish=lambda: forget_azure())
+        diagram = Diagram(
+            platform, hierarchy, stacks, arm, directory, landing_zones, pipeline, github
+        )
+
+        def forget_azure() -> None:
+            directory.forget()
+            diagram.forget()
+
         return Services(
             platform=platform,
             directory=directory,
             library=library,
             github=github,
-            pipeline=Pipeline(github, records, stacks, on_finish=directory.forget),
+            pipeline=pipeline,
             requests=Requests(github, records, forms, portal_url),
+            diagram=diagram,
             static_dir=static_dir,
             **more,
         )

@@ -49,6 +49,31 @@ def test_platform_state_is_read_from_azure(page: Page) -> None:
     expect(state).to_contain_text(re.compile("デプロイ済み|未デプロイ"))
 
 
+@pytest.mark.req("FR-PRT-20", "FR-PRT-21", "FR-PRT-25")
+def test_diagram_is_drawn_from_azure(page: Page) -> None:
+    platform = config.load(REPO / "config")
+    page.goto("/diagram")
+    picture = page.get_by_role("region", name="階層の図")
+
+    # 最上位の管理グループは、常設部分にある。基盤をデプロイしていなくても、実物を読める。
+    groups = picture.get_by_role("button", name=re.compile("^管理グループ"))
+    expect(groups.first).to_contain_text(platform.root_id)
+    expect(groups.first).to_contain_text("正常")
+    # その下は、設定にあるものを、あってもなくても描く（なければ「未デプロイ」）。
+    expect(groups.nth(1)).to_contain_text(
+        re.compile("正常|未デプロイ|デプロイ中|削除中|差分あり|失敗")
+    )
+    # 閲覧者として見えるサブスクリプションが、図に出る。
+    expect(
+        picture.get_by_role("button", name=re.compile("^サブスクリプション 管理用"))
+    ).to_be_visible()
+
+    found = page.request.get("/api/diagram").json()
+    assert [view["key"] for view in found["views"]] == ["hierarchy", "network", "stacks"]
+    # もとになった実行へのリンクは、基盤管理者にだけ返す。
+    assert all(element["url"] == "" for element in found["elements"])
+
+
 @pytest.mark.req("FR-PRT-10")
 def test_documents_come_with_the_release(page: Page) -> None:
     page.goto("/docs")

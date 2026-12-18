@@ -290,6 +290,60 @@ export function useRequestForm(kind: string | undefined, landingZone: string) {
   });
 }
 
+/** 構成図の要素の状態。空は、状態を持たない要素（まとめるだけのもの、確かめられないもの）。 */
+export type ElementState =
+  "" | "ok" | "missing" | "deploying" | "destroying" | "drifted" | "failed";
+
+/** 構成図の要素。Azure にあるもの 1 つか、それをまとめるもの。 */
+export type DiagramElement = {
+  id: string;
+  kind: string;
+  name: string;
+  /** 名前の下に出す 1 行（アドレスの範囲、役割など）。 */
+  detail: string;
+  /** これを作るスタック。スタックが作らないものは、空。 */
+  stack: string;
+  /** 払い出しの名前。払い出しのスタックが作るものだけ。 */
+  item: string;
+  state: ElementState;
+  /** なぜ、その状態か。 */
+  reason: string;
+  /** 状態のもとになった実行が、始まった時刻。 */
+  since: string;
+  /** その実行の、GitHub のページ。基盤管理者にだけ届く。 */
+  url: string;
+  /** 選んだときに出す情報。（見出し、値）。 */
+  facts: [string, string][];
+  /** 見ている人が申請できる払い出しなら、その名前。 */
+  landing_zone: string;
+};
+
+/** 切り口の中での、要素の置き場所。`link` は、親とのつなぎ方（ハブとスポーク）。 */
+export type DiagramNode = { id: string; parent: string; link: "" | "connected" | "pending" };
+
+export type DiagramView = { key: string; title: string; nodes: DiagramNode[] };
+
+export type Diagram = {
+  /** パイプラインが、いま動いているか。 */
+  active: boolean;
+  /** 次に読み直すまでの秒数。動いている間は、短い。 */
+  refresh: number;
+  /** パイプラインの実行状況を、読めたか。 */
+  pipeline: boolean;
+  elements: DiagramElement[];
+  views: DiagramView[];
+};
+
+/** 構成図。開いている間は、サーバーが決めた間隔で読み直す。画面が隠れている間は、読み直さない。 */
+export function useDiagram() {
+  return useQuery({
+    queryKey: ["diagram"],
+    queryFn: () => get<Diagram>("/api/diagram"),
+    staleTime: 0,
+    refetchInterval: (query) => (query.state.data?.refresh ?? 60) * 1000,
+  });
+}
+
 export function useDocuments() {
   return useQuery({
     queryKey: ["docs"],
