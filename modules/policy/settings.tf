@@ -41,8 +41,9 @@ locals {
     "Deploy-Private-DNS-Zones" = "PrivateDnsZoneId[0-9]*$"
   }
 
-  # ネットワークのガードレールに含まれる「VNet を DDoS 保護プランに関連付ける」ポリシー。
-  # プランがないときは、この 1 本だけを無効にする。
+  # ネットワークのガードレールのうち、基盤の部品がないと満たせないもの。部品がないときは、その 1 本だけを無効にする。
+  # - 「VNet を DDoS 保護プランに関連付ける」: プランがないとき
+  # - 「サブネットに経路表を付ける」: ファイアウォールがないとき（経路の向け先がない）
   ddos_plan_exists = local.toggles.ddos_protection == "network"
   network_guardrail = {
     policy_assignments = {
@@ -50,6 +51,7 @@ locals {
         parameters = {
           ddosPlanResourceId = jsonencode({ value = local.ddos_plan_exists ? local.resources.ddos_protection_plan_id : "" })
           vnetModifyDdos     = jsonencode({ value = local.ddos_plan_exists ? "Modify" : "Disabled" })
+          subnetUdr          = jsonencode({ value = local.toggles.firewall ? "Deny" : "Disabled" })
         }
       }
     }

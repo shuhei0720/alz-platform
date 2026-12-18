@@ -24,3 +24,7 @@ toggles:
   vm_insights: false
   change_tracking: false
   vm_backup: false
+  # サービス別のガードレール（28 個）は、違反を記録するだけにする。強制すると、利用者が、顧客管理の鍵や
+  # プライベート エンドポイントを使うことになり、費用が増える。違反は、ポータルの画面に出す。
+  # 基本の拒否（管理ポートの公開、NSG のないサブネット、暗号化なしの通信など）は、free でも効く。
+  guardrails_enforced: false

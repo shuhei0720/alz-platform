@@ -113,6 +113,7 @@ flowchart TB
 | VM Insights | `vm_insights` | 無効 | 有効 | 仮想マシンの性能と依存関係のデータを、ポリシーで自動的に集める。ログの取り込みに費用がかかる。 |
 | 変更履歴とインベントリ | `change_tracking` | 無効 | 有効 | 仮想マシンの構成の変更履歴を、ポリシーで自動的に集める。ログの取り込みに費用がかかる。 |
 | 仮想マシンの自動バックアップ | `vm_backup` | 無効 | 有効 | バックアップのない仮想マシンに、ポリシーで自動的にバックアップを設定する。バックアップの費用がかかる。 |
+| サービス別のガードレールの強制 | `guardrails_enforced` | 無効 | 有効 | ALZ ライブラリが、違反を記録するだけの設定で割り当てるガードレール（Enforce-GR-*、Enforce-Encrypt-CMK0、Enforce-Subnet-Private）を、違反を拒否する設定にする。有効にすると、利用者は、顧客管理の鍵、プライベート エンドポイント、上位の SKU などを使うことになり、費用が増える。 |
 <!-- generated:toggles:end -->
 
 この解決は Terraform（`modules/config`）と Python（`alzkit.config`）の両方に実装がある。

@@ -69,6 +69,12 @@ locals {
           }
           if contains(keys(local.unused_parameters), item.name)
         },
+        {
+          # ライブラリが「強制しない」（違反を記録するだけ）で割り当てるガードレールを、強制にする
+          # （切り替え項目 guardrails_enforced）。
+          for property in ["enforcementMode"] : property => "Default"
+          if local.toggles.guardrails_enforced && try(item.content.properties.enforcementMode, "") == "DoNotEnforce"
+        },
       )
     }
   }

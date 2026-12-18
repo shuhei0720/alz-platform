@@ -34,3 +34,5 @@ toggles:
   vm_insights: true
   change_tracking: true
   vm_backup: true
+  # サービス別のガードレール（28 個）も、違反を拒否する。通したいものは、適用除外を申請する。
+  guardrails_enforced: true
