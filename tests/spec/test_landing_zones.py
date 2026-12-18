@@ -27,6 +27,7 @@ PATHS = RepoPaths(Path(__file__).resolve().parents[2])
 NETWORK_API = "2026-03-01"
 DNS_ZONE_API = "2024-06-01"
 BUDGET_API = "2026-06-01"
+POLICY_CHECK_API = "2024-10-01"
 ROLE_ASSIGNMENT_API = "2022-04-01"
 PROVIDERS_API = "2021-04-01"
 
@@ -178,6 +179,79 @@ def test_networks_take_their_address_from_the_landing_zone_pool(
         assert [item["pool"]["id"].lower() for item in space["ipamPoolPrefixAllocations"]] == [
             network["pool"]["id"].lower()
         ]
+
+
+@pytest.mark.req("FR-NET-03")
+def test_networks_outside_the_pool_are_denied(
+    arm: ArmClient,
+    platform: Platform,
+    definition: dict,
+    subscription_id: str,
+    eventually: Callable[..., Any],
+) -> None:
+    """プール以外からアドレスを取る VNet は、ポリシーが拒否すること。
+
+    Azure に「この内容の VNet を作れるか」を問い合わせて確かめる。実際には作らない。
+    sandbox と、廃止したものは対象外（ほかとつながらないので、アドレスが重なっても困らない）。
+    """
+    if definition["management_group"] == "sandbox" or definition.get("decommissioned"):
+        pytest.skip("corp と online だけが対象")
+    region = platform.primary_region.name
+    resources = naming.platform_resources(platform)
+    pool = resources["network_regions"][region]["ipam_pools"]["landingzones"]
+    taken = str(next(ipaddress.ip_network(pool["address_prefix"]).subnets(new_prefix=24)))
+    elsewhere = "192.168.250.0/24"
+    from_pool = {"pool": {"id": pool["id"]}, "numberOfIpAddresses": "256"}
+    # 利用者が、自分のサブスクリプションに作った Network Manager のプール。
+    own_pool = (
+        f"/subscriptions/{subscription_id}/resourceGroups/rg-own/providers/Microsoft.Network"
+        "/networkManagers/avnm-own/ipamPools/pool-own"
+    )
+    allowed = {
+        "プールから取る": {"ipamPoolPrefixAllocations": [from_pool]},
+        "プールから取った VNet を、読んだ内容のまま更新する": {
+            "addressPrefixes": [taken],
+            "ipamPoolPrefixAllocations": [{**from_pool, "allocatedAddressPrefixes": [taken]}],
+        },
+    }
+    denied = {
+        "手で書いたアドレス": {"addressPrefixes": [elsewhere]},
+        "基盤のものではないプール": {
+            "ipamPoolPrefixAllocations": [{**from_pool, "pool": {"id": own_pool}}]
+        },
+        "プールから取ったアドレスに、手で書いたアドレスを足す": {
+            "addressPrefixes": [taken, elsewhere],
+            "ipamPoolPrefixAllocations": [{**from_pool, "allocatedAddressPrefixes": [taken]}],
+        },
+    }
+
+    def refused(address_space: dict[str, Any]) -> bool:
+        result = arm.check(
+            f"/subscriptions/{subscription_id}/providers/Microsoft.PolicyInsights"
+            "/checkPolicyRestrictions",
+            POLICY_CHECK_API,
+            {
+                "resourceDetails": {
+                    "apiVersion": NETWORK_API,
+                    "resourceContent": {
+                        "type": "Microsoft.Network/virtualNetworks",
+                        "location": region,
+                        "properties": {"addressSpace": address_space},
+                    },
+                }
+            },
+        )
+        return any(
+            item["policyInfo"]["policyAssignmentId"].endswith("/Deny-VNet-Without-Ipam")
+            for item in result["contentEvaluationResult"]["policyEvaluations"]
+        )
+
+    def check() -> None:
+        assert [label for label, space in denied.items() if not refused(space)] == []
+        assert [label for label, space in allowed.items() if refused(space)] == []
+
+    # 割り当てた直後は、効き始めるまで時間がかかる。
+    eventually(check, timeout=900)
 
 
 @pytest.mark.req("FR-VND-04")

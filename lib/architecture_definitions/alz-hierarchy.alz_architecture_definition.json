@@ -62,7 +62,8 @@
       "id": "alz-landingzones",
       "display_name": "Landing zones",
       "archetypes": [
-        "landing_zones"
+        "landing_zones",
+        "landing_zones_custom"
       ],
       "parent_id": "alz",
       "exists": false

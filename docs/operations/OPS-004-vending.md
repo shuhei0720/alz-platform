@@ -124,4 +124,5 @@ uv run pytest --live tests/spec/test_landing_zones.py --instance <名前>    # 1
 | サブスクリプションの作成が `SubscriptionCountReachedLimit` で失敗する | アカウントのサブスクリプション数の上限。Azure のサポートに引き上げを依頼するか、既存のものを使う |
 | plan の検査が「許可のない削除」で失敗する | 取り消しに、削除の許可を書いていない。上の「取り消す」の 2 |
 | ネットワークグループへの所属が失敗の状態（`Failed`）になる | VNet をほかの操作が変更している間に入れた。ジョブをやり直す（作り直される） |
+| 利用者が VNet を作ろうとすると、`RequestDisallowedByPolicy`（`Deny-VNet-Without-Ipam`）で断られる | 正しい動作。VNet のアドレスは、基盤のプールから取る。定義の `networks` に足して、申請する |
 | VNet の削除が `InUseSubnetCannotBeDeleted` などで失敗する | 利用者のリソースが残っている。片付けてから、ジョブをやり直す |

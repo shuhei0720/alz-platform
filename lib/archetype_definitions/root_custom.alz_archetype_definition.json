@@ -4,7 +4,9 @@
   "policy_assignments": [
     "Deploy-Diag-LogsAudit"
   ],
-  "policy_definitions": [],
+  "policy_definitions": [
+    "Deny-VNet-Without-Ipam"
+  ],
   "policy_set_definitions": [],
   "role_definitions": []
 }

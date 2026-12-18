@@ -62,7 +62,8 @@
       "id": "alz-canary-landingzones",
       "display_name": "Landing zones (canary)",
       "archetypes": [
-        "landing_zones"
+        "landing_zones",
+        "landing_zones_custom"
       ],
       "parent_id": "alz-canary",
       "exists": false
