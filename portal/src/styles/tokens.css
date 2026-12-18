@@ -1,0 +1,74 @@
+/* 色、文字、余白の決まり。画面の部品は、ここの値だけを使う。 */
+:root {
+  color-scheme: light dark;
+
+  --bg: #f5f6f8;
+  --surface: #ffffff;
+  --surface-2: #eef1f5;
+  --border: #dde2ea;
+  --border-strong: #c3cad6;
+  --text: #18202e;
+  --text-2: #566175;
+  --text-3: #7c8799;
+
+  --accent: #1f5fd1;
+  --accent-hover: #184fb3;
+  --accent-contrast: #ffffff;
+  --accent-soft: #e7efff;
+
+  --ok: #17794a;
+  --ok-soft: #e2f4e9;
+  --warn: #8a5a00;
+  --warn-soft: #fff1cc;
+  --danger: #b93227;
+  --danger-soft: #fde7e4;
+  --info: #1f5fd1;
+  --info-soft: #e7efff;
+  --neutral: #566175;
+  --neutral-soft: #e9edf2;
+
+  --shadow-1: 0 1px 2px rgb(16 24 40 / 6%), 0 1px 3px rgb(16 24 40 / 8%);
+  --shadow-2: 0 8px 24px rgb(16 24 40 / 12%);
+
+  --font:
+    system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Yu Gothic UI", "Noto Sans JP",
+    sans-serif;
+  --mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", "Menlo", "Consolas", monospace;
+
+  --radius: 10px;
+  --radius-sm: 6px;
+  --sidebar: 264px;
+  --content: 1080px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0e131d;
+    --surface: #161c29;
+    --surface-2: #1d2535;
+    --border: #283246;
+    --border-strong: #3a4760;
+    --text: #e8edf5;
+    --text-2: #a3aec2;
+    --text-3: #7f8ba1;
+
+    --accent: #82aaff;
+    --accent-hover: #a3c0ff;
+    --accent-contrast: #0b1220;
+    --accent-soft: #1b2a4a;
+
+    --ok: #5fd39a;
+    --ok-soft: #13301f;
+    --warn: #f0c060;
+    --warn-soft: #372a0b;
+    --danger: #ff8a7d;
+    --danger-soft: #3b1714;
+    --info: #82aaff;
+    --info-soft: #1b2a4a;
+    --neutral: #a3aec2;
+    --neutral-soft: #222b3b;
+
+    --shadow-1: 0 1px 2px rgb(0 0 0 / 40%);
+    --shadow-2: 0 8px 24px rgb(0 0 0 / 50%);
+  }
+}

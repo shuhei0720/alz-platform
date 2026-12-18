@@ -19,7 +19,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | 3 | ログ基盤、セキュリティ（Defender for Cloud） | `free` は完了（デプロイ、再実行で差分なしを実環境で確認）。削除後の再デプロイは未確認 |
 | 4 | ネットワーク | `free` は完了（ネットワークの管理、アドレスのプール、ハブ、組織共通の拒否ルール、Private DNS ゾーン。デプロイ、再実行で差分なしを実環境で確認）。削除後の再デプロイは未確認 |
 | 5 | サブスクリプションの払い出し | 作成中（既存のサブスクリプションへの払い出しは、作成、変更、廃止、取り消しを実環境で確認。新しく作る流れは、アカウントの上限のため未確認） |
-| 6 | セルフサービスポータル（申請、管理者用の画面、構成図、費用と準拠のダッシュボード、問い合わせエージェント、定期通知）、利用者ガイド | 未着手 |
+| 6 | セルフサービスポータル（申請、管理者用の画面、構成図、費用と準拠のダッシュボード、問い合わせエージェント、定期通知）、利用者ガイド | 作成中（土台のうち、権限の判定、ホーム、文書の画面を、見本のデータで確認。Azure へのデプロイは未着手。作る順は[詳細設計書（ポータル）の 13 章](docs/design/DES-007-portal.md)） |
 | 7 | 模擬利用者とサンプルアプリでの通しの確認、全体の見直し | 未着手 |
 
 ## 文書
@@ -107,3 +107,43 @@ uv run pytest tests/spec --live
 - `tests/plan` は、`terraform show -json` の出力を検査する。パイプラインが plan のたびに実行する。
 - `tests/spec --live` は、設定したテナントに読み取りで接続する。`--live` を付けなければ接続しない。
   基盤を削除した後の検査（`test_destroyed.py`）は、`--after-destroy` を付けたときだけ実行する。
+
+## ポータル
+
+セルフサービスポータルは、API（`src/alzportal/`、Python）と画面（`portal/`、React）でできている。
+設計は[詳細設計書（ポータル）](docs/design/DES-007-portal.md)にある。
+
+手元では、見本のデータで動かせる。Azure にも GitHub にもつながない。必要なもの: Node.js 26。
+
+```bash
+(cd portal && npm ci && npm run build)
+```
+
+```bash
+uv run alzportal --demo
+```
+
+<http://127.0.0.1:8000> を開く。画面の上の帯で、見る人（利用者、基盤管理者など）と、基盤の状態を切り替えられる。
+
+画面を直すときは、API を上のコマンドで動かしたまま、画面だけを開発用に起動する（<http://127.0.0.1:5173>）。
+
+```bash
+(cd portal && npm run dev)
+```
+
+検査と、画面を通したテスト（ブラウザーの自動操作）:
+
+```bash
+(cd portal && npm run check)
+```
+
+```bash
+uv run --group e2e playwright install chromium
+```
+
+```bash
+uv run --group e2e pytest tests/e2e
+```
+
+API の単体テスト（`tests/unit/portal/`）は、`uv run pytest` に含まれる。
+CI（`.github/workflows/portal.yaml`）は、PR ごとに同じコマンドを実行する。

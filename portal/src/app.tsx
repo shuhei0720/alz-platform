@@ -1,0 +1,37 @@
+import { Route, Routes } from "react-router";
+import { useSession } from "./api";
+import { Shell } from "./components/Shell";
+import { ErrorState, Loading } from "./components/States";
+import { Docs } from "./pages/Docs";
+import { Home } from "./pages/Home";
+import { NotFound } from "./pages/NotFound";
+
+export function App() {
+  const session = useSession();
+
+  if (session.isPending) {
+    return (
+      <div className="page">
+        <Loading label="ポータルを読み込んでいます" />
+      </div>
+    );
+  }
+  if (session.isError) {
+    return (
+      <div className="page">
+        <ErrorState error={session.error} onRetry={() => session.refetch()} />
+      </div>
+    );
+  }
+
+  return (
+    <Shell session={session.data}>
+      <Routes>
+        <Route path="/" element={<Home session={session.data} />} />
+        <Route path="/docs" element={<Docs session={session.data} />} />
+        <Route path="/docs/:id" element={<Docs session={session.data} />} />
+        <Route path="*" element={<NotFound />} />
+      </Routes>
+    </Shell>
+  );
+}

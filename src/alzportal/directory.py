@@ -1,0 +1,186 @@
+"""サブスクリプションと、だれがどれを使えるか。
+
+ポータルのマネージド ID で Azure を読む。ポータルは、権限の台帳を持たない。
+Azure でロールを外せば、ポータルでも見えなくなる。
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, replace
+from typing import Any
+
+from alzkit import naming, roles
+from alzkit.arm import ArmClient
+from alzkit.config import Platform
+from alzportal.auth import Principal
+from alzportal.cache import TtlCache
+
+ROLE_ASSIGNMENT_API = "2022-04-01"
+
+# 問い合わせの先頭の注釈は、見本のデータでの起動が、どの問い合わせかを見分けるのに使う。
+SUBSCRIPTIONS_QUERY = """// alzportal:subscriptions
+resourcecontainers
+| where type == 'microsoft.resources/subscriptions'
+| project id = subscriptionId, name, state = tostring(properties.state),
+          groups = properties.managementGroupAncestorsChain
+| order by name asc"""
+
+GROUPS_QUERY = """// alzportal:management-groups
+resourcecontainers
+| where type == 'microsoft.management/managementgroups'
+| project name"""
+
+# 権限の強さ。大きいほど強い。
+READER = "reader"
+CONTRIBUTOR = "contributor"
+OWNER = "owner"
+ADMIN = "admin"
+_RANK = {READER: 1, CONTRIBUTOR: 2, OWNER: 3, ADMIN: 4}
+_LEVEL_BY_ROLE = {roles.OWNER: OWNER, roles.CONTRIBUTOR: CONTRIBUTOR}
+
+
+PLATFORM_LABELS = {
+    "management": "管理用",
+    "connectivity": "接続用",
+    "security": "セキュリティ用",
+    "identity": "ID 用",
+}
+
+LandingZones = Callable[[], Mapping[str, Mapping[str, Any]]]
+"""払い出しの定義（config/landing-zones/）を返す関数。キーは払い出しの名前。"""
+
+
+@dataclass(frozen=True)
+class Subscription:
+    id: str
+    name: str
+    """Azure での名前。"""
+    display_name: str
+    """ポータルでの呼び名。払い出しは定義の表示名、基盤用は役割。ほかは Azure での名前。"""
+    kind: str
+    """platform（基盤用）、landing-zone（払い出したもの）、other（定義のないもの）。"""
+    landing_zone: str
+    """払い出しの名前（定義のファイル名）。払い出したものでなければ空文字。"""
+    management_group: str
+    """直上の管理グループの表示名。"""
+    state: str
+    level: str = ""
+    """見ている人の権限。reader、contributor、owner、admin（基盤管理者）。"""
+
+    @property
+    def can_request(self) -> bool:
+        """このサブスクリプションについて、申請できるか。"""
+        return _RANK.get(self.level, 0) >= _RANK[CONTRIBUTOR]
+
+
+class Directory:
+    def __init__(self, platform: Platform, arm: ArmClient, landing_zones: LandingZones) -> None:
+        self._platform = platform
+        self._arm = arm
+        self._landing_zones = landing_zones
+        self._root = naming.management_group_ids(platform)["root"]
+        self._shared = TtlCache(60)
+        self._levels = TtlCache(300)
+
+    def forget(self) -> None:
+        """覚えている読み取り結果を捨てる。"""
+        self._shared.clear()
+        self._levels.clear()
+
+    def deployed(self) -> bool:
+        """基盤があるか。最上位の管理グループの下に、階層があるかで決める。"""
+
+        def load() -> bool:
+            groups = self._arm.graph(GROUPS_QUERY, management_groups=[self._root])
+            return any(group["name"] != self._root for group in groups)
+
+        return self._shared.get("deployed", load)
+
+    def all(self) -> list[Subscription]:
+        """最上位の管理グループの下にある、すべてのサブスクリプション。"""
+
+        def load() -> list[Subscription]:
+            rows = self._arm.graph(SUBSCRIPTIONS_QUERY, management_groups=[self._root])
+            definitions = self._landing_zones()
+            return [self._describe(row, definitions) for row in rows]
+
+        return self._shared.get("subscriptions", load)
+
+    def visible_to(self, principal: Principal) -> list[Subscription]:
+        """この人が見られるサブスクリプション。権限の強さを付けて返す。"""
+        subscriptions = self.all()
+        if principal.admin:
+            return [replace(subscription, level=ADMIN) for subscription in subscriptions]
+        if not subscriptions:
+            return []
+
+        def load() -> dict[str, str]:
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                levels = pool.map(
+                    lambda subscription: self._level(principal.object_id, subscription.id),
+                    subscriptions,
+                )
+                return dict(zip((s.id for s in subscriptions), levels, strict=True))
+
+        levels: dict[str, str] = self._levels.get(principal.object_id, load)
+        return [
+            replace(subscription, level=levels[subscription.id])
+            for subscription in subscriptions
+            if levels.get(subscription.id)
+        ]
+
+    def find(self, principal: Principal, subscription_id: str) -> Subscription | None:
+        """この人が見られるサブスクリプションのうち、ID が一致するもの。見られなければ None。"""
+        for subscription in self.visible_to(principal):
+            if subscription.id == subscription_id.lower():
+                return subscription
+        return None
+
+    def _describe(
+        self, row: Mapping[str, Any], definitions: Mapping[str, Mapping[str, Any]]
+    ) -> Subscription:
+        """Azure のサブスクリプションに、設定から呼び名を付ける。"""
+        platform = self._platform
+        kind, display_name, landing_zone = "other", row["name"], ""
+        for role, subscription_id in platform.subscriptions.items():
+            if subscription_id == row["id"]:
+                kind, display_name = "platform", PLATFORM_LABELS.get(role, role)
+        for name, definition in definitions.items():
+            # 既存のサブスクリプションを使う払い出しは ID で、新しく作ったものは名前で見分ける。
+            created_name = naming.landing_zone_subscription_name(platform, name)
+            if definition.get("subscription_id", "") == row["id"] or row["name"] == created_name:
+                kind, display_name, landing_zone = "landing-zone", definition["display_name"], name
+        return Subscription(
+            id=row["id"],
+            name=row["name"],
+            display_name=display_name,
+            kind=kind,
+            landing_zone=landing_zone,
+            management_group=(row.get("groups") or [{}])[0].get("displayName", ""),
+            state=row.get("state", ""),
+        )
+
+    def _level(self, object_id: str, subscription_id: str) -> str:
+        """このサブスクリプションでの、この人の最も強い権限。なければ空文字。
+
+        `assignedTo` は、所属するグループへの割り当てと、上位の管理グループからの継承も返す。
+        リソースグループやリソースだけへの割り当ては数えない。サブスクリプション全体の費用や
+        準拠の状態を見せる根拠にならないため。
+        """
+        scope = f"/subscriptions/{subscription_id}"
+        best = ""
+        for assignment in self._arm.list(
+            f"{scope}/providers/Microsoft.Authorization/roleAssignments",
+            ROLE_ASSIGNMENT_API,
+            **{"$filter": f"assignedTo('{object_id}')"},
+        ):
+            properties = assignment["properties"]
+            if "/resourcegroups/" in properties["scope"].lower():
+                continue
+            role = properties["roleDefinitionId"].rsplit("/", 1)[-1].lower()
+            level = _LEVEL_BY_ROLE.get(role, READER)
+            if _RANK[level] > _RANK.get(best, 0):
+                best = level
+        return best

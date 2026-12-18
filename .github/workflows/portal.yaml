@@ -1,0 +1,91 @@
+# ポータルのパイプライン。ポータルの変更を確かめる。
+#
+# - PR と main へのマージ: 画面を検査してビルドし、見本のデータで起動して、ブラウザーを自動で操作して確かめる
+#
+# このジョブは Azure に接続せず、資格情報も使わない。手元でも同じコマンドで実行できる（README の「ポータル」）。
+# デプロイのジョブは、このファイルに足す（docs/design/DES-007-portal.md の 11 章）。
+name: Portal
+
+on:
+  pull_request:
+    paths: &paths
+      - portal/**
+      - src/** # ポータルの API（alzportal）は、alzkit を使う
+      - tests/e2e/**
+      # 文書と設定は、ポータルに入れて配る。画面のテストが、その内容を読む
+      - docs/**
+      - config/**
+      - schemas/**
+      - pyproject.toml
+      - uv.lock
+      - .github/actions/setup/**
+      - .github/workflows/portal.yaml
+  push:
+    branches:
+      - main
+    paths: *paths
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  # 同じ PR・ブランチの古い実行は取り消す。Azure に触れないので、途中で止めてよい。
+  group: portal-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  screens:
+    name: Screens
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read # リポジトリを読むだけ
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up tools
+        uses: $/.github/actions/setup
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: portal/.node-version
+          # ほかの実行が作ったキャッシュは持ち込まない。
+          package-manager-cache: false
+
+      - name: Install screen dependencies
+        working-directory: portal
+        run: npm ci
+
+      - name: Check screens
+        working-directory: portal
+        run: npm run check
+
+      - name: Build screens
+        working-directory: portal
+        run: npm run build
+
+      # ブラウザーの操作の部品は、このジョブだけが使う（pyproject.toml の e2e）。
+      - name: Install browser
+        run: uv run --locked --group e2e playwright install --with-deps chromium
+
+      - name: Screen tests
+        run: >-
+          uv run --locked --group e2e pytest tests/e2e
+          --screenshot only-on-failure --output test-results
+
+      - name: Upload screenshots of failures
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screen-test-failures
+          path: test-results
+          if-no-files-found: ignore
+          retention-days: 7

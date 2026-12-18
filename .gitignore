@@ -22,3 +22,7 @@ __pycache__/
 # 手元の確認用の上書き（backend をローカルにするなど）
 *_override.tf
 .alzlib/
+
+# ポータルの画面。ビルドした結果は、パイプラインが作る
+portal/node_modules/
+src/alzportal/static/
