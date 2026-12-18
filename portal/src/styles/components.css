@@ -373,14 +373,14 @@ h2.entry__title {
 }
 
 .steps__item {
-  display: flex;
-  gap: 14px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 14px;
   padding: 14px 2px;
   border-bottom: 1px dotted var(--rule-strong);
 }
 
 .steps__number {
-  flex: none;
   width: 30px;
   height: 30px;
   border: 1px solid var(--accent);
@@ -399,15 +399,6 @@ h2.entry__title {
   color: var(--ink-2);
 }
 
-.steps__text {
-  flex: 1;
-  min-width: 0;
-}
-
-.steps__item[data-state="waiting"] .steps__text {
-  color: var(--ink-3);
-}
-
 .steps__title {
   display: flex;
   align-items: center;
@@ -418,12 +409,16 @@ h2.entry__title {
 }
 
 .steps__body {
-  margin-top: 6px;
+  grid-column: 2;
   font-size: 14px;
 }
 
 .steps__body > * + * {
   margin-top: 10px;
+}
+
+.steps__item[data-state="waiting"] > * {
+  color: var(--ink-3);
 }
 
 .steps__actions {
@@ -506,4 +501,102 @@ h2.entry__title {
 .entry + .callout,
 .callout + .entry {
   margin-top: 34px;
+}
+
+/* 幅の狭い画面。 */
+@media (max-width: 600px) {
+  /* 手順の説明は、番号の下まで、幅いっぱいに使う。 */
+  .steps__body {
+    grid-column: 1 / -1;
+  }
+
+  /* 表（stack）は、行を 1 枚の札にする。1 つ目の欄が札の題で、残りの欄は、見出しを前に付けて縦に並べる。
+     文書の表の決まり（.prose td など）より強くするため、要素名を重ねて書いている。 */
+  table.stack,
+  table.stack tbody,
+  table.stack tbody tr,
+  table.stack tbody tr > * {
+    display: block;
+  }
+
+  table.stack thead {
+    display: none;
+  }
+
+  table.stack tbody tr {
+    margin-bottom: 10px;
+    padding: 8px 12px 10px;
+    border: 1px solid var(--rule-strong);
+    background: var(--paper);
+    box-shadow: 2px 2px 0 var(--rule);
+  }
+
+  table.stack tbody tr > * {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    white-space: normal;
+  }
+
+  table.stack tbody tr > :first-child {
+    margin-bottom: 6px;
+    padding-bottom: 5px;
+    border-bottom: 1px dotted var(--rule-strong);
+    font-weight: 700;
+  }
+
+  table.stack tbody tr > :not(:first-child) {
+    margin-top: 5px;
+  }
+
+  table.stack tbody tr > :not(:first-child)::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--ink-3);
+    font-size: 12px;
+    line-height: 1.4;
+  }
+
+  /* 中身のない欄は、見出しごと出さない。 */
+  table.stack tbody tr > :empty {
+    display: none;
+  }
+}
+
+/* 指で押す端末では、押すものを大きくする（目安は 44px）。文の中のリンクは、そのまま。 */
+@media (pointer: coarse) {
+  .button {
+    min-height: 44px;
+    padding-inline: 16px;
+  }
+
+  .button--icon {
+    min-width: 44px;
+  }
+
+  .linklist li {
+    padding-block: 0;
+  }
+
+  .linklist a,
+  .card__foot a,
+  .entry__foot a,
+  .pager a {
+    display: inline-block;
+    padding-block: 11px;
+  }
+
+  .linklist li::before {
+    top: 1.55em;
+  }
+
+  /* 入力欄の文字が 16px より小さいと、iOS は、入力のときに画面を拡大してしまう。 */
+  .field {
+    min-height: 44px;
+  }
+
+  .field input {
+    min-height: 40px;
+    font-size: 16px;
+  }
 }

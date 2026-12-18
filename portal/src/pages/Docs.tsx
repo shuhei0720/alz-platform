@@ -178,18 +178,22 @@ function Reader({
   const next = position >= 0 ? siblings[position + 1] : undefined;
   const list = kind ? `/docs#${kind.kind}` : "/docs";
 
+  const contents = headings.length > 1 && (
+    <div className="toc">
+      {headings.map((heading) => (
+        <a key={heading.id} href={`#${heading.id}`} data-level={heading.level}>
+          {heading.text}
+        </a>
+      ))}
+    </div>
+  );
+
   return (
     <>
       <Side>
-        {headings.length > 1 && (
+        {contents && (
           <Module title="この文書の見出し" nav sticky>
-            <div className="toc">
-              {headings.map((heading) => (
-                <a key={heading.id} href={`#${heading.id}`} data-level={heading.level}>
-                  {heading.text}
-                </a>
-              ))}
-            </div>
+            {contents}
           </Module>
         )}
       </Side>
@@ -201,6 +205,13 @@ function Reader({
           </time>
           {status && <Badge tone={status.tone}>{status.label}</Badge>}
         </p>
+        {/* サイドバーが本文の下に回る幅では、見出しの一覧を、ここでたたんで出す（docs.css）。 */}
+        {contents && (
+          <details className="contents">
+            <summary>この文書の見出し</summary>
+            <nav aria-label="この文書の見出し">{contents}</nav>
+          </details>
+        )}
         <div className="prose">
           <Markdown
             markdown={current.markdown}

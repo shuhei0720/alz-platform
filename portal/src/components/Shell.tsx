@@ -48,49 +48,54 @@ export function Shell({ session, children }: { session: Session; children: React
       </a>
       {session.demo && <DemoBar demo={session.demo} />}
       <div className="site">
-        <header className="banner">
-          <Link to="/" className="banner__title">
-            <span className="banner__mark" aria-hidden="true">
-              <svg viewBox="0 0 32 32" width="20" height="20" role="presentation">
-                <path d="M6 23.5 16 7l10 16.5h-5.2L16 15.4l-4.8 8.1z" fill="currentColor" />
-              </svg>
-            </span>
-            セルフサービスポータル
-          </Link>
-          <p className="banner__sub">{session.platform.name} ── Azure を使う人のための窓口</p>
-          <button
-            type="button"
-            className="banner__menu"
-            aria-label={open ? "メニューを閉じる" : "メニューを開く"}
-            aria-expanded={open}
-            aria-controls="menu"
-            onClick={() => setOpen(!open)}
-          >
-            {open ? <X size={20} aria-hidden="true" /> : <Menu size={20} aria-hidden="true" />}
-          </button>
-        </header>
+        {/* 幅の狭い画面では、この 2 つを画面の上に残す（layout.css）。 */}
+        <div className="masthead">
+          <header className="banner">
+            <Link to="/" className="banner__title">
+              <span className="banner__mark" aria-hidden="true">
+                <svg viewBox="0 0 32 32" width="20" height="20" role="presentation">
+                  <path d="M6 23.5 16 7l10 16.5h-5.2L16 15.4l-4.8 8.1z" fill="currentColor" />
+                </svg>
+              </span>
+              セルフサービスポータル
+            </Link>
+            <p className="banner__sub">{session.platform.name} ── Azure を使う人のための窓口</p>
+            <button
+              type="button"
+              className="banner__menu"
+              aria-label={open ? "メニューを閉じる" : "メニューを開く"}
+              aria-expanded={open}
+              aria-controls="menu"
+              onClick={() => setOpen(!open)}
+            >
+              {open ? <X size={20} aria-hidden="true" /> : <Menu size={20} aria-hidden="true" />}
+            </button>
+          </header>
 
-        <nav id="menu" className="gnav" aria-label="メニュー" data-open={open}>
-          <div className="gnav__links">
-            {ITEMS.filter((item) => !item.admin || session.user.admin).map(({ to, label, end }) => (
-              <NavLink key={to} to={to} end={end} className="gnav__link">
-                {label}
-              </NavLink>
-            ))}
-          </div>
-          <search className="gnav__search">
-            <label className="field">
-              <Search className="field__icon" size={15} aria-hidden="true" />
-              <span className="visually-hidden">文書を探す</span>
-              <input
-                type="search"
-                placeholder="文書を探す"
-                value={text}
-                onChange={(event) => search(event.target.value)}
-              />
-            </label>
-          </search>
-        </nav>
+          <nav id="menu" className="gnav" aria-label="メニュー" data-open={open}>
+            <div className="gnav__links">
+              {ITEMS.filter((item) => !item.admin || session.user.admin).map(
+                ({ to, label, end }) => (
+                  <NavLink key={to} to={to} end={end} className="gnav__link">
+                    {label}
+                  </NavLink>
+                ),
+              )}
+            </div>
+            <search className="gnav__search">
+              <label className="field">
+                <Search className="field__icon" size={15} aria-hidden="true" />
+                <span className="visually-hidden">文書を探す</span>
+                <input
+                  type="search"
+                  placeholder="文書を探す"
+                  value={text}
+                  onChange={(event) => search(event.target.value)}
+                />
+              </label>
+            </search>
+          </nav>
+        </div>
 
         <div className="columns">
           <main id="content" tabIndex={-1}>
@@ -217,8 +222,8 @@ function DemoBar({ demo }: { demo: Demo }) {
     <div className="demobar" role="note">
       <div className="demobar__inner">
         <span className="demobar__title">
-          <FlaskConical size={15} aria-hidden="true" />
-          見本のデータで表示しています
+          <FlaskConical size={15} aria-label="見本のデータ" />
+          <span>見本のデータで表示しています</span>
         </span>
         <label>
           役

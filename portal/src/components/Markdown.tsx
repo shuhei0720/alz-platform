@@ -2,6 +2,7 @@
 import { Maximize2, X } from "lucide-react";
 import {
   type ComponentProps,
+  type CSSProperties,
   isValidElement,
   type ReactNode,
   useEffect,
@@ -64,12 +65,7 @@ export function Markdown({
           );
         },
         table({ children }) {
-          // 幅の狭い画面では、表だけを横に動かせるようにする。
-          return (
-            <div className="table-wrap">
-              <table>{children}</table>
-            </div>
-          );
+          return <Table>{children}</Table>;
         },
         pre({ children, ...rest }) {
           const chart = mermaidSource(children);
@@ -79,6 +75,32 @@ export function Markdown({
     >
       {markdown}
     </ReactMarkdown>
+  );
+}
+
+/**
+ * 表。幅の狭い画面では、行を 1 枚の札にして、欄の見出しを値の前に出す（components.css の stack）。
+ * そのために、表示したあとで、それぞれの欄に、列の見出しを書いておく。
+ */
+function Table({ children }: { children: ReactNode }) {
+  const table = useRef<HTMLTableElement>(null);
+  useEffect(() => {
+    const heads = Array.from(
+      table.current?.querySelectorAll("thead th") ?? [],
+      (head) => head.textContent ?? "",
+    );
+    for (const row of table.current?.querySelectorAll("tbody tr") ?? []) {
+      Array.from(row.children).forEach((cell, column) => {
+        cell.setAttribute("data-label", heads[column] ?? "");
+      });
+    }
+  });
+  return (
+    <div className="table-wrap">
+      <table ref={table} className="stack">
+        {children}
+      </table>
+    </div>
   );
 }
 
@@ -94,6 +116,7 @@ let diagrams = 0;
 /** 図を描く。図の部品は大きいので、図のある文書を開いたときに読み込む。 */
 function Diagram({ chart }: { chart: string }) {
   const [svg, setSvg] = useState<string | null>(null);
+  const [width, setWidth] = useState("720px");
   const [failed, setFailed] = useState(false);
   const [large, setLarge] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -128,7 +151,10 @@ function Diagram({ chart }: { chart: string }) {
         });
         diagrams += 1;
         const result = await mermaid.render(`diagram-${diagrams}`, chart);
-        if (current) setSvg(result.svg);
+        if (!current) return;
+        setSvg(result.svg);
+        // Mermaid は、図の元の幅を、SVG の max-width に書く。
+        setWidth(/max-width:\s*([\d.]+px)/.exec(result.svg)?.[1] ?? "720px");
       })
       .catch(() => current && setFailed(true));
     return () => {
@@ -156,18 +182,21 @@ function Diagram({ chart }: { chart: string }) {
       <div role="img" aria-label="図" dangerouslySetInnerHTML={picture} />
       <button
         type="button"
-        className="button button--ghost button--icon diagram__zoom"
+        className="button button--ghost diagram__zoom"
         aria-label="図を大きく表示"
         title="大きく表示"
         onClick={() => setLarge(true)}
       >
         <Maximize2 size={16} aria-hidden="true" />
+        <span className="diagram__zoom-text">大きく表示</span>
       </button>
       {large && (
         <dialog
           ref={dialog}
           className="diagram__dialog"
           aria-label="図"
+          // 図の元の幅。大きく表示したときは、この幅で見せる（docs.css）。
+          style={{ "--natural": width } as CSSProperties}
           onClose={() => setLarge(false)}
         >
           <form method="dialog">

@@ -8,6 +8,17 @@ html {
   -webkit-text-size-adjust: 100%;
 }
 
+/* 幅の狭い画面では、題字の帯が上に残る（layout.css）。見出しへ移ったときに、帯の下に隠れないようにする。 */
+@media (max-width: 860px) {
+  html {
+    scroll-padding-top: 68px;
+  }
+
+  body {
+    font-size: 16px;
+  }
+}
+
 /* 紙の外は、方眼紙。 */
 body {
   margin: 0;

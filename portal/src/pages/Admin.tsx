@@ -234,17 +234,15 @@ function Step({
       <span className="steps__number" aria-hidden="true">
         {number}
       </span>
-      <div className="steps__text">
-        <h3 className="steps__title">
-          {title}
-          {done && (
-            <Badge tone="ok" icon={Check}>
-              済み
-            </Badge>
-          )}
-        </h3>
-        <div className="steps__body">{children}</div>
-      </div>
+      <h3 className="steps__title">
+        {title}
+        {done && (
+          <Badge tone="ok" icon={Check}>
+            済み
+          </Badge>
+        )}
+      </h3>
+      <div className="steps__body">{children}</div>
     </li>
   );
 }
@@ -253,7 +251,7 @@ const ACCESS = { read: "読み取り", write: "読み書き" };
 
 function Permissions({ permissions }: { permissions: Setup["permissions"] }) {
   return (
-    <table className="plain">
+    <table className="plain stack">
       <thead>
         <tr>
           <th scope="col">権限</th>
@@ -267,8 +265,8 @@ function Permissions({ permissions }: { permissions: Setup["permissions"] }) {
             <th scope="row" className="mono">
               {name}
             </th>
-            <td>{ACCESS[access]}</td>
-            <td>{purpose}</td>
+            <td data-label="範囲">{ACCESS[access]}</td>
+            <td data-label="使い道">{purpose}</td>
           </tr>
         ))}
       </tbody>
