@@ -33,7 +33,7 @@ resource "azapi_resource" "action_group" {
 # 取り込み量が上限に近づいたら通知する。上限に達すると、その日の残りのログは取り込まれない。
 # 上限のリセット時刻はワークスペースごとに決まっていて変えられないので、直近 24 時間の量で見る。
 resource "azapi_resource" "log_cap_alert" {
-  type      = "Microsoft.Insights/scheduledQueryRules@2023-12-01"
+  type      = "Microsoft.Insights/scheduledQueryRules@2026-03-01"
   parent_id = azapi_resource.logs_group.id
   name      = local.resources.log_cap_alert_name
   location  = local.location

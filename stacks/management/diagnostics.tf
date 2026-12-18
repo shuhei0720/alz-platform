@@ -13,7 +13,7 @@ locals {
 resource "azapi_resource" "management_group_logs" {
   for_each = local.management_groups
 
-  type      = "Microsoft.Insights/diagnosticSettings@2020-01-01-preview"
+  type      = "Microsoft.Insights/diagnosticSettings@2021-05-01-preview"
   parent_id = each.value
   name      = "to-${local.resources.log_analytics_workspace_name}"
 

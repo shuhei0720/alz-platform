@@ -17,8 +17,8 @@ from alzkit.arm import ArmClient
 from alzkit.config import Platform
 
 CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
-ASSIGNMENT_API = "2024-04-01"
-DEFINITION_API = "2023-04-01"
+ASSIGNMENT_API = "2026-07-01"
+DEFINITION_API = "2026-07-01"
 
 # 設計が前提にしている割り当て。管理グループの名前（最上位は ""）ごとに、あるはずのもの。
 # 全部を並べてはいない。ライブラリの更新で消えたり移ったりすると困るものを挙げる。
@@ -103,13 +103,13 @@ class PolicySpec:
     hierarchy_key: ClassVar[str]
 
     @pytest.fixture(scope="class")
-    def hierarchy(self, hierarchies: dict[str, dict[str, Any]]) -> dict[str, Any]:
-        return hierarchies[self.hierarchy_key]
+    @classmethod
+    def hierarchy(cls, hierarchies: dict[str, dict[str, Any]]) -> dict[str, Any]:
+        return hierarchies[cls.hierarchy_key]
 
     @pytest.fixture(scope="class")
-    def assigned(
-        self, arm: ArmClient, hierarchy: dict[str, Any]
-    ) -> dict[tuple[str, str], Assigned]:
+    @classmethod
+    def assigned(cls, arm: ArmClient, hierarchy: dict[str, Any]) -> dict[tuple[str, str], Assigned]:
         return {item.key: item for item in list_assigned(arm, hierarchy)}
 
     @pytest.mark.req("FR-GOV-02")

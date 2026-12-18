@@ -5,6 +5,8 @@ uv run alzkit docs check            文書を検証する
 uv run alzkit docs generate         文書の自動生成ブロックを更新する
 uv run alzkit terraform check       Terraform の静的検査（書式、構文、テスト、tflint）
 uv run alzkit lib generate          lib/ のアーキテクチャ定義を、設定から作り直す
+uv run alzkit versions check        固定しているバージョンと、最新版の差を表示する
+uv run alzkit versions update       固定しているバージョンを、最新版に書き換える
 uv run alzkit seed plan             種まきで何が変わるかを表示する（読み取りだけ）
 uv run alzkit seed apply            種まきを実行する
 uv run alzkit ci env                パイプライン用: Azure へのサインインに使う環境変数
@@ -19,7 +21,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from alzkit import ci, config, docs, library, seed, terraform
+from alzkit import ci, config, docs, library, seed, terraform, versions
 from alzkit.paths import RepoPaths, find_repo_root
 from alzkit.problems import Problem, has_errors
 from alzkit.validate import validate_config
@@ -105,6 +107,21 @@ def _remediate(paths: RepoPaths, *, skip_evaluation: bool) -> int:
     return 1 if failed else 0
 
 
+def _versions(paths: RepoPaths, *, update: bool) -> int:
+    found = versions.find(paths, versions.AzapiSchema(paths), versions.github_tags)
+    for item in found:
+        print(f"- {item.name}: `{item.old}` → `{item.new}`（{paths.relative(item.path)}）")
+    if not found:
+        print("固定しているバージョンは、すべて最新です")
+        return 0
+    if update:
+        versions.update(found, versions.tflint_checksum)
+        print(f"\n{len(found)} か所を書き換えました")
+        return 0
+    print(f"\n最新ではないもの: {len(found)} か所（`uv run alzkit versions update` で書き換える）")
+    return 1
+
+
 def _report(problems: list[Problem], ok_message: str) -> int:
     for problem in problems:
         print(problem, file=sys.stderr)
@@ -136,6 +153,11 @@ def main(argv: list[str] | None = None) -> int:
     lib_parser = commands.add_parser("lib", help="lib/（ALZ プロバイダー用のライブラリ）")
     lib_commands = lib_parser.add_subparsers(dest="lib_command", required=True)
     lib_commands.add_parser("generate", help="アーキテクチャ定義を、設定から作り直す")
+
+    versions_parser = commands.add_parser("versions", help="固定しているバージョン")
+    versions_commands = versions_parser.add_subparsers(dest="versions_command", required=True)
+    versions_commands.add_parser("check", help="最新版との差を表示する。差があれば 1 を返す")
+    versions_commands.add_parser("update", help="最新版に書き換える")
 
     seed_parser = commands.add_parser("seed", help="パイプラインの土台を人の権限で作る")
     seed_commands = seed_parser.add_subparsers(dest="seed_command", required=True)
@@ -190,6 +212,9 @@ def main(argv: list[str] | None = None) -> int:
             else f"{len(changed)} 件を更新しました"
         )
         return 0
+
+    if args.command == "versions":
+        return _versions(paths, update=args.versions_command == "update")
 
     if args.command == "seed":
         return _seed(paths, apply=args.seed_command == "apply")
