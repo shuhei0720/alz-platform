@@ -183,7 +183,8 @@ governance がロールを割り当て・削除できるのは、次をすべて
 ### 残る危険
 
 - bootstrap は、`alz` の下で所有者に相当する。ID を作ってロールを割り当てることもできる。
-  bootstrap で apply するスタック（`stacks/bootstrap`、`stacks/management-groups`）の変更は、
+  bootstrap で apply するスタック（`stacks/bootstrap`、`stacks/management-groups-canary`、
+  `stacks/management-groups`）と `modules/management-groups` の変更は、
   ほかの変更より慎重にレビューする。
 - connectivity は、`alz` の下のすべてのサブスクリプションで、仮想ネットワークを作成・変更できる
   （削除はできない）。AVNM の範囲に管理グループを指定するための Azure の要件で、AVNM を使う限りなくせない。

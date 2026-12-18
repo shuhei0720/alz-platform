@@ -1,5 +1,8 @@
 # 基盤（管理グループ、ポリシーなど）のパイプライン。常設部分は control-plane.yaml が扱う。
 #
+# どの実行でも、検証用の階層（本番と同じ構成の管理グループ）を先に通す。検証用へのデプロイと実環境テストが
+# 通ってから、本番へ進む。
+#
 # - PR:              すべてのスタックの plan と、plan の検査
 # - main へのマージ: 基盤がデプロイ済みなら、すべてのスタックに apply する（足したスタックも、ここでデプロイされる）。
 #                    デプロイしていなければ、plan だけで何も変えない
@@ -111,10 +114,44 @@ jobs:
         run: uv run alzkit ci landing-zones >> "$GITHUB_OUTPUT"
 
   # --- デプロイ（上から順）。plan だけのときも、この並びで実行する -----------------
+  #
+  # 検証用の階層（本番と同じ構成）を先に通す。階層とポリシーを検証用へデプロイし、実環境テストに合格してから、
+  # 本番へ進む。どれかが失敗すると、後ろのジョブは動かないので、本番は変わらない
+  # （docs/adr/ADR-0027-canary-first.md）。
+
+  # 検証用の階層
+
+  management-groups-canary:
+    name: management-groups-canary
+    needs: settings
+    if: needs.settings.outputs.mode != 'destroy'
+    uses: $/.github/workflows/terraform.yaml
+    permissions:
+      contents: read # リポジトリを読む
+      id-token: write # Azure へ OIDC でサインインする
+    with:
+      stack: management-groups-canary
+      identity: bootstrap
+      mode: ${{ needs.settings.outputs.mode }}
+
+  policy-canary:
+    name: policy-canary
+    needs: [settings, management-groups-canary]
+    if: needs.settings.outputs.mode != 'destroy'
+    uses: $/.github/workflows/terraform.yaml
+    permissions:
+      contents: read # リポジトリを読む
+      id-token: write # Azure へ OIDC でサインインする
+    with:
+      stack: policy-canary
+      identity: governance
+      mode: ${{ needs.settings.outputs.mode }}
+
+  # 本番
 
   management-groups:
     name: management-groups
-    needs: settings
+    needs: [settings, policy-canary]
     if: needs.settings.outputs.mode != 'destroy'
     uses: $/.github/workflows/terraform.yaml
     permissions:
@@ -151,22 +188,9 @@ jobs:
       identity: connectivity
       mode: ${{ needs.settings.outputs.mode }}
 
-  policy-canary:
-    name: policy-canary
-    needs: [settings, connectivity]
-    if: needs.settings.outputs.mode != 'destroy'
-    uses: $/.github/workflows/terraform.yaml
-    permissions:
-      contents: read # リポジトリを読む
-      id-token: write # Azure へ OIDC でサインインする
-    with:
-      stack: policy-canary
-      identity: governance
-      mode: ${{ needs.settings.outputs.mode }}
-
   policy:
     name: policy
-    needs: [settings, policy-canary]
+    needs: [settings, connectivity]
     if: needs.settings.outputs.mode != 'destroy'
     uses: $/.github/workflows/terraform.yaml
     permissions:
@@ -200,7 +224,14 @@ jobs:
   # main へのマージと定期実行の結果を、Issue で知らせる。正常なら、開いている Issue を閉じる。
   report:
     name: Report
-    needs: [management-groups, management, connectivity, policy-canary, policy, landing-zones]
+    needs:
+      - management-groups-canary
+      - policy-canary
+      - management-groups
+      - management
+      - connectivity
+      - policy
+      - landing-zones
     if: always() && (github.event_name == 'schedule' || github.event_name == 'push')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -250,22 +281,9 @@ jobs:
       identity: governance
       mode: destroy
 
-  destroy-policy-canary:
-    name: destroy policy-canary
-    needs: [settings, destroy-policy]
-    if: ${{ !cancelled() && !failure() && needs.settings.outputs.mode == 'destroy' }}
-    uses: $/.github/workflows/terraform.yaml
-    permissions:
-      contents: read # リポジトリを読む
-      id-token: write # Azure へ OIDC でサインインする
-    with:
-      stack: policy-canary
-      identity: governance
-      mode: destroy
-
   destroy-connectivity:
     name: destroy connectivity
-    needs: [settings, destroy-policy-canary]
+    needs: [settings, destroy-policy]
     if: ${{ !cancelled() && !failure() && needs.settings.outputs.mode == 'destroy' }}
     uses: $/.github/workflows/terraform.yaml
     permissions:
@@ -302,10 +320,36 @@ jobs:
       identity: bootstrap
       mode: destroy
 
+  destroy-policy-canary:
+    name: destroy policy-canary
+    needs: [settings, destroy-management-groups]
+    if: ${{ !cancelled() && !failure() && needs.settings.outputs.mode == 'destroy' }}
+    uses: $/.github/workflows/terraform.yaml
+    permissions:
+      contents: read # リポジトリを読む
+      id-token: write # Azure へ OIDC でサインインする
+    with:
+      stack: policy-canary
+      identity: governance
+      mode: destroy
+
+  destroy-management-groups-canary:
+    name: destroy management-groups-canary
+    needs: [settings, destroy-policy-canary]
+    if: ${{ !cancelled() && !failure() && needs.settings.outputs.mode == 'destroy' }}
+    uses: $/.github/workflows/terraform.yaml
+    permissions:
+      contents: read # リポジトリを読む
+      id-token: write # Azure へ OIDC でサインインする
+    with:
+      stack: management-groups-canary
+      identity: bootstrap
+      mode: destroy
+
   # 削除の後に、基盤のものが残っていないことと、常設部分が無事なことを確かめる。
   verify-destroyed:
     name: Verify nothing is left
-    needs: [settings, destroy-management-groups]
+    needs: [settings, destroy-management-groups-canary]
     if: ${{ !cancelled() && !failure() && needs.settings.outputs.mode == 'destroy' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30

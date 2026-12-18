@@ -23,14 +23,32 @@ stacks:
       - Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials
       - Microsoft.Storage/storageAccounts/blobServices/containers
 
+  # --- 検証用の階層 -----------------------------------------------------------
+  # 本番と同じ構成の管理グループ階層（<root_id>-canary の下）。管理グループに対する変更（階層、ポリシー）は、
+  # 先にここへデプロイし、実環境テストに合格してから、本番へ進む（docs/adr/ADR-0027-canary-first.md）。
+  # サブスクリプションは置かない。
+  - name: management-groups-canary
+    identity: bootstrap
+    layer: landing-zone
+    resource_types: &hierarchy_resource_types
+      - Microsoft.Management/managementGroups
+      - Microsoft.Management/managementGroups/subscriptions
+  - name: policy-canary
+    identity: governance
+    layer: landing-zone
+    resource_types: &policy_resource_types
+      - Microsoft.Authorization/policyAssignments
+      - Microsoft.Authorization/policyDefinitions
+      - Microsoft.Authorization/policySetDefinitions
+      - Microsoft.Authorization/roleAssignments
+
+  # --- 本番 -------------------------------------------------------------------
   # 管理グループの階層と、基盤用サブスクリプションの配置。
   # サブスクリプションを動かせるのは bootstrap の ID だけなので、bootstrap で apply する。
   - name: management-groups
     identity: bootstrap
     layer: landing-zone
-    resource_types:
-      - Microsoft.Management/managementGroups
-      - Microsoft.Management/managementGroups/subscriptions
+    resource_types: *hierarchy_resource_types
 
   # 運用ログの保存先、仮想マシンの監視に使うデータ収集ルール、基盤管理者への通知、予算。
   # ポリシーより先に置く。ポリシーは、ここで作るリソースを参照し、削除から守る。
@@ -74,16 +92,8 @@ stacks:
       - Microsoft.Network/virtualNetworks
       - Microsoft.Resources/resourceGroups
 
-  # ポリシー。検証用の階層に先に適用し、そのあと本番の階層に適用する。
+  # ポリシー。検証用の階層（上の policy-canary）と同じものを、本番の階層に適用する。
   # 参照先のリソース（ログの保存先など）を作るスタックより後に置く。削除は、ポリシーが先になる。
-  - name: policy-canary
-    identity: governance
-    layer: landing-zone
-    resource_types: &policy_resource_types
-      - Microsoft.Authorization/policyAssignments
-      - Microsoft.Authorization/policyDefinitions
-      - Microsoft.Authorization/policySetDefinitions
-      - Microsoft.Authorization/roleAssignments
   - name: policy
     identity: governance
     layer: landing-zone

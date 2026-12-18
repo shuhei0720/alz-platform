@@ -105,6 +105,19 @@ uv run pytest --live tests/spec/test_tenant.py tests/spec/test_bootstrap.py
   新しいものを作ってから、要らなくなったものを消す。`main` にマージする前に実行する
   （マージ後のパイプラインが、新しい権限を前提に動くため）。
 
+### 基盤用サブスクリプションを外すとき
+
+`config/platform.yaml` の `subscriptions` から外す前に、そのサブスクリプションの予算（`budget-<root_id>-<名前>`）を
+手で消す。外した後は、パイプラインの ID がそのサブスクリプションへの権限を失うので、予算を消せずに apply が失敗する
+（実環境で起きた）。
+
+```bash
+az rest --method delete \
+  --url "https://management.azure.com/subscriptions/<サブスクリプション ID>/providers/Microsoft.Consumption/budgets/budget-<root_id>-<名前>?api-version=2024-08-01"
+```
+
+先に外してしまったときも、同じコマンドで消してから、失敗したジョブをやり直す。
+
 ## 取り除く
 
 常設部分ごとやめるときだけ行う。基盤（管理グループ、ポリシーなど）を先に削除しておく

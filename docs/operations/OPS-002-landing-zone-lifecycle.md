@@ -22,8 +22,9 @@ updated: 2026-12-18
 
 1. GitHub の Actions →「Landing zone」→ Run workflow を開く。
 2. ブランチは `main`、`action` は `deploy` を選んで実行する。
-3. スタックが上から順に適用される（管理グループ → ログ基盤 → ネットワーク → ポリシー）。スタックごとに、plan、plan の検査、
-   apply、実環境テストが動く。GitHub の環境に承認者を設定している場合は、apply の前に承認で止まる。
+3. スタックが上から順に適用される。先に検証用の階層（管理グループ → ポリシー）、続けて本番
+   （管理グループ → ログ基盤 → ネットワーク → ポリシー → 払い出し）。スタックごとに、plan、plan の検査、
+   apply、実環境テストが動く。どれかが失敗すると、後ろのスタックは動かない。GitHub の環境に承認者を設定している場合は、apply の前に承認で止まる。
 
 コマンドで起動する場合。
 
@@ -40,13 +41,16 @@ gh workflow run landing-zone.yaml --ref main -f action=deploy
 - PR では、すべてのスタックの plan と検査が動く。差分はジョブの要約に出る。
 - マージすると、**基盤がデプロイ済みのときだけ** apply される。新しく足したスタックも、このときデプロイされる。
   基盤をデプロイしていない間は、何も変わらない。
+- apply は、デプロイと同じ順に進む。検証用の階層への適用か、その実環境テストが失敗すると、本番は変わらない。
+  Issue（`landing-zone-failure`）が開くので、原因を直す PR を出す。
 
 ## 削除する
 
 1. GitHub の Actions →「Landing zone」→ Run workflow を開く。
 2. ブランチは `main`、`action` は `destroy`、`confirm` に最上位の管理グループ ID
    （`config/platform.yaml` の `root_id`）を入力して実行する。
-3. スタックが下から順に削除される（ポリシー → ネットワーク → ログ基盤 → 管理グループ）。最後に、残っているものがないことと、
+3. スタックが下から順に削除される（払い出し → ポリシー → ネットワーク → ログ基盤 → 管理グループ、
+   その後に検証用の階層のポリシー → 管理グループ）。最後に、残っているものがないことと、
    常設部分が無事なことを確かめる。
 
 ```bash
@@ -96,8 +100,9 @@ az rest --method put \
 デプロイ後。
 
 ```bash
-uv run pytest --live tests/spec/test_management_groups.py tests/spec/test_management.py \
-  tests/spec/test_connectivity.py tests/spec/test_policy_canary.py tests/spec/test_policy.py
+uv run pytest --live tests/spec/test_management_groups_canary.py tests/spec/test_policy_canary.py \
+  tests/spec/test_management_groups.py tests/spec/test_management.py \
+  tests/spec/test_connectivity.py tests/spec/test_policy.py
 ```
 
 削除後。
