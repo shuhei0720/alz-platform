@@ -16,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from alzkit.arm import ArmError
 from alzkit.config import Platform
 from alzportal import demo as demo_data
+from alzportal.addresses import Addresses
 from alzportal.auth import NotSignedIn, Principal, from_sign_in, parse_principal
 from alzportal.costs import Costs
 from alzportal.demo import Demo
@@ -70,6 +71,7 @@ class Services:
     diagram: Diagram
     costs: Costs
     posture: Posture
+    addresses: Addresses
     static_dir: Path | None = None
     """ビルド済みの画面のファイル。なければ、API だけを返す。"""
     principal_header: Callable[[Request], str | None] = lambda request: from_sign_in(
@@ -274,6 +276,13 @@ def create_app(services: Services) -> FastAPI:
         if not services.directory.deployed():
             raise HTTPException(status_code=409, detail="基盤がデプロイされていません")
         return services.costs.allocation(principal, month)
+
+    @app.get("/api/addresses")
+    def addresses(principal: Signed) -> dict[str, Any]:
+        """アドレスのプールの使用量と空き、割り当て（FR-PRT-28）。"""
+        if not services.directory.deployed():
+            raise HTTPException(status_code=409, detail="基盤がデプロイされていません")
+        return services.addresses.view(principal)
 
     @app.get("/api/diagram")
     def diagram(principal: Signed) -> dict[str, Any]:

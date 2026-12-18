@@ -69,6 +69,15 @@ locals {
         "Microsoft.OperationalInsights/workspaces/sharedKeys/action",
       ]
     }
+    # ポータルが、アドレスのプールの使用量と、プールに結び付いたリソース（VNet と予約）を読む。
+    # Azure は、この 2 つを「操作」（POST）として扱うので、閲覧者では読めない。プールも割り当ても変えられない。
+    portal_addresses = {
+      description = "アドレスのプールの使用量と、プールに結び付いたリソースを読む操作だけを持つ。"
+      actions = [
+        "Microsoft.Network/networkManagers/ipamPools/getPoolUsage/action",
+        "Microsoft.Network/networkManagers/ipamPools/listAssociatedResources/action",
+      ]
+    }
   }
 
   # ロールの割り当て先。CI 用の ID（名前は GitHub の環境と同じ）と、ポータルの ID（portal-app）。
@@ -161,9 +170,11 @@ locals {
   # 起動のときに、自分の配布物を読む。操作と申請の記録を、自分のテーブルに読み書きする。
   # GitHub App の秘密鍵を取り込み、その鍵で署名する（鍵は取り出せない）。
   # 常設部分用のサブスクリプションは階層の外にあるので、費用だけを読めるようにする（基盤の費用の配賦に入れる）。
+  # 接続用のサブスクリプションでは、アドレスのプールの使用量も読む。
   portal_app_assignments = [
     { scope_key = "root", scope = local.anchors["root"], role = "reader", condition = null },
     { scope_key = "control-plane", scope = "/subscriptions/${module.config.control_plane.subscription_id}", role = "cost_management_reader", condition = null },
+    { scope_key = "connectivity", scope = "/subscriptions/${module.config.subscriptions.connectivity}", role = "portal_addresses", condition = null },
     { scope_key = "releases", scope = local.portal.releases_container_id, role = "storage_blob_data_reader", condition = null },
     { scope_key = "records", scope = local.portal.records_table_id, role = "storage_table_data_contributor", condition = null },
     { scope_key = "vault", scope = local.portal.vault_id, role = "portal_signing", condition = null },

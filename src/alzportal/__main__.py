@@ -27,6 +27,7 @@ from alzkit import config, naming
 from alzkit.arm import ArmClient
 from alzkit.paths import RepoPaths, find_repo_root
 from alzportal import demo
+from alzportal.addresses import Addresses
 from alzportal.app import Services, create_app
 from alzportal.auth import Principal, encode_principal
 from alzportal.costs import Costs
@@ -78,7 +79,8 @@ def build(args: argparse.Namespace) -> Services:
         pipeline = Pipeline(
             github, records, stacks, on_finish=lambda: forget_azure(), activity_remember=quick
         )
-        requests = Requests(github, records, forms, local_url)
+        addresses = Addresses(platform, arm, directory, remember=quick)
+        requests = Requests(github, records, forms, local_url, room=addresses.room)
         diagram = Diagram(
             platform,
             hierarchy,
@@ -97,6 +99,7 @@ def build(args: argparse.Namespace) -> Services:
             directory.forget()
             diagram.forget()
             posture.forget()
+            addresses.forget()
 
         def forget() -> None:
             forget_azure()
@@ -117,6 +120,7 @@ def build(args: argparse.Namespace) -> Services:
                 platform, arm, records, directory, hub.definitions, run=lambda task: task()
             ),
             posture=posture,
+            addresses=addresses,
             static_dir=static_dir,
             principal_header=demo.principal_header,
             demo=demo.Demo(azure, hub, vault, table, forget),
@@ -139,11 +143,13 @@ def build(args: argparse.Namespace) -> Services:
         )
 
         posture = Posture(platform, arm, landing_zones)
+        addresses = Addresses(platform, arm, directory)
 
         def forget_azure() -> None:
             directory.forget()
             diagram.forget()
             posture.forget()
+            addresses.forget()
 
         return Services(
             platform=platform,
@@ -151,10 +157,11 @@ def build(args: argparse.Namespace) -> Services:
             library=library,
             github=github,
             pipeline=pipeline,
-            requests=Requests(github, records, forms, portal_url),
+            requests=Requests(github, records, forms, portal_url, room=addresses.room),
             diagram=diagram,
             costs=Costs(platform, arm, records, directory, landing_zones),
             posture=posture,
+            addresses=addresses,
             static_dir=static_dir,
             **more,
         )

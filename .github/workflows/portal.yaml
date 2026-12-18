@@ -148,7 +148,8 @@ jobs:
     name: Deployed screens
     needs: [bootstrap, portal]
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # ロールが効くのを待つテストがある（費用は最長 25 分、アドレスは最長 15 分）。ふだんは数分で終わる。
+    timeout-minutes: 60
     environment: plan
     permissions:
       contents: read # リポジトリを読む

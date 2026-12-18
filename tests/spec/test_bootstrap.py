@@ -485,11 +485,33 @@ def test_portal_identities_have_exactly_the_designed_roles(
         (portal.releases_container_id.lower(), roles.STORAGE_BLOB_DATA_CONTRIBUTOR),
         (state.lower(), roles.STORAGE_BLOB_DATA_CONTRIBUTOR),
     }
+    # アドレスのプールの使用量を読むロール。操作は 2 つで、どちらも読むだけ。
+    (addresses_role,) = arm.list(
+        f"{root}/providers/Microsoft.Authorization/roleDefinitions",
+        ROLE_DEFINITION_API,
+        **{"$filter": f"roleName eq '{platform.root_id}-portal-addresses'"},
+    )
+    assert addresses_role["properties"]["assignableScopes"] == [root]
+    assert addresses_role["properties"]["permissions"] == [
+        {
+            "actions": [
+                "Microsoft.Network/networkManagers/ipamPools/getPoolUsage/action",
+                "Microsoft.Network/networkManagers/ipamPools/listAssociatedResources/action",
+            ],
+            "notActions": [],
+            "dataActions": [],
+            "notDataActions": [],
+        }
+    ]
     # ポータルの ID: Azure のリソースを変更するロールを持たない。基盤を読み、自分の配布物を読み、
     # 自分の記録を読み書きし、GitHub App の秘密鍵を取り込んで署名する。
     # 常設部分用のサブスクリプションは階層の外にあるので、そこは費用だけを読む。
     expected_app = {
         (root.lower(), roles.READER),
+        (
+            f"/subscriptions/{platform.subscriptions['connectivity']}".lower(),
+            addresses_role["name"].lower(),
+        ),
         (f"/subscriptions/{control.subscription_id}".lower(), roles.COST_MANAGEMENT_READER),
         (portal.releases_container_id.lower(), roles.STORAGE_BLOB_DATA_READER),
         (portal.records_table_id.lower(), roles.STORAGE_TABLE_DATA_CONTRIBUTOR),

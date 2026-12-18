@@ -231,6 +231,12 @@ def test_check_asks_without_changing_anything() -> None:
     # デプロイの事前検証も、何も変更しない。
     client.check("/x/deployments/y/validate", "2024-11-01", {})
     assert seen[-1].url.path == "/x/deployments/y/validate"
+    # 使用量の問い合わせ（get で始まる操作）も。割り当ては、受け付けない。
+    client.check("/x/ipamPools/y/getPoolUsage", "2026-03-01", {})
+    assert seen[-1].url.path == "/x/ipamPools/y/getPoolUsage"
+    with pytest.raises(ValueError, match="allocateResourcePrefixes"):
+        client.check("/x/ipamPools/y/allocateResourcePrefixes", "2026-03-01", {})
+    assert len(seen) == 3
 
 
 def test_error_keeps_the_response_text() -> None:

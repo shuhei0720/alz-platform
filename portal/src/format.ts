@@ -49,3 +49,20 @@ export function resourceName(id: string) {
   if (parts.length === 2) return { name: "サブスクリプション自体", where: "" };
   return { name, where: [group, provider].filter(Boolean).join(" ・ ") };
 }
+
+/** 個数。3 桁ごとに区切る。 */
+export function count(value: number) {
+  return new Intl.NumberFormat("ja-JP").format(value);
+}
+
+/** プレフィックス長（/24 など）の範囲に入る、アドレスの数。IPv4。 */
+export function addressesIn(prefixLength: number) {
+  return 2 ** (32 - prefixLength);
+}
+
+/** 日時（ISO 8601）を「2026/12/05」の形に。読めなければ、空。 */
+export function dateName(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat("ja-JP", { dateStyle: "medium" }).format(date);
+}
