@@ -128,6 +128,7 @@ subject に所有者とリポジトリの ID を含むので、名前を取り�
 | governance | ストレージ BLOB データ共同作成者 | `tfstate-policy-canary`、`tfstate-policy` | |
 | management | 共同作成者 | 管理用、セキュリティ用のサブスクリプション | |
 | management | コスト管理の共同作成者 | 接続用、ID 用のサブスクリプション | |
+| management | 監視の共同作成者 | `alz` | 管理グループの診断設定のため |
 | management | ストレージ BLOB データ共同作成者 | `tfstate-management` | |
 
 governance がロールを割り当て・削除できるのは、次をすべて満たす場合だけ。

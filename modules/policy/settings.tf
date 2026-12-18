@@ -85,6 +85,12 @@ locals {
     (local.hierarchy.top_id) = {
       policy_assignments = merge(
         {
+          # 監査ログの送り先（この基盤だけの割り当てなので、ライブラリの「既定値」では渡らない）
+          "Deploy-Diag-LogsAudit" = {
+            parameters = {
+              logAnalytics = jsonencode({ value = local.resources.log_analytics_workspace_id })
+            }
+          }
           # サービス正常性のアラートの通知先
           "Deploy-SvcHealth-BuiltIn" = {
             parameters = {

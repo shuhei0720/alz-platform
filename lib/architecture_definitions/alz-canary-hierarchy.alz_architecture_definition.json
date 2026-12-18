@@ -6,7 +6,8 @@
       "id": "alz-canary",
       "display_name": "Azure Landing Zones (canary)",
       "archetypes": [
-        "root"
+        "root",
+        "root_custom"
       ],
       "parent_id": null,
       "exists": true

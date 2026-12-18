@@ -14,6 +14,7 @@ toggles:
   # ログの複製は VM Insights・Container Insights と併用できないため、ここだけ無効にしている。
   log_replication: false
   log_immutable_export: true
+  resource_logs_all: true
   network_security_perimeter: true
   traffic_analytics: true
   vm_insights: true

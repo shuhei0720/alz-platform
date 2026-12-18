@@ -61,9 +61,35 @@ gh workflow run landing-zone.yaml --ref main -f action=destroy -f confirm=<root_
 | ポリシーの割り当て、独自の定義、修復用の ID へのロール割り当て | state 用ストレージ、CI 用の ID とその権限 |
 | 基盤用サブスクリプションの配置（`alz` の直下に戻る） | サブスクリプションそのもの |
 | ログの保存先のリソースグループ（ワークスペース、データ収集ルール、通知先、アラート） | ワークスペースのログ。削除から 14 日間は、同じ名前で作り直すと戻る |
-| 基盤用サブスクリプションの予算 | 費用の実績、リソースプロバイダーの登録 |
+| 基盤用サブスクリプションの予算、管理グループの診断設定 | 費用の実績、リソースプロバイダーの登録 |
+| | ポリシーの修復が基盤用サブスクリプションに作ったもの（下の表） |
+
+ポリシーの修復が作ったものは、Terraform の state にないので、削除しても残る。どれも無料で、
+次のデプロイでそのまま使われる（送り先のワークスペースは、同じ名前で戻る）。
+
+| 残るもの | 場所 | 消したいとき |
+|:--|:--|:--|
+| アクティビティログを送る診断設定（`subscriptionToLa`） | サブスクリプション | ポータルの「アクティビティ ログ」→「アクティビティ ログのエクスポート」 |
+| Defender for Cloud のセキュリティ連絡先と、ワークスペースへの書き出しの設定 | サブスクリプション、`rg-<root_id>-defender-export` | Defender for Cloud の「環境設定」、リソースグループの削除 |
+| サービス正常性のアラートと通知先 | `rg-<root_id>-service-health` | リソースグループの削除 |
 
 `confirm` が合っていない、または `main` 以外から実行した場合は、最初のジョブで止まり、何も削除しない。
+
+## Entra ID の監査ログを送る（1 回だけ）
+
+Entra ID の監査ログ（ユーザーやグループ、アプリの変更の記録）を、ログの保存先へ送る。
+テナント全体の管理者（グローバル管理者かセキュリティ管理者）の権限が要るので、パイプラインではなく、
+基盤管理者が、最初のデプロイの後に 1 回だけ実行する。基盤を削除しても設定は残り、次のデプロイでまた送られる。
+
+```bash
+workspace=$(az resource show --ids "/subscriptions/<管理用サブスクリプション ID>/resourceGroups/rg-<root_id>-logs-<リージョンの短縮名>/providers/Microsoft.OperationalInsights/workspaces/law-<root_id>-<リージョンの短縮名>" --query id -o tsv)
+az rest --method put \
+  --url "https://management.azure.com/providers/microsoft.aadiam/diagnosticSettings/to-law?api-version=2017-04-01" \
+  --body "{\"properties\": {\"workspaceId\": \"$workspace\", \"logs\": [{\"category\": \"AuditLogs\", \"enabled\": true}]}}"
+```
+
+サインインのログ（`SignInLogs` など）は、Entra ID P1 以上のライセンスがあるときだけ送れる。量が多いので、
+送る前に費用を見積もる。
 
 ## 確かめる
 

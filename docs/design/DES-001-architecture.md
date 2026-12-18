@@ -101,6 +101,7 @@ flowchart TB
 | Defender for Cloud の有料プラン | `defender_paid_plans` | 無効 | 有効 | できない | 無効のときは無料の基本機能だけを使う。 |
 | ログのリージョン複製 | `log_replication` | 無効 | 無効 | できない | Log Analytics ワークスペースをもう一方のリージョンに複製する。VM Insights・Container Insights と併用できない。 |
 | 不変ストレージへのログ書き出し | `log_immutable_export` | 無効 | 有効 | できない | テーブルの長期保持に加えて、不変ストレージへ書き出す。 |
+| リソースの診断ログをすべて集める | `resource_logs_all` | 無効 | 有効 | できない | 有効: すべての種類の診断ログを、ポリシーで自動的に集める。無効: 監査の種類だけを集める。ログの取り込みに費用がかかる。 |
 | Network Security Perimeter | `network_security_perimeter` | 無効 | 有効 | できない | 基盤の PaaS（ワークスペース、ストレージ）を Network Security Perimeter で囲む。 |
 | Traffic Analytics | `traffic_analytics` | 無効 | 有効 | できない | VNet フローログを Traffic Analytics で分析する。 |
 | VM Insights | `vm_insights` | 無効 | 有効 | できない | 仮想マシンの性能と依存関係のデータを、ポリシーで自動的に集める。ログの取り込みに費用がかかる。 |

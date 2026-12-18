@@ -9,7 +9,8 @@
 # 変えたら uv run alzkit lib generate で lib/architecture_definitions/ を作り直す。
 
 root:
-  archetypes: [root]
+  # root_custom は、この基盤だけの割り当て（lib/archetype_definitions/）
+  archetypes: [root, root_custom]
 
 management_groups:
   - name: platform

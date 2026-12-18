@@ -4,6 +4,7 @@ locals {
   role = {
     contributor                   = "b24988ac-6180-42a0-ab88-20f7382dd24c"
     cost_management_contributor   = "434105ed-43f6-45c7-a02f-909b2ba83430"
+    monitoring_contributor        = "749f88d5-cbae-40b8-bcfc-e573ddc772fa"
     resource_policy_contributor   = "36243c78-bf99-498c-9df9-86d9f8d28608"
     rbac_administrator            = "f58310d9-a9f6-439a-9e8d-f62e7b41a168"
     storage_blob_data_contributor = "ba92f5b4-2d11-453d-a403-e96b0029c9fe"
@@ -43,14 +44,18 @@ locals {
   # management は、管理用とセキュリティ用のサブスクリプションにリソースを作る。
   # ロールの割り当てはできない（共同作成者には、その権限がない）。
   # 予算は基盤用サブスクリプションのすべてに置くので、残りの 2 つには、予算を扱えるロールだけを与える。
-  management_assignments = [
-    for name, subscription_id in module.config.subscriptions : {
-      scope_key = name
-      scope     = "/subscriptions/${subscription_id}"
-      role      = contains(["management", "security"], name) ? "contributor" : "cost_management_contributor"
-      condition = null
-    }
-  ]
+  # 管理グループの操作ログを送る診断設定のために、本番の階層に、監視の設定だけを扱えるロールを与える。
+  management_assignments = concat(
+    [
+      for name, subscription_id in module.config.subscriptions : {
+        scope_key = name
+        scope     = "/subscriptions/${subscription_id}"
+        role      = contains(["management", "security"], name) ? "contributor" : "cost_management_contributor"
+        condition = null
+      }
+    ],
+    [{ scope_key = "root", scope = local.anchors["root"], role = "monitoring_contributor", condition = null }],
+  )
 
   assignments = merge(
     {

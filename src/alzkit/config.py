@@ -145,13 +145,12 @@ class PolicyGate:
     """切り替え項目が有効なときだけ割り当てるポリシー。"""
 
     toggle: str
-    equals: str | None
-    """選択式の項目で、割り当てる値。None なら、項目が true のときに割り当てる。"""
+    equals: str | bool
+    """項目がこの値のときに割り当てる。"""
     assignments: tuple[str, ...]
 
     def is_open(self, toggles: Mapping[str, Any]) -> bool:
-        value = toggles[self.toggle]
-        return value is True if self.equals is None else value == self.equals
+        return toggles[self.toggle] == self.equals
 
 
 def load_policy_gates(config_dir: Path) -> list[PolicyGate]:
@@ -160,7 +159,7 @@ def load_policy_gates(config_dir: Path) -> list[PolicyGate]:
     return [
         PolicyGate(
             toggle=gate["toggle"],
-            equals=gate.get("equals"),
+            equals=gate.get("equals", True),
             assignments=tuple(gate["assignments"]),
         )
         for gate in data["gated_assignments"]

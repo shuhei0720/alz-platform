@@ -77,6 +77,11 @@
         "description": "テーブルの長期保持に加えて、不変ストレージへ書き出す。",
         "type": "boolean"
       },
+      "resource_logs_all": {
+        "title": "リソースの診断ログをすべて集める",
+        "description": "有効: すべての種類の診断ログを、ポリシーで自動的に集める。無効: 監査の種類だけを集める。ログの取り込みに費用がかかる。",
+        "type": "boolean"
+      },
       "network_security_perimeter": {
         "title": "Network Security Perimeter",
         "description": "基盤の PaaS（ワークスペース、ストレージ）を Network Security Perimeter で囲む。",
@@ -182,6 +187,9 @@
         "log_immutable_export": {
           "$ref": "#/$defs/items/log_immutable_export"
         },
+        "resource_logs_all": {
+          "$ref": "#/$defs/items/resource_logs_all"
+        },
         "network_security_perimeter": {
           "$ref": "#/$defs/items/network_security_perimeter"
         },
@@ -225,6 +233,7 @@
         "defender_paid_plans",
         "log_replication",
         "log_immutable_export",
+        "resource_logs_all",
         "network_security_perimeter",
         "traffic_analytics",
         "vm_insights",

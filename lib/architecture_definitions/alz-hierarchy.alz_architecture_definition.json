@@ -6,7 +6,8 @@
       "id": "alz",
       "display_name": "Azure Landing Zones",
       "archetypes": [
-        "root"
+        "root",
+        "root_custom"
       ],
       "parent_id": null,
       "exists": true

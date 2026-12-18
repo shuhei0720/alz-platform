@@ -147,6 +147,7 @@ jobs:
       identity: governance
       mode: ${{ needs.settings.outputs.mode }}
       only_if_deployed: ${{ needs.settings.outputs.only_if_deployed == 'true' }}
+      remediate: true
 
   # --- 削除（下から順）。手動で destroy を選び、確認の入力が合っているときだけ --------
 
