@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -15,17 +16,21 @@ from alzkit.config import Platform
 from alzkit.paths import RepoPaths
 from alzportal import demo
 from alzportal.app import REQUEST_MARK, Services, create_app
+from alzportal.costs import Costs
 from alzportal.diagram import Diagram
 from alzportal.directory import Directory
 from alzportal.documents import Library
 from alzportal.forms import Forms
 from alzportal.github import GitHubApp
 from alzportal.pipeline import Pipeline
+from alzportal.posture import Posture
 from alzportal.records import Records
 from alzportal.requests import Requests
 from alzportal.vault import SigningKey
 
 PORTAL_URL = "https://portal.example.com"
+TODAY = date(2026, 12, 18)
+"""費用のテストでの「今日」。見本の費用は、日付から決まる。"""
 
 
 @pytest.fixture
@@ -45,8 +50,12 @@ def hub(platform: Platform, repo: RepoPaths) -> demo.DemoGitHub:
 
 
 @pytest.fixture
-def directory(platform: Platform, azure: demo.DemoAzure, hub: demo.DemoGitHub) -> Directory:
-    arm = ArmClient(demo.DemoCredential(), transport=azure.transport())
+def arm(azure: demo.DemoAzure) -> ArmClient:
+    return ArmClient(demo.DemoCredential(), transport=azure.transport())
+
+
+@pytest.fixture
+def directory(platform: Platform, arm: ArmClient, hub: demo.DemoGitHub) -> Directory:
     # 覚えておく時間を 0 にする。テストが時間を進めたら、すぐに Azure（の代わり）に聞き直す。
     return Directory(platform, arm, hub.definitions, remember=0)
 
@@ -112,7 +121,7 @@ def pipeline(
 def diagram(
     repo: RepoPaths,
     platform: Platform,
-    azure: demo.DemoAzure,
+    arm: ArmClient,
     hub: demo.DemoGitHub,
     directory: Directory,
     pipeline: Pipeline,
@@ -122,7 +131,7 @@ def diagram(
         platform,
         config.load_hierarchy(repo.config),
         config.load_stacks(repo.config),
-        ArmClient(demo.DemoCredential(), transport=azure.transport()),
+        arm,
         directory,
         hub.definitions,
         pipeline,
@@ -130,6 +139,31 @@ def diagram(
         # 覚えておく時間を 0 にする。テストが時間を進めたら、すぐに読み直す。
         remember=0,
     )
+
+
+@pytest.fixture
+def costs(
+    platform: Platform,
+    arm: ArmClient,
+    records: Records,
+    directory: Directory,
+    hub: demo.DemoGitHub,
+) -> Costs:
+    # 読み直しは、裏に回さず、その場で行う。
+    return Costs(
+        platform,
+        arm,
+        records,
+        directory,
+        hub.definitions,
+        run=lambda task: task(),
+        today=lambda: TODAY,
+    )
+
+
+@pytest.fixture
+def posture(platform: Platform, arm: ArmClient, hub: demo.DemoGitHub) -> Posture:
+    return Posture(platform, arm, hub.definitions, remember=0)
 
 
 @pytest.fixture
@@ -168,6 +202,8 @@ def services(
     pipeline: Pipeline,
     requests: Requests,
     diagram: Diagram,
+    costs: Costs,
+    posture: Posture,
     hub: demo.DemoGitHub,
     vault: demo.DemoVault,
     table: demo.DemoTable,
@@ -190,6 +226,8 @@ def services(
         pipeline=pipeline,
         requests=requests,
         diagram=diagram,
+        costs=costs,
+        posture=posture,
         static_dir=screens,
         principal_header=demo.principal_header,
         demo=demo.Demo(azure, hub, vault, table, forget),

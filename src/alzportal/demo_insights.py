@@ -1,0 +1,536 @@
+"""見本のデータのうち、費用、セキュリティ、準拠、推奨事項。Azure の代わりに答える中身。
+
+金額は、日付から決まる（同じ日に聞けば、同じ答え）。文は、Azure が返すものと同じく英語で、
+説明には HTML が混じる。
+"""
+
+from __future__ import annotations
+
+import math
+from datetime import date, timedelta
+from typing import Any
+
+SALES = "aaaaaaaa-0000-4000-8000-000000000001"
+DATA_LAB = "aaaaaaaa-0000-4000-8000-000000000002"
+RECRUIT = "aaaaaaaa-0000-4000-8000-000000000003"
+
+# 払い出したサブスクリプションのリソース。(リソースグループ、種類と名前、サービス、1 日の費用、タグ)
+_RESOURCES: dict[str, list[tuple[str, str, str, float, dict[str, str]]]] = {
+    SALES: [
+        (
+            "rg-sales-app",
+            "microsoft.web/sites/app-sales",
+            "Azure App Service",
+            310,
+            {"env": "prod"},
+        ),
+        (
+            "rg-sales-app",
+            "microsoft.web/sites/app-sales-stg",
+            "Azure App Service",
+            95,
+            {"env": "staging"},
+        ),
+        (
+            "rg-sales-data",
+            "microsoft.sql/servers/sql-sales/databases/sales",
+            "SQL Database",
+            380,
+            {"env": "prod"},
+        ),
+        ("rg-sales-data", "microsoft.storage/storageaccounts/stsalesdoc", "Storage", 42, {}),
+        ("rg-sales-ops", "microsoft.insights/components/appi-sales", "Azure Monitor", 28, {}),
+    ],
+    DATA_LAB: [
+        (
+            "rg-lab-compute",
+            "microsoft.compute/virtualmachines/vm-batch-01",
+            "Virtual Machines",
+            1450,
+            {"env": "prod", "team": "analytics"},
+        ),
+        (
+            "rg-lab-compute",
+            "microsoft.compute/virtualmachines/vm-batch-02",
+            "Virtual Machines",
+            1280,
+            {"env": "prod", "team": "analytics"},
+        ),
+        (
+            "rg-lab-store",
+            "microsoft.storage/storageaccounts/stlabraw",
+            "Storage",
+            260,
+            {"team": "analytics"},
+        ),
+        (
+            "rg-lab-store",
+            "microsoft.databricks/workspaces/dbw-lab",
+            "Azure Databricks",
+            190,
+            {"team": "analytics"},
+        ),
+    ],
+    RECRUIT: [
+        ("rg-recruit-web", "microsoft.web/staticsites/stapp-recruit", "Azure App Service", 0, {}),
+        ("rg-recruit-web", "microsoft.cdn/profiles/afd-recruit", "Azure Front Door", 240, {}),
+        ("rg-recruit-web", "microsoft.storage/storageaccounts/strecruitimg", "Storage", 18, {}),
+    ],
+}
+
+# 基盤用と常設部分用のサブスクリプション。役割から、
+# (リソースグループ、種類と名前、サービス、1 日の費用)。
+_PLATFORM: dict[str, list[tuple[str, str, str, float]]] = {
+    "management": [
+        (
+            "rg-alz-management",
+            "microsoft.operationalinsights/workspaces/law-alz",
+            "Log Analytics",
+            58,
+        ),
+        ("rg-alz-management", "microsoft.storage/storageaccounts/stalzlogs", "Storage", 9),
+    ],
+    "connectivity": [
+        (
+            "rg-alz-network",
+            "microsoft.network/networkmanagers/avnm-alz",
+            "Virtual Network Manager",
+            32,
+        ),
+        ("rg-alz-dns", "microsoft.network/privatednszones/zones", "Azure DNS", 14),
+    ],
+    "security": [("", "", "Microsoft Defender for Cloud", 21)],
+    "control-plane": [
+        ("rg-alz-portal", "microsoft.app/containerapps/ca-alz-portal", "Azure Container Apps", 0),
+        ("rg-alz-portal", "microsoft.storage/storageaccounts/stalzportal", "Storage", 4),
+        ("rg-alz-portal", "microsoft.keyvault/vaults/kv-alz-portal", "Key Vault", 2),
+    ],
+}
+
+_SCORES = {SALES: (31.0, 50.0), DATA_LAB: (18.0, 40.0), RECRUIT: (24.0, 30.0)}
+
+_ASSESSMENTS = [
+    {
+        "key": "1c5de8e1-f68d-6a17-e0d2-ec259c42768c",
+        "title": "Storage accounts should prevent shared key access",
+        "severity": "high",
+        "description": (
+            "Audit requirement of Azure Active Directory (Azure AD) to authorize requests for "
+            "your storage account. <br><br>By default, requests can be authorized with either "
+            "Azure Active Directory credentials, or by using the account access key."
+        ),
+        "remediation": (
+            'To prevent shared key access:<ol type="1"><li>Go to the storage account.</li>'
+            "<li>Under <b>Settings</b>, select <b>Configuration</b>.</li>"
+            "<li>Set <b>Allow storage account key access</b> to <b>Disabled</b>.</li></ol>"
+        ),
+        "control": "Manage access and permissions",
+        "resources": {
+            SALES: ["rg-sales-data/providers/microsoft.storage/storageaccounts/stsalesdoc"],
+            DATA_LAB: ["rg-lab-store/providers/microsoft.storage/storageaccounts/stlabraw"],
+        },
+    },
+    {
+        "key": "35f45c95-27cf-4e52-891f-8390d1de5828",
+        "title": "Machines should have vulnerability findings resolved",
+        "severity": "high",
+        "description": "Resolve the findings from the vulnerability assessment on your machines.",
+        "remediation": 'Review and remediate the findings in the <a href="x">findings list</a>.',
+        "control": "Remediate vulnerabilities",
+        "resources": {
+            DATA_LAB: [
+                "rg-lab-compute/providers/microsoft.compute/virtualmachines/vm-batch-01",
+                "rg-lab-compute/providers/microsoft.compute/virtualmachines/vm-batch-02",
+            ]
+        },
+    },
+    {
+        "key": "cdc78c07-02b0-4af0-1cb2-cb7c672a8b0a",
+        "title": "App Service apps should use the latest TLS version",
+        "severity": "medium",
+        "description": "Upgrade to the latest TLS version.",
+        "remediation": "Set <b>Minimum TLS version</b> to 1.3 under <b>TLS/SSL settings</b>.",
+        "control": "Encrypt data in transit",
+        "resources": {
+            SALES: [
+                "rg-sales-app/providers/microsoft.web/sites/app-sales",
+                "rg-sales-app/providers/microsoft.web/sites/app-sales-stg",
+            ]
+        },
+    },
+    {
+        "key": "00c6d40b-e990-6acf-d4f3-471e747a27c4",
+        "title": "Diagnostic logs in App Service should be enabled",
+        "severity": "low",
+        "description": "Audit enabling of diagnostic logs on the app.",
+        "remediation": "Enable <b>Diagnostic settings</b> on the app.",
+        "control": "Enable auditing and logging",
+        "resources": {
+            SALES: ["rg-sales-app/providers/microsoft.web/sites/app-sales-stg"],
+            RECRUIT: ["rg-recruit-web/providers/microsoft.web/staticsites/stapp-recruit"],
+        },
+    },
+]
+
+# コントロール。(名前、満点)。いまの点は、満たしていない推奨事項があれば 0。
+_CONTROLS = [
+    ("Manage access and permissions", 4.0),
+    ("Remediate vulnerabilities", 6.0),
+    ("Encrypt data in transit", 4.0),
+    ("Enable auditing and logging", 1.0),
+]
+
+_DEFINITIONS = {
+    "deny-subnet-without-nsg": (
+        "Subnets should have a Network Security Group",
+        "This policy denies the creation of a subnet without a Network Security Group.",
+    ),
+    "deny-storage-publicaccess": (
+        "Storage accounts should disable public network access",
+        "Disabling public network access improves security by ensuring that the storage "
+        "account isn't exposed on the public internet.",
+    ),
+    "audit-disks-cmk": (
+        "OS and data disks should be encrypted with a customer-managed key",
+        "Use customer-managed keys to manage the encryption at rest of your managed disks.",
+    ),
+    "audit-custom-rbac": (
+        "Audit usage of custom RBAC roles",
+        "Audit built-in roles such as 'Owner, Contributer, Reader' instead of custom RBAC roles.",
+    ),
+}
+
+# 非準拠。(割り当ての管理グループ、割り当ての名前、定義、参照 ID、効果、
+# サブスクリプションごとのリソース)
+_NONCOMPLIANT = [
+    (
+        "landingzones",
+        "Deny-Subnet-Without-Nsg",
+        "deny-subnet-without-nsg",
+        "",
+        "deny",
+        {SALES: ["rg-sales-app/providers/microsoft.network/virtualnetworks/vnet-old/subnets/a"]},
+    ),
+    (
+        "landingzones",
+        "Enforce-GR-Storage0",
+        "deny-storage-publicaccess",
+        "Deny-Storage-Public",
+        "deny",
+        {
+            SALES: ["rg-sales-data/providers/microsoft.storage/storageaccounts/stsalesdoc"],
+            RECRUIT: ["rg-recruit-web/providers/microsoft.storage/storageaccounts/strecruitimg"],
+        },
+    ),
+    (
+        "landingzones",
+        "Enforce-Encrypt-CMK0",
+        "audit-disks-cmk",
+        "Deny-OsAndDataDisk-Cmk",
+        "audit",
+        {
+            DATA_LAB: [
+                "rg-lab-compute/providers/microsoft.compute/disks/vm-batch-01-os",
+                "rg-lab-compute/providers/microsoft.compute/disks/vm-batch-02-os",
+            ]
+        },
+    ),
+    ("", "Deploy-MCSB2-Monitoring", "audit-custom-rbac", "useRbacRulesMonitoring", "audit", None),
+]
+
+_ASSIGNMENTS = {
+    "Deny-Subnet-Without-Nsg": (
+        "Subnets should have a Network Security Group",
+        "This policy denies the creation of a subnet without a Network Security Group.",
+        "Subnets must have a Network Security Group.",
+    ),
+    "Enforce-GR-Storage0": (
+        "Enforce recommended guardrails for Storage Account",
+        "This initiative assignment enables recommended guardrails for Storage Account.",
+        "Recommended guardrails must be enforced for Storage Account.",
+    ),
+    "Enforce-Encrypt-CMK0": (
+        "Deny or Audit resources without Encryption with a customer-managed key (CMK)",
+        "Deny or Audit resources without Encryption with a customer-managed key (CMK).",
+        "",
+    ),
+    "Deploy-MCSB2-Monitoring": (
+        "Microsoft Cloud Security Benchmark v2",
+        "The Microsoft cloud security benchmark v2 initiative.",
+        "",
+    ),
+}
+
+_ADVISOR = [
+    (
+        "Cost",
+        "High",
+        "Right-size or shutdown underutilized virtual machines",
+        "Right-size or shutdown underutilized virtual machines",
+        {DATA_LAB: ["rg-lab-compute/providers/microsoft.compute/virtualmachines/vm-batch-02"]},
+    ),
+    (
+        "HighAvailability",
+        "Medium",
+        "Enable Soft Delete to protect your blob data",
+        "Enable Soft Delete to protect your blob data",
+        {
+            SALES: ["rg-sales-data/providers/microsoft.storage/storageaccounts/stsalesdoc"],
+            DATA_LAB: ["rg-lab-store/providers/microsoft.storage/storageaccounts/stlabraw"],
+            RECRUIT: ["rg-recruit-web/providers/microsoft.storage/storageaccounts/strecruitimg"],
+        },
+    ),
+    (
+        "OperationalExcellence",
+        "Low",
+        "Create an Azure Service Health alert",
+        "Create an Azure Service Health alert",
+        {RECRUIT: [""]},
+    ),
+]
+
+
+class Insights:
+    def __init__(self, root: str, platform: dict[str, str]) -> None:
+        self._root = root
+        """最上位の管理グループの ID。"""
+        self._platform = platform
+        """基盤用と常設部分用のサブスクリプション。ID から役割。"""
+
+    def cost(self, subscription_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        """Cost Management の問い合わせへの答え。"""
+        first = date.fromisoformat(body["timePeriod"]["from"][:10])
+        last = date.fromisoformat(body["timePeriod"]["to"][:10])
+        days = [first + timedelta(days=n) for n in range((last - first).days + 1)]
+        resources = self._resources(subscription_id)
+        if body["dataset"]["granularity"] == "Daily":
+            names = ["Cost", "UsageDate", "Currency"]
+            rows = [
+                [
+                    sum(_amount(base, day, last) for _, _, base in resources),
+                    int(day.strftime("%Y%m%d")),
+                    "JPY",
+                ]
+                for day in days
+                if resources
+            ]
+        else:
+            names = ["Cost", "BillingMonth", "ResourceId", "ServiceName", "Currency"]
+            months = sorted({day.strftime("%Y-%m") for day in days})
+            rows = [
+                [
+                    sum(_amount(base, day, last) for day in days if day.strftime("%Y-%m") == month),
+                    f"{month}-01T00:00:00",
+                    resource_id,
+                    service,
+                    "JPY",
+                ]
+                for month in months
+                for resource_id, service, base in resources
+            ]
+        columns = [{"name": name, "type": "String"} for name in names]
+        return {"properties": {"columns": columns, "rows": rows, "nextLink": None}}
+
+    def graph(self, mark: str, subscriptions: list[str]) -> list[dict[str, Any]] | None:
+        """Resource Graph の問い合わせへの答え。知らない問い合わせなら None。"""
+        every = [*_RESOURCES, *self._platform]
+        wanted = subscriptions or every
+        found = getattr(self, f"_{mark.replace('-', '_')}", None)
+        return found(wanted) if found else None
+
+    def definition(self, definition_id: str) -> dict[str, Any] | None:
+        found = _DEFINITIONS.get(definition_id.rsplit("/", 1)[-1].lower())
+        if found is None:
+            return None
+        return {"properties": {"displayName": found[0], "description": found[1]}}
+
+    # --- 費用 -----------------------------------------------------------------
+
+    def _resources(self, subscription_id: str) -> list[tuple[str, str, float]]:
+        """このサブスクリプションのリソース。(リソース ID、サービス、1 日の費用)。"""
+        role = self._platform.get(subscription_id)
+        listed = (
+            _PLATFORM[role] if role else [item[:4] for item in _RESOURCES.get(subscription_id, [])]
+        )
+        return [
+            (
+                _resource_id(subscription_id, f"{group}/providers/{name}") if name else "",
+                service,
+                base,
+            )
+            for group, name, service, base in listed
+        ]
+
+    def _tags(self, wanted: list[str]) -> list[dict[str, Any]]:
+        return [
+            {"id": _resource_id(subscription_id, f"{group}/providers/{name}"), "tags": tags}
+            for subscription_id in wanted
+            for group, name, _, _, tags in _RESOURCES.get(subscription_id, [])
+            if tags
+        ]
+
+    # --- セキュリティ ---------------------------------------------------------
+
+    def _scores(self, wanted: list[str]) -> list[dict[str, Any]]:
+        return [
+            {
+                "subscriptionId": subscription_id,
+                "current": _SCORES.get(subscription_id, (12.0, 12.0))[0],
+                "max": _SCORES.get(subscription_id, (12.0, 12.0))[1],
+            }
+            for subscription_id in wanted
+        ]
+
+    def _unhealthy(self, wanted: list[str]) -> list[dict[str, Any]]:
+        return [
+            {
+                "subscriptionId": subscription_id,
+                "severity": severity,
+                "total": sum(
+                    1
+                    for item in _ASSESSMENTS
+                    if item["severity"] == severity and subscription_id in item["resources"]
+                ),
+            }
+            for subscription_id in wanted
+            for severity in ("high", "medium", "low")
+        ]
+
+    def _security(self, wanted: list[str]) -> list[dict[str, Any]]:
+        return [
+            {
+                **{key: item[key] for key in ("key", "title", "severity")},
+                "description": item["description"],
+                "remediation": item["remediation"],
+                "resource": _resource_id(subscription_id, resource),
+                "link": f"portal.azure.com/#blade/Microsoft_Azure_Security/x/{item['key']}",
+            }
+            for subscription_id in wanted
+            for item in _ASSESSMENTS
+            for resource in item["resources"].get(subscription_id, [])
+        ]
+
+    def _controls(self, wanted: list[str]) -> list[dict[str, Any]]:
+        subscription_id = wanted[0]
+        return [
+            {
+                "name": name,
+                "current": 0.0 if unhealthy else top,
+                "max": top,
+                "unhealthy": unhealthy,
+                "assessments": [
+                    {"id": f"/providers/Microsoft.Security/assessmentMetadata/{item['key']}"}
+                    for item in _ASSESSMENTS
+                    if item["control"] == name
+                ],
+            }
+            for name, top in _CONTROLS
+            for unhealthy in [
+                sum(
+                    len(item["resources"].get(subscription_id, []))
+                    for item in _ASSESSMENTS
+                    if item["control"] == name
+                )
+            ]
+        ]
+
+    # --- 準拠 -----------------------------------------------------------------
+
+    def _scope(self, group: str) -> str:
+        name = f"{self._root}-{group}" if group else self._root
+        return f"/providers/Microsoft.Management/managementGroups/{name}"
+
+    def _noncompliant(self, wanted: list[str]) -> list[dict[str, Any]]:
+        rows = []
+        for group, assignment, definition, reference, effect, resources in _NONCOMPLIANT:
+            for subscription_id in wanted:
+                # リソースを書いていないものは、どこでも、サブスクリプション自体が非準拠。
+                found = (
+                    [f"/subscriptions/{subscription_id}"]
+                    if resources is None
+                    else [
+                        _resource_id(subscription_id, r) for r in resources.get(subscription_id, [])
+                    ]
+                )
+                if found:
+                    rows.append(
+                        {
+                            "subscriptionId": subscription_id,
+                            "assignment": assignment,
+                            "scope": self._scope(group),
+                            "definition": (
+                                f"/providers/microsoft.authorization/policydefinitions/{definition}"
+                            ),
+                            "reference": reference,
+                            "effect": effect,
+                            "resources": found,
+                            "total": len(found),
+                        }
+                    )
+        return rows
+
+    def _noncompliant_count(self, wanted: list[str]) -> list[dict[str, Any]]:
+        rows = self._noncompliant(wanted)
+        return [
+            {
+                "subscriptionId": subscription_id,
+                "total": sum(1 for row in rows if row["subscriptionId"] == subscription_id),
+            }
+            for subscription_id in wanted
+        ]
+
+    def _assignments(self, wanted: list[str]) -> list[dict[str, Any]]:
+        return [
+            {
+                "id": (
+                    f"{self._scope(group)}/providers/Microsoft.Authorization/policyAssignments/"
+                    f"{assignment}"
+                ).lower(),
+                "title": _ASSIGNMENTS[assignment][0],
+                "description": _ASSIGNMENTS[assignment][1],
+                "messages": (
+                    [{"message": _ASSIGNMENTS[assignment][2]}]
+                    if _ASSIGNMENTS[assignment][2]
+                    else None
+                ),
+            }
+            for group, assignment, *_ in _NONCOMPLIANT
+        ]
+
+    # --- Advisor --------------------------------------------------------------
+
+    def _advisor(self, wanted: list[str]) -> list[dict[str, Any]]:
+        return [
+            {
+                "subscriptionId": subscription_id,
+                "category": category,
+                "impact": impact.lower(),
+                "problem": problem,
+                "solution": solution,
+                "resource": _resource_id(subscription_id, resource) if resource else "",
+                "learn": "",
+            }
+            for category, impact, problem, solution, resources in _ADVISOR
+            for subscription_id in wanted
+            for resource in resources.get(subscription_id, [])
+        ]
+
+    def _advisor_count(self, wanted: list[str]) -> list[dict[str, Any]]:
+        rows = self._advisor(wanted)
+        return [
+            {
+                "subscriptionId": subscription_id,
+                "total": sum(1 for row in rows if row["subscriptionId"] == subscription_id),
+            }
+            for subscription_id in wanted
+        ]
+
+
+def _resource_id(subscription_id: str, rest: str) -> str:
+    return f"/subscriptions/{subscription_id}/resourcegroups/{rest}"
+
+
+def _amount(base: float, day: date, last: date) -> float:
+    """その日の費用。日によって、少し上下する。最後の日（今日）は、まだ途中。"""
+    wave = 1 + 0.12 * math.sin(day.toordinal())
+    return round(base * wave * (0.4 if day == last else 1.0), 2)

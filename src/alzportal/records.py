@@ -1,7 +1,7 @@
 """ポータルの記録。ストレージのテーブル（`records`）に置く。
 
-区切り（PartitionKey）で、種類を分ける。操作の記録（`event`。だれが、いつ、何をしたか）と、
-申請（`request`。中身は requests.py が決める）。
+区切り（PartitionKey）で、種類を分ける。操作の記録（`event`。だれが、いつ、何をしたか）、
+申請（`request`。中身は requests.py が決める）、費用の集計（`cost`。中身は costs.py が決める）。
 申請者の氏名や理由のように、リポジトリに出さないものは、ここにだけ置く（FR-PRT-08）。
 
 認証は、ポータルのマネージド ID だけ。ストレージのアクセスキーは、無効にしてある。
@@ -100,6 +100,11 @@ class Records:
             return False
         self._checked(response)
         return True
+
+    def put(self, partition: str, key: str, fields: dict[str, Any]) -> None:
+        """行を置く。同じ名前の行があれば、まるごと置き換える。"""
+        entity = {"PartitionKey": partition, "RowKey": key, **fields}
+        self._checked(self._request("PUT", self._row(partition, key), json=entity))
 
     def get(self, partition: str, key: str) -> dict[str, Any] | None:
         response = self._request("GET", self._row(partition, key))

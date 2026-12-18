@@ -95,6 +95,53 @@ def test_throttled_request_is_retried_after_the_advised_delay() -> None:
     assert sleeps == [7.0, 4.0]
 
 
+def test_delay_advised_in_a_header_of_the_service_is_followed() -> None:
+    # Cost Management は、待つ秒数を、Retry-After ではなく独自の名前のヘッダーで返す。
+    throttled = httpx.Response(
+        429,
+        headers={
+            "x-ms-ratelimit-microsoft.costmanagement-clienttype-retry-after": "7",
+            "x-ms-ratelimit-microsoft.costmanagement-entity-retry-after": "12",
+            "x-ms-ratelimit-microsoft.costmanagement-qpu-remaining": "QueriesPerHour:595",
+        },
+    )
+    responses = [throttled, httpx.Response(200, json={"ok": True})]
+    sleeps: list[float] = []
+
+    _client(lambda request: responses.pop(0), sleeps=sleeps).get("/x", "2020-01-01")
+
+    assert sleeps == [12.0]
+
+
+def test_cost_rows_are_named_by_their_columns_and_pages_are_followed() -> None:
+    asked: list[tuple[str, dict]] = []
+
+    def page(rows: list[list], next_link: str | None) -> httpx.Response:
+        columns = [{"name": name} for name in ("Cost", "UsageDate", "Currency")]
+        return httpx.Response(
+            200, json={"properties": {"columns": columns, "rows": rows, "nextLink": next_link}}
+        )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append((str(request.url), json.loads(request.content)))
+        if len(asked) == 1:
+            return page([[120.5, 20261201, "JPY"]], "https://management.azure.com/next?page=2")
+        return page([[80.0, 20261202, "JPY"]], None)
+
+    body = {"type": "ActualCost", "timeframe": "MonthToDate"}
+    rows = _client(handler).cost("/subscriptions/s1", body)
+
+    assert rows == [
+        {"Cost": 120.5, "UsageDate": 20261201, "Currency": "JPY"},
+        {"Cost": 80.0, "UsageDate": 20261202, "Currency": "JPY"},
+    ]
+    assert asked[0][0].startswith(
+        "https://management.azure.com/subscriptions/s1/providers/Microsoft.CostManagement/query?"
+    )
+    # 次のページも、同じ問い合わせの本文で読む。
+    assert asked[1] == ("https://management.azure.com/next?page=2", body)
+
+
 def test_retries_stop_at_the_limit() -> None:
     calls = {"count": 0}
 

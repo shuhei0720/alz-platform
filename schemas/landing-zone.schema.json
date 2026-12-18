@@ -213,7 +213,7 @@
         },
         "assignment": {
           "title": "対象の割り当て",
-          "description": "<管理グループ>/<割り当ての名前>。拒否されたときのメッセージや、準拠の画面に出る割り当ての ID から写す。管理グループは、ID の <root_id>-landingzones なら landingzones、最上位（<root_id>）なら root。割り当ての名前は、ID の末尾。",
+          "description": "<管理グループ>/<割り当ての名前>。ポータルの準拠の画面に出る「適用除外の申請に書く、割り当ての名前」を、そのまま書く。拒否されたときのメッセージにある割り当ての ID から写すなら、管理グループは、ID の <root_id>-landingzones なら landingzones、最上位（<root_id>）なら root。割り当ての名前は、ID の末尾。",
           "type": "string",
           "pattern": "^[a-z][a-z0-9]*/[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
         },

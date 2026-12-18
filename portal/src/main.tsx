@@ -11,6 +11,7 @@ import "./styles/components.css";
 import "./styles/docs.css";
 import "./styles/requests.css";
 import "./styles/diagram.css";
+import "./styles/insights.css";
 
 const queryClient = new QueryClient({
   defaultOptions: {

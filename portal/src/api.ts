@@ -247,6 +247,198 @@ export function useSubscriptions() {
   });
 }
 
+export function useSubscription(id: string | undefined) {
+  const subscriptions = useSubscriptions();
+  return { ...subscriptions, data: subscriptions.data?.find((item) => item.id === id) };
+}
+
+/** 費用を読めているか。pending は、Azure から読んでいる途中（少し待つと ready になる）。 */
+type NotReady = { state: "pending" | "failed" };
+
+export type CostSummary =
+  | NotReady
+  | { state: "ready"; currency: string; total: number; forecast: number; budget: number | null };
+
+/** サブスクリプション 1 つの要約。スコアは、採点できるものがなければ null。 */
+export type Insight = {
+  cost: CostSummary;
+  score: number | null;
+  /** 重大度が「高」の、セキュリティの推奨事項の数。 */
+  high: number;
+  noncompliant: number;
+  advisor: number;
+};
+
+/** 費用を読んでいる途中は、この間隔で聞き直す。 */
+const WAITING = 5000;
+
+/** 見られるサブスクリプションごとの要約。基盤がない間は、空。 */
+export function useInsights() {
+  return useQuery({
+    queryKey: ["insights"],
+    queryFn: () => get<Record<string, Insight>>("/api/insights"),
+    refetchInterval: (query) =>
+      Object.values(query.state.data ?? {}).some((item) => item.cost.state === "pending")
+        ? WAITING
+        : false,
+  });
+}
+
+/** 内訳の 1 行。 */
+export type CostRow = { name: string; cost: number };
+
+/** 基盤の費用のうち、このサブスクリプションが負担する分。 */
+export type Share =
+  { state: "pending" } | { state: "ready"; amount: number; share: number; platform_total: number };
+
+export type CostView =
+  | NotReady
+  | {
+      state: "ready";
+      /** Azure から読んだ時刻。 */
+      as_of: string;
+      currency: string;
+      /** 選べる月（今月、前月）。 */
+      months: string[];
+      month: string;
+      total: number;
+      /** 前月の、同じ日までの費用。前月を見ているときは null。 */
+      compared: number | null;
+      previous_total: number;
+      /** 月末の見込み。前月を見ているときは null。 */
+      forecast: number | null;
+      budget: number | null;
+      days: { date: string; cost: number }[];
+      by: { service: CostRow[]; resource_group: CostRow[]; resource: CostRow[]; tag?: CostRow[] };
+      tag: string;
+      tag_keys: string[];
+      /** 払い出したサブスクリプションにだけある。 */
+      allocation: Share | null;
+    };
+
+export function useCosts(id: string, month: string, tag: string) {
+  const query = new URLSearchParams({ month, tag });
+  return useQuery({
+    queryKey: ["costs", id, month, tag],
+    queryFn: () => get<CostView>(`/api/subscriptions/${encodeURIComponent(id)}/costs?${query}`),
+    // 月やタグを替えても、読み込みが終わるまで、前の表示を残す。
+    placeholderData: (previous) => previous,
+    refetchInterval: (query) => (query.state.data?.state === "pending" ? WAITING : false),
+  });
+}
+
+export type AllocationRow = {
+  id: string;
+  name: string;
+  cost: number;
+  share: number;
+  allocated: number;
+};
+
+export type Allocation =
+  | NotReady
+  | {
+      state: "ready";
+      months: string[];
+      month: string;
+      /** 今月の分は、ここまでの実費で計算した見込み。 */
+      provisional: boolean;
+      currency: string;
+      platform: { total: number; subscriptions: CostRow[]; services: CostRow[] };
+      /** 払い出したサブスクリプションの費用の合計（割合の分母）。 */
+      base: number;
+      rule: "proportional" | "equal" | "none";
+      rows: AllocationRow[];
+    };
+
+/** 基盤の費用と、その配賦。 */
+export function useAllocation(month: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["costs", "allocation", month],
+    queryFn: () => get<Allocation>(`/api/costs?${new URLSearchParams({ month })}`),
+    enabled,
+    placeholderData: (previous) => previous,
+    refetchInterval: (query) => (query.state.data?.state === "pending" ? WAITING : false),
+  });
+}
+
+export type Severity = "high" | "medium" | "low";
+
+/** Defender for Cloud の推奨事項。説明と手順は、Azure の文（英語）を、行に分けたもの。 */
+export type SecurityItem = {
+  key: string;
+  title: string;
+  severity: Severity;
+  description: string[];
+  remediation: string[];
+  link: string;
+  /** 点数のまとまり（コントロール）の名前と、それを満たすと増える点数。 */
+  control: string;
+  gain: number;
+  resources: string[];
+};
+
+export type SecurityView = {
+  score: { current: number; max: number; percentage: number | null } | null;
+  controls: { name: string; current: number; max: number; unhealthy: number }[];
+  recommendations: SecurityItem[];
+};
+
+export type ComplianceItem = {
+  /** 割り当ての中での、ポリシーの名前。適用除外の申請に書く。 */
+  reference: string;
+  title: string;
+  description: string;
+  effect: string;
+  message: string;
+  total: number;
+  resources: string[];
+};
+
+export type ComplianceGroup = {
+  name: string;
+  title: string;
+  description: string;
+  /** 適用除外の申請に書く形。申請で除外できないものは、空。 */
+  exemptable: string;
+  items: ComplianceItem[];
+};
+
+export type Exemption = {
+  name: string;
+  assignment: string;
+  policies?: string[];
+  resource_group?: string;
+  resource?: string;
+  category: "waiver" | "mitigated";
+  reason: string;
+  expires: string;
+};
+
+export type ComplianceView = { groups: ComplianceGroup[]; exemptions: Exemption[] };
+
+export type AdvisorItem = {
+  category: string;
+  impact: Severity;
+  problem: string;
+  solution: string;
+  learn: string;
+  resources: string[];
+};
+
+export type AdvisorView = { recommendations: AdvisorItem[] };
+
+export type FindingKind = "security" | "compliance" | "advisor";
+type Findings = { security: SecurityView; compliance: ComplianceView; advisor: AdvisorView };
+
+/** セキュリティ、準拠、推奨事項。 */
+export function useFindings<K extends FindingKind>(id: string, kind: K) {
+  return useQuery({
+    queryKey: ["findings", id, kind],
+    queryFn: () => get<Findings[K]>(`/api/subscriptions/${encodeURIComponent(id)}/${kind}`),
+  });
+}
+
 /** 進んでいる途中の状態。この間は、聞き直す。 */
 const MOVING: RequestState[] = ["checking", "applying"];
 

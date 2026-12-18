@@ -660,6 +660,37 @@ h2.entry__title {
   line-height: 1.6;
 }
 
+/* 同じ画面の中の切り替え（構成図の切り口、サブスクリプションの内容）。インデックスカードの耳。 */
+.tabs {
+  display: flex;
+  gap: 4px;
+  margin: 16px 0 12px;
+  border-bottom: 1px solid var(--rule-strong);
+}
+
+.tabs a {
+  margin-bottom: -1px;
+  padding: 5px 16px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 2px 2px 0 0;
+  background: var(--paper-2);
+  color: var(--ink-2);
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.tabs a:hover {
+  background: var(--mark);
+}
+
+.tabs a[aria-current="page"] {
+  border-top: 3px solid var(--accent);
+  border-bottom-color: var(--paper);
+  background: var(--paper);
+  color: var(--ink);
+  font-weight: 700;
+}
+
 /* 記事と記事、記事と知らせの間。 */
 .entry + .entry,
 .entry + .callout,
@@ -669,6 +700,14 @@ h2.entry__title {
 
 /* 幅の狭い画面。 */
 @media (max-width: 600px) {
+  /* 耳は、幅いっぱいに広げる。文字の多い耳ほど、広くする（折り返さない）。 */
+  .tabs a {
+    flex: 1 1 auto;
+    padding-inline: 4px;
+    text-align: center;
+    white-space: nowrap;
+  }
+
   /* 手順の説明は、番号の下まで、幅いっぱいに使う。 */
   .steps__body {
     grid-column: 1 / -1;
@@ -746,6 +785,10 @@ h2.entry__title {
   .button {
     min-height: 44px;
     padding-inline: 16px;
+  }
+
+  .tabs a {
+    padding-block: 10px;
   }
 
   .button--icon {

@@ -3,6 +3,7 @@ import { useSession } from "./api";
 import { Shell } from "./components/Shell";
 import { ErrorState, Loading } from "./components/States";
 import { Admin } from "./pages/Admin";
+import { AllocationPage } from "./pages/Allocation";
 import { Diagram } from "./pages/Diagram";
 import { Docs } from "./pages/Docs";
 import { Home } from "./pages/Home";
@@ -10,6 +11,7 @@ import { NotFound } from "./pages/NotFound";
 import { RequestDetail } from "./pages/RequestDetail";
 import { RequestNew } from "./pages/RequestNew";
 import { Requests } from "./pages/Requests";
+import { SubscriptionPage } from "./pages/Subscription";
 
 export function App() {
   const session = useSession();
@@ -38,6 +40,8 @@ export function App() {
       <Routes>
         <Route path="/" element={<Home session={session.data} />} />
         <Route path="/diagram" element={<Diagram session={session.data} />} />
+        <Route path="/subscriptions/:id" element={<SubscriptionPage session={session.data} />} />
+        <Route path="/costs" element={<AllocationPage session={session.data} />} />
         <Route path="/requests" element={<Requests session={session.data} />} />
         <Route path="/requests/new" element={<RequestNew session={session.data} />} />
         <Route path="/requests/new/:kind" element={<RequestNew session={session.data} />} />

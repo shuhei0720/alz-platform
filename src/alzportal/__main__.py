@@ -29,12 +29,14 @@ from alzkit.paths import RepoPaths, find_repo_root
 from alzportal import demo
 from alzportal.app import Services, create_app
 from alzportal.auth import Principal, encode_principal
+from alzportal.costs import Costs
 from alzportal.diagram import Diagram
 from alzportal.directory import Directory
 from alzportal.documents import Library
 from alzportal.forms import Forms
 from alzportal.github import GitHubApp
 from alzportal.pipeline import Pipeline
+from alzportal.posture import Posture
 from alzportal.records import Records
 from alzportal.requests import Requests
 from alzportal.vault import SigningKey
@@ -89,9 +91,12 @@ def build(args: argparse.Namespace) -> Services:
             remember=quick,
         )
 
+        posture = Posture(platform, arm, hub.definitions, remember=quick)
+
         def forget_azure() -> None:
             directory.forget()
             diagram.forget()
+            posture.forget()
 
         def forget() -> None:
             forget_azure()
@@ -107,6 +112,11 @@ def build(args: argparse.Namespace) -> Services:
             pipeline=pipeline,
             requests=requests,
             diagram=diagram,
+            # 見本の費用は、聞かれたその場で読む（本物は、裏で読んで、その間「集計中」と出す）。
+            costs=Costs(
+                platform, arm, records, directory, hub.definitions, run=lambda task: task()
+            ),
+            posture=posture,
             static_dir=static_dir,
             principal_header=demo.principal_header,
             demo=demo.Demo(azure, hub, vault, table, forget),
@@ -128,9 +138,12 @@ def build(args: argparse.Namespace) -> Services:
             platform, hierarchy, stacks, arm, directory, landing_zones, pipeline, github
         )
 
+        posture = Posture(platform, arm, landing_zones)
+
         def forget_azure() -> None:
             directory.forget()
             diagram.forget()
+            posture.forget()
 
         return Services(
             platform=platform,
@@ -140,6 +153,8 @@ def build(args: argparse.Namespace) -> Services:
             pipeline=pipeline,
             requests=Requests(github, records, forms, portal_url),
             diagram=diagram,
+            costs=Costs(platform, arm, records, directory, landing_zones),
+            posture=posture,
             static_dir=static_dir,
             **more,
         )

@@ -1,36 +1,5 @@
 /* 構成図。入れ子の箱で描く。箱は、幅に合わせて折り返す（幅の狭い画面では、縦に積まれる）。 */
 
-/* 切り口の見出し。インデックスカードの耳。 */
-.dg-tabs {
-  display: flex;
-  gap: 4px;
-  margin: 16px 0 12px;
-  border-bottom: 1px solid var(--rule-strong);
-}
-
-.dg-tabs a {
-  margin-bottom: -1px;
-  padding: 5px 16px;
-  border: 1px solid var(--rule-strong);
-  border-radius: 2px 2px 0 0;
-  background: var(--paper-2);
-  color: var(--ink-2);
-  font-size: 14px;
-  text-decoration: none;
-}
-
-.dg-tabs a:hover {
-  background: var(--mark);
-}
-
-.dg-tabs a[aria-current="page"] {
-  border-top: 3px solid var(--accent);
-  border-bottom-color: var(--paper);
-  background: var(--paper);
-  color: var(--ink);
-  font-weight: 700;
-}
-
 /* 探す欄と、見せ方のボタン。 */
 .dg-tools {
   display: flex;
@@ -432,12 +401,6 @@
 
 /* 幅の狭い画面。箱を、幅いっぱいに使う。 */
 @media (max-width: 600px) {
-  .dg-tabs a {
-    flex: 1;
-    padding-inline: 4px;
-    text-align: center;
-  }
-
   .dg-tools__search {
     flex-basis: 100%;
     max-width: none;
@@ -468,10 +431,6 @@
 
 /* 指で押す端末では、押すものを大きくする。 */
 @media (pointer: coarse) {
-  .dg-tabs a {
-    padding-block: 10px;
-  }
-
   .dg-chip {
     min-height: 40px;
     padding-inline: 12px;
