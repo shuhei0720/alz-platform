@@ -10,7 +10,7 @@ description: スタックのジョブの結果から、失敗と差分の Issue 
 
 inputs:
   scope:
-    description: ラベルの先頭に付ける名前（landing-zone か control-plane）
+    description: ラベルの先頭に付ける名前（landing-zone か vending）
     required: true
   jobs:
     description: スタックのジョブの結果。呼び出すジョブの needs を JSON にしたもの

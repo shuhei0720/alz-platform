@@ -1,19 +1,24 @@
-# 基盤（管理グループ、ポリシーなど）のパイプライン。常設部分は control-plane.yaml が扱う。
+# 基盤のパイプライン。基盤管理者の変更を、依存の順に適用する。
 #
-# どの実行でも、検証用の階層（本番と同じ構成の管理グループ）を先に通す。検証用へのデプロイと実環境テストが
-# 通ってから、本番へ進む。
+#   常設部分（bootstrap） → 検証用の階層 → 本番の基盤 → すべての払い出し
+#
+# - 常設部分は、CI 用の ID と権限、state の置き場所。後ろのスタックが使うので、先に適用する。
+#   基盤をデプロイしていなくても適用し、削除はしない
+# - 検証用の階層（本番と同じ構成の管理グループ）へ階層とポリシーをデプロイし、実環境テストに合格してから、
+#   本番へ進む。どれかが失敗すると、後ろのジョブは動かないので、本番は変わらない
+# - 最後に、すべての払い出しへ反映する（払い出しの仕組みや共通の設定の変更、毎日のずれの修正）
+#
+# 利用者の申請（config/landing-zones/ の定義の変更）では、このパイプラインは起動しない。
+# 申請は vending.yaml が、その 1 件だけ適用する（docs/adr/ADR-0028-pipelines-by-who-changes.md）。
 #
 # - PR:              すべてのスタックの plan と、plan の検査
-# - main へのマージ: 基盤がデプロイ済みなら、すべてのスタックに apply する（足したスタックも、ここでデプロイされる）。
-#                    デプロイしていなければ、plan だけで何も変えない
+# - main へのマージ: 常設部分に apply する。基盤がデプロイ済みなら、基盤のすべてのスタックにも apply する
+#                    （足したスタックも、ここでデプロイされる）。デプロイしていなければ、基盤は plan だけ
 # - 毎日:            main へのマージと同じことをする。手で変えたものを設定どおりに戻し、ポリシーの修復と
 #                    実環境テストを実行する。差分と失敗は Issue で知らせる
 # - 手動 deploy:     すべてのスタックを、上から順に apply し、実環境テストを通す
-# - 手動 destroy:    すべてのスタックを、下から順に削除する。確認の入力が要る
+# - 手動 destroy:    基盤のスタックを、下から順に削除する。確認の入力が要る。常設部分は残す
 # - 手動 plan:       差分を表示するだけ
-#
-# 払い出しのスタック（landing-zones）は、払い出しごとに 1 回ずつ実行する（config/landing-zones/ のファイルごと）。
-# 定義を消した払い出しは、作ったものが残っている間、対象に入る（apply で消す）。
 #
 # スタックの順序と ID は config/stacks.yaml と同じにする（tests/unit/test_ci.py が一致を確かめる）。
 # スタックを足すときは、一覧と同じ位置に、デプロイのジョブと削除のジョブ（逆順）を足す。
@@ -23,10 +28,10 @@ on:
   pull_request:
     paths: &paths
       - stacks/**
-      - "!stacks/bootstrap/**"
       - modules/**
       - lib/**
       - config/**
+      - "!config/landing-zones/**" # 利用者の申請は vending.yaml が扱う
       - schemas/**
       - src/**
       - tests/plan/**
@@ -84,6 +89,7 @@ jobs:
       id-token: write # Azure へ OIDC でサインインする（基盤がデプロイ済みかを読む）
     outputs:
       mode: ${{ steps.mode.outputs.mode }}
+      control_plane_mode: ${{ steps.mode.outputs.control_plane_mode }}
       landing_zones: ${{ steps.landing-zones.outputs.landing_zones }}
     steps:
       - name: Checkout
@@ -97,8 +103,9 @@ jobs:
       - name: Sign-in settings
         run: uv run alzkit ci env >> "$GITHUB_ENV"
 
-      # plan、apply、destroy のどれか。すべてのスタックが、同じ動作をする。
+      # mode は、基盤のスタックの動作（plan、apply、destroy のどれか）。
       # マージと定期実行では、基盤がデプロイ済みなら apply、なければ plan になる。
+      # control_plane_mode は、常設部分のスタックの動作（plan か apply）。マージと定期実行では、いつも apply。
       - name: Decide what to do
         id: mode
         env:
@@ -114,16 +121,28 @@ jobs:
         run: uv run alzkit ci landing-zones >> "$GITHUB_OUTPUT"
 
   # --- デプロイ（上から順）。plan だけのときも、この並びで実行する -----------------
-  #
-  # 検証用の階層（本番と同じ構成）を先に通す。階層とポリシーを検証用へデプロイし、実環境テストに合格してから、
-  # 本番へ進む。どれかが失敗すると、後ろのジョブは動かないので、本番は変わらない
-  # （docs/adr/ADR-0027-canary-first.md）。
 
-  # 検証用の階層
+  # 常設部分。後ろのスタックが使う ID、権限、state の置き場所を、先に用意する。
+
+  bootstrap:
+    name: bootstrap
+    needs: settings
+    if: needs.settings.outputs.mode != 'destroy'
+    uses: $/.github/workflows/terraform.yaml
+    permissions:
+      contents: read # リポジトリを読む
+      id-token: write # Azure へ OIDC でサインインする
+    with:
+      stack: bootstrap
+      identity: bootstrap
+      mode: ${{ needs.settings.outputs.control_plane_mode }}
+
+  # 検証用の階層（本番と同じ構成）。階層とポリシーをここへデプロイし、実環境テストに合格してから、
+  # 本番へ進む（docs/adr/ADR-0027-canary-first.md）。
 
   management-groups-canary:
     name: management-groups-canary
-    needs: settings
+    needs: [settings, bootstrap]
     if: needs.settings.outputs.mode != 'destroy'
     uses: $/.github/workflows/terraform.yaml
     permissions:
@@ -202,7 +221,7 @@ jobs:
       mode: ${{ needs.settings.outputs.mode }}
       remediate: true
 
-  # 払い出しごとに 1 回ずつ。1 件の失敗で、ほかを止めない。
+  # すべての払い出し。払い出しごとに 1 回ずつ実行し、1 件の失敗で、ほかを止めない。
   landing-zones:
     name: landing-zones (${{ matrix.name }})
     needs: [settings, policy]
@@ -225,6 +244,7 @@ jobs:
   report:
     name: Report
     needs:
+      - bootstrap
       - management-groups-canary
       - policy-canary
       - management-groups

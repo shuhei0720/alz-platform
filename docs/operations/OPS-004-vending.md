@@ -17,7 +17,7 @@ updated: 2026-12-18
 | 必要なもの | 確認の方法 |
 |:--|:--|
 | 基盤がデプロイ済み | [OPS-002](OPS-002-landing-zone-lifecycle.md) の「確かめる」 |
-| ワークフロー「Control plane」の `main` での最後の実行が成功している（払い出し用の ID がある） | GitHub の Actions |
+| ワークフロー「Landing zone」の `main` での最後の実行で、`bootstrap` が成功している（払い出し用の ID がある） | GitHub の Actions |
 
 ## 払い出す（既存のサブスクリプションを使う）
 
@@ -38,15 +38,17 @@ updated: 2026-12-18
      --role Owner --scope "/subscriptions/<サブスクリプション ID>"
    ```
 
-3. 定義のファイル `config/landing-zones/<名前>.yaml` を足す PR を出す。書き方は
+3. 定義のファイル `config/landing-zones/<名前>.yaml` を足す PR を出す。PR には、定義のファイルだけを入れる
+   （ほかの変更と一緒にすると、基盤のパイプラインも動く）。書き方は
    [DES-006](../design/DES-006-vending.md) の 2 章。手元で確かめるなら、次を実行する。
 
    ```bash
    uv run alzkit validate --strict
    ```
 
-4. PR のジョブ「landing-zones (<名前>)」の要約で、plan を確かめる。
-5. マージする。パイプラインが、その払い出しを apply し、実環境テストを通す。
+4. ワークフロー「Vending」が、その払い出しだけの plan を作る。ジョブ「<名前> / Plan」の要約で確かめる。
+5. マージする。「Vending」が、その払い出しだけを apply し、実環境テストを通す。
+   基盤のパイプラインは動かない。ほかの払い出しにも触れない。
    `corp` の VNet は、apply の 1〜2 分後にハブにつながる。テストは、つながるまで待つ。
 
 ## 払い出す（サブスクリプションを新しく作る）

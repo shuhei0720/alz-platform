@@ -69,6 +69,8 @@ def _ci(paths: RepoPaths, args: argparse.Namespace) -> int:
             print(f"::error::{error}", file=sys.stderr)
             return 1
         print(f"mode={mode}")
+        control = ci.control_plane_mode(event=args.event, ref=args.ref, mode=mode)
+        print(f"control_plane_mode={control}")
         return 0
 
     from alzkit.arm import ArmClient
@@ -81,7 +83,11 @@ def _ci(paths: RepoPaths, args: argparse.Namespace) -> int:
         return 0
     if args.ci_command == "landing-zones":
         defined = config.read_landing_zones(paths.config)
-        print(f"landing_zones={json.dumps(ci.landing_zones(platform, credential, defined))}")
+        names = ci.landing_zones(platform, credential, defined)
+        if args.changed_from:
+            changed = ci.changed_landing_zones(paths.root, args.changed_from)
+            names = ci.select_landing_zones(names, changed)
+        print(f"landing_zones={json.dumps(names)}")
         return 0
 
     with ArmClient(credential) as arm:
@@ -214,7 +220,13 @@ def main(argv: list[str] | None = None) -> int:
     ci_state = ci_commands.add_parser("state-exists", help="state があれば true、なければ false")
     ci_state.add_argument("stack", help="スタックの名前")
     ci_state.add_argument("--instance", help="払い出しの名前（払い出しのスタックだけ）")
-    ci_commands.add_parser("landing-zones", help="パイプラインが扱う払い出しの名前を JSON で出す")
+    ci_zones = ci_commands.add_parser(
+        "landing-zones", help="パイプラインが扱う払い出しの名前を JSON で出す"
+    )
+    ci_zones.add_argument(
+        "--changed-from",
+        help="このコミットから後に定義が変わった払い出しだけにする（払い出しのパイプライン用）",
+    )
 
     args = parser.parse_args(argv)
     paths = RepoPaths(args.root.resolve() if args.root else find_repo_root())

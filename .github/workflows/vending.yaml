@@ -1,0 +1,116 @@
+# 払い出しのパイプライン。利用者の申請（config/landing-zones/ の定義を足す、変える、消す）を、
+# その 1 件だけ適用する。
+#
+# - PR:              定義が変わった払い出しの plan と、plan の検査
+# - main へのマージ: 基盤がデプロイ済みなら、定義が変わった払い出しに apply し、実環境テストを通す。
+#                    定義を消した払い出しは、作ったものを消す。基盤をデプロイしていなければ、plan だけ
+#
+# 基盤のパイプライン（landing-zone.yaml）は、申請では起動しない。ほかの払い出しにも触れない。
+# state は払い出しごとなので、払い出しどうしは待たずに並行して進む（同じ払い出しの apply だけ、
+# terraform.yaml が順番にする）。
+#
+# 基盤の変更をすべての払い出しへ反映すること、毎日のずれの修正、基盤全体のデプロイと削除は、
+# 基盤のパイプラインが行う（docs/adr/ADR-0028-pipelines-by-who-changes.md）。
+name: Vending
+
+on:
+  pull_request:
+    paths: &paths
+      - config/landing-zones/**
+      - .github/workflows/vending.yaml
+  push:
+    branches:
+      - main
+    paths: *paths
+
+permissions: {}
+
+concurrency:
+  # 申請どうしを待たせない。PR は PR ごと、マージはコミットごとに分ける。
+  group: vending-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  settings:
+    name: Settings
+    # フォークと Dependabot の PR には、Azure を読む ID を使わせない。以降のジョブも動かない。
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+       github.actor != 'dependabot[bot]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: plan
+    permissions:
+      contents: read # リポジトリを読む
+      id-token: write # Azure へ OIDC でサインインする（基盤がデプロイ済みかと、払い出しの state を読む）
+    outputs:
+      mode: ${{ steps.mode.outputs.mode }}
+      landing_zones: ${{ steps.landing-zones.outputs.landing_zones }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # 変わった定義を、前のコミットとの差分から決める
+
+      - name: Set up tools
+        uses: $/.github/actions/setup
+
+      - name: Sign-in settings
+        run: uv run alzkit ci env >> "$GITHUB_ENV"
+
+      # plan か apply。マージでは、基盤がデプロイ済みなら apply、なければ plan になる。
+      - name: Decide what to do
+        id: mode
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+        run: uv run alzkit ci landing-zone-mode --event "$EVENT" --ref "$REF" >> "$GITHUB_OUTPUT"
+
+      # 定義が変わった払い出しの名前（JSON の配列）。PR は取り込み先との差分、マージは前のコミットとの差分。
+      - name: List changed landing zones
+        id: landing-zones
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
+        run: uv run alzkit ci landing-zones --changed-from "$BASE" >> "$GITHUB_OUTPUT"
+
+  # 払い出しごとに 1 回ずつ。1 件の失敗で、ほかを止めない。
+  landing-zones:
+    name: ${{ matrix.name }}
+    needs: settings
+    if: needs.settings.outputs.landing_zones != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        name: ${{ fromJSON(needs.settings.outputs.landing_zones) }}
+    uses: $/.github/workflows/terraform.yaml
+    permissions:
+      contents: read # リポジトリを読む
+      id-token: write # Azure へ OIDC でサインインする
+    with:
+      stack: landing-zones
+      instance: ${{ matrix.name }}
+      identity: vending
+      mode: ${{ needs.settings.outputs.mode }}
+
+  # マージの結果を、Issue で知らせる。正常なら、開いている Issue を閉じる。
+  report:
+    name: Report
+    needs: [landing-zones]
+    if: always() && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read # リポジトリを読む
+      issues: write # Issue を開く、書き換える、閉じる
+    steps:
+      - name: Report
+        uses: $/.github/actions/report
+        with:
+          scope: vending
+          jobs: ${{ toJSON(needs) }}

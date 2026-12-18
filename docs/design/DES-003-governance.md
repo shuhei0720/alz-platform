@@ -219,11 +219,12 @@ ALZ のガードレール（`Enforce-GR-*`、`Enforce-Encrypt-CMK0` など）は
 
 ```mermaid
 flowchart LR
+  B[bootstrap<br>常設部分] --> C1
   subgraph 検証用の階層
     C1[management-groups-canary] --> C2[policy-canary]
   end
   subgraph 本番
-    P1[management-groups] --> P2[management] --> P3[connectivity] --> P4[policy] --> P5[landing-zones]
+    P1[management-groups] --> P2[management] --> P3[connectivity] --> P4[policy] --> P5[landing-zones<br>すべての払い出し]
   end
   C2 -->|実環境テストに合格| P1
 ```
@@ -233,7 +234,9 @@ flowchart LR
 - 検証用の階層で先に確かめるのは、管理グループを対象にするもの（階層、ポリシー）。サブスクリプションの中に
   作るもの（ログ基盤、ネットワーク、払い出し）は、検証用の写しを持たない。plan の検査と、スタックごとの
   実環境テストで守る。
-- 削除は逆順。本番を消してから、検証用の階層を消す。
+- 削除は逆順。本番を消してから、検証用の階層を消す。常設部分は残す。
+- 利用者の申請（払い出しの定義の変更）は、このパイプラインを起動しない。払い出しのパイプラインが、その 1 件だけ適用する
+  （[ADR-0028](../adr/ADR-0028-pipelines-by-who-changes.md)）。
 
 - デプロイと削除は `main` からだけ実行できる。
 - 削除は、確認の入力（最上位の管理グループ ID）が合っているときだけ動く。
