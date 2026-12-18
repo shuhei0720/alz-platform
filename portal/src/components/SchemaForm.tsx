@@ -1,8 +1,8 @@
-// 申請のフォーム。CI が検証に使う JSON Schema から、入力欄を作る（FR-PRT-03）。
+// 申請のフォーム。CI が検証に使う JSON Schema から、入力欄を作る（FR-PRT-03、FR-PRT-27）。
 // 項目の名前（title）と説明（description）は、スキーマに書いてあるものを、そのまま出す。
 // 値の検査は、API が行う。直すところは、位置（/networks/japaneast/size の形）で返ってくるので、その欄の下に出す。
 import { Plus, Trash2 } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import type { Problem, Schema } from "../api";
 
 type Value = unknown;
@@ -36,6 +36,10 @@ export function labelOf(schema: Schema, location: string) {
     } else if (node?.items && /^\d+$/.test(part)) {
       node = node.items;
       names.push(`${Number(part) + 1} つ目`);
+    } else if (typeof node?.additionalProperties === "object") {
+      // 名前から値への対応（リージョン、タグ）。名前を、そのまま出す。
+      node = node.additionalProperties;
+      names.push(part);
     } else {
       break;
     }
@@ -98,7 +102,14 @@ function Properties({
 
 function Field(props: FieldProps) {
   const { schema } = props;
-  if (schema.type === "object") return <Group {...props} />;
+  if (schema.const !== undefined) return <Fixed {...props} />;
+  if (schema.type === "object") {
+    return typeof schema.additionalProperties === "object" ? (
+      <Entries {...props} />
+    ) : (
+      <Group {...props} />
+    );
+  }
   if (schema.type === "boolean") return <Switch {...props} />;
   if (schema.type === "array") {
     return schema.items?.enum ? <Choices {...props} /> : <List {...props} />;
@@ -151,7 +162,29 @@ function Problems({ id, found }: { id: string; found: Problem[] }) {
 }
 
 /** 1 つの値。文字、数、選ぶもの。 */
-function Single({ schema, value, onChange, path, required, problems }: FieldProps) {
+function Single(props: FieldProps) {
+  const { schema, path, required, problems } = props;
+  return (
+    <Labelled schema={schema} path={path} required={required} problems={problems}>
+      <Control {...props} />
+    </Labelled>
+  );
+}
+
+/** 並びや対応の中の、1 つの値。名前は、その項目の見出し（「外す」の横）が持つ。 */
+function Bare(props: FieldProps) {
+  const id = fieldId(props.path);
+  const found = props.problems.filter((problem) => problem.location === props.path);
+  return (
+    <div className="form__field" data-invalid={found.length > 0}>
+      <Control {...props} />
+      <Problems id={id} found={found} />
+    </div>
+  );
+}
+
+/** 入力欄そのもの。名前と説明は、呼び出した側が付ける。 */
+function Control({ schema, value, onChange, path, required, problems }: FieldProps) {
   const id = fieldId(path);
   const invalid = problems.some((problem) => problem.location === path);
   const described = [schema.description && `${id}-help`, invalid && `${id}-error`]
@@ -221,11 +254,21 @@ function Single({ schema, value, onChange, path, required, problems }: FieldProp
     );
   }
   return (
-    <Labelled schema={schema} path={path} required={required} problems={problems}>
-      <span className="form__input" data-kind={schema.type === "integer" ? "number" : undefined}>
-        {input}
-      </span>
-    </Labelled>
+    <span className="form__input" data-kind={schema.type === "integer" ? "number" : undefined}>
+      {input}
+    </span>
+  );
+}
+
+/** 決まった値。見せるだけ。 */
+function Fixed({ schema, path }: FieldProps) {
+  return (
+    <div className="form__field">
+      <span className="form__label">{schema.title ?? path.split("/").pop()}</span>
+      <p className="form__help">
+        <span className="mono">{schema.const}</span>（決まった値。変えられません）
+      </p>
+    </div>
   );
 }
 
@@ -380,9 +423,15 @@ function List({ schema, value, onChange, path, required, problems }: FieldProps)
           // biome-ignore lint/suspicious/noArrayIndexKey: 並びの中の位置が、そのものの名前（直すところも、位置で届く）
           <li key={index} className="form__item">
             <div className="form__item-head">
-              <span className="form__item-title">
-                {title} {index + 1}
-              </span>
+              {item.type === "object" ? (
+                <span className="form__item-title">
+                  {title} {index + 1}
+                </span>
+              ) : (
+                <label className="form__item-title" htmlFor={fieldId(`${path}/${index}`)}>
+                  {title} {index + 1}
+                </label>
+              )}
               <button
                 type="button"
                 className="button button--ghost"
@@ -402,8 +451,8 @@ function List({ schema, value, onChange, path, required, problems }: FieldProps)
                 problems={problems}
               />
             ) : (
-              <Single
-                schema={{ ...item, title: `${title} ${index + 1}` }}
+              <Bare
+                schema={item}
                 value={current}
                 onChange={(next) => replace(index, next)}
                 path={`${path}/${index}`}
@@ -424,6 +473,138 @@ function List({ schema, value, onChange, path, required, problems }: FieldProps)
           {title}を足す
         </button>
       </p>
+    </fieldset>
+  );
+}
+
+/** 名前から値への対応（リージョン、タグ）。名前を決めて足す、外す。決まった項目があれば、先に並べる。 */
+function Entries({ schema, value, onChange, path, required, problems }: FieldProps) {
+  const id = fieldId(path);
+  const found = problems.filter((problem) => problem.location === path);
+  const each = schema.additionalProperties as Schema;
+  const entries = (value as Dict | undefined) ?? {};
+  const fixed = schema.properties ?? {};
+  const names = Object.keys(entries).filter((name) => !(name in fixed));
+  const title = schema.title ?? path.split("/").pop() ?? "";
+  const empty = each.type === "object" ? {} : "";
+  const [name, setName] = useState("");
+  const pattern = schema.propertyNames?.pattern;
+  const usable = !(name in entries) && (!pattern || new RegExp(pattern).test(name));
+  const set = (key: string, item: Value) => {
+    const next = { ...entries };
+    if (item === undefined) delete next[key];
+    else next[key] = item;
+    onChange(next);
+  };
+  const add = () => {
+    if (name === "" || !usable) return;
+    set(name, empty);
+    setName("");
+  };
+  return (
+    <fieldset className="form__group" data-invalid={found.length > 0}>
+      <legend className="form__legend">
+        <span id={id}>{title}</span>
+        <Mark required={required} />
+      </legend>
+      {schema.description && <p className="form__help">{schema.description}</p>}
+      <Problems id={id} found={found} />
+      {Object.entries(fixed).map(([key, node]) => (
+        <Field
+          key={key}
+          schema={node}
+          value={entries[key]}
+          onChange={(item) => set(key, item)}
+          path={`${path}/${key}`}
+          required={schema.required?.includes(key) ?? false}
+          problems={problems}
+        />
+      ))}
+      <ol className="form__items">
+        {names.map((key) => (
+          <li key={key} className="form__item">
+            <div className="form__item-head">
+              {each.type === "object" ? (
+                <span className="form__item-title mono">{key}</span>
+              ) : (
+                <label className="form__item-title mono" htmlFor={fieldId(`${path}/${key}`)}>
+                  {key}
+                </label>
+              )}
+              <button
+                type="button"
+                className="button button--ghost"
+                onClick={() => set(key, undefined)}
+                aria-label={`${key} を外す`}
+              >
+                <Trash2 size={14} aria-hidden="true" />
+                外す
+              </button>
+            </div>
+            {each.type === "object" ? (
+              <>
+                <Problems
+                  id={fieldId(`${path}/${key}`)}
+                  found={problems.filter((problem) => problem.location === `${path}/${key}`)}
+                />
+                <Properties
+                  schema={each}
+                  value={(entries[key] as Dict | undefined) ?? {}}
+                  onChange={(next) => set(key, next)}
+                  path={`${path}/${key}`}
+                  problems={problems}
+                />
+              </>
+            ) : (
+              <Bare
+                schema={each}
+                value={entries[key]}
+                // 中身を消した欄も、並びには残す（外すのは、「外す」を押したとき）。
+                onChange={(next) => set(key, next ?? empty)}
+                path={`${path}/${key}`}
+                required
+                problems={problems}
+              />
+            )}
+          </li>
+        ))}
+      </ol>
+      <div className="form__add" data-invalid={name !== "" && !usable}>
+        <label className="form__label" htmlFor={`${id}-new`}>
+          足す{title}の名前
+        </label>
+        <span className="form__input">
+          <input
+            id={`${id}-new`}
+            type="text"
+            autoCapitalize="off"
+            autoCorrect="off"
+            spellCheck={false}
+            value={name}
+            onChange={(event) => setName(event.target.value.trim())}
+            onKeyDown={(event) => {
+              // Enter で、申請ごと送ってしまわないようにする。
+              if (event.key !== "Enter") return;
+              event.preventDefault();
+              add();
+            }}
+          />
+        </span>
+        <button
+          type="button"
+          className="button button--ghost"
+          disabled={name === "" || !usable}
+          onClick={add}
+        >
+          <Plus size={14} aria-hidden="true" />
+          {title}を足す
+        </button>
+        {name !== "" && !usable && (
+          <p className="form__error">
+            {name in entries ? "同じ名前が、もうあります" : "名前の形が、合っていません"}
+          </p>
+        )}
+      </div>
     </fieldset>
   );
 }

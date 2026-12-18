@@ -298,8 +298,10 @@ def test_seed_file_is_written_only_when_it_changes(tmp_path: Path, repo: RepoPat
         portal_hostname="ca-alz-portal.fake-0a1b2c3d.japaneast.example.io",
     )
 
-    assert seed.write_seed_file(tmp_path, result) is True
-    assert seed.write_seed_file(tmp_path, result) is False
+    platform = config.load(repo.config)
+
+    assert seed.write_seed_file(tmp_path, platform, result) is True
+    assert seed.write_seed_file(tmp_path, platform, result) is False
 
     text = (tmp_path / "seed.yaml").read_text(encoding="utf-8")
     written = config.read_yaml(tmp_path / "seed.yaml")
@@ -307,6 +309,8 @@ def test_seed_file_is_written_only_when_it_changes(tmp_path: Path, repo: RepoPat
         "plan_client_id": "11111111-1111-1111-1111-111111111111",
         "portal_client_id": "22222222-2222-2222-2222-222222222222",
         "portal_hostname": "ca-alz-portal.fake-0a1b2c3d.japaneast.example.io",
+        "region": "japaneast",
+        "region_short_name": "jpe",
     }
     assert text.startswith("#")
     assert schema.validate(written, "seed.schema.json", repo.schemas, "seed.yaml") == []

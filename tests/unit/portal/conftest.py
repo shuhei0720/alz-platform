@@ -47,7 +47,8 @@ def azure(platform: Platform, repo: RepoPaths) -> demo.DemoAzure:
 @pytest.fixture
 def hub(platform: Platform, repo: RepoPaths) -> demo.DemoGitHub:
     """GitHub の代わり。"""
-    return demo.DemoGitHub(platform, config.load_stacks(repo.config))
+    settings = config.read_yaml(repo.config / config.SETTINGS_FILE)
+    return demo.DemoGitHub(platform, config.load_stacks(repo.config), settings)
 
 
 @pytest.fixture
@@ -178,9 +179,24 @@ def forms(repo: RepoPaths, platform: Platform) -> Forms:
 
 
 @pytest.fixture
-def requests(github: GitHubApp, records: Records, forms: Forms, addresses: Addresses) -> Requests:
+def requests(
+    github: GitHubApp,
+    records: Records,
+    forms: Forms,
+    addresses: Addresses,
+    directory: Directory,
+) -> Requests:
     # 覚えておく時間を 0 にする。テストが時間を進めたら、すぐに GitHub（の代わり）に聞き直す。
-    return Requests(github, records, forms, PORTAL_URL, room=addresses.room, remember=0)
+    return Requests(
+        github,
+        records,
+        forms,
+        PORTAL_URL,
+        room=addresses.room,
+        free=addresses.free,
+        deployed=directory.deployed,
+        remember=0,
+    )
 
 
 @pytest.fixture(scope="session")

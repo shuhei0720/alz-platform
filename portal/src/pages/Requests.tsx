@@ -58,24 +58,28 @@ export function RequestBadge({ state }: { state: RequestState }) {
   );
 }
 
-/** 申請を受け付けられない理由。受け付けられるときは、空。 */
-export function closedReason(platform: Session["platform"]) {
+/**
+ * 申請を受け付けられない理由。受け付けられるときは、空。
+ * 基盤の設定を変える申請（`settings`）は、基盤がデプロイされていなくても、受け付ける。
+ */
+export function closedReason(platform: Session["platform"], settings = false) {
   if (platform.github_app !== "installed") {
     return "初期設定（GitHub との連携）が済むまで、申請は受け付けられません。";
   }
   if (platform.operation) {
     return "基盤のデプロイか削除が動いています。終わるまで、申請は受け付けられません。";
   }
-  if (!platform.deployed) {
+  if (!platform.deployed && !settings) {
     return "基盤がデプロイされていません。基盤管理者が基盤をデプロイすると、申請できるようになります。";
   }
   return "";
 }
 
-/** 申請の呼び名。「VNet の払い出しと拡張（営業ポータル）」の形。 */
+/** 申請の呼び名。「VNet の払い出しと拡張（営業ポータル）」の形。基盤の設定には、対象の名前がない。 */
 export function nameOf(item: RequestItem) {
   if (item.kind === "inquiry") return item.display_name;
-  return `${item.title}（${item.display_name || item.landing_zone}）`;
+  const target = item.display_name || item.landing_zone;
+  return target ? `${item.title}（${target}）` : item.title;
 }
 
 export function Requests({ session }: { session: Session }) {

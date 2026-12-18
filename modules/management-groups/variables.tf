@@ -9,6 +9,6 @@ variable "hierarchy" {
 }
 
 variable "config_dir" {
-  description = "基盤設定（platform.yaml など）を置いたディレクトリ。"
+  description = "基盤設定（platform.yaml、settings.yaml など）を置いたディレクトリ。"
   type        = string
 }

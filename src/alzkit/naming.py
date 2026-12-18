@@ -291,19 +291,41 @@ HUB_CONNECTED_GROUP = "corp"
 """ハブにつなぐスポークの、払い出し先（stacks/connectivity/network-manager.tf）。"""
 
 
+def pool_prefixes(address_space: str) -> dict[str, ipaddress.IPv4Network]:
+    """リージョンの範囲から決まる、プールの範囲。
+
+    先頭の 16 分の 1 を基盤用（ハブなど）、後ろ半分を払い出し用にする。残りは、空けておく。
+    """
+    space = ipaddress.IPv4Network(address_space)
+    return {
+        "region": space,
+        "platform": next(space.subnets(prefixlen_diff=4)),
+        "landingzones": list(space.subnets(prefixlen_diff=1))[1],
+    }
+
+
+def reservation_pool(prefix: str, address_spaces: Mapping[str, str]) -> tuple[str, str] | None:
+    """アドレスの予約を入れるプール。(リージョン, 用途)。どの範囲にも収まらなければ None。
+
+    範囲を含むプールのうち、いちばん狭いものに入れる（払い出し用、基盤用、どちらでもなければ
+    リージョン）。親のプールには、子のプールの範囲と重なる予約を置けない（Azure が断る）。
+    """
+    network = ipaddress.IPv4Network(prefix)
+    for region, address_space in address_spaces.items():
+        pools = pool_prefixes(address_space)
+        for purpose in ("landingzones", "platform", "region"):
+            if network.subnet_of(pools[purpose]):
+                return region, purpose
+    return None
+
+
 def _network_region(
     root: str, connectivity: str, network_manager_id: str, region: Region
 ) -> dict[str, Any]:
     """リージョンごとのネットワークのリソース。"""
     short = region.short_name
     group_id = f"{connectivity}/resourceGroups/rg-{root}-network-{short}"
-    space = ipaddress.IPv4Network(region.address_space)
-    # リージョンの範囲のうち、先頭の 16 分の 1 を基盤用（ハブなど）、後ろ半分を払い出し用にする。
-    prefixes = {
-        "region": space,
-        "platform": next(space.subnets(prefixlen_diff=4)),
-        "landingzones": list(space.subnets(prefixlen_diff=1))[1],
-    }
+    prefixes = pool_prefixes(region.address_space)
     return {
         "resource_group_id": group_id,
         "hub_virtual_network_id": (
@@ -326,6 +348,26 @@ def _network_region(
     }
 
 
+def _reservation(
+    item: Mapping[str, str],
+    network_regions: Mapping[str, Any],
+    address_spaces: Mapping[str, str],
+) -> dict[str, str]:
+    """アドレスの予約 1 つ。プールの下の、静的な割り当て（staticCidrs）として作る。"""
+    found = reservation_pool(item["prefix"], address_spaces)
+    if found is None:
+        # 設定の検証（alzkit.validate）が、先に見つける。
+        raise ValueError(f"予約 {item['name']} が、どのリージョンの範囲にも入っていません")
+    region, purpose = found
+    pool_id = network_regions[region]["ipam_pools"][purpose]["id"]
+    return {
+        "id": f"{pool_id}/staticCidrs/{item['name']}",
+        "pool_id": pool_id,
+        "address_prefix": item["prefix"],
+        "description": item["description"],
+    }
+
+
 def platform_resources(platform: Platform) -> dict[str, Any]:
     """基盤のリソースの名前と ID。作るスタックと、それを参照するスタックが、同じ値を使う。
 
@@ -343,6 +385,11 @@ def platform_resources(platform: Platform) -> dict[str, Any]:
         f"{connectivity}/resourceGroups/{network_group}/providers/"
         f"Microsoft.Network/networkManagers/avnm-{root}"
     )
+    network_regions = {
+        region.name: _network_region(root, connectivity, network_manager_id, region)
+        for region in platform.regions.values()
+    }
+    address_spaces = {region.name: region.address_space for region in platform.regions.values()}
     workspace = f"law-{root}-{short}"
     agent_identity = f"id-{root}-ama-{short}"
     action_group = f"ag-{root}-platform"
@@ -385,9 +432,10 @@ def platform_resources(platform: Platform) -> dict[str, Any]:
         "dns_resource_group_id": f"{connectivity}/resourceGroups/{dns_group}",
         "network_manager_id": network_manager_id,
         "ipam_root_pool_id": f"{network_manager_id}/ipamPools/ipam-{root}",
-        "network_regions": {
-            region.name: _network_region(root, connectivity, network_manager_id, region)
-            for region in platform.regions.values()
+        "network_regions": network_regions,
+        "reservations": {
+            item["name"]: _reservation(item, network_regions, address_spaces)
+            for item in platform.reservations
         },
         "ddos_protection_plan_id": (
             f"{connectivity}/resourceGroups/{network_group}/providers/Microsoft.Network/"

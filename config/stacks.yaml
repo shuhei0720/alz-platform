@@ -97,6 +97,7 @@ stacks:
       - Microsoft.Network/networkManagers
       - Microsoft.Network/networkManagers/connectivityConfigurations
       - Microsoft.Network/networkManagers/ipamPools
+      - Microsoft.Network/networkManagers/ipamPools/staticCidrs
       - Microsoft.Network/networkManagers/networkGroups
       - Microsoft.Network/networkManagers/securityAdminConfigurations
       - Microsoft.Network/networkManagers/securityAdminConfigurations/ruleCollections

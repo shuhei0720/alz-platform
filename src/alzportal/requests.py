@@ -1,7 +1,9 @@
-"""申請。利用者の申請を、払い出しの定義の変更として PR にし、基盤管理者の承認でマージする。
+"""申請。申請を、設定ファイルの変更として PR にし、基盤管理者の承認でマージする。
+
+変えるのは、払い出しの定義か、基盤の設定（アドレスの予約、基盤管理者が変える設定）。
 
 - 申請者の名前と理由は、ポータルの記録にだけ置く。GitHub へは、番号と差分だけを出す（FR-PRT-08）
-- 進み具合は、保存しない。表示のたびに、PR、検査、払い出しのパイプラインの状態から決める。
+- 進み具合は、保存しない。表示のたびに、PR、検査、適用するパイプラインの状態から決める。
   もう変わらない結果（完了、GitHub の側で閉じられた）だけは、記録に書いておく
 - 承認は、PR のマージ。差し戻しと取り下げは、PR を閉じる。ポータルは、Azure を変えない（FR-PRT-04）
 - 問い合わせは、PR にしない。記録に置き、基盤管理者が答える
@@ -12,6 +14,7 @@
 from __future__ import annotations
 
 import base64
+import ipaddress
 import json
 import logging
 import re
@@ -22,7 +25,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from alzkit import config
+from alzkit import config, naming
 from alzkit.arm import ArmError
 from alzportal import forms
 from alzportal.auth import Principal
@@ -34,6 +37,9 @@ from alzportal.records import REQUEST, Records
 log = logging.getLogger("alzportal")
 
 VENDING = "vending.yaml"
+"""払い出しの定義の変更を、適用するパイプライン。"""
+PLATFORM = "landing-zone.yaml"
+"""基盤の設定の変更を、適用するパイプライン。"""
 INQUIRY = "inquiry"
 _INQUIRY_TITLE = "問い合わせ"
 _KINDS = {kind.key: kind for kind in KINDS}
@@ -96,6 +102,8 @@ class Request:
     """GitHub の、PR か、失敗した実行のページ。"""
     changes: list[Change] = field(default_factory=list)
     checks: list[Check] = field(default_factory=list)
+    platform: bool = False
+    """基盤の設定を変える申請か（払い出しを対象にしない）。"""
 
 
 class Requests:
@@ -107,6 +115,8 @@ class Requests:
         portal_url: str,
         *,
         room: Callable[[], Mapping[str, Mapping[str, Any]]] = dict,
+        free: Callable[[], Mapping[str, list[str]]] = dict,
+        deployed: Callable[[], bool] = lambda: False,
         remember: float = 10,
         clock: Callable[[], float] = time.time,
     ) -> None:
@@ -116,6 +126,10 @@ class Requests:
         self._portal_url = portal_url
         self._room_of = room
         """リージョンごとの、払い出しに使える空き（addresses.py の `room`）。"""
+        self._free_of = free
+        """プールの範囲から、その中の空いている範囲（addresses.py の `free`）。"""
+        self._deployed = deployed
+        """基盤が、いまデプロイされているか。"""
         self._clock = clock
         # 進み具合は、GitHub に聞いて決める。何人が見ていても、同じ申請を聞くのは 10 秒に 1 回。
         self._remembered = TtlCache(remember)
@@ -128,7 +142,7 @@ class Requests:
     def form(self, kind_key: str, landing_zone: str = "") -> dict[str, Any]:
         """申請のフォームのスキーマと、はじめに入れておく値（いまの定義）。"""
         kind = _kind(kind_key)
-        current = {} if kind.new else self._existing(landing_zone)[0]
+        current = {} if kind.new else self._existing(kind, landing_zone)[0]
         value = {name: current[name] for name in kind.fields if name in current}
         schema = self._forms.schema(kind)
         if "networks" in kind.fields:
@@ -162,24 +176,31 @@ class Requests:
             name = value.pop("name")
             current: dict[str, Any] | None = None
             sha = None
-            if self._current(name)[0] is not None:
+            if self._current(kind, name)[0] is not None:
                 message = "同じ名前の払い出しが、すでにあります"
                 raise Invalid([{"location": "/name", "message": message}])
         else:
-            name = landing_zone
-            current, sha = self._existing(name)
+            # 基盤の設定は、ファイルが 1 つ。対象の名前は、ない。
+            name = "" if kind.platform else landing_zone
+            current, sha = self._existing(kind, name)
         if any(
             row["LandingZone"] == name and not row.get("Decision") and row["Kind"] != INQUIRY
             for row in self._records.rows(REQUEST)
         ):
-            raise Refused(
-                "この払い出しには、進行中の申請があります。終わってから、出してください。"
-            )
+            target = "基盤の設定" if kind.platform else "この払い出し"
+            raise Refused(f"{target}には、進行中の申請があります。終わってから、出してください。")
 
         definition = self._forms.merged(kind, current or {}, value)
         if definition == current:
             raise Invalid([{"location": "", "message": "いまの内容と、変わるところがありません"}])
-        problems = self._forms.problems(name, definition) + self._no_room(current, definition)
+        problems = self._forms.problems(kind, name, definition)
+        if not problems:
+            # Azure のいまの様子と合うかは、形が正しいと分かってから、確かめる。
+            problems = (
+                self._no_room(current, definition)
+                + self._taken(current, definition)
+                + self._in_use(current, definition)
+            )
         if problems:
             raise Invalid(problems)
 
@@ -223,6 +244,64 @@ class Requests:
             if region in room
             and (room[region]["largest"] is None or network["size"] < room[region]["largest"])
         ]
+
+    def _taken(
+        self, current: Mapping[str, Any] | None, definition: Mapping[str, Any]
+    ) -> list[dict[str, str]]:
+        """新しく予約する範囲のうち、もう使われているもの（VNet か、ほかの予約に割り当て済み）。"""
+        before = {item["name"]: item["prefix"] for item in (current or {}).get("reservations", [])}
+        wanted = [
+            (index, item)
+            for index, item in enumerate(definition.get("reservations", []))
+            if before.get(item["name"]) != item["prefix"]
+        ]
+        if not wanted:
+            return []
+        try:
+            free = self._free_of()
+        except ArmError as error:
+            log.warning("アドレスの空きを読めませんでした: %s", error)
+            return []
+        spaces = {name: region["address_space"] for name, region in definition["regions"].items()}
+        problems = []
+        for index, item in wanted:
+            found = naming.reservation_pool(item["prefix"], spaces)
+            assert found is not None  # 設定の検証が、先に確かめている。
+            pool = str(naming.pool_prefixes(spaces[found[0]])[found[1]])
+            if pool not in free:
+                # プールが、まだない（ネットワークをデプロイしていない）。パイプラインが確かめる。
+                continue
+            network = ipaddress.ip_network(item["prefix"])
+            if not any(network.subnet_of(ipaddress.ip_network(prefix)) for prefix in free[pool]):
+                message = (
+                    "この範囲は、もう使われています。"
+                    "空いている範囲は、「IP アドレス」で確かめられます"
+                )
+                problems.append({"location": f"/reservations/{index}/prefix", "message": message})
+        return problems
+
+    def _in_use(
+        self, current: Mapping[str, Any] | None, definition: Mapping[str, Any]
+    ) -> list[dict[str, str]]:
+        """デプロイ済みのリージョンのうち、短縮名かアドレス空間を変えようとしているもの。
+
+        ハブの名前と、払い出したアドレスが、これで決まっている。変えるのは、基盤を削除してから。
+        リージョンを足す、外すのは、デプロイ済みでもできる。
+        """
+        after = definition.get("regions", {})
+        changed = [
+            name
+            for name, region in (current or {}).get("regions", {}).items()
+            if name in after
+            and any(after[name][key] != region[key] for key in ("short_name", "address_space"))
+        ]
+        if not changed or not self._deployed():
+            return []
+        message = (
+            "デプロイ済みのリージョンの、短縮名とアドレス空間は、変えられません。"
+            "変えるには、先に、基盤を削除してください"
+        )
+        return [{"location": f"/regions/{name}", "message": message} for name in changed]
 
     def ask(self, who: Principal, subject: str, body: str) -> Request:
         """問い合わせ。PR にしない。"""
@@ -274,11 +353,11 @@ class Requests:
         branch = _branch(number)
         base = self._github.request("GET", "/git/ref/heads/main")["object"]["sha"]
         self._github.request("POST", "/git/refs", json={"ref": f"refs/heads/{branch}", "sha": base})
-        title = f"申請 {number}: {kind.title}（{name}）"
-        content = base64.b64encode(self._forms.render(definition).encode()).decode()
+        title = f"申請 {number}: {kind.title}" + (f"（{name}）" if name else "")
+        content = base64.b64encode(self._forms.render(kind, definition).encode()).decode()
         self._github.request(
             "PUT",
-            f"/contents/{forms.path(name)}",
+            f"/contents/{forms.path(kind, name)}",
             # 版（sha）は、いまあるファイルを書き換えるときだけ要る。
             json={"message": title, "content": content, "branch": branch}
             | ({"sha": sha} if sha else {}),
@@ -286,7 +365,7 @@ class Requests:
         body = (
             f"ポータルの申請 `{number}` です。\n\n"
             f"- 種類: {kind.title}\n"
-            f"- 対象: `{forms.path(name)}`\n\n"
+            f"- 対象: `{forms.path(kind, name)}`\n\n"
             "申請者と理由は、ポータルの記録にあります（リポジトリには出しません）。\n"
             f"承認と差し戻しは、ポータルで行います: {self._portal_url}/requests/{number}\n"
         )
@@ -327,6 +406,7 @@ class Requests:
             kind=kind,
             title=_INQUIRY_TITLE if kind == INQUIRY else _KINDS[kind].title,
             landing_zone=row["LandingZone"],
+            # 基盤の設定には、表示名がない（display_name は、払い出しの定義の項目）。
             display_name=row["Subject"] or (after or {}).get("display_name", ""),
             at=row["At"],
             who=row["Who"],
@@ -339,6 +419,7 @@ class Requests:
             url=url,
             changes=changes,
             checks=checks if detail else [],
+            platform=kind != INQUIRY and _KINDS[kind].platform,
         )
 
     # --- 進み具合 -----------------------------------------------------------
@@ -366,9 +447,10 @@ class Requests:
         pull = self._github.request("GET", f"/pulls/{row['Pull']}")
         url = pull["html_url"]
         if pull.get("merged"):
+            workflow = PLATFORM if _KINDS[row["Kind"]].platform else VENDING
             runs = self._github.request(
                 "GET",
-                f"/actions/workflows/{VENDING}/runs",
+                f"/actions/workflows/{workflow}/runs",
                 params={"head_sha": pull["merge_commit_sha"], "event": "push"},
             )["workflow_runs"]
             if not runs or runs[0]["status"] != "completed":
@@ -397,7 +479,7 @@ class Requests:
     # --- 決める -------------------------------------------------------------
 
     def approve(self, who: Principal, number: str) -> Request:
-        """承認する。PR をマージする。適用は、払い出しのパイプラインが行う。"""
+        """承認する。PR をマージする。適用は、パイプラインが行う。"""
         row = self._undecided(number)
         self._remembered.clear()
         if self._progress(row)[0] != WAITING:
@@ -490,19 +572,20 @@ class Requests:
 
     # --- いまの定義 ---------------------------------------------------------
 
-    def _existing(self, name: str) -> tuple[dict[str, Any], str]:
-        definition, sha = self._current(name)
+    def _existing(self, kind: Kind, name: str) -> tuple[dict[str, Any], str]:
+        definition, sha = self._current(kind, name)
         if definition is None or sha is None:
-            raise Refused("この払い出しの定義が、見つかりません。")
+            target = "基盤の設定" if kind.platform else "この払い出しの定義"
+            raise Refused(f"{target}が、見つかりません。")
         return definition, sha
 
-    def _current(self, name: str) -> tuple[dict[str, Any] | None, str | None]:
-        """`main` にある、いまの定義と、そのファイルの版。なければ (None, None)。"""
-        if not re.fullmatch(config.LANDING_ZONE_NAME, name):
+    def _current(self, kind: Kind, name: str) -> tuple[dict[str, Any] | None, str | None]:
+        """`main` にある、いまの内容と、そのファイルの版。なければ (None, None)。"""
+        if not (kind.platform or re.fullmatch(config.LANDING_ZONE_NAME, name)):
             return None, None
         try:
             found = self._github.request(
-                "GET", f"/contents/{forms.path(name)}", params={"ref": "main"}
+                "GET", f"/contents/{forms.path(kind, name)}", params={"ref": "main"}
             )
         except GitHubError as error:
             if error.status == 404:

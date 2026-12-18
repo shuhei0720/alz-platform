@@ -88,6 +88,12 @@ export function RequestDetail({ session }: { session: Session }) {
                 </dd>
               </>
             )}
+            {item.platform && (
+              <>
+                <dt>対象</dt>
+                <dd>基盤の設定</dd>
+              </>
+            )}
           </dl>
           {item.kind !== "inquiry" && <Track state={item.state} />}
           <Guide item={item} admin={session.user.admin} />
@@ -215,8 +221,10 @@ function Guide({ item, admin }: { item: RequestItem; admin: boolean }) {
       return (
         <Callout title="Azure に適用しています">
           <p>
-            {item.decided_by}{" "}
-            が承認しました。払い出しのパイプラインが、適用しています。数分から十数分かかります。
+            {item.decided_by} が承認しました。
+            {item.platform
+              ? "基盤のパイプラインが、適用しています。変わるところが多いと、30 分ほどかかります。"
+              : "払い出しのパイプラインが、適用しています。数分から十数分かかります。"}
           </p>
         </Callout>
       );
@@ -224,7 +232,11 @@ function Guide({ item, admin }: { item: RequestItem; admin: boolean }) {
       return (
         <Callout title="適用が終わりました">
           <p>
-            {item.decided_by} が承認し、Azure に適用されました。{admin && github}
+            {item.decided_by} が承認し、
+            {item.platform
+              ? "基盤の設定が変わりました。基盤がデプロイされていれば、Azure にも適用されています（されていなければ、次のデプロイで反映されます）。"
+              : "Azure に適用されました。"}
+            {admin && github}
           </p>
         </Callout>
       );
@@ -344,9 +356,9 @@ function Actions({
           onClose={close}
         >
           <p>
-            承認すると、この変更が <span className="mono">main</span>{" "}
-            に入り、払い出しのパイプラインが、Azure
-            に適用します。承認した人として、あなたの名前が記録に残ります。
+            承認すると、この変更が <span className="mono">main</span> に入り、
+            {item.platform ? "基盤" : "払い出し"}
+            のパイプラインが、Azure に適用します。承認した人として、あなたの名前が記録に残ります。
           </p>
         </Confirm>
       )}

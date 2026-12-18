@@ -2,7 +2,12 @@
 # Python の alzkit.config・alzkit.naming と同じ値を返す（tests/unit/test_terraform_parity.py が一致を確認する）。
 
 locals {
-  platform = yamldecode(file("${var.config_dir}/platform.yaml"))
+  # 基盤全体の入力は、2 つのファイルに分かれている。種まきで決めるもの（platform.yaml）と、
+  # 運用で変えるもの（settings.yaml。ポータルの申請が書き換える）。
+  platform = merge(
+    yamldecode(file("${var.config_dir}/platform.yaml")),
+    yamldecode(file("${var.config_dir}/settings.yaml")),
+  )
 
   # 切り替え項目の値は、プロファイルで決まる。
   toggles = yamldecode(file("${var.config_dir}/profiles/${local.platform.profile}.yaml")).toggles
@@ -181,6 +186,36 @@ locals {
   network_resource_group = "rg-${local.root_id}-network-${local.primary_short}"
   network_manager_id     = "${local.connectivity_subscription}/resourceGroups/${local.network_resource_group}/providers/Microsoft.Network/networkManagers/avnm-${local.root_id}"
 
+  # アドレスのプール。リージョンの範囲のうち、先頭の 16 分の 1 を基盤用（ハブなど）、後ろ半分を払い出し用にする。
+  ipam_pools = {
+    for name, region in local.regions : name => {
+      region = {
+        id             = "${local.network_manager_id}/ipamPools/ipam-${local.root_id}-${region.short_name}"
+        address_prefix = region.address_space
+      }
+      platform = {
+        id             = "${local.network_manager_id}/ipamPools/ipam-${local.root_id}-${region.short_name}-platform"
+        address_prefix = cidrsubnet(region.address_space, 4, 0)
+      }
+      landingzones = {
+        id             = "${local.network_manager_id}/ipamPools/ipam-${local.root_id}-${region.short_name}-landingzones"
+        address_prefix = cidrsubnet(region.address_space, 1, 1)
+      }
+    }
+  }
+  # アドレスの予約を入れるプール。範囲を含むプールのうち、いちばん狭いもの（払い出し用、基盤用、
+  # どちらでもなければリージョン）。「含む」は、予約のほうが狭く、予約の先頭のアドレスを
+  # プールの大きさで丸めると、プールの範囲になること。
+  reservation_pool_ids = {
+    for item in try(local.platform.reservations, []) : item.name => [
+      for pool in flatten([
+        for region in values(local.ipam_pools) : [region.landingzones, region.platform, region.region]
+      ]) : pool.id
+      if tonumber(split("/", item.prefix)[1]) >= tonumber(split("/", pool.address_prefix)[1])
+      && cidrsubnet("${split("/", item.prefix)[0]}/${split("/", pool.address_prefix)[1]}", 0, 0) == pool.address_prefix
+    ][0]
+  }
+
   platform_resources = {
     # ログ基盤（管理用サブスクリプション）
     logs_resource_group_name     = local.logs_resource_group
@@ -215,26 +250,21 @@ locals {
       for name, region in local.regions : name => {
         resource_group_id      = "${local.connectivity_subscription}/resourceGroups/rg-${local.root_id}-network-${region.short_name}"
         hub_virtual_network_id = "${local.connectivity_subscription}/resourceGroups/rg-${local.root_id}-network-${region.short_name}/providers/Microsoft.Network/virtualNetworks/vnet-${local.root_id}-hub-${region.short_name}"
-        # リージョンの範囲のうち、先頭の 16 分の 1 を基盤用（ハブなど）、後ろ半分を払い出し用にする。
-        ipam_pools = {
-          region = {
-            id             = "${local.network_manager_id}/ipamPools/ipam-${local.root_id}-${region.short_name}"
-            address_prefix = region.address_space
-          }
-          platform = {
-            id             = "${local.network_manager_id}/ipamPools/ipam-${local.root_id}-${region.short_name}-platform"
-            address_prefix = cidrsubnet(region.address_space, 4, 0)
-          }
-          landingzones = {
-            id             = "${local.network_manager_id}/ipamPools/ipam-${local.root_id}-${region.short_name}-landingzones"
-            address_prefix = cidrsubnet(region.address_space, 1, 1)
-          }
-        }
+        ipam_pools             = local.ipam_pools[name]
         # スポークの VNet を入れるネットワークグループ。corp はハブにつなぐ。online はつながない。
         network_group_ids = {
           for group in ["corp", "online"] :
           group => "${local.network_manager_id}/networkGroups/ng-${local.root_id}-${group}-${region.short_name}"
         }
+      }
+    }
+    # アドレスの予約（Azure の外で使っている範囲）。プールの下の、静的な割り当てとして作る
+    reservations = {
+      for item in try(local.platform.reservations, []) : item.name => {
+        id             = "${local.reservation_pool_ids[item.name]}/staticCidrs/${item.name}"
+        pool_id        = local.reservation_pool_ids[item.name]
+        address_prefix = item.prefix
+        description    = item.description
       }
     }
     # DDoS ネットワーク保護プラン（ddos_protection が network のときだけ作る）

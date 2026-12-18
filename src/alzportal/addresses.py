@@ -68,6 +68,14 @@ class Addresses:
         regions: dict[str, dict[str, Any]] = self._read()["regions"]
         return regions
 
+    def free(self) -> dict[str, list[str]]:
+        """プールの範囲から、その中の空いている範囲。アドレスの予約の申請が、空きを確かめるのに使う。"""
+        return {
+            pool["prefixes"][0]: pool["free"]
+            for pool in self._read()["pools"]
+            if len(pool["prefixes"]) == 1
+        }
+
     # --- 内部 -----------------------------------------------------------------
 
     def _read(self) -> dict[str, Any]:

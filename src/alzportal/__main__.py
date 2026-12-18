@@ -60,7 +60,10 @@ def build(args: argparse.Namespace) -> Services:
 
     if args.demo:
         credential = demo.DemoCredential()
-        azure, hub = demo.DemoAzure(platform, hierarchy), demo.DemoGitHub(platform, stacks)
+        azure = demo.DemoAzure(platform, hierarchy)
+        hub = demo.DemoGitHub(
+            platform, stacks, config.read_yaml(repo.config / config.SETTINGS_FILE)
+        )
         vault, table = demo.DemoVault(), demo.DemoTable()
         # 見本のパイプラインは、数秒で 1 段進む。読み取り結果を覚えておく時間を、それに合わせる。
         quick = demo.PACE / 2
@@ -80,7 +83,15 @@ def build(args: argparse.Namespace) -> Services:
             github, records, stacks, on_finish=lambda: forget_azure(), activity_remember=quick
         )
         addresses = Addresses(platform, arm, directory, remember=quick)
-        requests = Requests(github, records, forms, local_url, room=addresses.room)
+        requests = Requests(
+            github,
+            records,
+            forms,
+            local_url,
+            room=addresses.room,
+            free=addresses.free,
+            deployed=directory.deployed,
+        )
         diagram = Diagram(
             platform,
             hierarchy,
@@ -157,7 +168,15 @@ def build(args: argparse.Namespace) -> Services:
             library=library,
             github=github,
             pipeline=pipeline,
-            requests=Requests(github, records, forms, portal_url, room=addresses.room),
+            requests=Requests(
+                github,
+                records,
+                forms,
+                portal_url,
+                room=addresses.room,
+                free=addresses.free,
+                deployed=directory.deployed,
+            ),
             diagram=diagram,
             costs=Costs(platform, arm, records, directory, landing_zones),
             posture=posture,

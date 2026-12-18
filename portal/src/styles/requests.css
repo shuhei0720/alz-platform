@@ -231,6 +231,24 @@
   font-size: 13.5px;
 }
 
+/* 名前を決めて足す欄（リージョン、タグ）。名前の欄と、足すボタンを並べる。幅がなければ、折り返す。 */
+.form__add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.form__add > .form__label,
+.form__add > .form__error {
+  flex: 0 0 100%;
+}
+
+.form__add > .form__input {
+  flex: 1 1 12em;
+  max-width: 22em;
+}
+
 .dialog__field .form__input {
   margin-top: 6px;
   font-weight: 400;

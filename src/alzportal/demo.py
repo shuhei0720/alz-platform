@@ -14,7 +14,7 @@ import json
 import os
 import re
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
@@ -29,8 +29,9 @@ from fastapi import Request
 from alzkit import config, exemptions, naming, roles
 from alzkit.config import Hierarchy, Platform, Stack
 from alzportal.auth import Principal, encode_principal
-from alzportal.demo_addresses import Pools
+from alzportal.demo_addresses import Pools, reservations
 from alzportal.demo_insights import Insights
+from alzportal.forms import PLATFORM_FILE
 from alzportal.pipeline import DRIFT_STEP
 from alzportal.vault import jwk
 
@@ -197,6 +198,8 @@ class DemoAzure:
         self.changed: Callable[[], dict[str, bool]] = dict
         """動いているデプロイか削除が、ここまでに作った（True）、消した（False）スタック。"""
         self._pools = Pools(platform)
+        self.reservations = reservations(platform)
+        """適用された、アドレスの予約。基盤の設定の申請が適用されると、変わる。"""
         self._insights = Insights(
             platform.root_id,
             {
@@ -212,9 +215,17 @@ class DemoAzure:
         """このスタックが作るものが、いま Azure にあるか。"""
         return self.changed().get(stack, self.state == "deployed")
 
-    def apply(self, name: str, definition: dict[str, Any]) -> None:
-        """払い出しのパイプラインが、定義を適用した。"""
-        self.applied[name] = definition
+    def apply(self, path: str, definition: dict[str, Any]) -> None:
+        """パイプラインが、申請を適用した。`path` は、変えたファイル。"""
+        if path == PLATFORM_FILE:
+            self.reservations = definition.get("reservations", [])
+        else:
+            self.applied[path.rsplit("/", 1)[1].removesuffix(".yaml")] = definition
+
+    def reset(self) -> None:
+        """適用された申請を、なかったことにする。"""
+        self.applied = {}
+        self.reservations = reservations(self._platform)
 
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self._handle)
@@ -394,9 +405,9 @@ class DemoAzure:
             name, action = pools.groups()
             vnets = [row for row in self.network() if row["prefixes"]]
             if action == "getPoolUsage":
-                return _json(self._pools.usage(name, vnets))
+                return _json(self._pools.usage(name, vnets, self.reservations))
             if action == "listAssociatedResources":
-                return _json({"value": self._pools.associated(name, vnets)})
+                return _json({"value": self._pools.associated(name, vnets, self.reservations)})
             return _json({"value": self._pools.list()})
         assignments = _ASSIGNMENTS_PATH.match(path)
         if assignments:
@@ -511,8 +522,22 @@ class DemoGitHub:
     FIRST_DEPLOY = "0a1b2c3d"
     """はじめからある履歴の、最初のデプロイに付いている番号。見本の記録（DemoTable）と対になる。"""
 
-    def __init__(self, platform: Platform, stacks: Iterable[Stack] = ()) -> None:
+    def __init__(
+        self,
+        platform: Platform,
+        stacks: Iterable[Stack] = (),
+        settings: Mapping[str, Any] | None = None,
+    ) -> None:
         self._repository = platform.github
+        # `main` にある、基盤の設定（config/settings.yaml）。通知先は、見本の宛先にする。
+        self._settings = {
+            **(settings or {}),
+            "reservations": reservations(platform),
+            "contacts": {
+                "security": ["security@contoso.example"],
+                "platform_alerts": ["platform@contoso.example"],
+            },
+        }
         self._stacks = [stack.name for stack in stacks if stack.layer != "portal"]
         self._removable = [stack.name for stack in stacks if stack.layer == "landing-zone"]
         self.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
@@ -531,10 +556,10 @@ class DemoGitHub:
         """基盤のパイプラインの実行。新しい順。"""
         self.vending = False
         """払い出しのパイプラインが、いま動いているか。"""
-        self.on_applied: Callable[[str, dict[str, Any]], None] = lambda name, definition: None
-        """払い出しのパイプラインが、申請を適用し終えたときに呼ぶ。"""
+        self.on_applied: Callable[[str, dict[str, Any]], None] = lambda path, definition: None
+        """パイプラインが、申請を適用し終えたときに呼ぶ。変えたファイルの場所と、その中身。"""
         self.files: dict[str, str] = {}
-        """`main` にあるファイル。場所から中身。払い出しの定義だけを持つ。"""
+        """`main` にあるファイル。場所から中身。払い出しの定義と、基盤の設定だけを持つ。"""
         self.branches: dict[str, dict[str, str]] = {}
         self.pulls: dict[int, dict[str, Any]] = {}
         """PR。番号から。"""
@@ -548,9 +573,12 @@ class DemoGitHub:
         """基盤のパイプラインの履歴と、リポジトリの中身を、はじめの状態に戻す。"""
         self.vending = self.checks_fail = self.apply_fails = False
         self.files = {
-            f"config/landing-zones/{name}.yaml": yaml.safe_dump(definition, allow_unicode=True)
+            f"{_LANDING_ZONES}{name}.yaml": yaml.safe_dump(definition, allow_unicode=True)
             for name, definition in LANDING_ZONES.items()
         }
+        self.files[PLATFORM_FILE] = yaml.safe_dump(
+            self._settings, allow_unicode=True, sort_keys=False
+        )
         self.branches, self.pulls = {}, {}
         day = 24 * 3600
         now = self.clock()
@@ -590,6 +618,7 @@ class DemoGitHub:
         return {
             path.rsplit("/", 1)[1].removesuffix(".yaml"): config.parse_yaml(text)
             for path, text in self.files.items()
+            if path.startswith(_LANDING_ZONES)
         }
 
     def transport(self) -> httpx.MockTransport:
@@ -728,18 +757,21 @@ class DemoGitHub:
             for name, after in (("Static checks", 2), ("Plan", 4))
         ]
 
-    def _vending_runs(self, sha: str) -> list[dict[str, Any]]:
-        """マージしたコミットに対する、払い出しのパイプラインの実行。"""
+    def _applying_runs(self, sha: str, *, platform: bool = False) -> list[dict[str, Any]]:
+        """マージしたコミットに対する、適用の実行。
+
+        払い出しの定義を変えた PR は、払い出しのパイプラインが適用する。
+        基盤の設定を変えた PR は、基盤のパイプライン（`platform`）が適用する。
+        """
         found = re.fullmatch(r"merge(\d+)", sha)
         pull = self.pulls.get(int(found.group(1))) if found else None
-        if not pull or not pull["merged"]:
+        if not pull or not pull["merged"] or (PLATFORM_FILE in pull["changed"]) != platform:
             return []
         done = self.clock() - pull["at"] >= 4 * PACE
         if done and not self.apply_fails and not pull["applied"]:
             pull["applied"] = True
             for path, text in pull["changed"].items():
-                name = path.rsplit("/", 1)[1].removesuffix(".yaml")
-                self.on_applied(name, config.parse_yaml(text))
+                self.on_applied(path, config.parse_yaml(text))
         started = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(pull["at"]))
         return [
             {
@@ -791,16 +823,19 @@ class DemoGitHub:
             }
             self.runs.insert(0, run)
             return _json({"workflow_run_id": run["id"], "html_url": self._page()})
+        sha = request.url.params.get("head_sha")
         if path == "/workflows/landing-zone.yaml/runs":
+            if sha:
+                # 基盤の設定の申請が、マージされたコミット。
+                return _json({"workflow_runs": self._applying_runs(sha, platform=True)})
             return _json({"workflow_runs": [self._run(run) for run in self.runs[:10]]})
         if path == "/workflows/vending.yaml/runs":
-            sha = request.url.params.get("head_sha")
             if sha:
-                return _json({"workflow_runs": self._vending_runs(sha)})
+                return _json({"workflow_runs": self._applying_runs(sha)})
             runs = [
                 run
                 for number in sorted(self.pulls, reverse=True)
-                for run in self._vending_runs(f"merge{number}")
+                for run in self._applying_runs(f"merge{number}")
             ]
             if self.vending:
                 # 申請によらない実行（だれかが、リポジトリで直接マージした）。
@@ -915,6 +950,7 @@ class DemoGitHub:
         return claims.get("iss") == str(self.APP_ID) and claims.get("exp", 0) > time.time()
 
 
+_LANDING_ZONES = "config/landing-zones/"
 _VENDING_RUNS = 2000
 """払い出しのパイプラインの実行の番号は、これに PR の番号を足したもの。"""
 DRIFTED_STACK = "management"
@@ -1036,12 +1072,12 @@ class Demo:
             raise ValueError(f"状態は {', '.join(STATES)} のどれか: {state}")
         self.github.reset_runs()
         self._table.reset()
-        self._azure.applied = {}
+        self._azure.reset()
         self._show(state)
 
-    def _applied(self, name: str, definition: dict[str, Any]) -> None:
-        """申請が適用された。権限や、新しいサブスクリプションを、見本の Azure に映す。"""
-        self._azure.apply(name, definition)
+    def _applied(self, path: str, definition: dict[str, Any]) -> None:
+        """申請が適用された。見本の Azure に映す（権限、サブスクリプション、アドレスの予約）。"""
+        self._azure.apply(path, definition)
         self._forget()
 
     def _show(self, state: str) -> None:

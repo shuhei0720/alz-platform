@@ -1,0 +1,31 @@
+# 基盤全体の入力のうち、運用で変えるもの。ポータルの申請（「基盤の設定」と
+# 「アドレスの予約と解放」）が、このファイルを書き換える。コメントは残らない。
+# 項目の意味と制約は schemas/settings.schema.json にある。
+# 手で変えるときは、PR にする。検証: uv run alzkit validate --strict
+#
+# リポジトリを公開しているなら、ここに書いたメールアドレスは誰でも読める。
+
+regions:
+  japaneast:
+    role: primary
+    short_name: jpe
+    address_space: 10.10.0.0/16
+  japanwest:
+    role: secondary
+    short_name: jpw
+    address_space: 10.20.0.0/16
+reservations:
+- name: onprem-sample
+  prefix: 10.10.252.0/22
+  description: 見本。事業所で使っている範囲（検証用）
+budgets:
+  management: 3000
+  connectivity: 5000
+  security: 1000
+contacts:
+  security:
+  - shuhei@testcojp596.onmicrosoft.com
+  platform_alerts:
+  - shuhei@testcojp596.onmicrosoft.com
+tags:
+  deployed_by: terraform

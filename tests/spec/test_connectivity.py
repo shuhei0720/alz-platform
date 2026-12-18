@@ -93,6 +93,26 @@ def test_address_pools_form_three_levels(
     assert actual == expected
 
 
+@pytest.mark.req("FR-PRT-28")
+def test_reservations_are_exactly_the_configured_ones(
+    arm: ArmClient, resources: dict[str, Any], pools: dict[str, dict[str, Any]]
+) -> None:
+    """アドレスの予約は、設定に書いたものだけ。範囲から決まるプールの下にある。"""
+    manager = resources["network_manager_id"]
+    found = {
+        item["id"].lower(): item["properties"]
+        for name in pools
+        for item in arm.list(f"{manager}/ipamPools/{name}/staticCidrs", NETWORK_API)
+    }
+    wanted = resources["reservations"]
+
+    assert set(found) == {item["id"].lower() for item in wanted.values()}
+    for item in wanted.values():
+        properties = found[item["id"].lower()]
+        assert properties["addressPrefixes"] == [item["address_prefix"]]
+        assert properties["description"] == item["description"]
+
+
 @pytest.mark.req("FR-NET-01", "FR-NET-02")
 def test_every_region_has_a_hub_with_an_address_from_the_platform_pool(
     arm: ArmClient, resources: dict[str, Any]

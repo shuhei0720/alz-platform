@@ -1,5 +1,6 @@
 // 新しい申請。種類を選び、対象の払い出しを選び、フォームを書いて、出す。
-// フォームは、払い出しの定義のスキーマから作る。はじめに入っているのは、いまの定義。
+// フォームは、設定のスキーマから作る。はじめに入っているのは、いまの内容。
+// 基盤の設定を変える申請（アドレスの予約、基盤の設定）には、対象の払い出しがない。
 import { useQueryClient } from "@tanstack/react-query";
 import { Send } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
@@ -32,22 +33,10 @@ export function RequestNew({ session }: { session: Session }) {
   const { kind } = useParams();
   const [params] = useSearchParams();
   const landingZone = params.get("landing_zone") ?? "";
-  const closed = closedReason(session.platform);
 
-  if (!kind) return <KindPicker closed={closed} landingZone={landingZone} />;
+  if (!kind) return <KindPicker platform={session.platform} landingZone={landingZone} />;
   if (kind === INQUIRY.key) return <Inquiry />;
-  if (closed) {
-    return (
-      <Page title="新しい申請">
-        <Callout tone="warn" title="いまは、申請を受け付けていません">
-          <p>
-            {closed} <Link to="/requests/new/inquiry">問い合わせ</Link>は、できます。
-          </p>
-        </Callout>
-      </Page>
-    );
-  }
-  return <Definition kindKey={kind} landingZone={landingZone} />;
+  return <Definition platform={session.platform} kindKey={kind} landingZone={landingZone} />;
 }
 
 function Page({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
@@ -67,14 +56,26 @@ function Page({ title, note, children }: { title: string; note?: string; childre
 
 // --- 種類を選ぶ ------------------------------------------------------------
 
-function KindPicker({ closed, landingZone }: { closed: string; landingZone: string }) {
+function KindPicker({
+  platform,
+  landingZone,
+}: {
+  platform: Session["platform"];
+  landingZone: string;
+}) {
   const kinds = useRequestKinds();
   const target = landingZone ? `?landing_zone=${encodeURIComponent(landingZone)}` : "";
+  const closed = closedReason(platform);
+  // 基盤がない間も、基盤の設定を変える申請は、出せる。
+  const open = (kinds.data ?? []).filter((kind) => !closedReason(platform, kind.platform));
   return (
     <Page title="新しい申請" note="何を申請するかを、選んでください">
       {closed && (
         <Callout tone="warn" title="いまは、申請を受け付けていません">
-          <p>{closed} 問い合わせは、できます。</p>
+          <p>
+            {closed} 問い合わせは、できます。
+            {open.length > 0 && `${open.map((kind) => kind.title).join("、")}も、申請できます。`}
+          </p>
         </Callout>
       )}
       {kinds.isPending ? (
@@ -85,15 +86,15 @@ function KindPicker({ closed, landingZone }: { closed: string; landingZone: stri
         <ul className="kinds">
           {kinds.data.map((kind) => (
             <li key={kind.key}>
-              {closed ? (
-                <span className="kinds__title">{kind.title}</span>
-              ) : (
+              {open.includes(kind) ? (
                 <Link
                   className="kinds__title"
-                  to={`/requests/new/${kind.key}${kind.new ? "" : target}`}
+                  to={`/requests/new/${kind.key}${kind.new || kind.platform ? "" : target}`}
                 >
                   {kind.title}
                 </Link>
+              ) : (
+                <span className="kinds__title">{kind.title}</span>
               )}
               <span className="kinds__summary">{kind.summary}</span>
             </li>
@@ -113,9 +114,17 @@ function KindPicker({ closed, landingZone }: { closed: string; landingZone: stri
   );
 }
 
-// --- 払い出しの定義を変える申請 --------------------------------------------
+// --- 設定を変える申請 ------------------------------------------------------
 
-function Definition({ kindKey, landingZone }: { kindKey: string; landingZone: string }) {
+function Definition({
+  platform,
+  kindKey,
+  landingZone,
+}: {
+  platform: Session["platform"];
+  kindKey: string;
+  landingZone: string;
+}) {
   const kinds = useRequestKinds();
   if (kinds.isPending) return <Loading label="申請の種類を読み込んでいます" />;
   if (kinds.isError) return <ErrorState error={kinds.error} onRetry={() => kinds.refetch()} />;
@@ -131,9 +140,16 @@ function Definition({ kindKey, landingZone }: { kindKey: string; landingZone: st
       </Empty>
     );
   }
+  const closed = closedReason(platform, kind.platform);
   return (
     <Page title={kind.title} note={kind.summary}>
-      {kind.new ? (
+      {closed ? (
+        <Callout tone="warn" title="いまは、この申請を受け付けていません">
+          <p>
+            {closed} <Link to="/requests/new/inquiry">問い合わせ</Link>は、できます。
+          </p>
+        </Callout>
+      ) : kind.new || kind.platform ? (
         <Loaded kind={kind} landingZone="" />
       ) : (
         <Target kind={kind} chosen={landingZone} />

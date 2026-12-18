@@ -104,7 +104,7 @@
     },
     "networks": {
       "title": "ネットワーク",
-      "description": "VNet を払い出すときだけ書く。キーはリージョン名（config/platform.yaml の regions にあるもの）。1 つのリージョンに 1 つ。アドレスは、基盤が空いている範囲から割り当てる。sandbox には払い出せない。",
+      "description": "VNet を払い出すときだけ書く。キーはリージョン名（config/settings.yaml の regions にあるもの）。1 つのリージョンに 1 つ。アドレスは、基盤が空いている範囲から割り当てる。sandbox には払い出せない。",
       "type": "object",
       "minProperties": 1,
       "propertyNames": {

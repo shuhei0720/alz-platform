@@ -1,10 +1,12 @@
 """見本のデータのうち、アドレスのプール。IPAM の代わりに答える中身。
 
 プールは、設定と命名規則から決まるもの。割り当ては、見本の VNet から組み立てる（構成図と同じもの）。
+予約は、適用された基盤の設定（reservations）に従う。
 """
 
 from __future__ import annotations
 
+import dataclasses
 import ipaddress
 from typing import Any
 
@@ -18,8 +20,21 @@ RESERVATION = "onprem-osaka"
 _SINCE = "2026-10-01T09:00:00.0000000Z"
 
 
+def reservations(platform: Platform) -> list[dict[str, str]]:
+    """はじめからある予約。主なリージョンの払い出し用のプールの、最後の /22。"""
+    pool = naming.pool_prefixes(platform.primary_region.address_space)["landingzones"]
+    last = list(pool.subnets(new_prefix=22))[-1]
+    return [
+        {"name": RESERVATION, "prefix": str(last), "description": "大阪の事業所で使っている範囲"}
+    ]
+
+
+Reserved = list[dict[str, str]]
+
+
 class Pools:
     def __init__(self, platform: Platform) -> None:
+        self._platform = platform
         names = naming.platform_resources(platform)
         regions = names["network_regions"]
         root = names["ipam_root_pool_id"]
@@ -43,43 +58,45 @@ class Pools:
                     [pools["landingzones"]["address_prefix"]],
                 ),
             ]
-        # 予約は、主なリージョンの払い出し用のプールの、最後の /22。
-        primary = regions[platform.primary_region.name]["ipam_pools"]["landingzones"]
-        self._reserved_pool = primary["id"]
-        last = list(ipaddress.IPv4Network(primary["address_prefix"]).subnets(new_prefix=22))[-1]
-        self._reserved = str(last)
 
     def list(self) -> list[dict[str, Any]]:
         return self._pools
 
-    def associated(self, name: str, vnets: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """プールに結び付いたリソース。下にプールを持たないプールだけが、VNet と予約を持つ。"""
-        pool = self._find(name)
-        if self._children(pool):
-            return []
-        space = _networks(pool["properties"]["addressPrefixes"])
-        found = [
-            _item(pool["id"], vnet["id"], prefix, "")
-            for vnet in vnets
-            for prefix in vnet["prefixes"] or []
-            if any(ipaddress.IPv4Network(prefix).subnet_of(block) for block in space)
-        ]
-        if pool["id"] == self._reserved_pool:
-            reservation = f"{pool['id']}/staticCidrs/{RESERVATION}"
-            found.append(
-                _item(pool["id"], reservation, self._reserved, "大阪の事業所で使っている範囲")
-            )
-        return found
+    def associated(
+        self, name: str, vnets: list[dict[str, Any]], reserved: Reserved
+    ) -> list[dict[str, Any]]:
+        """プールに結び付いたリソース。VNet は、下にプールを持たないプールだけが持つ。
 
-    def usage(self, name: str, vnets: list[dict[str, Any]]) -> dict[str, Any]:
+        予約は、範囲から決まるプールが持つ（基盤用でも払い出し用でもない範囲は、リージョンのプール）。
+        """
+        pool = self._find(name)
+        space = _networks(pool["properties"]["addressPrefixes"])
+        found = []
+        if not self._children(pool):
+            found = [
+                _item(pool["id"], vnet["id"], prefix, "")
+                for vnet in vnets
+                for prefix in vnet["prefixes"] or []
+                if any(ipaddress.IPv4Network(prefix).subnet_of(block) for block in space)
+            ]
+        placed = naming.platform_resources(
+            dataclasses.replace(self._platform, reservations=reserved)
+        )["reservations"]
+        return found + [
+            _item(pool["id"], item["id"], item["address_prefix"], item["description"])
+            for item in placed.values()
+            if item["pool_id"] == pool["id"]
+        ]
+
+    def usage(self, name: str, vnets: list[dict[str, Any]], reserved: Reserved) -> dict[str, Any]:
         pool = self._find(name)
         space = _networks(pool["properties"]["addressPrefixes"])
         children = self._children(pool)
         taken = _networks(
             [prefix for child in children for prefix in child["properties"]["addressPrefixes"]]
-            or [
+            + [
                 prefix
-                for item in self.associated(name, vnets)
+                for item in self.associated(name, vnets, reserved)
                 for prefix in item["addressPrefixes"]
             ]
         )

@@ -68,6 +68,8 @@ SEED_FILE_HEADER = (
     "# plan_client_id:   パイプラインが最初に Azure へサインインするときに使う ID\n"
     "# portal_client_id: ポータルのサインイン用のアプリ登録\n"
     "# portal_hostname:  ポータルのホスト名\n"
+    "# region:           常設部分を置いたリージョン（種まきのときの主リージョン）と、その短縮名。\n"
+    "#                   常設部分の名前に入っているので、主リージョンは、種まきの後は変えられない\n"
 )
 
 # ポータルの基盤管理者を表すアプリロール。ID は、アプリ登録の中で変わらないようにここで決める。
@@ -902,13 +904,16 @@ def run(platform: Platform, arm: ArmWriter, graph: GraphClient, *, apply: bool) 
     return seeder.result
 
 
-def write_seed_file(config_dir: Path, result: Result) -> bool:
-    """パイプラインとポータルが使う ID とホスト名を、設定に書く。内容が変わったら True。"""
+def write_seed_file(config_dir: Path, platform: Platform, result: Result) -> bool:
+    """パイプラインとポータルが使う ID とホスト名、常設部分の場所を書く。内容が変わったら True。"""
     path = config_dir / SEED_FILE
+    region = platform.primary_region
     content = (
         f'{SEED_FILE_HEADER}\nplan_client_id: "{result.client_ids["plan"]}"\n'
         f'portal_client_id: "{result.portal_client_id}"\n'
         f'portal_hostname: "{result.portal_hostname}"\n'
+        f'region: "{region.name}"\n'
+        f'region_short_name: "{region.short_name}"\n'
     )
     if path.is_file() and path.read_text(encoding="utf-8") == content:
         return False

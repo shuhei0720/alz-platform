@@ -163,7 +163,7 @@ flowchart TB
 
 | もの | 値 |
 |:--|:--|
-| アクション グループ | `ag-<root_id>-platform`。メールの宛先は `config/platform.yaml` の `contacts.platform_alerts` |
+| アクション グループ | `ag-<root_id>-platform`。メールの宛先は `config/settings.yaml` の `contacts.platform_alerts` |
 | 使うもの | 取り込み量のアラート。基盤のアラートを足すときは、これを通知先にする |
 
 - 宛先に仮のアドレスが残っていると、デプロイ前の検証（`alzkit validate --strict`）が失敗する。
@@ -191,7 +191,7 @@ flowchart TB
 
 ## 7. 予算
 
-基盤用サブスクリプションごとに、月の予算を置く。金額は `config/platform.yaml` の `budgets`（請求の通貨）。
+基盤用サブスクリプションごとに、月の予算を置く。金額は `config/settings.yaml` の `budgets`（請求の通貨）。
 
 | 通知 | 条件 |
 |:--|:--|

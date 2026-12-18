@@ -566,6 +566,60 @@ def test_requests_close_while_there_is_no_platform(
     assert rejected.json()["state"] == "rejected"
 
 
+@pytest.mark.req("FR-PRT-07", "FR-PRT-27", "FR-PRT-28")
+def test_platform_settings_are_requested_by_administrators_and_reservations_by_anyone(
+    client: TestClient,
+) -> None:
+    # 山田さんは、サブスクリプションを持っていない。アドレスの予約は、申請できる。
+    sign_in(client, "yamada")
+    kinds = {kind["key"]: kind for kind in client.get("/api/requests/kinds").json()}
+    assert "settings" not in kinds
+    assert (kinds["reservation"]["platform"], kinds["network"]["platform"]) == (True, False)
+    form = client.get("/api/requests/form?kind=reservation").json()
+    assert [item["name"] for item in form["value"]["reservations"]] == ["onprem-osaka"]
+    # 基盤の設定は、見ることも、出すこともできない。
+    assert client.get("/api/requests/form?kind=settings").status_code == 403
+    refused = client.post("/api/requests", json={"kind": "settings", "value": {}, "reason": REASON})
+    assert refused.status_code == 403
+    assert refused.json()["detail"] == "基盤管理者だけが、出せる申請です。"
+
+    sign_in(client, "tanaka")
+    kinds = {kind["key"]: kind for kind in client.get("/api/requests/kinds").json()}
+    assert kinds["settings"]["platform"] is True
+    settings = client.get("/api/requests/form?kind=settings").json()
+    assert settings["value"]["tags"] == {"deployed_by": "terraform"}
+    assert settings["schema"]["properties"]["tags"]["properties"]["deployed_by"] == {
+        "const": "terraform"
+    }
+
+
+@pytest.mark.req("FR-PRT-11", "FR-PRT-27")
+def test_platform_settings_are_changed_before_the_platform_is_deployed(
+    client: TestClient, hub: demo.DemoGitHub
+) -> None:
+    sign_in(client, "tanaka")
+    client.post("/api/demo/state", json={"state": "none"})
+    form = client.get("/api/requests/form?kind=settings")
+    assert form.status_code == 200
+    value = form.json()["value"]
+    # 基盤がない間は、いまあるリージョンのアドレス空間も、決め直せる。
+    value["regions"]["japanwest"]["address_space"] = "10.30.0.0/16"
+
+    sent = client.post(
+        "/api/requests",
+        json={"kind": "settings", "value": value, "reason": "デプロイの前に、決め直す。"},
+    )
+
+    assert sent.status_code == 200
+    number = sent.json()["id"]
+    _checked(hub)
+    approved = client.post(f"/api/requests/{number}/approve")
+    assert approved.status_code == 200
+    assert approved.json()["state"] == "applying"
+    # 払い出しの定義を変える申請は、基盤がない間は、受け付けない。
+    assert client.get("/api/requests/form?kind=subscription").status_code == 409
+
+
 @pytest.mark.req("FR-PRT-11", "FR-PRT-26")
 def test_requests_wait_for_the_setup(client: TestClient) -> None:
     sign_in(client, "tanaka")

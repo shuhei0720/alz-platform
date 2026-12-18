@@ -34,13 +34,22 @@ def is_placeholder_email(email: str) -> bool:
 def validate_config(
     paths: RepoPaths, *, strict: bool = False, today: datetime.date | None = None
 ) -> list[Problem]:
-    platform_path = paths.config / "platform.yaml"
+    platform_path = paths.config / config.PLATFORM_FILE
+    settings_path = paths.config / config.SETTINGS_FILE
     platform_source = paths.relative(platform_path)
-    if not platform_path.is_file():
-        return [Problem(platform_source, "", "ファイルがありません")]
+    settings_source = paths.relative(settings_path)
+    missing = [
+        Problem(paths.relative(path), "", "ファイルがありません")
+        for path in (platform_path, settings_path)
+        if not path.is_file()
+    ]
+    if missing:
+        return missing
 
     platform = config.read_yaml(platform_path)
+    settings = config.read_yaml(settings_path)
     problems = schema.validate(platform, "platform.schema.json", paths.schemas, platform_source)
+    problems += schema.validate(settings, "settings.schema.json", paths.schemas, settings_source)
 
     toggle_keys = list(config.read_toggle_definitions(paths.schemas))
     profiles: dict[str, Any] = {}
@@ -67,9 +76,24 @@ def validate_config(
         )
         return problems
 
-    problems += _check_regions(platform, platform_source)
+    region_problems = _check_regions(settings, settings_source)
+    region_problems += _check_control_plane_region(paths, settings, settings_source)
+    problems += region_problems
+    if not region_problems:
+        # 予約を入れるプールは、リージョンの範囲から決まる。範囲が読めないと、確かめられない。
+        problems += _check_reservations(settings, settings_source)
     problems += _check_subscriptions(platform, platform_source)
+    # 予算は、基盤用サブスクリプションのすべてに、過不足なく書く。
+    problems += [
+        Problem(
+            settings_source, f"/budgets/{key}", "subscriptions と budgets のキーをそろえてください"
+        )
+        for key in sorted(set(platform["subscriptions"]) ^ set(settings["budgets"]))
+    ]
     problems += _check_placeholders(platform, platform_source, strict=strict)
+    problems += _check_placeholder_emails(settings, settings_source, strict=strict)
+    # ここから先の規則は、2 つのファイルを合わせたものを見る。
+    platform = platform | settings
     problems += _check_hierarchy(paths, platform)
     problems += _check_landing_zones(paths, platform, today or exemptions.today())
     return problems
@@ -363,7 +387,7 @@ def _check_landing_zones(
             pointer = f"/networks/{region}"
             if region not in platform["regions"]:
                 problems.append(
-                    Problem(source, pointer, "config/platform.yaml の regions にないリージョンです")
+                    Problem(source, pointer, "config/settings.yaml の regions にないリージョンです")
                 )
             subnets = network.get("subnets", [])
             names = Counter(subnet["name"] for subnet in subnets)
@@ -425,6 +449,79 @@ def _check_regions(platform: Mapping[str, Any], source: str) -> list[Problem]:
     return problems
 
 
+def _check_control_plane_region(
+    paths: RepoPaths, settings: Mapping[str, Any], source: str
+) -> list[Problem]:
+    """主リージョンと、その短縮名が、種まきのときのままか。
+
+    常設部分（ポータル、state の置き場所）は、種まきのときの主リージョンにある。
+    名前には、その短縮名が入っている。
+    変えると、パイプラインが、いまある常設部分を作り直そうとする。
+    種まきの結果に記録がなければ（種まきの前、古い種まき）、確かめない。
+    """
+    seed = config.load_seed(paths.config)
+    region, short_name = seed.get("region"), seed.get("region_short_name")
+    if not region:
+        return []
+    found = settings["regions"].get(region, {})
+    if found.get("role") == "primary" and found.get("short_name") == short_name:
+        return []
+    message = (
+        f"主リージョン（{region}）と、その短縮名（{short_name}）は、変えられません。"
+        "常設部分（ポータル、state の置き場所）の場所と名前に入っているためです"
+    )
+    return [Problem(source, "/regions", message)]
+
+
+def _check_reservations(platform: Mapping[str, Any], source: str) -> list[Problem]:
+    """アドレスの予約。どれか 1 つのプールに収まり、予約どうしで重ならないこと。"""
+    problems: list[Problem] = []
+    address_spaces = {name: region["address_space"] for name, region in platform["regions"].items()}
+    names = Counter(item["name"] for item in platform.get("reservations", []))
+    taken: dict[str, ipaddress.IPv4Network] = {}
+    for index, item in enumerate(platform.get("reservations", [])):
+        pointer = f"/reservations/{index}"
+        if names[item["name"]] > 1:
+            problems.append(Problem(source, f"{pointer}/name", "同じ名前の予約があります"))
+        try:
+            network = ipaddress.IPv4Network(item["prefix"])
+        except ValueError as error:
+            problems.append(Problem(source, f"{pointer}/prefix", f"CIDR として読めません: {error}"))
+            continue
+        found = naming.reservation_pool(item["prefix"], address_spaces)
+        if found is None:
+            problems.append(
+                Problem(
+                    source,
+                    f"{pointer}/prefix",
+                    "どのリージョンのアドレス空間にも収まっていません"
+                    "（基盤が管理していない範囲は、予約しなくても、VNet に割り当てられません）",
+                )
+            )
+            continue
+        region, purpose = found
+        pools = naming.pool_prefixes(address_spaces[region])
+        if purpose == "region" and any(
+            network.overlaps(pools[name]) for name in ("platform", "landingzones")
+        ):
+            # 基盤用か払い出し用のプールを、まるごと含む範囲。親のプールには、置けない。
+            problems.append(
+                Problem(
+                    source,
+                    f"{pointer}/prefix",
+                    f"基盤用（{pools['platform']}）か払い出し用（{pools['landingzones']}）の"
+                    "プールを含んでいます。どちらかの中に収まる範囲に分けてください",
+                )
+            )
+        for other, reserved in taken.items():
+            if network.overlaps(reserved):
+                problems.append(
+                    Problem(source, f"{pointer}/prefix", f"予約 '{other}' の範囲と重なっています")
+                )
+        taken[item["name"]] = network
+    return problems
+
+
 def _check_subscriptions(platform: Mapping[str, Any], source: str) -> list[Problem]:
     values = [*platform["subscriptions"].values(), platform["control_plane"]["subscription_id"]]
     real_ids = Counter(value for value in values if value != PLACEHOLDER_GUID)
@@ -437,11 +534,6 @@ def _check_subscriptions(platform: Mapping[str, Any], source: str) -> list[Probl
         for value, count in real_ids.items()
         if count > 1
     ]
-    # 予算は、基盤用サブスクリプションのすべてに、過不足なく書く。
-    for key in sorted(set(platform["subscriptions"]) ^ set(platform["budgets"])):
-        problems.append(
-            Problem(source, f"/budgets/{key}", "subscriptions と budgets のキーをそろえてください")
-        )
     return problems
 
 
@@ -494,15 +586,16 @@ def _check_placeholders(platform: Mapping[str, Any], source: str, *, strict: boo
         problems.append(
             Problem(source, "/control_plane/subscription_id", "仮の値のままです", level)
         )
-    for name, emails in platform["contacts"].items():
-        for index, email in enumerate(emails):
-            if is_placeholder_email(email):
-                problems.append(
-                    Problem(
-                        source,
-                        f"/contacts/{name}/{index}",
-                        f"仮のメールアドレスです: {email}",
-                        level,
-                    )
-                )
     return problems
+
+
+def _check_placeholder_emails(
+    settings: Mapping[str, Any], source: str, *, strict: bool
+) -> list[Problem]:
+    level = "error" if strict else "warning"
+    return [
+        Problem(source, f"/contacts/{name}/{index}", f"仮のメールアドレスです: {email}", level)
+        for name, emails in settings["contacts"].items()
+        for index, email in enumerate(emails)
+        if is_placeholder_email(email)
+    ]

@@ -1,12 +1,14 @@
 """基盤設定の読み込み。Terraform の modules/config と同じ値を返す。
 
+基盤全体の入力は、2 つのファイルに分かれている。種まきで決めるもの（`platform.yaml`）と、
+運用で変えるもの（`settings.yaml`。ポータルの申請が書き換える）。
 切り替え項目の値は、`platform.yaml` の `profile` が指すプロファイルで決まる。
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -14,6 +16,10 @@ from typing import Any
 import yaml
 
 TOGGLES_SCHEMA = "toggles.schema.json"
+PLATFORM_FILE = "platform.yaml"
+"""種まきで決める設定。テナント、サブスクリプション、リポジトリなど。"""
+SETTINGS_FILE = "settings.yaml"
+"""運用で変える設定。リージョン、予算、通知先、共通タグ、アドレスの予約。"""
 
 
 class _Loader(yaml.SafeLoader):
@@ -70,6 +76,8 @@ class Platform:
     github: GitHubRepository
     regions: Mapping[str, Region]
     toggles: Mapping[str, Any]
+    reservations: Sequence[Mapping[str, str]]
+    """アドレスの予約（Azure の外で使っている範囲）。`name`、`prefix`、`description`。"""
     budgets: Mapping[str, int]
     """基盤用サブスクリプションごとの、1 か月の予算（請求の通貨）。"""
     billing_scope: str | None
@@ -86,7 +94,7 @@ class Platform:
 
 
 def resolve(platform: Mapping[str, Any], profile: Mapping[str, Any]) -> Platform:
-    """検証済みの設定とプロファイルから `Platform` を作る。"""
+    """検証済みの設定（2 つのファイルを合わせたもの）とプロファイルから `Platform` を作る。"""
     regions = {
         name: Region(
             name=name,
@@ -106,6 +114,7 @@ def resolve(platform: Mapping[str, Any], profile: Mapping[str, Any]) -> Platform
         github=GitHubRepository(**platform["github"]),
         regions=regions,
         toggles=dict(profile["toggles"]),
+        reservations=[dict(item) for item in platform.get("reservations", [])],
         budgets=dict(platform["budgets"]),
         billing_scope=platform.get("billing", {}).get("scope"),
         contacts={name: list(emails) for name, emails in platform["contacts"].items()},
@@ -115,7 +124,7 @@ def resolve(platform: Mapping[str, Any], profile: Mapping[str, Any]) -> Platform
 
 def load(config_dir: Path) -> Platform:
     """`config_dir` の設定を読む。検証は `alzkit.validate` が行う。"""
-    platform = read_yaml(config_dir / "platform.yaml")
+    platform = read_yaml(config_dir / PLATFORM_FILE) | read_yaml(config_dir / SETTINGS_FILE)
     profile = read_yaml(config_dir / "profiles" / f"{platform['profile']}.yaml")
     return resolve(platform, profile)
 
