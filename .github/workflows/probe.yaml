@@ -1,0 +1,21 @@
+# 一時的な検証。マージの前に消す。
+# 柔軟なフェデレーション資格情報が、呼び出されたワークフローと ref で、信頼を絞れるかを確かめる。
+name: Probe
+
+on:
+  push:
+    branches:
+      - claude/trust-main
+    paths:
+      - .github/workflows/probe.yaml
+      - .github/workflows/probe-called.yaml
+
+permissions: {}
+
+jobs:
+  probe:
+    name: Probe
+    uses: $/.github/workflows/probe-called.yaml
+    permissions:
+      contents: read # リポジトリを読む
+      id-token: write # OIDC のトークンを受け取る
