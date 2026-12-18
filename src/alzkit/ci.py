@@ -243,3 +243,15 @@ def control_plane_mode(*, event: str, ref: str, mode: str) -> str:
     """
     applies = ref == MAIN_REF and (event in ("push", "schedule") or mode == "apply")
     return "apply" if applies else "plan"
+
+
+def vending_mode(*, event: str, ref: str, deployed: Callable[[], bool]) -> str:
+    """払い出しのパイプラインが、今回の実行で何をするか（plan か apply）。
+
+    - PR: plan
+    - main へのマージ: 基盤がデプロイ済みなら apply、なければ plan。
+      デプロイしていない間の申請は、基盤をデプロイしたときに、基盤のパイプラインがまとめて適用する
+
+    `deployed` は、基盤のスタックがすべてデプロイ済みかを Azure に問い合わせる。要るときだけ呼ぶ。
+    """
+    return "apply" if event == "push" and ref == MAIN_REF and deployed() else "plan"

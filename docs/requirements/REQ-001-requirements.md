@@ -321,12 +321,12 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 
 | 要件 | テスト |
 |:--|:--|
-| FR-CICD-02 | `tests/unit/test_ci.py::test_landing_zone_mode` |
-| FR-CICD-03 | `tests/unit/test_ci.py::test_control_plane_is_applied_whether_or_not_the_platform_is_deployed`, `tests/unit/test_ci.py::test_deployed_means_the_state_holds_resources`, `tests/unit/test_ci.py::test_landing_zone_mode` |
+| FR-CICD-02 | `tests/unit/test_ci.py::test_landing_zone_mode`, `tests/unit/test_ci.py::test_requests_are_applied_only_while_the_platform_is_deployed` |
+| FR-CICD-03 | `tests/unit/test_ci.py::test_control_plane_is_applied_whether_or_not_the_platform_is_deployed`, `tests/unit/test_ci.py::test_deployed_means_the_state_holds_resources`, `tests/unit/test_ci.py::test_landing_zone_mode`, `tests/unit/test_ci.py::test_requests_are_applied_only_while_the_platform_is_deployed` |
 | FR-CICD-05 | `tests/unit/test_ci.py::test_landing_zone_mode`, `tests/unit/test_ci.py::test_scheduled_runs_report_every_stack` |
 | FR-CICD-06 | `tests/unit/test_ci.py::test_control_plane_is_applied_first_and_never_destroyed`, `tests/unit/test_ci.py::test_landing_zone_mode`, `tests/unit/test_ci.py::test_landing_zone_mode_refuses_unsafe_requests`, `tests/unit/test_ci.py::test_landing_zone_workflow_follows_the_stack_list` |
 | FR-CICD-09 | `tests/spec/test_destroyed.py::test_no_budget_is_left`, `tests/spec/test_destroyed.py::test_no_management_group_is_left_under_the_top`, `tests/spec/test_destroyed.py::test_no_platform_resource_group_is_left`, `tests/spec/test_destroyed.py::test_no_policy_is_left_on_the_top_group`, `tests/spec/test_destroyed.py::test_nothing_made_for_a_landing_zone_is_left`, `tests/spec/test_destroyed.py::test_platform_subscriptions_return_to_the_top_group`, `tests/unit/test_ci.py::test_control_plane_is_applied_first_and_never_destroyed` |
-| FR-CICD-10 | `tests/unit/test_ci.py::test_request_pipeline_finds_the_definitions_a_change_touched`, `tests/unit/test_ci.py::test_request_pipeline_leaves_other_landing_zones_alone`, `tests/unit/test_ci.py::test_request_pipeline_only_runs_the_landing_zones_stack`, `tests/unit/test_ci.py::test_requests_and_platform_changes_start_different_pipelines` |
+| FR-CICD-10 | `tests/unit/test_ci.py::test_request_pipeline_finds_the_definitions_a_change_touched`, `tests/unit/test_ci.py::test_request_pipeline_leaves_other_landing_zones_alone`, `tests/unit/test_ci.py::test_request_pipeline_only_runs_the_landing_zones_stack`, `tests/unit/test_ci.py::test_requests_and_platform_changes_start_different_pipelines`, `tests/unit/test_ci.py::test_requests_are_applied_only_while_the_platform_is_deployed` |
 | FR-CICD-11 | `tests/unit/test_ci.py::test_control_plane_is_applied_first_and_never_destroyed`, `tests/unit/test_ci.py::test_control_plane_is_applied_whether_or_not_the_platform_is_deployed`, `tests/unit/test_ci.py::test_landing_zone_workflow_follows_the_stack_list` |
 | FR-DOC-02 | `tests/unit/test_docs.py::test_repository_documents_pass` |
 | FR-DOC-03 | `tests/unit/test_docs.py::test_generated_toggles_table_follows_schema_and_profiles` |

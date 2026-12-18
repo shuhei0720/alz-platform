@@ -66,12 +66,13 @@ jobs:
         run: uv run alzkit ci env >> "$GITHUB_ENV"
 
       # plan か apply。マージでは、基盤がデプロイ済みなら apply、なければ plan になる。
+      # 基盤のデプロイの途中と、削除を始めた後は、デプロイ済みと見ない。
       - name: Decide what to do
         id: mode
         env:
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref }}
-        run: uv run alzkit ci landing-zone-mode --event "$EVENT" --ref "$REF" >> "$GITHUB_OUTPUT"
+        run: uv run alzkit ci vending-mode --event "$EVENT" --ref "$REF" >> "$GITHUB_OUTPUT"
 
       # 定義が変わった払い出しの名前（JSON の配列）。PR は取り込み先との差分、マージは前のコミットとの差分。
       - name: List changed landing zones

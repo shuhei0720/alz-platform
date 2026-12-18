@@ -73,6 +73,23 @@ def _ci(paths: RepoPaths, args: argparse.Namespace) -> int:
         print(f"control_plane_mode={control}")
         return 0
 
+    if args.ci_command == "vending-mode":
+
+        def platform_deployed() -> bool:
+            """基盤がデプロイ済みか。払い出しの直前にデプロイするスタックで見る。
+
+            基盤のデプロイの途中と、削除を始めた後は、デプロイ済みと見ない。
+            """
+            from alzkit.credential import default_credential
+
+            names = [stack.name for stack in config.load_stacks(paths.config)]
+            last = names[names.index(ci.LANDING_ZONES_STACK) - 1]
+            return ci.deployed(platform, default_credential(platform.tenant_id), last)
+
+        mode = ci.vending_mode(event=args.event, ref=args.ref, deployed=platform_deployed)
+        print(f"mode={mode}")
+        return 0
+
     from alzkit.arm import ArmClient
     from alzkit.credential import default_credential
 
@@ -217,6 +234,11 @@ def main(argv: list[str] | None = None) -> int:
     ci_mode.add_argument("--ref", required=True, help="ブランチ（github.ref）")
     ci_mode.add_argument("--action", default="", help="手動で選んだ操作（plan、deploy、destroy）")
     ci_mode.add_argument("--confirm", default="", help="削除の確認の入力")
+    ci_vending = ci_commands.add_parser(
+        "vending-mode", help="払い出しのパイプラインが今回の実行で何をするかを決める"
+    )
+    ci_vending.add_argument("--event", required=True, help="起動のきっかけ（github.event_name）")
+    ci_vending.add_argument("--ref", required=True, help="ブランチ（github.ref）")
     ci_state = ci_commands.add_parser("state-exists", help="state があれば true、なければ false")
     ci_state.add_argument("stack", help="スタックの名前")
     ci_state.add_argument("--instance", help="払い出しの名前（払い出しのスタックだけ）")

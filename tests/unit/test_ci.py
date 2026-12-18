@@ -289,6 +289,27 @@ def test_control_plane_is_applied_whether_or_not_the_platform_is_deployed(
     assert ci.control_plane_mode(event=event, ref=ref, mode=mode) == expected
 
 
+@pytest.mark.req("FR-CICD-02", "FR-CICD-03", "FR-CICD-10")
+@pytest.mark.parametrize(
+    ("event", "ref", "deployed", "expected"),
+    [
+        ("pull_request", "refs/pull/1/merge", None, "plan"),
+        ("push", MAIN, True, "apply"),
+        # 基盤をデプロイしていない間の申請は、適用しない。
+        ("push", MAIN, False, "plan"),
+        ("push", "refs/heads/feature", None, "plan"),
+    ],
+)
+def test_requests_are_applied_only_while_the_platform_is_deployed(
+    event: str, ref: str, deployed: bool | None, expected: str
+) -> None:
+    mode = ci.vending_mode(
+        event=event, ref=ref, deployed=_never if deployed is None else lambda: deployed
+    )
+
+    assert mode == expected
+
+
 @pytest.mark.req("FR-CICD-03")
 @pytest.mark.parametrize(
     ("status", "state", "expected"),
