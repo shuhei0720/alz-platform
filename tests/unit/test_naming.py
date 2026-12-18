@@ -252,6 +252,35 @@ def test_defender_plans_default_to_the_profile_and_follow_the_definition(repo: R
     assert naming.defender_contacts(platform, {"owner": security[0]}) == security
 
 
+@pytest.mark.req("FR-MGT-03", "FR-MGT-06")
+def test_subscription_settings_are_named_by_convention(repo: RepoPaths) -> None:
+    """どのサブスクリプションにも置く設定の名前と、サービス正常性の通知先。"""
+    platform = _platform(repo)
+    settings = naming.subscription_settings(platform, "00000000-0000-0000-0000-000000000001")
+    subscription = "/subscriptions/00000000-0000-0000-0000-000000000001"
+    group = f"{subscription}/resourceGroups/rg-alz-service-health-jpe"
+
+    assert settings == {
+        "activity_log_setting_id": (
+            f"{subscription}/providers/Microsoft.Insights/diagnosticSettings/to-law-alz-jpe"
+        ),
+        "service_health_resource_group_id": group,
+        "service_health_action_group_id": (
+            f"{group}/providers/Microsoft.Insights/actionGroups/ag-alz-service-health"
+        ),
+        "service_health_alert_id": (
+            f"{group}/providers/Microsoft.Insights/activityLogAlerts/alert-alz-service-health"
+        ),
+    }
+
+    # 基盤用サブスクリプションの知らせは、基盤の担当に届く。
+    # 払い出したサブスクリプションの知らせは、その責任者だけに届く。
+    assert naming.service_health_contacts(platform) == list(platform.contacts["platform_alerts"])
+    assert naming.service_health_contacts(platform, {"owner": "owner@contoso.co.jp"}) == [
+        "owner@contoso.co.jp"
+    ]
+
+
 @pytest.mark.req("FR-SEC-02", "NFR-CST-01")
 def test_defender_plans_of_each_profile(repo: RepoPaths) -> None:
     """設定に書けるプランと、プロファイルごとの既定。"""

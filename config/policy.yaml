@@ -22,6 +22,12 @@ removed_assignments:
       - Deploy-MDFC-OssDb
       - Deploy-MDFC-SqlAtp
       - Deploy-SQL-Threat
+  # アクティビティログの送信とサービス正常性の通知も、同じ理由で Terraform が置く
+  # （docs/adr/ADR-0029-subscription-settings-by-terraform.md）。
+  - reason: アクティビティログの送信と、サービス正常性の通知を、サブスクリプションに自動で設定する
+    assignments:
+      - Deploy-AzActivity-Log
+      - Deploy-SvcHealth-BuiltIn
 
 # 切り替え項目が有効なときだけ割り当てるポリシー。無効なら割り当てない。
 # どれも、対象のリソースに対して費用のかかる機能を自動で有効にするもの。

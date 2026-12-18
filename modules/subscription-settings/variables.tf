@@ -14,10 +14,10 @@ variable "defender_plans" {
   default     = null
 }
 
-variable "extra_emails" {
-  description = "基盤の担当のほかに、通知を受け取るメールアドレス（払い出しの責任者）。"
-  type        = list(string)
-  default     = []
+variable "owner" {
+  description = "払い出しの責任者のメールアドレス。基盤用のサブスクリプションでは null。"
+  type        = string
+  default     = null
 }
 
 variable "retry_errors" {

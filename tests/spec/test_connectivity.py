@@ -6,10 +6,12 @@ uv run pytest tests/spec/test_connectivity.py --live
 from __future__ import annotations
 
 import ipaddress
+from collections.abc import Callable
 from typing import Any
 
 import defender_checks
 import pytest
+import subscription_checks
 
 from alzkit import naming
 from alzkit.arm import ArmClient
@@ -131,6 +133,19 @@ def test_defender_plans_and_contacts_follow_the_config(arm: ArmClient, platform:
     """接続用サブスクリプションで、有効なプランと通知先が、設定どおりであること。"""
     subscription_id = platform.subscriptions["connectivity"]
     assert defender_checks.problems(arm, platform, subscription_id) == []
+
+
+@pytest.mark.req("FR-MGT-03", "FR-MGT-06")
+def test_activity_log_and_service_health_are_set_up(
+    arm: ArmClient, platform: Platform, eventually: Callable[..., Any]
+) -> None:
+    """アクティビティログを運用ログの保存先へ送り、サービス正常性の知らせが基盤の担当に届くこと。"""
+    subscription_id = platform.subscriptions["connectivity"]
+
+    def check() -> None:
+        assert subscription_checks.problems(arm, platform, subscription_id) == []
+
+    eventually(check, timeout=subscription_checks.SETTLES_WITHIN, interval=60)
 
 
 @pytest.mark.req("FR-NET-01", "FR-NET-04")

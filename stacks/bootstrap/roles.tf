@@ -40,6 +40,15 @@ locals {
         "Microsoft.Network/privateDnsZones/virtualNetworkLinks/write",
       ]
     }
+    # アクティビティログの送り先に、運用ログのワークスペース（管理用サブスクリプション）を指定する。
+    # ワークスペースの中のログは読めない。Azure の文書が、送り先に指定するための最小の組として挙げている 2 つ。
+    log_destination = {
+      description = "診断設定の送り先に、運用ログのワークスペースを指定するための操作だけを持つ。"
+      actions = [
+        "Microsoft.OperationalInsights/workspaces/read",
+        "Microsoft.OperationalInsights/workspaces/sharedKeys/action",
+      ]
+    }
   }
 
   # すべての CI 用の ID。governance は、これらにロールを割り当てられない（自分の権限を広げられない）。
@@ -93,18 +102,22 @@ locals {
   # ネットワークの管理（AVNM）の範囲は本番の階層の全体。範囲に管理グループを指定するには、
   # その管理グループで仮想ネットワークに書き込める必要があるので、その操作だけのロールを与える。
   # 管理グループへのリソースプロバイダーの登録は、種まきが行う。
+  # 接続用サブスクリプションのアクティビティログを、管理用サブスクリプションのワークスペースへ送る。
   connectivity_assignments = [
     { scope_key = "connectivity", scope = "/subscriptions/${module.config.subscriptions.connectivity}", role = "contributor", condition = null },
     { scope_key = "root", scope = local.anchors["root"], role = "network_manager_scope", condition = null },
+    { scope_key = "management", scope = "/subscriptions/${module.config.subscriptions.management}", role = "log_destination", condition = null },
   ]
 
   # vending は、払い出したサブスクリプションを本番の階層の管理グループに置き、払い出した VNet を
-  # 接続用サブスクリプションの共有リソースに結び付ける。
+  # 接続用サブスクリプションの共有リソースに結び付け、払い出したサブスクリプションのアクティビティログを
+  # 管理用サブスクリプションのワークスペースへ送る。
   # 払い出すサブスクリプションの所有者には、作成者としてなる（新しく作るとき）か、前もって人が割り当てる
   # （既存のものを使うとき）。ここでは与えない。
   vending_assignments = [
     { scope_key = "root", scope = local.anchors["root"], role = "management_group_contributor", condition = null },
     { scope_key = "connectivity", scope = "/subscriptions/${module.config.subscriptions.connectivity}", role = "vending_network", condition = null },
+    { scope_key = "management", scope = "/subscriptions/${module.config.subscriptions.management}", role = "log_destination", condition = null },
   ]
 
   assignments = merge(
