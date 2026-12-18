@@ -4,6 +4,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+import yaml
 
 from alzkit import ci, config
 from alzkit.__main__ import main
@@ -109,3 +110,130 @@ def test_state_exists_does_not_hide_other_failures(platform: config.Platform) ->
     transport = httpx.MockTransport(lambda request: httpx.Response(403))
     with pytest.raises(httpx.HTTPStatusError):
         ci.state_exists(platform, Credential(), "policy", transport=transport)
+
+
+MAIN = "refs/heads/main"
+
+
+@pytest.mark.req("FR-CICD-02", "FR-CICD-03", "FR-CICD-06")
+@pytest.mark.parametrize(
+    ("event", "ref", "action", "confirm", "expected"),
+    [
+        ("pull_request", "refs/pull/1/merge", "", "", ("plan", "false")),
+        # マージでは、デプロイ済みのスタックだけを変える。基盤がなければ何もしない。
+        ("push", MAIN, "", "", ("apply", "true")),
+        ("workflow_dispatch", MAIN, "plan", "", ("plan", "false")),
+        ("workflow_dispatch", MAIN, "deploy", "", ("apply", "false")),
+        ("workflow_dispatch", MAIN, "destroy", "alz", ("destroy", "false")),
+        ("workflow_dispatch", "refs/heads/feature", "plan", "", ("plan", "false")),
+    ],
+)
+def test_landing_zone_mode(
+    platform: config.Platform, event: str, ref: str, action: str, confirm: str, expected: tuple
+) -> None:
+    decided = ci.landing_zone_mode(platform, event=event, ref=ref, action=action, confirm=confirm)
+
+    assert (decided["mode"], decided["only_if_deployed"]) == expected
+
+
+@pytest.mark.req("FR-CICD-06", "FR-IAM-05")
+@pytest.mark.parametrize(
+    ("ref", "action", "confirm"),
+    [
+        # 削除は、確認の入力が最上位の管理グループ ID と合っているときだけ。
+        (MAIN, "destroy", ""),
+        (MAIN, "destroy", "yes"),
+        (MAIN, "destroy", "alz-canary"),
+        # デプロイと削除は main からだけ。
+        ("refs/heads/feature", "deploy", ""),
+        ("refs/heads/feature", "destroy", "alz"),
+    ],
+)
+def test_landing_zone_mode_refuses_unsafe_requests(
+    platform: config.Platform, ref: str, action: str, confirm: str
+) -> None:
+    with pytest.raises(ci.Refused):
+        ci.landing_zone_mode(
+            platform, event="workflow_dispatch", ref=ref, action=action, confirm=confirm
+        )
+
+
+def test_landing_zone_mode_command_reports_a_refusal(
+    repo: RepoPaths, capsys: pytest.CaptureFixture[str]
+) -> None:
+    arguments = ["--root", str(repo.root), "ci", "landing-zone-mode", "--ref", MAIN]
+
+    assert main([*arguments, "--event", "push"]) == 0
+    assert capsys.readouterr().out.splitlines() == ["mode=apply", "only_if_deployed=true"]
+
+    assert main([*arguments, "--event", "workflow_dispatch", "--action", "destroy"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == "" and "::error::" in captured.err
+
+
+def _workflow(repo: RepoPaths, name: str) -> dict:
+    return yaml.safe_load((repo.root / ".github" / "workflows" / name).read_text(encoding="utf-8"))
+
+
+def _chain(jobs: dict, names: set[str]) -> list[str]:
+    """`needs` をたどって、ジョブを実行される順に並べる。枝分かれしていれば失敗する。"""
+    order: list[str] = []
+    remaining = set(names)
+    while remaining:
+        ready = [
+            name for name in sorted(remaining) if not (set(_needs(jobs[name])) & names) - set(order)
+        ]
+        assert len(ready) == 1, f"順序が 1 通りに決まりません: {ready}"
+        order.append(ready[0])
+        remaining.remove(ready[0])
+    return order
+
+
+def _needs(job: dict) -> list[str]:
+    needs = job.get("needs", [])
+    return [needs] if isinstance(needs, str) else list(needs)
+
+
+@pytest.mark.req("FR-CICD-06", "FR-IAM-03")
+def test_landing_zone_workflow_follows_the_stack_list(repo: RepoPaths) -> None:
+    """基盤のワークフローが、config/stacks.yaml の順にデプロイし、逆順に削除すること。
+
+    スタックごとの ID も、一覧と同じであること。
+    """
+    stacks = [stack for stack in config.load_stacks(repo.config) if stack.layer == "landing-zone"]
+    jobs = _workflow(repo, "landing-zone.yaml")["jobs"]
+    calls = {
+        name: job
+        for name, job in jobs.items()
+        if str(job.get("uses", "")).endswith("/terraform.yaml")
+    }
+    deploy = {name for name, job in calls.items() if job["with"]["mode"] != "destroy"}
+    destroy = set(calls) - deploy
+
+    def described(order: list[str]) -> list[tuple[str, str]]:
+        return [(calls[name]["with"]["stack"], calls[name]["with"]["identity"]) for name in order]
+
+    expected = [(stack.name, stack.identity) for stack in stacks]
+    assert described(_chain(jobs, deploy)) == expected
+    assert described(_chain(jobs, destroy)) == expected[::-1]
+
+    for name in deploy:
+        assert "!= 'destroy'" in jobs[name]["if"], name
+    for name in destroy:
+        assert "== 'destroy'" in jobs[name]["if"], name
+    # 削除の最後に、残っているものがないことを確かめる。
+    last = _chain(jobs, destroy)[-1]
+    assert last in _needs(jobs["verify-destroyed"])
+
+
+@pytest.mark.req("FR-CICD-06")
+def test_control_plane_workflow_never_destroys(repo: RepoPaths) -> None:
+    """常設部分のワークフローは、常設部分のスタックだけを扱い、削除しないこと。"""
+    control = {
+        stack.name for stack in config.load_stacks(repo.config) if stack.layer == "control-plane"
+    }
+    jobs = _workflow(repo, "control-plane.yaml")["jobs"]
+    called = {job["with"]["stack"] for job in jobs.values() if "uses" in job}
+
+    assert called == control
+    assert all("destroy" not in str(job["with"]["mode"]) for job in jobs.values() if "uses" in job)

@@ -5,7 +5,9 @@
   "description": "config/stacks.yaml に置く。上から順にデプロイし、下から順に削除する。",
   "type": "object",
   "additionalProperties": false,
-  "required": ["stacks"],
+  "required": [
+    "stacks"
+  ],
   "properties": {
     "stacks": {
       "title": "スタック",
@@ -14,7 +16,12 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["name", "identity", "layer"],
+        "required": [
+          "name",
+          "identity",
+          "layer",
+          "resource_types"
+        ],
         "properties": {
           "name": {
             "title": "スタックの名前（stacks/ の下のディレクトリ名）",
@@ -29,7 +36,21 @@
           "layer": {
             "title": "区分",
             "description": "control-plane は常設部分、landing-zone は基盤。",
-            "enum": ["control-plane", "landing-zone"]
+            "enum": [
+              "control-plane",
+              "landing-zone"
+            ]
+          },
+          "resource_types": {
+            "title": "扱ってよいリソースの種類",
+            "description": "このスタックが作成・変更・削除してよい ARM のリソースの種類（API バージョンなし）。plan にこれ以外の種類があれば、plan の検査が失敗する。",
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^Microsoft\\.[A-Za-z]+(/[A-Za-z]+)+$"
+            }
           }
         }
       }

@@ -16,5 +16,8 @@ toggles:
   log_immutable_export: true
   network_security_perimeter: true
   traffic_analytics: true
+  vm_insights: true
+  change_tracking: true
+  vm_backup: true
   portal: true
   portal_agent: true

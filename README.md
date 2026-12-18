@@ -9,13 +9,13 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 
 ## いまの状態
 
-**フェーズ 1（常設部分の土台）まで完了。フェーズ 2（管理グループ、ポリシー）を作成中。**
+**フェーズ 1（常設部分の土台）まで完了。フェーズ 2（管理グループ、ポリシー）を実環境で確認中。**
 
 | フェーズ | 内容 | 状態 |
 |:--|:--|:--|
 | 0 | リポジトリの骨格、設定とスキーマ、検証ツール、テストの枠組み、静的検査の CI、文書の枠組み | 完了 |
 | 1 | 常設部分の土台（種まき、CI 用の ID、スタックを plan・apply するパイプライン） | 完了 |
-| 2 | 管理グループ、ポリシー、基盤全体のデプロイと削除のワークフロー | 作成中 |
+| 2 | 管理グループ、ポリシー、基盤全体のデプロイと削除のワークフロー | 実環境で確認中 |
 | 3 | ログ基盤、セキュリティ（Defender for Cloud） | 未着手 |
 | 4 | ネットワーク | 未着手 |
 | 5 | サブスクリプションの払い出し | 未着手 |
@@ -29,21 +29,24 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 - [要件定義書](docs/requirements/REQ-001-requirements.md)
 - [基本設計書](docs/design/DES-001-architecture.md)
 - [初期構築の手順（種まき）](docs/operations/OPS-001-initial-setup.md)
+- [基盤のデプロイと削除の手順](docs/operations/OPS-002-landing-zone-lifecycle.md)
 
 ## 構成
 
 | 場所 | 内容 |
 |:--|:--|
-| `config/` | 入力のすべて。`platform.yaml`、切り替え項目の既定値（`profiles/`）、スタックの一覧（`stacks.yaml`） |
+| `config/` | 入力のすべて。`platform.yaml`、切り替え項目の既定値（`profiles/`）、スタックの一覧（`stacks.yaml`）、管理グループの階層（`management-groups.yaml`）、ポリシーの設定（`policy.yaml`） |
 | `schemas/` | 入力と文書の見出し情報の JSON Schema |
 | `modules/config/` | 設定を読んで切り替え項目を解決する Terraform モジュール |
+| `modules/policy/` | ポリシーの定義、割り当て、修復用の ID へのロール割り当て |
+| `lib/` | `alz` プロバイダーが読むライブラリ（ALZ ライブラリの版の指定、階層の定義、この基盤だけのポリシー） |
 | `stacks/` | Terraform のスタック。state はスタックごとに分ける |
 | `src/alzkit/` | Python のツール（設定と文書の検証、種まき、plan の検査、パイプラインの補助） |
 | `tests/unit/` | 単体テスト。Azure に接続しない |
 | `tests/plan/` | plan の検査 |
 | `tests/spec/` | 実環境テスト。デプロイ後の Azure を直接読んで確かめる |
 | `docs/` | 文書 |
-| `.github/workflows/` | 静的検査の CI と、スタックを plan・apply するパイプライン |
+| `.github/workflows/` | 静的検査の CI、常設部分のパイプライン、基盤のデプロイと削除のパイプライン |
 
 ## 設定
 
@@ -105,3 +108,4 @@ uv run pytest tests/spec --live
 - `seed plan` は、初期構築（種まき）で作成・変更するものを、読み取りだけで表示する。
 - `tests/plan` は、`terraform show -json` の出力を検査する。パイプラインが plan のたびに実行する。
 - `tests/spec --live` は、設定したテナントに読み取りで接続する。`--live` を付けなければ接続しない。
+  基盤を削除した後の検査（`test_destroyed.py`）は、`--after-destroy` を付けたときだけ実行する。

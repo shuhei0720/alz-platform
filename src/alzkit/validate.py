@@ -10,7 +10,7 @@ from collections import Counter
 from collections.abc import Mapping
 from typing import Any
 
-from alzkit import config, schema
+from alzkit import config, library, schema
 from alzkit.paths import RepoPaths
 from alzkit.problems import Problem, has_errors
 
@@ -68,6 +68,7 @@ def validate_config(paths: RepoPaths, *, strict: bool = False) -> list[Problem]:
     problems += _check_subscriptions(platform, platform_source)
     problems += _check_toggles(resolved.toggles, platform_source)
     problems += _check_placeholders(platform, platform_source, strict=strict)
+    problems += _check_hierarchy(paths, platform)
     return problems
 
 
@@ -109,6 +110,38 @@ def _check_optional_files(paths: RepoPaths) -> list[Problem]:
             ]
         problems += found
 
+    policy_path = paths.config / "policy.yaml"
+    if policy_path.is_file():
+        source = paths.relative(policy_path)
+        data = config.read_yaml(policy_path)
+        found = schema.validate(data, "policy.schema.json", paths.schemas, source)
+        if not found:
+            keys = config.read_toggle_keys(paths.schemas)
+            for index, gate in enumerate(data["gated_assignments"]):
+                pointer = f"/gated_assignments/{index}/toggle"
+                if gate["toggle"] not in keys.all:
+                    found.append(
+                        Problem(source, pointer, f"切り替え項目 '{gate['toggle']}' はありません")
+                    )
+                elif gate["toggle"] in keys.regional:
+                    found.append(
+                        Problem(
+                            source,
+                            pointer,
+                            f"'{gate['toggle']}' はリージョン単位の項目です。"
+                            "ポリシーの割り当ては、全体の項目でしか切り替えられません",
+                        )
+                    )
+            names = Counter(
+                name for gate in data["gated_assignments"] for name in gate["assignments"]
+            )
+            found += [
+                Problem(source, "/gated_assignments", f"割り当て {name} が重複しています")
+                for name, count in names.items()
+                if count > 1
+            ]
+        problems += found
+
     seed_path = paths.config / "seed.yaml"
     if seed_path.is_file():
         problems += schema.validate(
@@ -117,6 +150,63 @@ def _check_optional_files(paths: RepoPaths) -> list[Problem]:
             paths.schemas,
             paths.relative(seed_path),
         )
+    return problems
+
+
+def _check_hierarchy(paths: RepoPaths, platform: Mapping[str, Any]) -> list[Problem]:
+    """管理グループの階層（config/management-groups.yaml）と、そこから生成した lib/ の定義。"""
+    path = paths.config / "management-groups.yaml"
+    if not path.is_file():
+        return []
+    source = paths.relative(path)
+    data = config.read_yaml(path)
+    problems = schema.validate(data, "management-groups.schema.json", paths.schemas, source)
+    if problems:
+        return problems
+
+    hierarchy = config.resolve_hierarchy(data)
+    names = Counter(group.name for group in hierarchy.groups)
+    for name, count in names.items():
+        if count > 1:
+            problems.append(
+                Problem(source, "/management_groups", f"名前 '{name}' が重複しています")
+            )
+    for index, group in enumerate(hierarchy.groups):
+        pointer = f"/management_groups/{index}"
+        if group.level == 0:
+            problems.append(
+                Problem(
+                    source,
+                    f"{pointer}/parent",
+                    f"親 '{group.parent}' が、これより前にありません。親を先に書いてください",
+                )
+            )
+        elif group.level > config.MAX_MANAGEMENT_GROUP_DEPTH:
+            problems.append(
+                Problem(
+                    source,
+                    pointer,
+                    f"階層が深すぎます（最上位から {group.level} 段。"
+                    f"{config.MAX_MANAGEMENT_GROUP_DEPTH} 段まで）",
+                )
+            )
+
+    # 基盤用サブスクリプションは、どれも 1 か所に置く。
+    # 置き忘れると、ポリシーが意図どおりに掛からない。
+    placed = Counter(key for group in hierarchy.groups for key in group.subscriptions)
+    for key in platform["subscriptions"]:
+        if placed[key] != 1:
+            problems.append(
+                Problem(
+                    source,
+                    "/management_groups",
+                    f"基盤用サブスクリプション '{key}' を置く管理グループは、"
+                    f"ちょうど 1 つにしてください（現在 {placed[key]} 個）",
+                )
+            )
+
+    if not has_errors(problems):
+        problems += library.check(paths)
     return problems
 
 
@@ -158,15 +248,25 @@ def _check_subscriptions(platform: Mapping[str, Any], source: str) -> list[Probl
 
 
 def _check_toggles(toggles: Mapping[str, Any], source: str) -> list[Problem]:
+    problems: list[Problem] = []
     if toggles["portal_agent"] and not toggles["portal"]:
-        return [
+        problems.append(
             Problem(
                 source,
                 "/toggle_overrides",
                 "portal_agent を有効にするには portal も有効にしてください",
             )
-        ]
-    return []
+        )
+    if toggles["log_replication"] and toggles["vm_insights"]:
+        problems.append(
+            Problem(
+                source,
+                "/toggle_overrides",
+                "log_replication と vm_insights は併用できません"
+                "（複製先のワークスペースが VM Insights に対応していない）",
+            )
+        )
+    return problems
 
 
 def _check_placeholders(platform: Mapping[str, Any], source: str, *, strict: bool) -> list[Problem]:

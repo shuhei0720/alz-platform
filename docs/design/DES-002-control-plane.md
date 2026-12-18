@@ -3,7 +3,7 @@ id: DES-002
 title: 詳細設計書（常設部分の土台）
 status: draft
 audience: platform
-updated: 2026-12-17
+updated: 2026-12-18
 ---
 
 # 詳細設計書（常設部分の土台）
@@ -38,15 +38,16 @@ flowchart TB
   I1 -- 読み取り --> ROOT
   I1 -- 読み取り --> ST
   I2 -- ID と state の置き場所を作る<br>ロールを割り当てる --> CP
-  I3 -- 管理グループとポリシー --> ALZ
-  I3 -- 配置 --> SUB
+  I2 -- 管理グループの階層 --> ALZ
+  I2 -- 配置 --> SUB
+  I3 -- ポリシー --> ALZ
 ```
 
 作る主体は 2 つある。
 
 | 主体 | 作るもの | 実行する人 |
 |:--|:--|:--|
-| 種まき（`uv run alzkit seed apply`） | リソースグループ、state 用ストレージ、`bootstrap` の state コンテナー、ID `plan`・`bootstrap` と GitHub への信頼、最上位の管理グループ、管理グループの設定、2 つの ID へのロール割り当て | 人（テナントルートの所有者）。最初の 1 回 |
+| 種まき（`uv run alzkit seed apply`） | リソースグループ、state 用ストレージ、`bootstrap` の state コンテナー、ID `plan`・`bootstrap` と GitHub への信頼、最上位の管理グループ、管理グループの設定、基盤用サブスクリプションの最上位の管理グループへの移動、2 つの ID へのロール割り当て | 人（テナントルートの所有者）。最初の 1 回と、種まきの内容を変えたとき |
 | `bootstrap` スタック | 残りのスタックの state コンテナー、残りの ID と GitHub への信頼、その ID へのロール割り当て | パイプライン |
 
 種まきは Terraform を使わない。Terraform の state を置く場所そのものを作るため。
@@ -98,12 +99,15 @@ subject に所有者とリポジトリの ID を含むので、名前を取り�
 |:--|:--|:--|:--|
 | plan | 閲覧者 | テナントルートの管理グループ | |
 | plan | ストレージ BLOB データ閲覧者 | state 用ストレージ | |
-| bootstrap | ロールベースのアクセス制御の管理者 | `alz`、`alz-canary`、基盤用サブスクリプション 4 つ、常設部分のサブスクリプション | 割り当て先はサービスプリンシパルだけ |
 | bootstrap | マネージド ID 共同作成者 | 常設部分のリソースグループ | |
 | bootstrap | ストレージ BLOB データ共同作成者 | state 用ストレージ | |
-| governance | 管理グループ共同作成者、リソース ポリシー共同作成者 | `alz`、`alz-canary` | |
-| governance | ロールベースのアクセス制御の管理者 | `alz`、`alz-canary`、基盤用サブスクリプション 4 つ | 下の 3 つをすべて満たす割り当てだけ |
-| governance | ストレージ BLOB データ共同作成者 | `tfstate-management-groups`、`tfstate-policy` | |
+| bootstrap | ロールベースのアクセス制御の管理者 | `alz-canary`、常設部分のサブスクリプション | 割り当て先はサービスプリンシパルだけ |
+| bootstrap | 管理グループ共同作成者 | `alz`、`alz-canary` | |
+| bootstrap | ユーザー アクセス管理者 | `alz` | なし。サブスクリプションを管理グループの間で動かすために要る |
+| bootstrap | 所有者 | 自分が作った管理グループ（`alz`・`alz-canary` の下） | なし。Azure が自動で割り当てる。基盤を削除すると消える |
+| governance | リソース ポリシー共同作成者 | `alz`、`alz-canary` | |
+| governance | ロールベースのアクセス制御の管理者 | `alz`、`alz-canary` | 下の 3 つをすべて満たす割り当てだけ |
+| governance | ストレージ BLOB データ共同作成者 | `tfstate-policy-canary`、`tfstate-policy` | |
 
 governance がロールを割り当て・削除できるのは、次をすべて満たす場合だけ。
 
@@ -111,20 +115,33 @@ governance がロールを割り当て・削除できるのは、次をすべて
 2. ロールが `config/policy-roles.yaml` にある。ALZ のポリシーが修復に使うロールの一覧。
 3. 割り当て先が CI 用の ID ではない。自分やほかの CI 用の ID の権限を広げられない。
 
+この条件が実際に効くことは、実環境で governance の ID を使って確かめた
+（[ADR-0021](../adr/ADR-0021-hierarchy-is-built-by-bootstrap.md) の表）。
+割り当て先の種類（`principalType`）を書かない割り当ても拒否されるので、ポリシーのスタックは必ず書く。
+
 設計上の判断。
 
 - plan は読み取り専用なので、state のロックを取れない。PR の plan はロックを取らずに実行する。
 - state がまだないスタックでは、`terraform init` が空の state を書き込もうとして、読み取り専用の ID では失敗する。
   plan のジョブは state の有無を先に確かめ、なければ手元の空の state から plan を作る。
   state を最初に作るのは、apply のジョブ（スタック用の ID）。
-- どの CI 用の ID にも、所有者とユーザー アクセス管理者を与えない。plan の検査と実環境テストが確かめる。
+- 所有者に相当するロールを持つ CI 用の ID は、bootstrap だけにする。`bootstrap` スタックは、
+  ほかの ID に所有者とユーザー アクセス管理者を与えない。plan の検査と実環境テストが確かめる。
+- 管理グループを作る ID と、サブスクリプションを動かす ID は bootstrap にする。governance には作らせない。
+  管理グループを作った ID は、その管理グループの所有者になる。サブスクリプションを動かすには、
+  条件のないロール割り当ての権限が要る。どちらも、governance の条件を無意味にする
+  （[ADR-0021](../adr/ADR-0021-hierarchy-is-built-by-bootstrap.md)）。
 - テナントルートにロールを割り当てる権限は、どの ID にも与えない。権限の範囲は、
-  種まきが作った最上位の管理グループ（`alz`、`alz-canary`）と、決まったサブスクリプションに限る。
-- bootstrap は、ID を作ってロールを割り当てられる。条件で絞っても、権限昇格の経路として残る。
-  `stacks/bootstrap` の変更は、ほかの変更より慎重にレビューする。
+  種まきが作った最上位の管理グループ（`alz`、`alz-canary`）と、常設部分のサブスクリプションに限る。
+  基盤用サブスクリプションは `alz` の下に置き、権限は階層から継承する。
+- スタックごとに、扱ってよいリソースの種類を `config/stacks.yaml` に書く。
+  強い権限の ID で apply するスタックに、関係のないリソースを紛れ込ませないため。
 
 ### 残る危険
 
+- bootstrap は、`alz` の下で所有者に相当する。ID を作ってロールを割り当てることもできる。
+  bootstrap で apply するスタック（`stacks/bootstrap`、`stacks/management-groups`）の変更は、
+  ほかの変更より慎重にレビューする。
 - `config/policy-roles.yaml` には所有者とユーザー アクセス管理者がある（ALZ の Defender for Cloud の構成と
   監視エージェントの配布のポリシーが使う）。governance は、ポリシーの定義と割り当てを書き換えられるので、
   ポリシーのマネージド ID を通じて、`alz` の下でできることが広い。ALZ の方式に伴う性質で、なくせない。
@@ -148,7 +165,8 @@ governance がロールを割り当て・削除できるのは、次をすべて
 | ワークフロー | 内容 |
 |:--|:--|
 | `terraform.yaml` | 1 つのスタックの plan、apply、実環境テスト。ほかのワークフローから呼び出す |
-| `control-plane.yaml` | 常設部分のスタック。PR で plan、`main` へのマージで apply |
+| `control-plane.yaml` | 常設部分のスタック。PR で plan、`main` へのマージで apply。削除はしない |
+| `landing-zone.yaml` | 基盤のスタック。PR で plan、`main` へのマージでデプロイ済みのスタックに apply、手動で全体のデプロイと削除（[DES-003](DES-003-governance.md) の 4 章） |
 
 1 つのスタックの流れ。
 
@@ -174,20 +192,26 @@ flowchart LR
 | 検査 | 対象のスタック |
 |:--|:--|
 | 作り直すと影響が大きい種類のリソースを、許可なく削除・作り直ししない | すべて |
+| 宣言した種類（`config/stacks.yaml` の `resource_types`）のリソースだけを扱う | すべて |
 | CI 用の ID に、所有者に相当するロールを与えない | `bootstrap` |
 | ロールを割り当てる権限は、必ず条件つきで与える | `bootstrap` |
-| ポリシーのマネージド ID に割り当てるロールが、`config/policy-roles.yaml` にある | `policy` |
+| ポリシーのマネージド ID に割り当てるロールが、`config/policy-roles.yaml` にある | `policy-canary`、`policy` |
+| ロール割り当てに、割り当て先の種類を書いている | `policy-canary`、`policy` |
+| ポリシーの割り当てに、ライブラリの仮の値が残っていない | すべて |
 
 ### 実環境テスト（`tests/spec/test_bootstrap.py`）
 
 state 用ストレージの設定、スタックごとの state コンテナー、ID が信頼する相手、
 ID が持つロール割り当てが設計とちょうど一致すること（余分がないこと）、
-ロールを割り当てる権限の条件、管理グループの設定を確かめる。
+ロールを割り当てる権限の条件、管理グループの設定、
+基盤用サブスクリプションが階層の中にあり、常設部分のサブスクリプションが階層の外にあることを確かめる。
 
 ## 7. スタックを足すとき
 
-1. `config/stacks.yaml` に 1 行足す（名前、apply 用の ID、区分）。
+1. `config/stacks.yaml` に足す（名前、apply 用の ID、区分、扱ってよいリソースの種類）。
 2. 新しい ID を使うなら、`stacks/bootstrap/roles.tf` にその ID の権限を書く。
 3. `stacks/<名前>/` を作る。backend は `azurerm` を空で宣言する（置き場所はパイプラインが渡す）。
-4. `tests/spec/test_<名前>.py` に、デプロイ後の仕様を書く。
-5. ワークフローにジョブを足す。
+4. `tests/spec/test_<名前>.py` に、デプロイ後の仕様を書く（名前の `-` は `_` にする）。
+5. 基盤のスタックなら、`landing-zone.yaml` のデプロイのジョブの末尾と、削除のジョブの先頭に足す。
+   順序と ID が一覧と合っていることは、単体テストが確かめる。
+6. 削除後に残ってはいけないものを、`tests/spec/test_destroyed.py` に足す。

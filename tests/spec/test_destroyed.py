@@ -1,0 +1,92 @@
+"""基盤を削除した後の仕様。残っているものがないことを確かめる。
+
+    uv run pytest tests/spec/test_destroyed.py --live --after-destroy
+
+常設部分（state の置き場所、CI 用の ID、最上位の管理グループ）は残る。
+それは test_bootstrap.py が確かめる。
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+import pytest
+
+from alzkit import naming
+from alzkit.arm import ArmClient
+from alzkit.config import Platform
+
+pytestmark = pytest.mark.after_destroy
+
+AUTHORIZATION = "/providers/Microsoft.Authorization"
+GROUP_TYPE = "microsoft.management/managementgroups"
+
+
+@pytest.mark.req("FR-CICD-09")
+@pytest.mark.parametrize("hierarchy_key", ["root", "canary"])
+def test_no_management_group_is_left_under_the_top(
+    hierarchy_key: str,
+    hierarchies: dict[str, dict[str, Any]],
+    descendants: Callable[[str], list[dict[str, Any]]],
+    eventually: Callable[..., Any],
+) -> None:
+    top_id = hierarchies[hierarchy_key]["top_id"]
+
+    def check() -> None:
+        left = [item["name"] for item in descendants(top_id) if item["type"].lower() == GROUP_TYPE]
+        assert left == []
+
+    eventually(check)
+
+
+@pytest.mark.req("FR-CICD-09", "FR-GOV-05")
+def test_platform_subscriptions_return_to_the_top_group(
+    platform: Platform,
+    descendants: Callable[[str], list[dict[str, Any]]],
+    eventually: Callable[..., Any],
+) -> None:
+    """基盤用サブスクリプションが、最上位の管理グループの直下に戻っていること（階層の外に出ない）。"""
+    root = naming.management_group_ids(platform)["root"]
+    expected = {value.lower(): root for value in platform.subscriptions.values()}
+
+    def check() -> None:
+        live = {
+            item["name"].lower(): item["properties"]["parent"]["id"].rsplit("/", 1)[-1].lower()
+            for item in descendants(root)
+            if item["type"].lower() != GROUP_TYPE
+        }
+        assert {key: live.get(key) for key in expected} == expected
+
+    eventually(check)
+
+
+@pytest.mark.req("FR-CICD-09")
+@pytest.mark.parametrize("hierarchy_key", ["root", "canary"])
+@pytest.mark.parametrize(
+    ("kind", "api_version"),
+    [
+        ("policyAssignments", "2024-04-01"),
+        ("policySetDefinitions", "2023-04-01"),
+        ("policyDefinitions", "2023-04-01"),
+    ],
+)
+def test_no_policy_is_left_on_the_top_group(
+    hierarchy_key: str,
+    kind: str,
+    api_version: str,
+    arm: ArmClient,
+    hierarchies: dict[str, dict[str, Any]],
+) -> None:
+    """最上位の管理グループに、基盤のポリシー（割り当て、独自の定義）が残っていないこと。"""
+    top = hierarchies[hierarchy_key]["top_resource_id"]
+    left = [
+        item["name"]
+        for item in arm.list(
+            f"{top}{AUTHORIZATION}/{kind}", api_version, **{"$filter": "atExactScope()"}
+        )
+        # 組み込みの定義は、どのスコープの一覧にも出てくる。
+        if item["id"].lower().startswith(top.lower() + "/")
+    ]
+
+    assert left == []

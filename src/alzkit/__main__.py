@@ -4,6 +4,7 @@ uv run alzkit validate [--strict]   設定を検証する
 uv run alzkit docs check            文書を検証する
 uv run alzkit docs generate         文書の自動生成ブロックを更新する
 uv run alzkit terraform check       Terraform の静的検査（書式、構文、テスト、tflint）
+uv run alzkit lib generate          lib/ のアーキテクチャ定義を、設定から作り直す
 uv run alzkit seed plan             種まきで何が変わるかを表示する（読み取りだけ）
 uv run alzkit seed apply            種まきを実行する
 uv run alzkit ci env                パイプライン用: Azure へのサインインに使う環境変数
@@ -18,7 +19,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from alzkit import ci, config, docs, seed, terraform
+from alzkit import ci, config, docs, library, seed, terraform
 from alzkit.paths import RepoPaths, find_repo_root
 from alzkit.problems import Problem, has_errors
 from alzkit.validate import validate_config
@@ -38,6 +39,18 @@ def _ci(paths: RepoPaths, args: argparse.Namespace) -> int:
             print(error, file=sys.stderr)
             return 1
         for key, value in ci.environment(platform, client_id).items():
+            print(f"{key}={value}")
+        return 0
+
+    if args.ci_command == "landing-zone-mode":
+        try:
+            decided = ci.landing_zone_mode(
+                platform, event=args.event, ref=args.ref, action=args.action, confirm=args.confirm
+            )
+        except ci.Refused as error:
+            print(f"::error::{error}", file=sys.stderr)
+            return 1
+        for key, value in decided.items():
             print(f"{key}={value}")
         return 0
 
@@ -105,6 +118,10 @@ def main(argv: list[str] | None = None) -> int:
     terraform_commands = terraform_parser.add_subparsers(dest="terraform_command", required=True)
     terraform_commands.add_parser("check", help="書式、構文、テスト、tflint を実行する")
 
+    lib_parser = commands.add_parser("lib", help="lib/（ALZ プロバイダー用のライブラリ）")
+    lib_commands = lib_parser.add_subparsers(dest="lib_command", required=True)
+    lib_commands.add_parser("generate", help="アーキテクチャ定義を、設定から作り直す")
+
     seed_parser = commands.add_parser("seed", help="パイプラインの土台を人の権限で作る")
     seed_commands = seed_parser.add_subparsers(dest="seed_command", required=True)
     seed_commands.add_parser("plan", help="何が変わるかを表示する（読み取りだけ）")
@@ -118,6 +135,13 @@ def main(argv: list[str] | None = None) -> int:
     ci_client.add_argument("identity", help="ID の名前（GitHub の環境名と同じ）")
     ci_backend = ci_commands.add_parser("backend", help="state の置き場所を出す")
     ci_backend.add_argument("stack", help="スタックの名前")
+    ci_mode = ci_commands.add_parser(
+        "landing-zone-mode", help="基盤のパイプラインが今回の実行で何をするかを決める"
+    )
+    ci_mode.add_argument("--event", required=True, help="起動のきっかけ（github.event_name）")
+    ci_mode.add_argument("--ref", required=True, help="ブランチ（github.ref）")
+    ci_mode.add_argument("--action", default="", help="手動で選んだ操作（plan、deploy、destroy）")
+    ci_mode.add_argument("--confirm", default="", help="削除の確認の入力")
     ci_state = ci_commands.add_parser("state-exists", help="state があれば true、なければ false")
     ci_state.add_argument("stack", help="スタックの名前")
 
@@ -129,6 +153,17 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "terraform":
         return terraform.check(paths)
+
+    if args.command == "lib":
+        changed = library.generate(paths)
+        for path in changed:
+            print(f"更新: {paths.relative(path)}")
+        print(
+            "lib/ のアーキテクチャ定義は最新です"
+            if not changed
+            else f"{len(changed)} 件を更新しました"
+        )
+        return 0
 
     if args.command == "seed":
         return _seed(paths, apply=args.seed_command == "apply")

@@ -2,7 +2,6 @@
 
 locals {
   role = {
-    management_group_contributor  = "5d58bcaf-24a5-4b20-bdb6-eed9f69fbe4c"
     resource_policy_contributor   = "36243c78-bf99-498c-9df9-86d9f8d28608"
     rbac_administrator            = "f58310d9-a9f6-439a-9e8d-f62e7b41a168"
     storage_blob_data_contributor = "ba92f5b4-2d11-453d-a403-e96b0029c9fe"
@@ -30,21 +29,14 @@ locals {
     "((!(ActionMatches{'Microsoft.Authorization/roleAssignments/delete'})) OR (${local.policy_assignee_rule["Resource"]}))",
   ])
 
-  governance_assignments = concat(
-    # 管理グループとポリシーの管理。範囲は、種まきが作った最上位の管理グループの下だけ。
-    flatten([
-      for key, scope in local.anchors : [
-        { scope_key = key, scope = scope, role = "management_group_contributor", condition = null },
-        { scope_key = key, scope = scope, role = "resource_policy_contributor", condition = null },
-        { scope_key = key, scope = scope, role = "rbac_administrator", condition = local.policy_assignee_condition },
-      ]
-    ]),
-    # 基盤用サブスクリプションを管理グループへ配置するには、サブスクリプション側でロールを割り当てる権限が要る。
-    [
-      for name, scope in local.platform_subscriptions :
-      { scope_key = name, scope = scope, role = "rbac_administrator", condition = local.policy_assignee_condition }
-    ],
-  )
+  # governance はポリシーだけを扱う。範囲は、種まきが作った最上位の管理グループの下だけ。
+  # 管理グループの作成とサブスクリプションの配置は、bootstrap の ID が行う（stacks/management-groups）。
+  governance_assignments = flatten([
+    for key, scope in local.anchors : [
+      { scope_key = key, scope = scope, role = "resource_policy_contributor", condition = null },
+      { scope_key = key, scope = scope, role = "rbac_administrator", condition = local.policy_assignee_condition },
+    ]
+  ])
 
   assignments = merge(
     {
@@ -52,6 +44,7 @@ locals {
       "governance/${item.scope_key}/${item.role}" => merge(item, { identity = "governance" })
     },
     # 各 ID は、自分が apply するスタックの state だけを書ける。
+    # 種まきが作った ID（bootstrap）は、ストレージアカウント全体に同じロールを持つので、ここでは与えない。
     {
       for stack, identity in local.stacks :
       "${identity}/state-${stack}/storage_blob_data_contributor" => {
@@ -60,7 +53,7 @@ locals {
         scope     = "${local.state_containers_parent}/containers/${module.config.state_container_prefix}${stack}"
         role      = "storage_blob_data_contributor"
         condition = null
-      }
+      } if contains(local.identities, identity)
     },
   )
 

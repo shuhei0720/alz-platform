@@ -15,5 +15,8 @@ toggles:
   log_immutable_export: false
   network_security_perimeter: false
   traffic_analytics: false
+  vm_insights: false
+  change_tracking: false
+  vm_backup: false
   portal: true
   portal_agent: true

@@ -57,10 +57,17 @@ output "oidc_subject_prefix" {
 
 output "management_group_ids" {
   description = "最上位の管理グループ ID。root は本番の階層、canary は検証用の階層。"
-  value = {
-    root   = local.root_id
-    canary = "${local.root_id}-canary"
-  }
+  value       = local.top_ids
+}
+
+output "hierarchies" {
+  description = "管理グループの階層。root は本番、canary は検証用。groups は、最上位の下に作る管理グループ（キーは名前）。"
+  value       = local.hierarchies
+}
+
+output "platform_resources" {
+  description = "基盤のリソースの名前と ID。命名規則から決まるので、リソースがまだなくても参照できる。"
+  value       = local.platform_resources
 }
 
 output "state_container_prefix" {
@@ -76,6 +83,11 @@ output "stacks" {
 output "policy_role_ids" {
   description = "ポリシーのマネージド ID に割り当ててよいロール定義の ID（GUID）。"
   value       = local.policy_role_ids
+}
+
+output "excluded_policy_assignments" {
+  description = "切り替え項目が無効なので、割り当てないポリシーの割り当て名（config/policy.yaml）。"
+  value       = local.excluded_policy_assignments
 }
 
 output "regions" {

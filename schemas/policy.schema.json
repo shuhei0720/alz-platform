@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "policy.schema.json",
+  "title": "ポリシーの設定",
+  "description": "config/policy.yaml に置く。ALZ ライブラリと lib/ で決まる割り当てを、基盤の設定に合わせて調整する。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "gated_assignments"
+  ],
+  "properties": {
+    "gated_assignments": {
+      "title": "切り替え項目が有効なときだけ割り当てるポリシー",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "toggle",
+          "reason",
+          "assignments"
+        ],
+        "properties": {
+          "toggle": {
+            "title": "切り替え項目",
+            "description": "config/profiles/*.yaml の toggles のキー。リージョン単位の項目は使えない。",
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$"
+          },
+          "equals": {
+            "title": "割り当てる値",
+            "description": "選択式の項目で、この値のときだけ割り当てる。省略時は、項目が true のときに割り当てる。",
+            "type": "string"
+          },
+          "reason": {
+            "title": "切り替え項目に合わせる理由",
+            "type": "string",
+            "minLength": 1
+          },
+          "assignments": {
+            "title": "割り当ての名前",
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9-]{1,24}$"
+            }
+          }
+        }
+      }
+    }
+  }
+}

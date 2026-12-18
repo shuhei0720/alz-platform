@@ -30,9 +30,6 @@ locals {
     for key, id in module.config.management_group_ids :
     key => "/providers/Microsoft.Management/managementGroups/${id}"
   }
-  platform_subscriptions = {
-    for name, id in module.config.subscriptions : name => "/subscriptions/${id}"
-  }
   state_containers_parent = "${local.control.state_storage_account_id}/blobServices/default"
 }
 

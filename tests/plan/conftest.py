@@ -61,5 +61,10 @@ def destroying(request: pytest.FixtureRequest) -> bool:
 
 
 @pytest.fixture(scope="session")
+def stacks() -> dict[str, config.Stack]:
+    return {item.name: item for item in config.load_stacks(REPO_ROOT / "config")}
+
+
+@pytest.fixture(scope="session")
 def policy_roles() -> dict[str, str]:
     return config.load_policy_roles(REPO_ROOT / "config")

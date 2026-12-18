@@ -3,7 +3,7 @@ id: ADR-0003
 title: スタック、state、ID を信頼境界ごとに分ける
 status: approved
 audience: platform
-updated: 2026-12-17
+updated: 2026-12-18
 ---
 
 # ADR-0003: スタック、state、ID を信頼境界ごとに分ける
@@ -20,6 +20,8 @@ updated: 2026-12-17
 - state をスタックごとに分ける。スタックの一覧は[基本設計書](../design/DES-001-architecture.md)の 4 章にある。
 - plan 用の ID（読み取り）と apply 用の ID を分ける。PR では plan 用だけを使う。
 - apply 用の ID を、ガバナンス、管理・セキュリティ、接続、払い出しの境界ごとに分ける。
+  ガバナンスのうち、管理グループの階層は bootstrap の ID が、ポリシーは governance の ID が扱う
+  （[ADR-0021](ADR-0021-hierarchy-is-built-by-bootstrap.md) で改めた）。
 - apply 用の ID は、承認者を設定した GitHub の環境からしか使えないようにする。
 - スタック間で state を読まない。値は命名規則から組み立てるか、実環境から読む。
 
@@ -33,5 +35,7 @@ updated: 2026-12-17
 
 - スタックをまたぐ変更は、複数回の apply になる。順序はワークフローで決める。
 - ロール割り当てを作れる ID（bootstrap、governance）は、それ自体が権限昇格の経路になる。
-  割り当てられるロールを条件で絞るが、なくすことはできない。
+  割り当てられるロールを条件で絞るが、なくすことはできない。bootstrap は、サブスクリプションを
+  管理グループの間で動かすために、基盤の最上位の管理グループで条件のない権限を持つ
+  （[ADR-0021](ADR-0021-hierarchy-is-built-by-bootstrap.md)）。
 - 命名規則を変えると、それを前提にしたスタックがすべて影響を受ける。

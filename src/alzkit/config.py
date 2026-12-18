@@ -137,6 +137,40 @@ def load_policy_roles(config_dir: Path) -> dict[str, str]:
     return {role["id"]: role["name"] for role in data["roles"]}
 
 
+@dataclass(frozen=True)
+class PolicyGate:
+    """切り替え項目が有効なときだけ割り当てるポリシー。"""
+
+    toggle: str
+    equals: str | None
+    """選択式の項目で、割り当てる値。None なら、項目が true のときに割り当てる。"""
+    assignments: tuple[str, ...]
+
+    def is_open(self, toggles: Mapping[str, Any]) -> bool:
+        value = toggles[self.toggle]
+        return value is True if self.equals is None else value == self.equals
+
+
+def load_policy_gates(config_dir: Path) -> list[PolicyGate]:
+    """`config/policy.yaml` の gated_assignments。"""
+    data = read_yaml(config_dir / "policy.yaml")
+    return [
+        PolicyGate(
+            toggle=gate["toggle"],
+            equals=gate.get("equals"),
+            assignments=tuple(gate["assignments"]),
+        )
+        for gate in data["gated_assignments"]
+    ]
+
+
+def excluded_policy_assignments(platform: Platform, gates: list[PolicyGate]) -> list[str]:
+    """切り替え項目が無効なので、割り当てないポリシー。Terraform の modules/config と同じ規則。"""
+    return sorted(
+        {name for gate in gates if not gate.is_open(platform.toggles) for name in gate.assignments}
+    )
+
+
 def load_plan_client_id(config_dir: Path) -> str | None:
     """plan 用の ID のクライアント ID。種まきがまだなら None。"""
     path = config_dir / "seed.yaml"
@@ -150,8 +184,70 @@ class Stack:
     name: str
     identity: str
     layer: str
+    resource_types: tuple[str, ...]
+    """このスタックが作成・変更・削除してよい ARM のリソースの種類。"""
 
 
 def load_stacks(config_dir: Path) -> list[Stack]:
     """スタックの一覧。デプロイする順に並んでいる。"""
-    return [Stack(**stack) for stack in read_yaml(config_dir / "stacks.yaml")["stacks"]]
+    return [
+        Stack(
+            name=stack["name"],
+            identity=stack["identity"],
+            layer=stack["layer"],
+            resource_types=tuple(stack["resource_types"]),
+        )
+        for stack in read_yaml(config_dir / "stacks.yaml")["stacks"]
+    ]
+
+
+# 最上位の管理グループの下に作れる階層の深さ。Terraform は、深さごとにリソースを分けて順に作る。
+MAX_MANAGEMENT_GROUP_DEPTH = 3
+
+
+@dataclass(frozen=True)
+class ManagementGroup:
+    name: str
+    display_name: str
+    parent: str | None
+    """親の名前。最上位の直下なら None。"""
+    archetypes: tuple[str, ...]
+    subscriptions: tuple[str, ...]
+    level: int
+    """最上位からの深さ。直下が 1。親をたどれないときは 0。"""
+
+
+@dataclass(frozen=True)
+class Hierarchy:
+    root_archetypes: tuple[str, ...]
+    groups: tuple[ManagementGroup, ...]
+
+    def group(self, name: str) -> ManagementGroup:
+        return next(group for group in self.groups if group.name == name)
+
+
+def resolve_hierarchy(data: Mapping[str, Any]) -> Hierarchy:
+    """検証済みの `config/management-groups.yaml` から、深さを決めた階層を作る。"""
+    levels: dict[str, int] = {}
+    groups = []
+    for item in data["management_groups"]:
+        parent = item.get("parent")
+        # 親は先に書く決まり。先に出てきていない親は、深さを決められない。
+        level = 1 if parent is None else levels[parent] + 1 if levels.get(parent) else 0
+        levels[item["name"]] = level
+        groups.append(
+            ManagementGroup(
+                name=item["name"],
+                display_name=item["display_name"],
+                parent=parent,
+                archetypes=tuple(item["archetypes"]),
+                subscriptions=tuple(item.get("subscriptions", ())),
+                level=level,
+            )
+        )
+    return Hierarchy(root_archetypes=tuple(data["root"]["archetypes"]), groups=tuple(groups))
+
+
+def load_hierarchy(config_dir: Path) -> Hierarchy:
+    """管理グループの階層。検証は `alzkit.validate` が行う。"""
+    return resolve_hierarchy(read_yaml(config_dir / "management-groups.yaml"))

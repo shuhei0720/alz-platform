@@ -28,9 +28,9 @@ def repo() -> RepoPaths:
 
 @pytest.fixture
 def scratch_repo(tmp_path: Path) -> RepoPaths:
-    """config/ と schemas/ を写した作業用のリポジトリ。書き換えるテストに使う。"""
-    shutil.copytree(REPO_ROOT / "config", tmp_path / "config")
-    shutil.copytree(REPO_ROOT / "schemas", tmp_path / "schemas")
+    """config/、schemas/、lib/ を写した作業用のリポジトリ。書き換えるテストに使う。"""
+    for name in ("config", "schemas", "lib"):
+        shutil.copytree(REPO_ROOT / name, tmp_path / name)
     (tmp_path / "docs").mkdir()
     return RepoPaths(tmp_path)
 
@@ -78,6 +78,19 @@ class FakeArm:
         assert len(found) == 1, f"{suffix}: {len(found)} 件"
         return found[0]
 
+    def descendants(self, group: str) -> list[dict[str, Any]]:
+        """管理グループの下にあるサブスクリプション（PUT で関連付けたもの）。"""
+        prefix = f"{group.lower()}/subscriptions/"
+        return [
+            {
+                "name": key.removeprefix(prefix),
+                "type": "Microsoft.Management/managementGroups/subscriptions",
+                "properties": {"parent": {"id": group}},
+            }
+            for key in self.resources
+            if key.startswith(prefix)
+        ]
+
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         path = request.url.path
@@ -89,6 +102,12 @@ class FakeArm:
                 return httpx.Response(200, json={})
             state = "Registered" if key in self.registered else "NotRegistered"
             return httpx.Response(200, json={"registrationState": state})
+
+        if request.method == "GET" and key.endswith("/descendants"):
+            group = key.removesuffix("/descendants")
+            if group not in self.resources:
+                return httpx.Response(404, json={"error": {"code": "NotFound"}})
+            return httpx.Response(200, json={"value": self.descendants(group)})
 
         if request.method == "GET":
             if key not in self.resources:
