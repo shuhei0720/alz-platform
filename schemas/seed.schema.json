@@ -2,16 +2,30 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "seed.schema.json",
   "title": "種まきの結果",
-  "description": "`alzkit seed apply` が config/seed.yaml に書く。パイプラインが最初に Azure へサインインするときに使う。",
+  "description": "`alzkit seed apply` が config/seed.yaml に書く。パイプラインとポータルが使う ID とホスト名。どれも秘密ではない。ポータルの 2 項目は、ポータルに対応する前の種まきが書いたファイルにはない（種まきをやり直すと入る）。",
   "type": "object",
   "additionalProperties": false,
-  "required": ["plan_client_id"],
+  "required": [
+    "plan_client_id"
+  ],
   "properties": {
     "plan_client_id": {
       "title": "plan 用の ID のクライアント ID",
-      "description": "秘密ではない。この ID を使えるのは、このリポジトリの GitHub Actions の環境 plan だけ。",
+      "description": "パイプラインが最初に Azure へサインインするときに使う。この ID を使えるのは、このリポジトリの GitHub Actions の環境 plan だけ。",
       "type": "string",
       "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "portal_client_id": {
+      "title": "ポータルのサインイン用のアプリ登録のクライアント ID",
+      "description": "アプリ登録は、シークレットを持たない。",
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "portal_hostname": {
+      "title": "ポータルのホスト名",
+      "description": "Container Apps の環境ごとに決まる。サインイン用のアプリ登録に、この URL を登録してある。",
+      "type": "string",
+      "pattern": "^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$"
     }
   }
 }

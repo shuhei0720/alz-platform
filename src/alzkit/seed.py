@@ -7,9 +7,11 @@
 - CI 用の ID のうち `plan` と `bootstrap`。このリポジトリの GitHub Actions だけを信頼する
 - 最上位の管理グループ（基盤の置き場所）と、テナント全体の管理グループの設定
 - 上の 2 つの ID へのロール割り当て
+- ポータルの置き場所（リソースグループ、ストレージアカウント、Container Apps の環境）と、
+  サインイン用のアプリ登録。アプリ登録は Entra ID のオブジェクトで、パイプラインの ID には作れない。
+  サインイン先の URL が Container Apps の環境ごとに決まるので、環境もここで作る
 
 基盤用サブスクリプションが最上位の管理グループの外にあれば、その直下へ移す。
-以前の種まきが作り、今は要らなくなったもの（ロール割り当て、削除ロック）は消す。
 
 Terraform の state を置く場所そのものを作るので、Terraform では管理しない。
 何度実行しても同じ結果になる。`plan` は読み取りだけで、何が変わるかを表示する。
@@ -20,6 +22,7 @@ Terraform の state を置く場所そのものを作るので、Terraform で�
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -28,6 +31,7 @@ from typing import Any
 from alzkit import naming, roles
 from alzkit.arm import PROVIDER_API_VERSION, ArmWriter
 from alzkit.config import Platform
+from alzkit.graph import GraphClient
 
 RESOURCE_GROUP_API = "2025-04-01"
 STORAGE_API = "2026-09-01"
@@ -36,20 +40,32 @@ MANAGEMENT_GROUP_API = "2023-04-01"
 ROLE_ASSIGNMENT_API = "2022-04-01"
 POLICY_DEFINITION_API = "2026-07-01"
 POLICY_ASSIGNMENT_API = "2026-07-01"
+CONTAINER_APPS_API = "2026-07-01"
 
 # 種まきが作る ID。ほかの ID は bootstrap スタックが作る。
 IDENTITIES = ("plan", "bootstrap")
 # 常設部分のサブスクリプションで、種まきが作るリソースに必要なリソースプロバイダー。
-PROVIDERS = ("Microsoft.Storage", "Microsoft.ManagedIdentity")
+PROVIDERS = ("Microsoft.Storage", "Microsoft.ManagedIdentity", "Microsoft.App")
 # 本番の階層の最上位の管理グループに登録するリソースプロバイダー。
 # ネットワークの管理（AVNM）が、管理グループを範囲にするのに要る。
 GROUP_PROVIDERS = ("Microsoft.Network",)
 STATE_RETENTION_DAYS = 30
 SEED_FILE = "seed.yaml"
 SEED_FILE_HEADER = (
-    "# `alzkit seed apply` が書く。手で編集しない。\n"
-    "# パイプラインが最初に Azure へサインインするときに使う ID。秘密ではない。\n"
+    "# `alzkit seed apply` が書く。手で編集しない。どれも秘密ではない。\n"
+    "#\n"
+    "# plan_client_id:   パイプラインが最初に Azure へサインインするときに使う ID\n"
+    "# portal_client_id: ポータルのサインイン用のアプリ登録\n"
+    "# portal_hostname:  ポータルのホスト名\n"
 )
+
+# ポータルの基盤管理者を表すアプリロール。ID は、アプリ登録の中で変わらないようにここで決める。
+ADMIN_ROLE = "admin"
+ADMIN_ROLE_ID = str(uuid.uuid5(uuid.UUID("6f2a6f0e-6b1c-4b7a-9a52-0d4c2a3f7b11"), "portal/admin"))
+# Microsoft Graph。サインインに要る委任のアクセス許可（下の SIGN_IN_SCOPES）の持ち主。
+MICROSOFT_GRAPH_APP_ID = "00000003-0000-0000-c000-000000000000"
+# サインインで受け取る情報。だれか（openid）、名前（profile）、メールアドレス（email）。
+SIGN_IN_SCOPES = "openid profile email"
 
 CREATE = "create"
 UPDATE = "update"
@@ -101,6 +117,8 @@ class RoleAssignment:
 class Result:
     changes: list[Change] = field(default_factory=list)
     client_ids: dict[str, str] = field(default_factory=dict)
+    portal_client_id: str | None = None
+    portal_hostname: str | None = None
 
     @property
     def pending(self) -> list[Change]:
@@ -124,17 +142,15 @@ def resource_group(platform: Platform) -> Resource:
     )
 
 
-def storage_account(platform: Platform) -> Resource:
-    control = naming.control_plane(platform)
+def _storage_account(platform: Platform, title: str, path: str, sku: str) -> Resource:
     return Resource(
-        title=f"state 用のストレージアカウント {control.state_storage_account_name}",
-        path=control.state_storage_account_id,
+        title=title,
+        path=path,
         api_version=STORAGE_API,
         body={
-            "location": control.location,
+            "location": naming.control_plane(platform).location,
             "kind": "StorageV2",
-            # ゾーン障害とリージョン障害の両方で state を失わないようにする。
-            "sku": {"name": "Standard_GZRS"},
+            "sku": {"name": sku},
             "tags": tags(platform),
             "properties": {
                 "accessTier": "Hot",
@@ -150,6 +166,17 @@ def storage_account(platform: Platform) -> Resource:
                 "networkAcls": {"defaultAction": "Allow", "bypass": "None"},
             },
         },
+    )
+
+
+def storage_account(platform: Platform) -> Resource:
+    control = naming.control_plane(platform)
+    return _storage_account(
+        platform,
+        f"state 用のストレージアカウント {control.state_storage_account_name}",
+        control.state_storage_account_id,
+        # ゾーン障害とリージョン障害の両方で state を失わないようにする。
+        "Standard_GZRS",
     )
 
 
@@ -230,24 +257,143 @@ def state_protection_definition(platform: Platform) -> Resource:
     )
 
 
-def state_protection_assignment(platform: Platform) -> Resource:
-    """state 用のストレージアカウントを、削除から守る。"""
-    control = naming.control_plane(platform)
+def _protection_assignment(
+    platform: Platform, title: str, path: str, account: str, display_name: str, description: str
+) -> Resource:
     return Resource(
-        title="state 用のストレージアカウントを削除させないポリシーの割り当て",
-        path=naming.state_protection_assignment_id(platform),
+        title=title,
+        path=path,
         api_version=POLICY_ASSIGNMENT_API,
         body={
             "properties": {
                 # 削除を拒否したときのエラーに、この名前が出る。
-                "displayName": "Terraform の state を置くストレージアカウントは削除できない",
-                "description": "消すと、基盤を Terraform で管理できなくなる。",
+                "displayName": display_name,
+                "description": description,
                 "policyDefinitionId": naming.state_protection_definition_id(platform),
                 "enforcementMode": "Default",
-                "parameters": {"storageAccountName": {"value": control.state_storage_account_name}},
+                "parameters": {"storageAccountName": {"value": account}},
             }
         },
     )
+
+
+def state_protection_assignment(platform: Platform) -> Resource:
+    """state 用のストレージアカウントを、削除から守る。"""
+    return _protection_assignment(
+        platform,
+        "state 用のストレージアカウントを削除させないポリシーの割り当て",
+        naming.state_protection_assignment_id(platform),
+        naming.control_plane(platform).state_storage_account_name,
+        "Terraform の state を置くストレージアカウントは削除できない",
+        "消すと、基盤を Terraform で管理できなくなる。",
+    )
+
+
+# --- ポータルの置き場所 -------------------------------------------------------
+
+
+def portal_resource_group(platform: Platform) -> Resource:
+    portal = naming.portal(platform)
+    return Resource(
+        title=f"リソースグループ {portal.resource_group_name}",
+        path=portal.resource_group_id,
+        api_version=RESOURCE_GROUP_API,
+        body={"location": naming.control_plane(platform).location, "tags": tags(platform)},
+    )
+
+
+def portal_storage_account(platform: Platform) -> Resource:
+    """申請の記録（テーブル）と、ポータルの配布物（Blob）を置く。"""
+    portal = naming.portal(platform)
+    return _storage_account(
+        platform,
+        f"ポータル用のストレージアカウント {portal.storage_account_name}",
+        portal.storage_account_id,
+        # ゾーン障害で申請の記録を失わないようにする。リージョン障害への備えは、費用に見合わない。
+        "Standard_ZRS",
+    )
+
+
+def releases_container(platform: Platform) -> Resource:
+    portal = naming.portal(platform)
+    return Resource(
+        title=f"ポータルの配布物を置くコンテナー {portal.releases_container_name}",
+        path=portal.releases_container_id,
+        api_version=STORAGE_API,
+        body={"properties": {"publicAccess": "None"}},
+    )
+
+
+def portal_protection_assignment(platform: Platform) -> Resource:
+    """ポータル用のストレージアカウントを、削除から守る。"""
+    return _protection_assignment(
+        platform,
+        "ポータル用のストレージアカウントを削除させないポリシーの割り当て",
+        naming.portal_protection_assignment_id(platform),
+        naming.portal(platform).storage_account_name,
+        "ポータルの申請の記録を置くストレージアカウントは削除できない",
+        "消すと、申請と承認の記録を失う。",
+    )
+
+
+def portal_environment(platform: Platform) -> Resource:
+    """ポータルを動かす Container Apps の環境。
+
+    ポータルのホスト名は、環境ごとに決まる。サインイン用のアプリ登録に、その URL を登録するので、
+    環境は種まきで作る。
+    """
+    portal = naming.portal(platform)
+    return Resource(
+        title=f"Container Apps の環境 {portal.environment_name}",
+        path=portal.environment_id,
+        api_version=CONTAINER_APPS_API,
+        body={
+            "location": naming.control_plane(platform).location,
+            "tags": tags(platform),
+            "properties": {
+                # 従量課金だけ。使っていない間は、費用がかからない。
+                "workloadProfiles": [{"name": "Consumption", "workloadProfileType": "Consumption"}],
+                # コンテナーの出力は保存しない。保存すると、取り込んだ量に応じて費用がかかる。
+                "appLogsConfiguration": {"destination": None},
+                "zoneRedundant": False,
+            },
+        },
+    )
+
+
+def portal_hostname(platform: Platform, environment: Mapping[str, Any]) -> str:
+    """ポータルのホスト名。アプリの名前と、環境ごとに決まるドメインから決まる。"""
+    return f"{naming.portal(platform).app_name}.{environment['properties']['defaultDomain']}"
+
+
+def registration(platform: Platform, hostname: str) -> dict[str, Any]:
+    """ポータルのサインイン用のアプリ登録の、あるべき内容。シークレットは持たない。"""
+    return {
+        "displayName": f"{platform.root_display_name} ポータル",
+        # このテナントの人だけがサインインできる。
+        "signInAudience": "AzureADMyOrg",
+        "web": {
+            "homePageUrl": f"https://{hostname}",
+            "redirectUris": [f"https://{hostname}/.auth/login/aad/callback"],
+            # サインインの結果を、ID トークンで受け取る。アクセストークンは受け取らない。
+            "implicitGrantSettings": {
+                "enableIdTokenIssuance": True,
+                "enableAccessTokenIssuance": False,
+            },
+        },
+        "api": {"requestedAccessTokenVersion": 2},
+        "appRoles": [
+            {
+                "id": ADMIN_ROLE_ID,
+                "value": ADMIN_ROLE,
+                "displayName": "基盤管理者",
+                "description": "申請の承認、基盤のデプロイと削除、基盤の設定の変更ができる。",
+                # 人にだけ割り当てられる。アプリ（CI 用の ID など）は、基盤管理者になれない。
+                "allowedMemberTypes": ["User"],
+                "isEnabled": True,
+            }
+        ],
+    }
 
 
 def identity(platform: Platform, name: str) -> Resource:
@@ -402,12 +548,28 @@ def differences(desired: Any, actual: Any, path: str = "") -> Iterator[str]:
         actual_mapping = actual if isinstance(actual, Mapping) else {}
         for key, value in desired.items():
             yield from differences(value, actual_mapping.get(key), f"{path}.{key}" if path else key)
+    elif _lists_of_mappings(desired, actual):
+        # 並びと数が同じなら、要素ごとに、書いた項目だけを比べる（Azure が足した項目は見ない）。
+        for index, (wanted, found) in enumerate(zip(desired, actual, strict=True)):
+            yield from differences(wanted, found, f"{path}[{index}]")
     elif not _same(path, desired, actual):
         yield f"{path}: {actual!r} → {desired!r}"
 
 
+def _lists_of_mappings(desired: Any, actual: Any) -> bool:
+    return (
+        isinstance(desired, list)
+        and isinstance(actual, list)
+        and len(desired) == len(actual)
+        and all(isinstance(item, Mapping) for item in (*desired, *actual))
+    )
+
+
 def _same(path: str, desired: Any, actual: Any) -> bool:
     if isinstance(desired, str) and isinstance(actual, str):
+        if path == "location":
+            # Azure は、表示名（Japan East）で返すことがある。
+            return desired.replace(" ", "").lower() == actual.replace(" ", "").lower()
         if path.endswith("roleDefinitionId"):
             # 実際の値は、スコープによって前半が変わる。末尾の ID で比べる。
             return desired.rsplit("/", 1)[-1].lower() == actual.rsplit("/", 1)[-1].lower()
@@ -422,8 +584,9 @@ def _same(path: str, desired: Any, actual: Any) -> bool:
 
 
 class Seeder:
-    def __init__(self, arm: ArmWriter, *, apply: bool) -> None:
+    def __init__(self, arm: ArmWriter, graph: GraphClient, *, apply: bool) -> None:
         self._arm = arm
+        self._graph = graph
         self._apply = apply
         self.result = Result()
 
@@ -492,10 +655,103 @@ class Seeder:
         """前のリソースがまだないので、中身を決められないもの。plan でだけ起こる。"""
         self.result.changes.append(Change(PENDING, title, ""))
 
+    def sign_in(self, platform: Platform, hostname: str | None) -> None:
+        """ポータルのサインイン用のアプリ登録と、その使い始めに要るもの。
 
-def run(platform: Platform, arm: ArmWriter, *, apply: bool) -> Result:
+        - アプリ登録と、テナントの中での実体（エンタープライズ アプリケーション）
+        - 種まきを実行した人への、基盤管理者のアプリロールの割り当て
+        - サインインに要るアクセス許可への、テナント全体の同意。利用者が、最初のサインインで
+          同意を求められないようにする（利用者の同意を禁じているテナントでも、サインインできる）
+        """
+        titles = (
+            "ポータルのサインイン用のアプリ登録",
+            "エンタープライズ アプリケーション（アプリ登録の、テナントの中での実体）",
+            "種まきを実行した人への、基盤管理者のアプリロールの割り当て",
+            "サインインに要るアクセス許可への、テナント全体の同意",
+        )
+        if hostname is None:
+            for title in titles:
+                self.pending(title)
+            return
+
+        app_path = f"/applications(uniqueName='{naming.portal(platform).registration_name}')"
+        desired = registration(platform, hostname)
+        application = self._graph.get_or_none(app_path)
+        found = () if application is None else tuple(differences(desired, application))
+        action = CREATE if application is None else UPDATE if found else NONE
+        self.result.changes.append(Change(action, titles[0], app_path, found))
+        if action != NONE and self._apply:
+            self._graph.upsert(app_path, desired)
+            application = self._graph.get(app_path)
+        if application is None:
+            for title in titles[1:]:
+                self.pending(title)
+            return
+        self.result.portal_client_id = application["appId"]
+        self.result.portal_hostname = hostname
+
+        principal_path = f"/servicePrincipals(appId='{application['appId']}')"
+        principal = self._graph.get_or_none(principal_path)
+        self.result.changes.append(
+            Change(CREATE if principal is None else NONE, titles[1], principal_path)
+        )
+        if principal is None and self._apply:
+            # このタグがあると、Azure ポータルの「エンタープライズ アプリケーション」の一覧に出る。
+            self._graph.upsert(
+                principal_path, {"tags": ["WindowsAzureActiveDirectoryIntegratedApp"]}
+            )
+            principal = self._graph.get(principal_path)
+        if principal is None:
+            for title in titles[2:]:
+                self.pending(title)
+            return
+
+        me = self._graph.get("/me", **{"$select": "id"})["id"]
+        assigned_path = f"/servicePrincipals/{principal['id']}/appRoleAssignedTo"
+        assigned = any(
+            item["principalId"] == me and item["appRoleId"] == ADMIN_ROLE_ID
+            for item in self._graph.list(assigned_path)
+        )
+        self.result.changes.append(Change(NONE if assigned else CREATE, titles[2], assigned_path))
+        if not assigned and self._apply:
+            self._graph.post(
+                assigned_path,
+                {"principalId": me, "resourceId": principal["id"], "appRoleId": ADMIN_ROLE_ID},
+            )
+
+        graph_id = self._graph.get(
+            f"/servicePrincipals(appId='{MICROSOFT_GRAPH_APP_ID}')", **{"$select": "id"}
+        )["id"]
+        grants = self._graph.list(
+            "/oauth2PermissionGrants",
+            **{
+                "$filter": f"clientId eq '{principal['id']}' and resourceId eq '{graph_id}' "
+                "and consentType eq 'AllPrincipals'"
+            },
+        )
+        consent = {
+            "clientId": principal["id"],
+            "resourceId": graph_id,
+            "consentType": "AllPrincipals",
+            "scope": SIGN_IN_SCOPES,
+        }
+        if not grants:
+            self.result.changes.append(Change(CREATE, titles[3], "/oauth2PermissionGrants"))
+            if self._apply:
+                self._graph.post("/oauth2PermissionGrants", consent)
+            return
+        wanted = set(SIGN_IN_SCOPES.split())
+        held = set(str(grants[0].get("scope", "")).split())
+        grant_path = f"/oauth2PermissionGrants/{grants[0]['id']}"
+        found = (f"scope: {' '.join(sorted(wanted - held))} を足す",) if wanted - held else ()
+        self.result.changes.append(Change(UPDATE if found else NONE, titles[3], grant_path, found))
+        if found and self._apply:
+            self._graph.patch(grant_path, {"scope": " ".join(sorted(wanted | held))})
+
+
+def run(platform: Platform, arm: ArmWriter, graph: GraphClient, *, apply: bool) -> Result:
     """種まきを実行する。`apply` が False なら、読み取りだけで差分を返す。"""
-    seeder = Seeder(arm, apply=apply)
+    seeder = Seeder(arm, graph, apply=apply)
     control = naming.control_plane(platform)
 
     for namespace in PROVIDERS:
@@ -535,13 +791,24 @@ def run(platform: Platform, arm: ArmWriter, *, apply: bool) -> Result:
                 f"{assignment.identity} に {role_name}: {_short_scope(assignment.scope)}"
             )
 
+    seeder.ensure(portal_resource_group(platform))
+    seeder.ensure(portal_storage_account(platform))
+    seeder.ensure(releases_container(platform))
+    seeder.ensure(portal_protection_assignment(platform))
+    environment = seeder.ensure(portal_environment(platform))
+    seeder.sign_in(platform, environment and portal_hostname(platform, environment))
+
     return seeder.result
 
 
 def write_seed_file(config_dir: Path, result: Result) -> bool:
-    """plan 用の ID のクライアント ID を設定に書く。内容が変わったら True。"""
+    """パイプラインとポータルが使う ID とホスト名を、設定に書く。内容が変わったら True。"""
     path = config_dir / SEED_FILE
-    content = f'{SEED_FILE_HEADER}\nplan_client_id: "{result.client_ids["plan"]}"\n'
+    content = (
+        f'{SEED_FILE_HEADER}\nplan_client_id: "{result.client_ids["plan"]}"\n'
+        f'portal_client_id: "{result.portal_client_id}"\n'
+        f'portal_hostname: "{result.portal_hostname}"\n'
+    )
     if path.is_file() and path.read_text(encoding="utf-8") == content:
         return False
     path.write_text(content, encoding="utf-8")

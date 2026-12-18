@@ -30,6 +30,28 @@ locals {
   github = local.platform.github
 }
 
+# 種まきの結果（config/seed.yaml）。種まきがまだなら、空。
+locals {
+  seed_path = "${var.config_dir}/seed.yaml"
+  seed      = fileexists(local.seed_path) ? yamldecode(file(local.seed_path)) : {}
+}
+
+# ポータルのリソースの置き場所と名前。常設部分のサブスクリプションに置く。
+locals {
+  portal_resource_group = "rg-${local.root_id}-portal-${local.primary_short}"
+  portal_resource_group_id = join("/", [
+    "/subscriptions", local.control_plane_subscription_id,
+    "resourceGroups", local.portal_resource_group,
+  ])
+  # ストレージアカウント名は全世界で一意にする必要がある。state 用と同じ決め方にする。
+  portal_storage_account    = "st${local.root_id}pt${substr(sha256(local.control_plane_subscription_id), 0, 8)}"
+  portal_storage_account_id = "${local.portal_resource_group_id}/providers/Microsoft.Storage/storageAccounts/${local.portal_storage_account}"
+  portal_releases_container = "releases"
+  portal_environment        = "cae-${local.root_id}-portal-${local.primary_short}"
+  portal_app                = "ca-${local.root_id}-portal"
+  portal_identity           = "id-${local.root_id}-portal"
+}
+
 # ポリシーのマネージド ID に割り当ててよいロール（config/policy-roles.yaml）。
 locals {
   policy_role_ids = [for role in yamldecode(file("${var.config_dir}/policy-roles.yaml")).roles : role.id]

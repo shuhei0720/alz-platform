@@ -3,6 +3,7 @@
 # identity:       apply に使う CI 用の ID の名前。GitHub の環境の名前と同じ
 # layer:          control-plane = 常設部分（基盤を削除しても残す）
 #                 landing-zone  = 基盤（まとめてデプロイ・削除する）
+#                 portal        = ポータル（常設部分に置く。ポータルのパイプラインがデプロイする）
 # resource_types: このスタックが作成・変更・削除してよいリソースの種類。
 #                 plan にこれ以外の種類があれば、plan の検査が失敗する
 # resource_providers: このスタックが、デプロイ先のサブスクリプションに登録するリソースプロバイダー。
@@ -10,7 +11,7 @@
 #
 # bootstrap スタックが、ここにあるスタックの state の置き場所と ID を作る。
 # スタックを足すときは、ここに足し、stacks/<名前>/ を作り、
-# .github/workflows/landing-zone.yaml のジョブの並びに足す。
+# .github/workflows/landing-zone.yaml のジョブの並びに足す（ポータルのスタックは portal.yaml）。
 
 stacks:
   - name: bootstrap
@@ -143,3 +144,14 @@ stacks:
       - Microsoft.Security/pricings
       - Microsoft.Security/securityContacts
       - Microsoft.Subscription/aliases
+
+  # --- ポータル ---------------------------------------------------------------
+  # セルフサービスポータル。基盤を削除しても残す。基盤がなくても動く。
+  # 置き場所（リソースグループ、ストレージ、Container Apps の環境）とサインイン用のアプリ登録は種まきが、
+  # ID と権限は bootstrap スタックが作る。このスタックは、アプリとサインインの設定だけを持つ。
+  - name: portal
+    identity: portal
+    layer: portal
+    resource_types:
+      - Microsoft.App/containerApps
+      - Microsoft.App/containerApps/authConfigs

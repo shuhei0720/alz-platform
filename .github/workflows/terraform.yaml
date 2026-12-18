@@ -30,6 +30,10 @@ on:
         description: true のとき、apply のあとに、ポリシーの修復タスクを実行する（本番の階層のポリシーのスタック用）。定期実行では毎回
         type: boolean
         default: false
+      release:
+        description: ポータルの配布物の名前（ポータルのスタックだけ）。apply の前に、同じ実行で作った配布物（アーティファクト release）をストレージに置く
+        type: string
+        default: ""
     outputs:
       changed:
         description: デプロイ済みのスタックに、設定と実環境の差分があったとき true
@@ -46,6 +50,8 @@ env:
   MODE: ${{ inputs.mode }}
   # 払い出しのスタックだけが読む（ほかのスタックには、この変数がない）。
   TF_VAR_name: ${{ inputs.instance }}
+  # ポータルのスタックだけが読む。
+  TF_VAR_release: ${{ inputs.release }}
 
 defaults:
   run:
@@ -181,6 +187,18 @@ jobs:
           args=(--plan-json "$RUNNER_TEMP/tfplan.json" --stack "$STACK" --instance "$INSTANCE")
           if [ "$MODE" = destroy ]; then args+=(--destroy); fi
           uv run pytest tests/plan "${args[@]}"
+
+      # ポータルのスタックだけ。新しいリビジョンが起動のときに読むので、apply の前に置く。
+      - name: Download the release
+        if: inputs.release != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+
+      - name: Put the release in storage
+        if: inputs.release != ''
+        run: uv run alzkit ci release upload "$TF_VAR_release" "$RUNNER_TEMP/release/release.tar.gz"
 
       - name: Apply
         working-directory: stacks/${{ inputs.stack }}

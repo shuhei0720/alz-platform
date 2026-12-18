@@ -5,8 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from alzkit import config, naming, roles, seed
+from alzkit import config, naming, roles, schema, seed
 from alzkit.arm import ArmWriter
+from alzkit.graph import GraphClient
 from alzkit.paths import RepoPaths
 
 
@@ -27,9 +28,9 @@ def _assignments(fake_arm, identity_suffix: str) -> list[dict]:
 
 @pytest.mark.req("FR-IAM-06")
 def test_plan_reads_only_and_lists_everything_to_create(
-    platform: config.Platform, arm_writer: ArmWriter, fake_arm
+    platform: config.Platform, arm_writer: ArmWriter, graph: GraphClient, fake_arm
 ) -> None:
-    result = seed.run(platform, arm_writer, apply=False)
+    result = seed.run(platform, arm_writer, graph, apply=False)
 
     assert fake_arm.writes == []
     assert fake_arm.resources == {}
@@ -37,20 +38,25 @@ def test_plan_reads_only_and_lists_everything_to_create(
     assert actions == {seed.CREATE, seed.UPDATE, seed.PENDING, seed.ALWAYS}
     assert len(result.pending) == len(result.changes) - len(seed.GROUP_PROVIDERS)
     # ID がまだないので、ロール割り当ては中身を決められない。
+    # Container Apps の環境がまだないので、サインインまわりの 4 つも決められない。
     pending = [change for change in result.changes if change.action == seed.PENDING]
-    assert len(pending) == len(seed.role_assignments(platform))
+    assert len(pending) == len(seed.role_assignments(platform)) + 4
 
 
 @pytest.mark.req("FR-IAM-06")
-def test_apply_is_idempotent(platform: config.Platform, arm_writer: ArmWriter, fake_arm) -> None:
-    first = seed.run(platform, arm_writer, apply=True)
+def test_apply_is_idempotent(
+    platform: config.Platform, arm_writer: ArmWriter, graph: GraphClient, fake_arm, fake_graph
+) -> None:
+    first = seed.run(platform, arm_writer, graph, apply=True)
     assert len(first.pending) == len(first.changes) - len(seed.GROUP_PROVIDERS)
     assert set(first.client_ids) == {"plan", "bootstrap"}
 
     writes_after_first = len(fake_arm.writes)
-    second = seed.run(platform, arm_writer, apply=True)
+    graph_writes_after_first = len(fake_graph.writes)
+    second = seed.run(platform, arm_writer, graph, apply=True)
 
     assert second.pending == []
+    assert fake_graph.writes[graph_writes_after_first:] == []
     # 2 回目に送るのは、状態を読めない登録（管理グループへのリソースプロバイダーの登録）だけ。
     again = fake_arm.writes[writes_after_first:]
     assert [request.url.path for request in again] == [
@@ -59,21 +65,22 @@ def test_apply_is_idempotent(platform: config.Platform, arm_writer: ArmWriter, f
         for namespace in seed.GROUP_PROVIDERS
     ]
     assert second.client_ids == first.client_ids
+    assert second.portal_client_id == first.portal_client_id
 
 
 def test_apply_repairs_a_setting_changed_by_hand(
-    platform: config.Platform, arm_writer: ArmWriter, fake_arm
+    platform: config.Platform, arm_writer: ArmWriter, graph: GraphClient, fake_arm
 ) -> None:
-    seed.run(platform, arm_writer, apply=True)
+    seed.run(platform, arm_writer, graph, apply=True)
     account = fake_arm.find(naming.control_plane(platform).state_storage_account_name)
     account["properties"]["allowSharedKeyAccess"] = True
 
-    planned = seed.run(platform, arm_writer, apply=False)
+    planned = seed.run(platform, arm_writer, graph, apply=False)
     assert [change.action for change in planned.pending] == [seed.UPDATE]
     assert planned.pending[0].differences == ("properties.allowSharedKeyAccess: True → False",)
     assert account["properties"]["allowSharedKeyAccess"] is True
 
-    seed.run(platform, arm_writer, apply=True)
+    seed.run(platform, arm_writer, graph, apply=True)
     account = fake_arm.find(naming.control_plane(platform).state_storage_account_name)
     assert account["properties"]["allowSharedKeyAccess"] is False
 
@@ -94,9 +101,9 @@ def test_state_storage_accepts_only_entra_id_and_keeps_history(platform: config.
 
 @pytest.mark.req("NFR-OPS-05")
 def test_state_storage_is_protected_from_deletion_by_policy(
-    platform: config.Platform, arm_writer: ArmWriter, fake_arm
+    platform: config.Platform, arm_writer: ArmWriter, graph: GraphClient, fake_arm
 ) -> None:
-    seed.run(platform, arm_writer, apply=True)
+    seed.run(platform, arm_writer, graph, apply=True)
     control = naming.control_plane(platform)
 
     definition = fake_arm.find("/policyDefinitions/alz-deny-storage-delete")["properties"]
@@ -121,9 +128,9 @@ def test_state_storage_is_protected_from_deletion_by_policy(
 
 @pytest.mark.req("FR-IAM-01", "FR-IAM-05")
 def test_identities_trust_only_their_own_github_environment(
-    platform: config.Platform, arm_writer: ArmWriter, fake_arm
+    platform: config.Platform, arm_writer: ArmWriter, graph: GraphClient, fake_arm
 ) -> None:
-    seed.run(platform, arm_writer, apply=True)
+    seed.run(platform, arm_writer, graph, apply=True)
 
     for name in seed.IDENTITIES:
         credential = fake_arm.find(f"id-alz-cicd-{name}/federatedIdentityCredentials/github")
@@ -136,9 +143,9 @@ def test_identities_trust_only_their_own_github_environment(
 
 @pytest.mark.req("FR-IAM-02")
 def test_plan_identity_can_only_read(
-    platform: config.Platform, arm_writer: ArmWriter, fake_arm
+    platform: config.Platform, arm_writer: ArmWriter, graph: GraphClient, fake_arm
 ) -> None:
-    seed.run(platform, arm_writer, apply=True)
+    seed.run(platform, arm_writer, graph, apply=True)
     control = naming.control_plane(platform)
 
     granted = {
@@ -153,9 +160,9 @@ def test_plan_identity_can_only_read(
 
 @pytest.mark.req("FR-IAM-04")
 def test_bootstrap_identity_holds_only_the_documented_roles(
-    platform: config.Platform, arm_writer: ArmWriter, fake_arm
+    platform: config.Platform, arm_writer: ArmWriter, graph: GraphClient, fake_arm
 ) -> None:
-    seed.run(platform, arm_writer, apply=True)
+    seed.run(platform, arm_writer, graph, apply=True)
     control = naming.control_plane(platform)
     assignments = _assignments(fake_arm, "id-alz-cicd-bootstrap")
     root = "/providers/microsoft.management/managementgroups/alz"
@@ -187,9 +194,9 @@ def test_bootstrap_identity_holds_only_the_documented_roles(
 
 @pytest.mark.req("FR-GOV-05")
 def test_platform_subscriptions_outside_the_hierarchy_are_moved_under_the_root(
-    platform: config.Platform, arm_writer: ArmWriter, fake_arm
+    platform: config.Platform, arm_writer: ArmWriter, graph: GraphClient, fake_arm
 ) -> None:
-    seed.run(platform, arm_writer, apply=True)
+    seed.run(platform, arm_writer, graph, apply=True)
 
     root = "/providers/microsoft.management/managementgroups/alz"
     placed = {item["name"] for item in fake_arm.descendants(root)}
@@ -199,9 +206,9 @@ def test_platform_subscriptions_outside_the_hierarchy_are_moved_under_the_root(
 
 
 def test_platform_subscriptions_already_inside_the_hierarchy_are_left_alone(
-    platform: config.Platform, arm_writer: ArmWriter, fake_arm
+    platform: config.Platform, arm_writer: ArmWriter, graph: GraphClient, fake_arm
 ) -> None:
-    seed.run(platform, arm_writer, apply=True)
+    seed.run(platform, arm_writer, graph, apply=True)
     management = platform.subscriptions["management"]
     root = "/providers/Microsoft.Management/managementGroups/alz"
 
@@ -213,7 +220,7 @@ def test_platform_subscriptions_already_inside_the_hierarchy_are_left_alone(
     del fake_arm.resources[f"{root}/subscriptions/{management}".lower()]
     writes = len(fake_arm.writes)
 
-    result = seed.run(platform, arm_writer, apply=True)
+    result = seed.run(platform, arm_writer, graph, apply=True)
 
     assert result.pending == []
     # 送るのは、状態を読めない登録だけ。サブスクリプションは動かさない。
@@ -258,29 +265,42 @@ def test_role_assignment_names_are_stable_and_distinct(platform: config.Platform
         ({"condition": None}, {}, []),
         ({"condition": None}, {"condition": "x"}, ["condition: 'x' → None"]),
         ({"audiences": ["a"]}, {"audiences": ["a", "b"]}, ["audiences: ['a', 'b'] → ['a']"]),
+        ({"location": "japaneast"}, {"location": "Japan East"}, []),
+        # 並びと数が同じなら、要素ごとに、書いた項目だけを比べる。
+        ({"roles": [{"value": "a"}]}, {"roles": [{"value": "a", "origin": "x"}]}, []),
+        ({"roles": [{"value": "a"}]}, {"roles": [{"value": "b"}]}, ["roles[0].value: 'b' → 'a'"]),
+        ({"roles": [{"value": "a"}]}, {"roles": []}, ["roles: [] → [{'value': 'a'}]"]),
     ],
 )
 def test_differences(desired: dict, actual: dict, expected: list[str]) -> None:
     assert list(seed.differences(desired, actual)) == expected
 
 
-def test_seed_file_is_written_only_when_it_changes(tmp_path: Path) -> None:
-    result = seed.Result(client_ids={"plan": "11111111-1111-1111-1111-111111111111"})
+def test_seed_file_is_written_only_when_it_changes(tmp_path: Path, repo: RepoPaths) -> None:
+    result = seed.Result(
+        client_ids={"plan": "11111111-1111-1111-1111-111111111111"},
+        portal_client_id="22222222-2222-2222-2222-222222222222",
+        portal_hostname="ca-alz-portal.fake-0a1b2c3d.japaneast.example.io",
+    )
 
     assert seed.write_seed_file(tmp_path, result) is True
     assert seed.write_seed_file(tmp_path, result) is False
 
     text = (tmp_path / "seed.yaml").read_text(encoding="utf-8")
-    assert config.read_yaml(tmp_path / "seed.yaml") == {
-        "plan_client_id": "11111111-1111-1111-1111-111111111111"
+    written = config.read_yaml(tmp_path / "seed.yaml")
+    assert written == {
+        "plan_client_id": "11111111-1111-1111-1111-111111111111",
+        "portal_client_id": "22222222-2222-2222-2222-222222222222",
+        "portal_hostname": "ca-alz-portal.fake-0a1b2c3d.japaneast.example.io",
     }
     assert text.startswith("#")
+    assert schema.validate(written, "seed.schema.json", repo.schemas, "seed.yaml") == []
 
 
 def test_seed_sends_the_documented_request_shape(
-    platform: config.Platform, arm_writer: ArmWriter, fake_arm
+    platform: config.Platform, arm_writer: ArmWriter, graph: GraphClient, fake_arm
 ) -> None:
-    seed.run(platform, arm_writer, apply=True)
+    seed.run(platform, arm_writer, graph, apply=True)
 
     puts = [request for request in fake_arm.writes if request.method == "PUT"]
     assert all("api-version" in request.url.params for request in puts)
@@ -294,3 +314,99 @@ def test_new_subscriptions_default_into_the_hierarchy(platform: config.Platform)
 
     assert properties["defaultManagementGroup"] == "alz"
     assert properties["requireAuthorizationForGroupCreation"] is True
+
+
+# --- ポータル ---------------------------------------------------------------
+
+
+@pytest.mark.req("NFR-SEC-04", "NFR-CST-05")
+def test_portal_storage_accepts_only_entra_id_and_is_protected_from_deletion(
+    platform: config.Platform, arm_writer: ArmWriter, graph: GraphClient, fake_arm
+) -> None:
+    seed.run(platform, arm_writer, graph, apply=True)
+    portal = naming.portal(platform)
+
+    account = fake_arm.resources[portal.storage_account_id.lower()]
+    assert account["sku"] == {"name": "Standard_ZRS"}
+    assert account["properties"]["allowSharedKeyAccess"] is False
+    assert account["properties"]["allowBlobPublicAccess"] is False
+    container = fake_arm.resources[portal.releases_container_id.lower()]
+    assert container["properties"] == {"publicAccess": "None"}
+
+    assignment_id = naming.portal_protection_assignment_id(platform)
+    assert assignment_id.lower().startswith(f"{portal.resource_group_id.lower()}/providers/")
+    assignment = fake_arm.resources[assignment_id.lower()]["properties"]
+    assert assignment["policyDefinitionId"] == naming.state_protection_definition_id(platform)
+    assert assignment["parameters"] == {
+        "storageAccountName": {"value": portal.storage_account_name}
+    }
+
+
+@pytest.mark.req("NFR-CST-05")
+def test_portal_environment_has_no_fixed_cost(platform: config.Platform) -> None:
+    properties = seed.portal_environment(platform).body["properties"]
+
+    assert properties["workloadProfiles"] == [
+        {"name": "Consumption", "workloadProfileType": "Consumption"}
+    ]
+    # コンテナーの出力を Log Analytics に送らない。
+    assert properties["appLogsConfiguration"] == {"destination": None}
+
+
+@pytest.mark.req("FR-PRT-01", "NFR-SEC-01")
+def test_sign_in_registration_has_no_secret_and_trusts_only_the_portal_address(
+    platform: config.Platform, arm_writer: ArmWriter, graph: GraphClient, fake_graph
+) -> None:
+    result = seed.run(platform, arm_writer, graph, apply=True)
+
+    hostname = "ca-alz-portal.fake-0a1b2c3d.japaneast.example.io"
+    assert result.portal_hostname == hostname
+    application = fake_graph.applications["alz-portal"]
+    assert result.portal_client_id == application["appId"]
+    assert application["signInAudience"] == "AzureADMyOrg"
+    assert application["web"]["redirectUris"] == [f"https://{hostname}/.auth/login/aad/callback"]
+    assert application["web"]["implicitGrantSettings"] == {
+        "enableIdTokenIssuance": True,
+        "enableAccessTokenIssuance": False,
+    }
+    # シークレットも証明書も登録しない。
+    assert "passwordCredentials" not in application
+    assert "keyCredentials" not in application
+    # 利用者が、最初のサインインで同意を求められないようにする。
+    assert [(grant["consentType"], grant["scope"]) for grant in fake_graph.grants] == [
+        ("AllPrincipals", "openid profile email")
+    ]
+
+
+@pytest.mark.req("FR-PRT-01", "FR-IAM-04")
+def test_the_person_who_seeds_becomes_the_first_admin_and_no_app_can(
+    platform: config.Platform, arm_writer: ArmWriter, graph: GraphClient, fake_graph
+) -> None:
+    seed.run(platform, arm_writer, graph, apply=True)
+
+    (role,) = fake_graph.applications["alz-portal"]["appRoles"]
+    assert role["value"] == "admin"
+    # CI 用の ID などのアプリには、割り当てられない。
+    assert role["allowedMemberTypes"] == ["User"]
+    principal = fake_graph.principals[fake_graph.applications["alz-portal"]["appId"]]
+    assert fake_graph.role_assignments == [
+        {"principalId": fake_graph.ME, "resourceId": principal["id"], "appRoleId": role["id"]}
+    ]
+
+
+def test_sign_in_registration_is_repaired_when_changed_by_hand(
+    platform: config.Platform, arm_writer: ArmWriter, graph: GraphClient, fake_graph
+) -> None:
+    seed.run(platform, arm_writer, graph, apply=True)
+    application = fake_graph.applications["alz-portal"]
+    application["web"]["redirectUris"] = ["https://elsewhere.example/.auth/login/aad/callback"]
+    fake_graph.grants[0]["scope"] = "openid"
+
+    planned = seed.run(platform, arm_writer, graph, apply=False)
+    assert [change.action for change in planned.pending] == [seed.UPDATE, seed.UPDATE]
+    assert "web.redirectUris" in planned.pending[0].differences[0]
+    assert planned.pending[1].differences == ("scope: email profile を足す",)
+
+    seed.run(platform, arm_writer, graph, apply=True)
+    assert seed.run(platform, arm_writer, graph, apply=False).pending == []
+    assert "elsewhere" not in str(fake_graph.applications["alz-portal"]["web"])

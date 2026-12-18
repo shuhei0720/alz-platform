@@ -1,15 +1,19 @@
-# CI 用の ID に与える権限。ここにないロールは与えない。
+# CI 用の ID と、ポータルの ID に与える権限。ここにないロールは与えない。
 
 locals {
   role = merge(
     {
+      container_apps_contributor    = "358470bc-b998-42bd-ab17-a7e34c199c0f"
       contributor                   = "b24988ac-6180-42a0-ab88-20f7382dd24c"
       cost_management_contributor   = "434105ed-43f6-45c7-a02f-909b2ba83430"
+      managed_identity_operator     = "f1a07417-d97a-45cb-824c-7a7467783830"
       management_group_contributor  = "5d58bcaf-24a5-4b20-bdb6-eed9f69fbe4c"
       monitoring_contributor        = "749f88d5-cbae-40b8-bcfc-e573ddc772fa"
+      reader                        = "acdd72a7-3385-48ef-bd42-f606fba81ae7"
       resource_policy_contributor   = "36243c78-bf99-498c-9df9-86d9f8d28608"
       rbac_administrator            = "f58310d9-a9f6-439a-9e8d-f62e7b41a168"
       storage_blob_data_contributor = "ba92f5b4-2d11-453d-a403-e96b0029c9fe"
+      storage_blob_data_reader      = "2a2b9908-6ea1-4ae2-8e65-a410df84e7d1"
     },
     # このスタックが作るロール（下の custom_roles）。
     { for key in keys(local.custom_roles) : key => uuidv5(local.assignment_namespace, "${local.anchors["root"]}/${replace(key, "_", "-")}") },
@@ -51,10 +55,17 @@ locals {
     }
   }
 
-  # すべての CI 用の ID。governance は、これらにロールを割り当てられない（自分の権限を広げられない）。
+  # ロールの割り当て先。CI 用の ID（名前は GitHub の環境と同じ）と、ポータルの ID（portal-app）。
+  principal_ids = merge(
+    { for name, identity in azapi_resource.identity : name => identity.output.properties.principalId },
+    { portal-app = azapi_resource.portal_identity.output.properties.principalId },
+  )
+
+  # すべての CI 用の ID と、ポータルの ID。governance は、これらにロールを割り当てられない
+  # （自分の権限も、ポータルの権限も広げられない）。
   cicd_principal_ids = sort(concat(
     [for identity in data.azapi_resource.seed_identity : identity.output.properties.principalId],
-    [for identity in azapi_resource.identity : identity.output.properties.principalId],
+    values(local.principal_ids),
   ))
 
   # governance がロールを割り当て・削除できる相手と、ロールの範囲。
@@ -120,6 +131,23 @@ locals {
     { scope_key = "management", scope = "/subscriptions/${module.config.subscriptions.management}", role = "log_destination", condition = null },
   ]
 
+  # portal は、ポータルの配布物をストレージに置き、Container App を作り直す。
+  # ポータルの置き場所（リソースグループ、ストレージ、Container Apps の環境）は、種まきが作る。
+  # Container App にポータルの ID を持たせるには、その ID を「割り当てる」操作が要る。
+  portal_assignments = [
+    { scope_key = "portal", scope = local.portal.resource_group_id, role = "container_apps_contributor", condition = null },
+    { scope_key = "portal-app", scope = local.portal.identity_id, role = "managed_identity_operator", condition = null },
+    { scope_key = "releases", scope = local.portal.releases_container_id, role = "storage_blob_data_contributor", condition = null },
+  ]
+
+  # ポータルは、基盤（本番の階層）を読むだけ。変更は、申請を PR にして、パイプラインが行う。
+  # 起動のときに自分の配布物を読み、動いている間は、自分のサインインの設定が有効かを確かめる。
+  portal_app_assignments = [
+    { scope_key = "root", scope = local.anchors["root"], role = "reader", condition = null },
+    { scope_key = "portal", scope = local.portal.resource_group_id, role = "reader", condition = null },
+    { scope_key = "releases", scope = local.portal.releases_container_id, role = "storage_blob_data_reader", condition = null },
+  ]
+
   assignments = merge(
     {
       for item in local.governance_assignments :
@@ -139,6 +167,15 @@ locals {
       for item in local.vending_assignments :
       "vending/${item.scope_key}/${item.role}" => merge(item, { identity = "vending" })
       if contains(local.identities, "vending")
+    },
+    {
+      for item in local.portal_assignments :
+      "portal/${item.scope_key}/${item.role}" => merge(item, { identity = "portal" })
+      if contains(local.identities, "portal")
+    },
+    {
+      for item in local.portal_app_assignments :
+      "portal-app/${item.scope_key}/${item.role}" => merge(item, { identity = "portal-app" })
     },
     # 各 ID は、自分が apply するスタックの state だけを書ける。
     # 種まきが作った ID（bootstrap）は、ストレージアカウント全体に同じロールを持つので、ここでは与えない。
@@ -193,7 +230,7 @@ resource "azapi_resource" "role_assignment" {
       {
         # サブスクリプションより下のスコープでは、Azure はサブスクリプションつきの ID を返す。同じ形で書く。
         roleDefinitionId = "${try(regex("^/subscriptions/[^/]+", each.value.scope), "")}/providers/Microsoft.Authorization/roleDefinitions/${local.role[each.value.role]}"
-        principalId      = azapi_resource.identity[each.value.identity].output.properties.principalId
+        principalId      = local.principal_ids[each.value.identity]
         principalType    = "ServicePrincipal"
       },
       each.value.condition == null ? {} : {

@@ -10,8 +10,19 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import logging
 import re
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
+
+import httpx
+
+from alzkit import naming
+from alzkit.arm import ArmClient, ArmError
+from alzkit.config import Platform
+
+log = logging.getLogger("alzportal")
 
 PRINCIPAL_HEADER = "x-ms-client-principal"
 ADMIN_ROLE = "admin"
@@ -84,3 +95,46 @@ def _first(claims: dict[str, list[str]], names: tuple[str, ...]) -> str:
         if claims.get(name):
             return claims[name][0]
     return ""
+
+
+AUTH_CONFIG_API = "2026-07-01"
+# 確かめた結果を覚えておく秒数。有効でなければ、すぐに確かめ直す。
+CONFIRMED_FOR = 60
+RECHECK_AFTER = 10
+
+
+class SignInGuard:
+    """組み込み認証が、サインインしていないリクエストを止めているかを、Azure から読んで確かめる。
+
+    アプリは、組み込み認証が付けるヘッダーを信じて、だれであるかを決める。組み込み認証が無効だと、
+    外から同じヘッダーを付けて、別の人になりすませる。設定がまだないとき（最初のデプロイの途中）、
+    適用に失敗したとき、だれかが無効にしたときに、アプリが応えないようにする。
+    """
+
+    def __init__(
+        self, platform: Platform, arm: ArmClient, *, clock: Callable[[], float] = time.monotonic
+    ) -> None:
+        self._path = f"{naming.portal(platform).app_id}/authConfigs/current"
+        self._arm = arm
+        self._clock = clock
+        self._enforced = False
+        self._until: float | None = None
+
+    def enforced(self) -> bool:
+        now = self._clock()
+        if self._until is None or now >= self._until:
+            self._enforced = self._read()
+            self._until = now + (CONFIRMED_FOR if self._enforced else RECHECK_AFTER)
+        return self._enforced
+
+    def _read(self) -> bool:
+        try:
+            found = self._arm.get_or_none(self._path, AUTH_CONFIG_API)
+        except (ArmError, httpx.HTTPError) as error:
+            # 読めないときも、確かめられていないので、応えない。
+            log.error("サインインの設定を読めない: %s", error)
+            return False
+        properties = (found or {}).get("properties", {})
+        enabled = properties.get("platform", {}).get("enabled") is True
+        action = properties.get("globalValidation", {}).get("unauthenticatedClientAction")
+        return enabled and action == "RedirectToLoginPage"

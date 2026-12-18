@@ -177,12 +177,15 @@ def excluded_policy_assignments(platform: Platform, config_dir: Path) -> list[st
     return sorted({*load_removed_policy_assignments(config_dir), *closed})
 
 
+def load_seed(config_dir: Path) -> dict[str, str]:
+    """種まきの結果（config/seed.yaml）。種まきがまだなら、空。"""
+    path = config_dir / "seed.yaml"
+    return read_yaml(path) if path.is_file() else {}
+
+
 def load_plan_client_id(config_dir: Path) -> str | None:
     """plan 用の ID のクライアント ID。種まきがまだなら None。"""
-    path = config_dir / "seed.yaml"
-    if not path.is_file():
-        return None
-    return read_yaml(path)["plan_client_id"]
+    return load_seed(config_dir).get("plan_client_id")
 
 
 @dataclass(frozen=True)

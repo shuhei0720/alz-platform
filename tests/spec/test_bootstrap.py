@@ -427,6 +427,46 @@ def test_vending_identity_has_exactly_the_designed_roles(
     eventually(check)
 
 
+@pytest.mark.req("FR-IAM-03", "FR-PRT-13")
+def test_portal_identities_have_exactly_the_designed_roles(
+    arm: ArmClient,
+    platform: Platform,
+    granted: Callable[[str], list[Any]],
+    eventually: Callable[..., Any],
+) -> None:
+    """ポータルをデプロイする ID と、ポータルが Azure を読むのに使う ID。"""
+    control = naming.control_plane(platform)
+    portal = naming.portal(platform)
+    root = naming.management_group_resource_id(naming.management_group_ids(platform)["root"])
+    state = (
+        f"{control.state_storage_account_id}/blobServices/default/containers/"
+        f"{naming.state_container('portal')}"
+    )
+    deploy = _identity(arm, platform, "portal")["properties"]["principalId"]
+    app = arm.get(portal.identity_id, IDENTITY_API)["properties"]["principalId"]
+    # デプロイする ID: アプリを作り直し、配布物を置き、アプリにポータルの ID を持たせる。それだけ。
+    expected_deploy = {
+        (portal.resource_group_id.lower(), roles.CONTAINER_APPS_CONTRIBUTOR),
+        (portal.identity_id.lower(), roles.MANAGED_IDENTITY_OPERATOR),
+        (portal.releases_container_id.lower(), roles.STORAGE_BLOB_DATA_CONTRIBUTOR),
+        (state.lower(), roles.STORAGE_BLOB_DATA_CONTRIBUTOR),
+    }
+    # ポータルの ID: 読むだけ。Azure を変更するロールを持たない。
+    expected_app = {
+        (root.lower(), roles.READER),
+        (portal.resource_group_id.lower(), roles.READER),
+        (portal.releases_container_id.lower(), roles.STORAGE_BLOB_DATA_READER),
+    }
+
+    def check() -> None:
+        assert {item.key for item in granted(deploy)} == expected_deploy
+        assert {item.key for item in granted(app)} == expected_app
+
+    eventually(check)
+    # ポータルの ID は、GitHub Actions からは使えない。
+    assert not list(arm.list(f"{portal.identity_id}/federatedIdentityCredentials", IDENTITY_API))
+
+
 @pytest.mark.req("FR-IAM-04")
 def test_role_delegation_is_limited_by_condition(
     arm: ArmClient,

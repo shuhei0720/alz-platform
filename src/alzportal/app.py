@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -49,6 +50,8 @@ class Services:
     """サインインした人の情報の取り出し方。見本のデータでの起動と、手元での起動が差し替える。"""
     demo: Demo | None = None
     """見本のデータで動いているときだけある。役と、基盤の状態を切り替える。"""
+    sign_in_enforced: Callable[[], bool] = lambda: True
+    """サインインしていないリクエストが、アプリに届く前に止められているか。デプロイ先でだけ確かめる。"""
 
 
 def current_principal(request: Request) -> Principal:
@@ -70,6 +73,14 @@ def create_app(services: Services) -> FastAPI:
     async def guard(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
+        # 生きているかの確認だけは、いつでも応える。
+        if request.url.path != "/healthz" and not await run_in_threadpool(
+            services.sign_in_enforced
+        ):
+            return JSONResponse(
+                {"detail": "サインインの設定を確かめられないので、停止しています。"},
+                status_code=503,
+            )
         if request.method not in SAFE_METHODS and REQUEST_MARK not in request.headers:
             return JSONResponse({"detail": "このリクエストは受け付けられません"}, status_code=403)
         response = await call_next(request)

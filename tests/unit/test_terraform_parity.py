@@ -89,6 +89,8 @@ def test_terraform_and_python_resolve_the_same_values(
 
     # 命名規則も両方に実装がある。
     assert from_terraform["control_plane"] == asdict(naming.control_plane(from_python))
+    assert from_terraform["portal"] == asdict(naming.portal(from_python))
+    assert from_terraform["seed"] == config.load_seed(scratch_repo.config)
     assert from_terraform["oidc_subject_prefix"] == naming.oidc_subject_prefix(from_python)
     assert from_terraform["state_container_prefix"] + "x" == naming.state_container("x")
     assert from_terraform["stacks"] == [

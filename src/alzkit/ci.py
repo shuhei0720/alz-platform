@@ -57,9 +57,13 @@ def plan_client_id(config_dir: Path) -> str:
 
 
 def lookup_client_id(platform: Platform, arm: ArmClient, identity: str) -> str:
-    """CI 用の ID のクライアント ID を Azure から読む。名前は命名規則から決まる。"""
-    resource = arm.get(naming.cicd_identity_id(platform, identity), IDENTITY_API)
-    return resource["properties"]["clientId"]
+    """CI 用の ID のクライアント ID を Azure から読む。名前は命名規則から決まる。
+
+    ID がまだなければ、空文字。スタックを足す PR では、そのスタックの ID がまだない
+    （マージの後に、bootstrap スタックが作る）。plan は、この ID を使わないので進める。
+    """
+    resource = arm.get_or_none(naming.cicd_identity_id(platform, identity), IDENTITY_API)
+    return resource["properties"]["clientId"] if resource else ""
 
 
 def state_key(instance: str | None = None) -> str:

@@ -46,8 +46,8 @@ flowchart TB
 
 | 主体 | 作るもの | 実行する人 |
 |:--|:--|:--|
-| 種まき（`uv run alzkit seed apply`） | リソースグループ、state 用ストレージと、それを削除させないポリシー、`bootstrap` の state コンテナー、ID `plan`・`bootstrap` と GitHub への信頼、最上位の管理グループ、管理グループの設定、最上位の管理グループへのリソースプロバイダー（`Microsoft.Network`）の登録、基盤用サブスクリプションの最上位の管理グループへの移動、2 つの ID へのロール割り当て | 人（テナントルートの所有者）。最初の 1 回と、種まきの内容を変えたとき |
-| `bootstrap` スタック | 残りのスタックの state コンテナー、残りの ID と GitHub への信頼、その ID へのロール割り当て | パイプライン |
+| 種まき（`uv run alzkit seed apply`） | リソースグループ、state 用ストレージと、それを削除させないポリシー、`bootstrap` の state コンテナー、ID `plan`・`bootstrap` と GitHub への信頼、最上位の管理グループ、管理グループの設定、最上位の管理グループへのリソースプロバイダー（`Microsoft.Network`）の登録、基盤用サブスクリプションの最上位の管理グループへの移動、2 つの ID へのロール割り当て、ポータルの置き場所とサインイン用のアプリ登録（[DES-007](DES-007-portal.md) の 12 章） | 人（テナントルートの所有者）。最初の 1 回と、種まきの内容を変えたとき |
+| `bootstrap` スタック | 残りのスタックの state コンテナー、残りの ID と GitHub への信頼、ポータルが Azure を読むのに使う ID、それらの ID へのロール割り当て | パイプライン |
 
 種まきは Terraform を使わない。Terraform の state を置く場所そのものを作るため。
 あるべき姿と実際の値を比べ、違うところだけを作成・更新する。何度実行しても結果は同じになる。
@@ -137,12 +137,18 @@ subject に所有者とリポジトリの ID を含むので、名前を取り�
 | vending | `alz-log-destination`（このスタックが作るロール） | 管理用のサブスクリプション | 同上 |
 | vending | ストレージ BLOB データ共同作成者 | `tfstate-landing-zones` | |
 | vending | 所有者 | 払い出したサブスクリプション | このスタックは与えない。新しく作ったものは作成者として得る。既存のものは、人が割り当てる |
+| portal | Container Apps 共同作成者 | ポータルのリソースグループ | Container App と、そのサインインの設定を作る・変える |
+| portal | マネージド ID オペレーター | ポータルの ID（`id-alz-portal`） | Container App に、この ID を持たせるため |
+| portal | ストレージ BLOB データ共同作成者 | ポータルの配布物のコンテナー（`releases`）、`tfstate-portal` | |
+| ポータルの ID（`id-alz-portal`） | 閲覧者 | `alz` | 基盤と、払い出したサブスクリプションを読む。GitHub Actions からは使えない（信頼を作らない） |
+| ポータルの ID（`id-alz-portal`） | 閲覧者 | ポータルのリソースグループ | 自分のサインインの設定が有効かを確かめる（[DES-007](DES-007-portal.md) の 4 章） |
+| ポータルの ID（`id-alz-portal`） | ストレージ BLOB データ閲覧者 | ポータルの配布物のコンテナー（`releases`） | |
 
 governance がロールを割り当て・削除できるのは、次をすべて満たす場合だけ。
 
 1. 割り当て先がサービスプリンシパル（ポリシーのマネージド ID）である。人やグループには割り当てられない。
 2. ロールが `config/policy-roles.yaml` にある。ALZ のポリシーが修復に使うロールの一覧。
-3. 割り当て先が CI 用の ID ではない。自分やほかの CI 用の ID の権限を広げられない。
+3. 割り当て先が、CI 用の ID でも、ポータルの ID でもない。自分やほかの ID の権限を広げられない。
 
 この条件が実際に効くことは、実環境で governance の ID を使って確かめた
 （[ADR-0021](../adr/ADR-0021-hierarchy-is-built-by-bootstrap.md) の表）。
@@ -268,6 +274,7 @@ flowchart LR
 4. `tests/spec/test_<名前>.py` に、デプロイ後の仕様を書く（名前の `-` は `_` にする）。
 5. 基盤のスタックなら、`landing-zone.yaml` に、一覧と同じ位置でデプロイのジョブと削除のジョブ（逆順）を足す。
    順序と ID が一覧と合っていることは、単体テストが確かめる。
+   ポータルのスタック（区分 `portal`）は、`portal.yaml` が扱う。基盤のパイプラインには足さない。
 6. 削除後に残ってはいけないものを、`tests/spec/test_destroyed.py` に足す。
 7. ポリシーの修復用の ID が、このスタックのリソースを対象にしたロールを要るなら、
    `modules/policy/settings.tf` の `resource_groups_ready` に、リソースグループを足す。
