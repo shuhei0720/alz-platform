@@ -554,6 +554,23 @@ def test_portal_workflow_deploys_what_the_screen_tests_checked(repo: RepoPaths) 
     assert "if" not in jobs["deployed"]
 
 
+@pytest.mark.req("FR-CICD-10", "FR-CICD-11")
+def test_landing_zones_are_always_handled_at_the_newest_commit(repo: RepoPaths) -> None:
+    """払い出しのスタックは、PR のほかでは、ブランチの最新の内容で実行すること。
+
+    基盤のパイプラインが動いている間にマージされた申請を、起動したときの古い定義で巻き戻さない。
+    """
+    workflow = _workflow(repo, "terraform.yaml")
+
+    assert workflow["env"]["CHECKOUT_REF"] == (
+        "${{ inputs.stack == 'landing-zones' && github.event_name != 'pull_request'"
+        " && github.ref || '' }}"
+    )
+    for name, job in workflow["jobs"].items():
+        checkouts = [step for step in job["steps"] if "actions/checkout@" in step.get("uses", "")]
+        assert [step["with"]["ref"] for step in checkouts] == ["${{ env.CHECKOUT_REF }}"], name
+
+
 @pytest.mark.req("FR-CICD-12")
 def test_release_is_put_in_storage_before_apply(repo: RepoPaths) -> None:
     """配布物をストレージに置くのは、plan の検査の後、apply の前。ポータルのスタックだけ。"""
