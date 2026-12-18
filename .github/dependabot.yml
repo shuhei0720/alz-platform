@@ -34,6 +34,23 @@ updates:
         patterns:
           - "*"
 
+  # ポータルの画面（React）。
+  - package-ecosystem: npm
+    directory: /portal
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Tokyo
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: chore
+    groups:
+      screens:
+        patterns:
+          - "*"
+
   # Terraform のプロバイダー。API バージョン、ALZ ライブラリ、道具の版は、Updates のワークフローが見る。
   - package-ecosystem: terraform
     directories:

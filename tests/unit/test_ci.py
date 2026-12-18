@@ -499,6 +499,22 @@ def test_requests_and_platform_changes_start_different_pipelines(
         assert not _starts(requests, event, path), path
 
 
+@pytest.mark.req("FR-CICD-12")
+@pytest.mark.parametrize("event", ["pull_request", "push"])
+def test_portal_changes_do_not_start_the_other_pipelines(repo: RepoPaths, event: str) -> None:
+    """ポータルの画面と API の変更は、ポータルのパイプラインだけを起動すること。"""
+    portal = _workflow(repo, "portal.yaml")
+    others = [_workflow(repo, name) for name in ("landing-zone.yaml", "vending.yaml")]
+
+    for path in ("portal/src/app.tsx", "src/alzportal/app.py", "tests/e2e/test_screens.py"):
+        assert _starts(portal, event, path), path
+        assert not any(_starts(other, event, path) for other in others), path
+
+    # ポータルは alzkit を使い、文書と設定を入れて配る。それらが変わったら、画面のテストをやり直す。
+    for path in ("src/alzkit/arm.py", "docs/guide/GUIDE-001-portal.md", "config/platform.yaml"):
+        assert _starts(portal, event, path), path
+
+
 @pytest.mark.req("FR-CICD-10", "FR-IAM-03")
 def test_request_pipeline_only_runs_the_landing_zones_stack(repo: RepoPaths) -> None:
     """払い出しのスタックだけを、払い出し用の ID で実行し、削除の動作を持たないこと。"""

@@ -33,7 +33,7 @@ on:
       - config/**
       - "!config/landing-zones/**" # 利用者の申請は vending.yaml が扱う
       - schemas/**
-      - src/**
+      - src/alzkit/** # ポータルの API（src/alzportal）は portal.yaml が扱う
       - tests/plan/**
       - tests/spec/**
       - pyproject.toml
