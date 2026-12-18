@@ -2,7 +2,6 @@
 id: ADR-0014
 title: 常設部分を基盤の外に置き、基盤は作って消せるようにする
 status: draft
-audience: platform
 updated: 2026-12-17
 ---
 

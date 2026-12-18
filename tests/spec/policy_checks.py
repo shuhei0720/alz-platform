@@ -5,7 +5,6 @@ test_policy.py と test_policy_canary.py が `PolicySpec` を継承し、対象�
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,16 +12,13 @@ from typing import Any, ClassVar
 
 import pytest
 
-from alzkit import config, naming
+from alzkit import config, naming, plan
 from alzkit.arm import ArmClient
 from alzkit.config import Platform
 
 CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
 ASSIGNMENT_API = "2024-04-01"
 DEFINITION_API = "2023-04-01"
-PLACEHOLDER = re.compile(
-    r"placeholder|changeme|00000000-0000-0000-0000-000000000000", re.IGNORECASE
-)
 
 # 設計が前提にしている割り当て。管理グループの名前（最上位は ""）ごとに、あるはずのもの。
 # 全部を並べてはいない。ライブラリの更新で消えたり移ったりすると困るものを挙げる。
@@ -176,21 +172,11 @@ class PolicySpec:
         self, assigned: dict[tuple[str, str], Assigned]
     ) -> None:
         """割り当てのパラメーターに、ALZ ライブラリの仮の値が残っていないこと。"""
-
-        def strings(value: Any) -> list[str]:
-            if isinstance(value, str):
-                return [value]
-            if isinstance(value, Mapping):
-                return [found for item in value.values() for found in strings(item)]
-            if isinstance(value, list):
-                return [found for item in value for found in strings(item)]
-            return []
-
         found = {
             key: [
                 value
-                for value in strings(item.properties.get("parameters"))
-                if PLACEHOLDER.search(value)
+                for _, value in plan.strings(item.properties.get("parameters"), "")
+                if plan.PLACEHOLDER.search(value)
             ]
             for key, item in assigned.items()
         }

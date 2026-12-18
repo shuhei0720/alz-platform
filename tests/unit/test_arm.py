@@ -213,22 +213,15 @@ def test_accepted_request_without_status_url_polls_the_location() -> None:
     pending = [202, 202, 200]
 
     def handler(request: httpx.Request) -> httpx.Response:
-        if request.method == "DELETE":
+        if request.method == "POST":
             return httpx.Response(202, headers={"Location": location})
         return httpx.Response(pending.pop(0), headers={"Location": location})
 
     sleeps: list[float] = []
-    _writer(handler, sleeps).delete("/x", "2020-01-01")
+    _writer(handler, sleeps).post("/x", "2020-01-01")
 
     assert pending == []
     assert len(sleeps) == 2
-
-
-def test_delete_of_a_missing_resource_is_not_an_error() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(404, json={"error": {"code": "ResourceNotFound"}})
-
-    _writer(handler).delete("/x", "2020-01-01")
 
 
 def test_polling_gives_up_after_the_timeout() -> None:

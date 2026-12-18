@@ -2,7 +2,6 @@
 id: OPS-002
 title: 基盤のデプロイと削除の手順
 status: draft
-audience: platform
 updated: 2026-12-18
 ---
 

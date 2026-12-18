@@ -251,7 +251,7 @@ def not_to_service_principals(
 
 POLICY_ASSIGNMENT_TYPE = "Microsoft.Authorization/policyAssignments"
 # ALZ ライブラリが、利用者に置き換えさせるために入れている仮の値。
-_PLACEHOLDER = re.compile(
+PLACEHOLDER = re.compile(
     r"placeholder|changeme|00000000-0000-0000-0000-000000000000", re.IGNORECASE
 )
 
@@ -264,16 +264,15 @@ class PlaceholderValue:
     value: str
 
 
-def _strings(value: Any, path: str) -> list[tuple[str, str]]:
+def strings(value: Any, path: str) -> list[tuple[str, str]]:
+    """値の中の文字列をすべて、場所と一緒に返す。"""
     if isinstance(value, str):
         return [(path, value)]
     if isinstance(value, Mapping):
-        return [found for key, item in value.items() for found in _strings(item, f"{path}.{key}")]
+        return [found for key, item in value.items() for found in strings(item, f"{path}.{key}")]
     if isinstance(value, list | tuple):
         return [
-            found
-            for index, item in enumerate(value)
-            for found in _strings(item, f"{path}[{index}]")
+            found for index, item in enumerate(value) for found in strings(item, f"{path}[{index}]")
         ]
     return []
 
@@ -287,6 +286,6 @@ def placeholder_values(changes: list[Change]) -> list[PlaceholderValue]:
         PlaceholderValue(change.address, path, value)
         for change in changes
         if change.arm_type == POLICY_ASSIGNMENT_TYPE and change.writes
-        for path, value in _strings(_mapping(change.after).get("body"), "body")
-        if _PLACEHOLDER.search(value)
+        for path, value in strings(_mapping(change.after).get("body"), "body")
+        if PLACEHOLDER.search(value)
     ]

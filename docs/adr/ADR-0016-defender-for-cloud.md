@@ -2,7 +2,6 @@
 id: ADR-0016
 title: Defender for Cloud は無料の基本機能を全体で使い、適用除外は申請と PR で管理する
 status: draft
-audience: platform
 updated: 2026-12-17
 ---
 

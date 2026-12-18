@@ -123,7 +123,7 @@ def test_data_collection_rules_follow_the_profile(
     for name, rule_id in resources["data_collection_rule_ids"].items():
         toggle = RULE_TOGGLES.get(name)
         rule = arm.get_or_none(rule_id, RULE_API)
-        if toggle is not None and not platform.is_enabled(toggle):
+        if toggle is not None and not platform.toggles[toggle]:
             assert rule is None, f"{name}: {toggle} が無効なのに、ルールがある"
             continue
         assert rule is not None, name
@@ -196,4 +196,4 @@ def test_resources_carry_the_common_tags(
 @pytest.mark.req("NFR-CST-01")
 def test_replication_follows_the_profile(platform: Platform, workspace: dict[str, Any]) -> None:
     replication = workspace["properties"].get("replication") or {}
-    assert bool(replication.get("enabled")) is platform.is_enabled("log_replication")
+    assert bool(replication.get("enabled")) is platform.toggles["log_replication"]

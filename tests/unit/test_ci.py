@@ -14,7 +14,7 @@ from alzkit.paths import RepoPaths
 
 @pytest.fixture
 def platform(repo: RepoPaths) -> config.Platform:
-    return config.load(repo.config, repo.schemas)
+    return config.load(repo.config)
 
 
 @pytest.mark.req("NFR-SEC-01", "FR-IAM-01")

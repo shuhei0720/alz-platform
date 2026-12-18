@@ -97,8 +97,6 @@ resource "azapi_resource" "workspace" {
     )
   }
 
-  response_export_values = ["properties.customerId"]
-
   retry = {
     error_message_regex = local.retry_not_ready
   }

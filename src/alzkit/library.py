@@ -60,7 +60,7 @@ def architecture(platform: Platform, hierarchy: Hierarchy, hierarchy_key: str) -
 
 def expected_files(paths: RepoPaths) -> dict[Path, str]:
     """生成するファイルと、その内容。"""
-    platform = config.load(paths.config, paths.schemas)
+    platform = config.load(paths.config)
     hierarchy = config.load_hierarchy(paths.config)
     files: dict[Path, str] = {}
     for hierarchy_key, top_id in naming.management_group_ids(platform).items():

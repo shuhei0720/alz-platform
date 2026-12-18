@@ -2,7 +2,6 @@
 id: ADR-0006
 title: Private DNS のインターネットへのフォールバックを有効にする
 status: approved
-audience: platform
 updated: 2026-12-17
 ---
 

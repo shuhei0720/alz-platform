@@ -26,7 +26,7 @@ from alzkit.validate import validate_config
 
 
 def _ci(paths: RepoPaths, args: argparse.Namespace) -> int:
-    platform = config.load(paths.config, paths.schemas)
+    platform = config.load(paths.config)
 
     if args.ci_command == "backend":
         print(ci.backend_config(platform, args.stack), end="")
@@ -74,7 +74,7 @@ def _seed(paths: RepoPaths, *, apply: bool) -> int:
     problems = validate_config(paths, strict=True)
     if has_errors(problems):
         return _report(problems, "")
-    platform = config.load(paths.config, paths.schemas)
+    platform = config.load(paths.config)
     with ArmWriter(default_credential(platform.tenant_id)) as arm:
         result = seed.run(platform, arm, apply=apply)
     for change in result.changes:
@@ -95,7 +95,7 @@ def _remediate(paths: RepoPaths, *, skip_evaluation: bool) -> int:
     from alzkit.arm import ArmWriter
     from alzkit.credential import default_credential
 
-    platform = config.load(paths.config, paths.schemas)
+    platform = config.load(paths.config)
     with ArmWriter(default_credential(platform.tenant_id)) as arm:
         results = remediate.run(arm, platform, skip_evaluation=skip_evaluation)
     for result in results:

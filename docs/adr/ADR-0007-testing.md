@@ -2,7 +2,6 @@
 id: ADR-0007
 title: テストは pytest で書き、実環境テストを先に書く
 status: approved
-audience: platform
 updated: 2026-12-17
 ---
 

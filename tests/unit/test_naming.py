@@ -7,7 +7,7 @@ from alzkit.paths import RepoPaths
 
 
 def _platform(repo: RepoPaths) -> config.Platform:
-    return config.load(repo.config, repo.schemas)
+    return config.load(repo.config)
 
 
 def test_control_plane_names_follow_the_convention(repo: RepoPaths) -> None:

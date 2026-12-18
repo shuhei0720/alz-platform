@@ -2,7 +2,6 @@
 id: ADR-0010
 title: 認証はマネージド ID と OIDC で行い、シークレットを持たない
 status: approved
-audience: platform
 updated: 2026-12-17
 ---
 

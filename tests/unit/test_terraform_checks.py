@@ -8,13 +8,10 @@ from alzkit import terraform
 from alzkit.paths import RepoPaths
 
 
-def _module(root: Path, relative: str, *, with_test: bool = False) -> Path:
+def _stack(root: Path, relative: str) -> Path:
     directory = root / relative
     directory.mkdir(parents=True)
     (directory / "terraform.tf").write_text("terraform {}\n", encoding="utf-8")
-    if with_test:
-        (directory / "tests").mkdir()
-        (directory / "tests" / "main.tftest.hcl").write_text("", encoding="utf-8")
     return directory
 
 
@@ -22,38 +19,29 @@ def _commands(steps: list[terraform.Step], root: Path) -> list[tuple[str, str]]:
     return [(step.directory.relative_to(root).as_posix(), " ".join(step.command)) for step in steps]
 
 
-def test_discover_finds_modules_and_stacks_but_not_caches_or_fixtures(tmp_path: Path) -> None:
-    module = _module(tmp_path, "modules/config")
-    stack = _module(tmp_path, "stacks/bootstrap")
-    _module(tmp_path, "stacks/bootstrap/.terraform/modules/config")
-    _module(tmp_path, "modules/config/tests/fixtures/sample")
-    _module(tmp_path, "elsewhere/ignored")
+def test_discover_finds_stacks_only(tmp_path: Path) -> None:
+    stack = _stack(tmp_path, "stacks/bootstrap")
+    _stack(tmp_path, "stacks/bootstrap/.terraform/modules/config")
+    _stack(tmp_path, "modules/config")
 
-    assert terraform.discover(RepoPaths(tmp_path)) == [module, stack]
+    assert terraform.discover(RepoPaths(tmp_path)) == [stack]
 
 
-def test_discover_without_stacks_directory(tmp_path: Path) -> None:
-    module = _module(tmp_path, "modules/config")
-
-    assert terraform.discover(RepoPaths(tmp_path)) == [module]
+def test_repository_stacks_are_discovered(repo: RepoPaths) -> None:
+    assert repo.root / "stacks" / "bootstrap" in terraform.discover(repo)
 
 
-def test_repository_module_is_discovered(repo: RepoPaths) -> None:
-    assert repo.root / "modules" / "config" in terraform.discover(repo)
-
-
-def test_steps_run_terraform_test_only_where_tests_exist(tmp_path: Path) -> None:
-    _module(tmp_path, "modules/a", with_test=True)
-    _module(tmp_path, "modules/b")
+def test_steps_format_then_validate_each_stack(tmp_path: Path) -> None:
+    _stack(tmp_path, "stacks/a")
+    _stack(tmp_path, "stacks/b")
     paths = RepoPaths(tmp_path)
 
     assert _commands(terraform.plan_steps(paths, tflint=False), tmp_path) == [
         (".", "terraform fmt -check -recursive -diff"),
-        ("modules/a", "terraform init -backend=false -input=false"),
-        ("modules/a", "terraform validate"),
-        ("modules/a", "terraform test"),
-        ("modules/b", "terraform init -backend=false -input=false"),
-        ("modules/b", "terraform validate"),
+        ("stacks/a", "terraform init -backend=false -input=false"),
+        ("stacks/a", "terraform validate"),
+        ("stacks/b", "terraform init -backend=false -input=false"),
+        ("stacks/b", "terraform validate"),
     ]
 
     with_tflint = terraform.plan_steps(paths, tflint=True)
@@ -62,8 +50,8 @@ def test_steps_run_terraform_test_only_where_tests_exist(tmp_path: Path) -> None
 
 
 def test_check_runs_every_step_and_fails_when_any_step_fails(tmp_path: Path) -> None:
-    _module(tmp_path, "modules/a")
-    _module(tmp_path, "modules/b")
+    _stack(tmp_path, "stacks/a")
+    _stack(tmp_path, "stacks/b")
     seen: list[list[str]] = []
 
     def runner(command: list[str], directory: Path) -> int:
@@ -78,7 +66,7 @@ def test_check_runs_every_step_and_fails_when_any_step_fails(tmp_path: Path) -> 
 
 
 def test_check_passes_when_every_step_passes(tmp_path: Path) -> None:
-    _module(tmp_path, "modules/a")
+    _stack(tmp_path, "stacks/a")
 
     assert (
         terraform.check(RepoPaths(tmp_path), lambda *_: 0, which=lambda name: f"/bin/{name}") == 0
@@ -92,7 +80,7 @@ def test_check_needs_terraform(tmp_path: Path) -> None:
 def test_missing_tflint_is_an_error_only_in_ci(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _module(tmp_path, "modules/a")
+    _stack(tmp_path, "stacks/a")
     commands: list[str] = []
 
     def runner(command: list[str], directory: Path) -> int:

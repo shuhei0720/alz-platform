@@ -20,5 +20,3 @@ toggles:
   vm_insights: true
   change_tracking: true
   vm_backup: true
-  portal: true
-  portal_agent: true

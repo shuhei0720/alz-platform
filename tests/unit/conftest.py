@@ -125,11 +125,6 @@ class FakeArm:
             self.resources[key] = resource
             return httpx.Response(201 if created else 200, json=resource)
 
-        if request.method == "DELETE":
-            if self.resources.pop(key, None) is None:
-                return httpx.Response(404, json={"error": {"code": "ResourceNotFound"}})
-            return httpx.Response(200)
-
         return httpx.Response(405)
 
 

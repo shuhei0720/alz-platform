@@ -103,11 +103,7 @@ locals {
       for group_id in local.resource_groups_ready : startswith(lower(item.scope), "${lower(group_id)}/")
     ])
   }
-  # 残り。対象を作るスタックができたら、resource_groups_ready に足す。
-  role_assignments_waiting = {
-    for key, item in local.role_assignments_on_resources : key => item
-    if !contains(keys(local.role_assignments_on_ready_resources), key)
-  }
+  # 残りは、対象を作るスタックができたら、resource_groups_ready に足して割り当てる。
   role_assignments_to_create = merge(local.role_assignments_on_groups, local.role_assignments_on_ready_resources)
 
   # ロール割り当ての名前（GUID）を決めるための名前空間。変えると、割り当てが作り直しになる。

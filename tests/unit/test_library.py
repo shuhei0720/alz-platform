@@ -13,7 +13,7 @@ ARCHITECTURES = "lib/architecture_definitions"
 
 
 def _architecture(repo: RepoPaths, key: str) -> dict:
-    platform = config.load(repo.config, repo.schemas)
+    platform = config.load(repo.config)
     return library.architecture(platform, config.load_hierarchy(repo.config), key)
 
 

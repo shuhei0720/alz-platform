@@ -2,7 +2,6 @@
 id: ADR-0013
 title: 文書はリポジトリで管理し、ポータルで見せる
 status: approved
-audience: platform
 updated: 2026-12-17
 ---
 

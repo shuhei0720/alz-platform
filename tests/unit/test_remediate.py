@@ -60,7 +60,7 @@ class FakePolicyInsights:
 
 @pytest.fixture
 def platform(repo: RepoPaths) -> config.Platform:
-    return config.load(repo.config, repo.schemas)
+    return config.load(repo.config)
 
 
 def _run(fake: FakePolicyInsights, platform: config.Platform, **options: bool) -> list:

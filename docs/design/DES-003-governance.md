@@ -2,7 +2,6 @@
 id: DES-003
 title: 詳細設計書（管理グループとポリシー）
 status: draft
-audience: platform
 updated: 2026-12-18
 ---
 
@@ -170,7 +169,6 @@ Defender for Cloud の構成（`Deploy-MDFC-Config-H224`）は、どちらのプ
 - 対象が特定のリソースのロールは、本番の階層でだけ割り当てる。検証用の階層にはサブスクリプションがなく、
   修復が動かない。検証用の階層の ID に、本番のリソースへの権限を持たせない。
 - どのリソースグループが「先にできている」かは、`modules/policy/settings.tf` の `resource_groups_ready` に書く。
-  まだ割り当てていないものは、スタックの出力 `role_assignments_waiting` に出る。
 
 - 割り当てられるロールは `config/policy-roles.yaml` にあるものだけ。governance の ID は、それ以外を割り当てられない。
   ライブラリの更新で新しいロールが要るようになったら、plan の検査が失敗する。必要性を確かめて一覧に足す。
@@ -203,31 +201,19 @@ ALZ のガードレール（`Enforce-GR-*`、`Enforce-Encrypt-CMK0` など）は
 
 ## 4. デプロイと削除
 
-`landing-zone.yaml` が、スタックを `config/stacks.yaml` の順に扱う。
-
-| きっかけ | 動作 |
-|:--|:--|
-| PR | すべてのスタックの plan と、plan の検査 |
-| `main` へのマージ | デプロイ済みのスタックにだけ apply する。基盤をデプロイしていなければ、何も変えない |
-| 手動で `deploy` | すべてのスタックを上から順に apply し、スタックごとに実環境テストを通す |
-| 手動で `destroy` | すべてのスタックを下から順に削除し、最後に、残っているものがないことを確かめる |
+`landing-zone.yaml` が、スタックを `config/stacks.yaml` の順に扱う。きっかけごとの動作は
+[DES-001](DES-001-architecture.md) の 11 章、手順は [OPS-002](../operations/OPS-002-landing-zone-lifecycle.md) にある。
 
 - デプロイと削除は `main` からだけ実行できる。
 - 削除は、確認の入力（最上位の管理グループ ID）が合っているときだけ動く。
 - 通常の変更（PR とマージ）で、基盤が新しく作られたり、消えたりすることはない。
 - ポータルの管理者用の画面は、このワークフローを起動する（フェーズ 6）。
 
-手順は [OPS-002](../operations/OPS-002-landing-zone-lifecycle.md) にある。
-
 ## 5. テスト
 
-| 種類 | 確かめること |
-|:--|:--|
-| 単体（`tests/unit`） | 階層の解決と命名が Terraform と Python で一致する。生成した定義が設定と合っている。割り当ての出し分け。ワークフローのジョブの順序が、スタックの一覧と合っている |
-| plan の検査（`tests/plan`） | スタックが、宣言した種類のリソースだけを扱う。ロールが一覧にある。割り当て先の種類を書いている。割り当てに仮の値が残っていない |
-| 実環境（`tests/spec/test_management_groups.py`） | 階層が設定とちょうど一致する（過不足なし）。サブスクリプションの配置。検証用の階層にサブスクリプションがない。bootstrap 以外の ID が所有者になっていない |
-| 実環境（`tests/spec/test_policy_canary.py`、`test_policy.py`） | 設計が前提にする割り当てがある。費用のかかる割り当てがプロファイルどおり。仮の値がない。基盤のリソースを指している。修復用の ID が、許可したロールだけを持つ。本番の階層が、検証用で確かめたものと同じ。本番の階層の修復用の ID が、ログの保存先を対象にしたロールを持つ。修復の結果（基盤用サブスクリプションのアクティビティログが保存先へ送られている、セキュリティ連絡先が設定されている）。基盤のリソースが、強制しているポリシーに違反していない |
-| 実環境（`tests/spec/test_destroyed.py`） | 基盤の削除後に、管理グループ、割り当て、独自の定義が残っていない。サブスクリプションが `alz` の直下に戻っている |
+実環境テストは `tests/spec/test_management_groups.py`、`test_policy_canary.py`、`test_policy.py`、
+削除後の確認は `test_destroyed.py`。確かめることと、要件との対応は、
+[要件定義書の 9 章](../requirements/REQ-001-requirements.md)（自動生成）にある。
 
 ## 6. これから決めること
 

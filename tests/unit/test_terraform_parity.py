@@ -1,6 +1,6 @@
-"""Terraform（modules/config）と Python（alzkit.config）が同じ値を出すことの確認。
+"""Terraform（modules/config）と Python（alzkit.config、alzkit.naming）が同じ値を出すことの確認。
 
-切り替え項目の解決は両方に実装がある。片方だけ変えるとデプロイ内容と
+設定の読み込みと命名規則は、両方に実装がある。片方だけ変えるとデプロイ内容と
 テストの期待がずれるので、同じ入力から同じ結果になることを確認する。
 """
 
@@ -21,22 +21,7 @@ from alzkit.paths import RepoPaths
 
 TERRAFORM = shutil.which("terraform")
 
-CASES = {
-    "free": {},
-    "production": {"profile": "production"},
-    "overrides": {
-        "profile": "production",
-        "toggle_overrides": {"ddos_protection": "ip", "bastion_sku": "Basic"},
-        "regions": {
-            "japaneast": {
-                "role": "primary",
-                "short_name": "jpe",
-                "toggle_overrides": {"firewall": False},
-            },
-            "japanwest": {"role": "secondary", "short_name": "jpw"},
-        },
-    },
-}
+PROFILES = ("free", "production")
 
 
 def _run(arguments: list[str], work_dir: Path) -> str:
@@ -51,8 +36,6 @@ def _run(arguments: list[str], work_dir: Path) -> str:
 
 
 def _terraform_outputs(module_dir: Path, config_dir: Path, work_dir: Path) -> dict:
-    # 各スタックと同じく相対パスで参照する。絶対パスだと Terraform がモジュールを
-    # .terraform/ に写すため、モジュールから見た schemas/ の位置が変わる。
     source = Path(os.path.relpath(module_dir, work_dir)).as_posix()
     (work_dir / "main.tf").write_text(
         f'module "config" {{\n  source     = "{source}"\n'
@@ -66,9 +49,9 @@ def _terraform_outputs(module_dir: Path, config_dir: Path, work_dir: Path) -> di
 
 
 @pytest.mark.req("NFR-TST-04")
-@pytest.mark.parametrize("case", sorted(CASES))
+@pytest.mark.parametrize("profile", PROFILES)
 def test_terraform_and_python_resolve_the_same_values(
-    case: str, repo: RepoPaths, scratch_repo: RepoPaths, tmp_path: Path
+    profile: str, repo: RepoPaths, scratch_repo: RepoPaths, tmp_path: Path
 ) -> None:
     if TERRAFORM is None:
         if os.environ.get("CI"):
@@ -77,7 +60,7 @@ def test_terraform_and_python_resolve_the_same_values(
 
     platform_path = scratch_repo.config / "platform.yaml"
     platform = yaml.safe_load(platform_path.read_text(encoding="utf-8"))
-    platform.update(CASES[case])
+    platform["profile"] = profile
     platform_path.write_text(yaml.safe_dump(platform, allow_unicode=True), encoding="utf-8")
 
     work_dir = tmp_path / "terraform"
@@ -85,7 +68,7 @@ def test_terraform_and_python_resolve_the_same_values(
     from_terraform = _terraform_outputs(
         repo.root / "modules" / "config", scratch_repo.config, work_dir
     )
-    from_python = config.load(scratch_repo.config, scratch_repo.schemas)
+    from_python = config.load(scratch_repo.config)
 
     assert from_terraform["toggles"] == dict(from_python.toggles)
     assert from_terraform["primary_region"] == from_python.primary_region.name
@@ -93,23 +76,12 @@ def test_terraform_and_python_resolve_the_same_values(
         name: {key: value for key, value in asdict(region).items() if key != "name"}
         for name, region in from_python.regions.items()
     }
-    for key in (
-        "root_id",
-        "root_display_name",
-        "tenant_id",
-        "profile",
-        "subscriptions",
-        "budgets",
-        "contacts",
-        "tags",
-    ):
+    for key in ("root_id", "tenant_id", "subscriptions", "budgets", "contacts", "tags"):
         assert from_terraform[key] == getattr(from_python, key), key
 
     # 命名規則も両方に実装がある。
     assert from_terraform["control_plane"] == asdict(naming.control_plane(from_python))
-    assert from_terraform["github"] == asdict(from_python.github)
     assert from_terraform["oidc_subject_prefix"] == naming.oidc_subject_prefix(from_python)
-    assert from_terraform["management_group_ids"] == naming.management_group_ids(from_python)
     assert from_terraform["state_container_prefix"] + "x" == naming.state_container("x")
     assert from_terraform["stacks"] == [
         {

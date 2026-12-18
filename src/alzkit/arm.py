@@ -186,16 +186,6 @@ class ArmWriter(ArmClient):
         self._wait(response)
         return response.json() if response.content else {}
 
-    def delete(self, path: str, api_version: str) -> None:
-        """リソースを削除する。すでになければ何もしない。"""
-        try:
-            response = self._request("DELETE", path, params={"api-version": api_version})
-        except ArmError as error:
-            if error.status_code == 404:
-                return
-            raise
-        self._wait(response)
-
     def register_provider(self, subscription_id: str, namespace: str) -> None:
         """リソースプロバイダーを登録し、登録が終わるまで待つ。"""
         path = f"/subscriptions/{subscription_id}/providers/{namespace}"

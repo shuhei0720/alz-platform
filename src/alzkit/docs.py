@@ -30,7 +30,6 @@ DIRECTORY_BY_PREFIX = {
     "OPS": "operations",
     "GUIDE": "guide",
 }
-AUDIENCE_LABEL = {"platform": "基盤管理者", "user": "利用者"}
 STATUS_LABEL = {"draft": "作成中", "approved": "承認済み", "superseded": "廃止"}
 
 FRONT_MATTER = re.compile(r"\A---\n(.*?)\n---\n", re.DOTALL)
@@ -274,35 +273,31 @@ def render_index(paths: RepoPaths, target: Path) -> str:
             [
                 document.id,
                 f"[{document.meta.get('title', '')}]({link})",
-                AUDIENCE_LABEL.get(document.meta.get("audience"), ""),
                 STATUS_LABEL.get(document.meta.get("status"), ""),
                 document.meta.get("updated", ""),
             ]
         )
-    return _table(["ID", "題名", "読者", "状態", "更新日"], rows)
+    return _table(["ID", "題名", "状態", "更新日"], rows)
 
 
 def render_toggles(paths: RepoPaths, target: Path) -> str:
     """切り替え項目の一覧。スキーマとプロファイルから作る。"""
     del target
-    schemas = schema.load_schemas(paths.schemas)
-    items = schemas[config.TOGGLES_SCHEMA]["$defs"]["items"]
-    keys = config.read_toggle_keys(paths.schemas)
+    items = config.read_toggle_definitions(paths.schemas)
     profiles = {
         path.stem: config.read_yaml(path)["toggles"]
         for path in sorted((paths.config / "profiles").glob("*.yaml"))
     }
     rows = [
         [
-            items[key]["title"],
+            item["title"],
             f"`{key}`",
             *(profile[key] for profile in profiles.values()),
-            "できる" if key in keys.regional else "できない",
-            items[key]["description"],
+            item["description"],
         ]
-        for key in keys.all
+        for key, item in items.items()
     ]
-    return _table(["項目", "キー", *profiles, "リージョン単位の上書き", "説明"], rows)
+    return _table(["項目", "キー", *profiles, "説明"], rows)
 
 
 def render_traceability(paths: RepoPaths, target: Path) -> str:

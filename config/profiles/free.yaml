@@ -1,4 +1,4 @@
-description: 高額な部品を置かない構成。管理グループ、ポリシー、ハブ VNet、AVNM、Private DNS、ログ基盤、ポータルは置く。
+description: 高額な部品を置かない構成。管理グループ、ポリシー、ハブ VNet、AVNM、Private DNS、ログ基盤は置く。
 
 toggles:
   firewall: false
@@ -19,5 +19,3 @@ toggles:
   vm_insights: false
   change_tracking: false
   vm_backup: false
-  portal: true
-  portal_agent: true

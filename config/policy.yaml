@@ -7,7 +7,7 @@
 # 切り替え項目が有効なときだけ割り当てるポリシー。無効なら割り当てない。
 # どれも、対象のリソースに対して費用のかかる機能を自動で有効にするもの。
 #
-# toggle:      切り替え項目（config/profiles/*.yaml の toggles。リージョン単位の項目は使えない）
+# toggle:      切り替え項目（config/profiles/*.yaml の toggles）
 # equals:      項目がこの値のときだけ割り当てる（省略時は、項目が true のとき）
 # assignments: 割り当ての名前
 gated_assignments:

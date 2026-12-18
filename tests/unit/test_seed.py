@@ -12,7 +12,7 @@ from alzkit.paths import RepoPaths
 
 @pytest.fixture
 def platform(repo: RepoPaths) -> config.Platform:
-    return config.load(repo.config, repo.schemas)
+    return config.load(repo.config)
 
 
 def _assignments(fake_arm, identity_suffix: str) -> list[dict]:
@@ -113,41 +113,6 @@ def test_state_storage_is_protected_from_deletion_by_policy(
     }
 
 
-@pytest.mark.req("NFR-OPS-05")
-def test_delete_lock_from_an_earlier_seed_is_removed_after_the_policy_is_in_place(
-    platform: config.Platform, arm_writer: ArmWriter, fake_arm
-) -> None:
-    """ロックは、アカウントの下のロール割り当てやコンテナーの削除も止めてしまう。"""
-    seed.run(platform, arm_writer, apply=True)
-    lock = seed.retired_delete_lock(platform)
-    arm_writer.put(lock, seed.LOCK_API, {"properties": {"level": "CanNotDelete"}})
-
-    planned = seed.run(platform, arm_writer, apply=False)
-    assert [(change.action, change.path) for change in planned.pending] == [(seed.DELETE, lock)]
-    assert lock.lower() in fake_arm.resources
-
-    writes_before = len(fake_arm.writes)
-    seed.run(platform, arm_writer, apply=True)
-    assert lock.lower() not in fake_arm.resources
-    assert [request.method for request in fake_arm.writes[writes_before:]] == ["DELETE"]
-    assert seed.run(platform, arm_writer, apply=True).pending == []
-
-
-def test_protection_is_created_before_the_lock_is_removed(
-    platform: config.Platform, arm_writer: ArmWriter, fake_arm
-) -> None:
-    control = naming.control_plane(platform)
-    arm_writer.put(seed.retired_delete_lock(platform), seed.LOCK_API, {"properties": {}})
-
-    seed.run(platform, arm_writer, apply=True)
-
-    writes = [(request.method, request.url.path.lower()) for request in fake_arm.writes]
-    assigned = writes.index(("PUT", naming.state_protection_assignment_id(platform).lower()))
-    unlocked = writes.index(("DELETE", seed.retired_delete_lock(platform).lower()))
-    created = writes.index(("PUT", control.state_storage_account_id.lower()))
-    assert created < assigned < unlocked
-
-
 @pytest.mark.req("FR-IAM-01", "FR-IAM-05")
 def test_identities_trust_only_their_own_github_environment(
     platform: config.Platform, arm_writer: ArmWriter, fake_arm
@@ -246,30 +211,6 @@ def test_platform_subscriptions_already_inside_the_hierarchy_are_left_alone(
 
     assert result.pending == []
     assert len(fake_arm.writes) == writes
-
-
-def test_role_assignments_from_earlier_versions_are_removed(
-    platform: config.Platform, arm_writer: ArmWriter, fake_arm
-) -> None:
-    seed.run(platform, arm_writer, apply=True)
-    principal_id = fake_arm.find("id-alz-cicd-bootstrap")["properties"]["principalId"]
-    retired = seed.retired_role_assignments(platform)
-    for assignment in retired:
-        resource = seed.role_assignment(assignment, principal_id)
-        arm_writer.put(resource.path, resource.api_version, dict(resource.body))
-
-    plan = seed.run(platform, arm_writer, apply=False)
-    assert [change.action for change in plan.pending] == [seed.DELETE] * len(retired)
-
-    seed.run(platform, arm_writer, apply=True)
-
-    granted = {
-        (assignment["scope"], assignment["roleDefinitionId"].rsplit("/", 1)[-1])
-        for assignment in _assignments(fake_arm, "id-alz-cicd-bootstrap")
-    }
-    for assignment in retired:
-        assert (assignment.scope.lower(), assignment.role) not in granted
-    assert seed.run(platform, arm_writer, apply=False).pending == []
 
 
 def test_anchor_management_groups_sit_directly_under_the_tenant_root(

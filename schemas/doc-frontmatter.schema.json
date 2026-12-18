@@ -5,7 +5,7 @@
   "description": "docs/ 配下の各文書の先頭に置く情報。",
   "type": "object",
   "additionalProperties": false,
-  "required": ["id", "title", "status", "audience", "updated"],
+  "required": ["id", "title", "status", "updated"],
   "properties": {
     "id": {
       "title": "文書 ID",
@@ -22,11 +22,6 @@
       "title": "状態",
       "description": "draft: 作成中 / approved: 承認済み / superseded: 廃止",
       "enum": ["draft", "approved", "superseded"]
-    },
-    "audience": {
-      "title": "読者",
-      "description": "platform: 基盤管理者 / user: 利用者",
-      "enum": ["platform", "user"]
     },
     "updated": {
       "title": "最終更新日",

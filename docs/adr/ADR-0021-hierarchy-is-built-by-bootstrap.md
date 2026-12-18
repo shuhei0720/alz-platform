@@ -2,7 +2,6 @@
 id: ADR-0021
 title: 管理グループの階層は bootstrap の ID で作り、governance はポリシーだけを扱う
 status: draft
-audience: platform
 updated: 2026-12-18
 ---
 
@@ -69,5 +68,5 @@ updated: 2026-12-18
   bootstrap が持つものが決めた範囲に収まっていることを確かめる。
 - `stacks/bootstrap` と `stacks/management-groups` の変更は、ほかの変更より慎重にレビューする。
 - ポリシーのロール割り当てのうち、対象が特定のリソース（ログの保存先、Private DNS ゾーン）のものは、
-  対象ができてから別のスタックで割り当てる（[DES-003](../design/DES-003-governance.md)）。
-  その後、`policy` スタックで割り当てることにした（[ADR-0024](ADR-0024-policy-after-platform-resources.md)）。
+  `policy` スタックが割り当てる。対象を作るスタックを、ポリシーより先にデプロイする
+  （[ADR-0024](ADR-0024-policy-after-platform-resources.md)）。

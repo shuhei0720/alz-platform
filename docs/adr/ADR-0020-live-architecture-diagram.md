@@ -2,7 +2,6 @@
 id: ADR-0020
 title: 構成図は、実環境と実行状況から毎回描く
 status: draft
-audience: platform
 updated: 2026-12-17
 ---
 

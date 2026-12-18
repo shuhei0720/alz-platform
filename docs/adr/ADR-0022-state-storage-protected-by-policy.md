@@ -2,7 +2,6 @@
 id: ADR-0022
 title: state 用ストレージは、削除ロックではなくポリシーで削除から守る
 status: draft
-audience: platform
 updated: 2026-12-18
 ---
 

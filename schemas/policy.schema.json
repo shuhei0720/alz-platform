@@ -23,7 +23,7 @@
         "properties": {
           "toggle": {
             "title": "切り替え項目",
-            "description": "config/profiles/*.yaml の toggles のキー。リージョン単位の項目は使えない。",
+            "description": "config/profiles/*.yaml の toggles のキー。",
             "type": "string",
             "pattern": "^[a-z][a-z0-9_]*$"
           },

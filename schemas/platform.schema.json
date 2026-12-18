@@ -103,11 +103,6 @@
       "propertyNames": { "pattern": "^[a-z][a-z0-9]+$" },
       "additionalProperties": { "$ref": "#/$defs/region" }
     },
-    "toggle_overrides": {
-      "title": "切り替え項目の上書き（全体）",
-      "description": "プロファイルの既定値を上書きする項目だけを書く。",
-      "$ref": "toggles.schema.json#/$defs/all_partial"
-    },
     "budgets": {
       "title": "月ごとの予算",
       "description": "基盤用サブスクリプションごとの、1 か月の予算。単位は請求の通貨。実際の費用か月末の見込みが超えると、contacts.platform_alerts に通知する。",
@@ -182,10 +177,6 @@
           "description": "リソース名に使う短い名前（例: jpe）。",
           "type": "string",
           "pattern": "^[a-z]{3,4}$"
-        },
-        "toggle_overrides": {
-          "title": "切り替え項目の上書き（このリージョンだけ）",
-          "$ref": "toggles.schema.json#/$defs/regional_partial"
         }
       }
     }

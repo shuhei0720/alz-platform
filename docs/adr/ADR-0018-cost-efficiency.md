@@ -2,7 +2,6 @@
 id: ADR-0018
 title: 同じ要件を満たせるなら安い方式を選ぶ
 status: draft
-audience: platform
 updated: 2026-12-17
 ---
 

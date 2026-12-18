@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from alzkit import config, library, schema
@@ -37,13 +37,14 @@ def validate_config(paths: RepoPaths, *, strict: bool = False) -> list[Problem]:
     platform = config.read_yaml(platform_path)
     problems = schema.validate(platform, "platform.schema.json", paths.schemas, platform_source)
 
+    toggle_keys = list(config.read_toggle_definitions(paths.schemas))
     profiles: dict[str, Any] = {}
     for profile_path in sorted((paths.config / "profiles").glob("*.yaml")):
         profile = config.read_yaml(profile_path)
         profiles[profile_path.stem] = profile
-        problems += schema.validate(
-            profile, "profile.schema.json", paths.schemas, paths.relative(profile_path)
-        )
+        source = paths.relative(profile_path)
+        found = schema.validate(profile, "profile.schema.json", paths.schemas, source)
+        problems += found or _check_profile(profile["toggles"], toggle_keys, source)
 
     problems += _check_optional_files(paths)
 
@@ -61,12 +62,8 @@ def validate_config(paths: RepoPaths, *, strict: bool = False) -> list[Problem]:
         )
         return problems
 
-    resolved = config.resolve(
-        platform, profiles[platform["profile"]], config.read_toggle_keys(paths.schemas)
-    )
     problems += _check_regions(platform, platform_source)
     problems += _check_subscriptions(platform, platform_source)
-    problems += _check_toggles(resolved.toggles, platform_source)
     problems += _check_placeholders(platform, platform_source, strict=strict)
     problems += _check_hierarchy(paths, platform)
     return problems
@@ -116,22 +113,16 @@ def _check_optional_files(paths: RepoPaths) -> list[Problem]:
         data = config.read_yaml(policy_path)
         found = schema.validate(data, "policy.schema.json", paths.schemas, source)
         if not found:
-            keys = config.read_toggle_keys(paths.schemas)
-            for index, gate in enumerate(data["gated_assignments"]):
-                pointer = f"/gated_assignments/{index}/toggle"
-                if gate["toggle"] not in keys.all:
-                    found.append(
-                        Problem(source, pointer, f"切り替え項目 '{gate['toggle']}' はありません")
-                    )
-                elif gate["toggle"] in keys.regional:
-                    found.append(
-                        Problem(
-                            source,
-                            pointer,
-                            f"'{gate['toggle']}' はリージョン単位の項目です。"
-                            "ポリシーの割り当ては、全体の項目でしか切り替えられません",
-                        )
-                    )
+            keys = config.read_toggle_definitions(paths.schemas)
+            found += [
+                Problem(
+                    source,
+                    f"/gated_assignments/{index}/toggle",
+                    f"切り替え項目 '{gate['toggle']}' はありません",
+                )
+                for index, gate in enumerate(data["gated_assignments"])
+                if gate["toggle"] not in keys
+            ]
             names = Counter(
                 name for gate in data["gated_assignments"] for name in gate["assignments"]
             )
@@ -256,21 +247,18 @@ def _check_subscriptions(platform: Mapping[str, Any], source: str) -> list[Probl
     ]
 
 
-def _check_toggles(toggles: Mapping[str, Any], source: str) -> list[Problem]:
-    problems: list[Problem] = []
-    if toggles["portal_agent"] and not toggles["portal"]:
+def _check_profile(toggles: Mapping[str, Any], keys: Iterable[str], source: str) -> list[Problem]:
+    """プロファイルは、すべての切り替え項目に値を書く。"""
+    problems = [
+        Problem(source, "/toggles", f"切り替え項目 '{key}' の値がありません")
+        for key in keys
+        if key not in toggles
+    ]
+    if toggles.get("log_replication") and toggles.get("vm_insights"):
         problems.append(
             Problem(
                 source,
-                "/toggle_overrides",
-                "portal_agent を有効にするには portal も有効にしてください",
-            )
-        )
-    if toggles["log_replication"] and toggles["vm_insights"]:
-        problems.append(
-            Problem(
-                source,
-                "/toggle_overrides",
+                "/toggles",
                 "log_replication と vm_insights は併用できません"
                 "（複製先のワークスペースが VM Insights に対応していない）",
             )

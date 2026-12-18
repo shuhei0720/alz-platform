@@ -2,7 +2,6 @@
 id: REQ-001
 title: 要件定義書
 status: draft
-audience: platform
 updated: 2026-12-18
 ---
 
@@ -84,7 +83,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-NET-09 | Private Link 用の Private DNS ゾーンは 1 組だけ作り、全ハブにリンクする。リンクではインターネットへのフォールバックを有効にする |
 | FR-NET-10 | スポークの DNS は、ファイアウォールの DNS プロキシに向ける |
 | FR-NET-11 | DNS Private Resolver は、オンプレミスとの名前解決と、Foundry Agent Service を閉域で使う払い出しのために置く |
-| FR-NET-12 | Azure Firewall、Bastion、DNS Private Resolver、ExpressRoute ゲートウェイ、VPN ゲートウェイは、リージョン単位で有効・無効を切り替えられる |
+| FR-NET-12 | Azure Firewall、Bastion、DNS Private Resolver、ExpressRoute ゲートウェイ、VPN ゲートウェイは、切り替え項目で有効・無効を切り替えられる |
 | FR-NET-13 | VNet フローログを取得する |
 | FR-NET-14 | ファイアウォールのないリージョンには、`corp` の払い出しをしない |
 
@@ -224,7 +223,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 |:--|:--|
 | NFR-CST-01 | `free` は高額な部品を置かない。月額の目安は約 50〜60 ドルと、VNet つきの払い出し 1 件あたり約 15 ドル（2026 年 12 月の定価） |
 | NFR-CST-02 | `production` はすべての部品を置く。月額の目安は約 7,800 ドルとログの従量分（同上） |
-| NFR-CST-03 | 切り替え項目は、全体とリージョン単位で個別に上書きできる |
+| NFR-CST-03 | 切り替え項目の値の組（プロファイル）は、ファイルを足せば増やせる |
 | NFR-CST-04 | 同じ要件を満たす方式が複数あるときは、安いほうを選ぶ。使わない間は課金が止まる方式（従量課金、0 までの縮小、無料枠）を優先する |
 | NFR-CST-05 | `free` の常設部分（ポータルを含む）は、利用がない月の費用を数ドル以内に収める |
 | NFR-CST-06 | 基盤用と常設部分用のサブスクリプションに予算を設定し、超過の見込みを基盤管理者に通知する |
@@ -306,7 +305,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 テストのない要件は、対応するフェーズで実環境テストを先に書いて追加する。
 
 <!-- generated:traceability:start -->
-テストが対応している要件: 40 / 122
+テストが対応している要件: 39 / 122
 
 | 要件 | テスト |
 |:--|:--|
@@ -339,12 +338,11 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-MGT-07 | `tests/spec/test_management.py::test_daily_ingestion_is_capped`, `tests/spec/test_management.py::test_platform_admins_are_told_when_ingestion_nears_the_cap`, `tests/unit/test_config.py::test_repository_logging_alerts_before_the_daily_cap_is_reached` |
 | FR-SEC-02 | `tests/spec/test_policy.py::test_platform_subscriptions_have_the_security_contact` |
 | NFR-CST-01 | `tests/spec/policy_checks.py::test_costly_assignments_follow_the_profile`, `tests/spec/policy_checks.py::test_defender_paid_plans_follow_the_profile`, `tests/spec/test_management.py::test_data_collection_rules_follow_the_profile`, `tests/spec/test_management.py::test_replication_follows_the_profile`, `tests/unit/test_config.py::test_costly_policies_are_assigned_only_when_their_toggle_is_on` |
-| NFR-CST-03 | `tests/unit/test_config.py::test_overrides_apply_in_order_profile_global_region` |
 | NFR-CST-04 | `tests/spec/test_management.py::test_workspace_sits_in_the_management_subscription_and_bills_by_usage` |
 | NFR-CST-06 | `tests/spec/test_management.py::test_platform_subscriptions_have_budgets_that_notify`, `tests/unit/test_config.py::test_every_platform_subscription_has_a_budget` |
 | NFR-MNT-03 | `tests/unit/test_validate.py::test_repository_config_passes_strict` |
 | NFR-OPS-03 | `tests/plan/test_destroy_guard.py::test_protected_resources_are_not_destroyed` |
-| NFR-OPS-05 | `tests/spec/test_bootstrap.py::test_state_can_be_recovered_after_overwrite_or_deletion`, `tests/spec/test_bootstrap.py::test_state_storage_cannot_be_deleted`, `tests/unit/test_seed.py::test_delete_lock_from_an_earlier_seed_is_removed_after_the_policy_is_in_place`, `tests/unit/test_seed.py::test_state_storage_accepts_only_entra_id_and_keeps_history`, `tests/unit/test_seed.py::test_state_storage_is_protected_from_deletion_by_policy` |
+| NFR-OPS-05 | `tests/spec/test_bootstrap.py::test_state_can_be_recovered_after_overwrite_or_deletion`, `tests/spec/test_bootstrap.py::test_state_storage_cannot_be_deleted`, `tests/unit/test_seed.py::test_state_storage_accepts_only_entra_id_and_keeps_history`, `tests/unit/test_seed.py::test_state_storage_is_protected_from_deletion_by_policy` |
 | NFR-OPS-06 | `tests/spec/test_bootstrap.py::test_every_stack_has_its_own_private_state_container`, `tests/spec/test_bootstrap.py::test_governance_identity_has_exactly_the_designed_roles`, `tests/spec/test_bootstrap.py::test_management_identity_has_exactly_the_designed_roles`, `tests/spec/test_bootstrap.py::test_nothing_locks_the_state_storage` |
 | NFR-SEC-01 | `tests/unit/test_ci.py::test_sign_in_environment_uses_oidc_and_carries_no_secret` |
 | NFR-SEC-04 | `tests/plan/test_resource_types.py::test_stack_touches_only_the_resource_types_it_declares`, `tests/spec/test_bootstrap.py::test_state_storage_accepts_only_entra_id_over_tls`, `tests/spec/test_management.py::test_workspace_accepts_only_entra_id`, `tests/unit/test_seed.py::test_state_storage_accepts_only_entra_id_and_keeps_history` |
