@@ -140,6 +140,46 @@ class PolicySpec:
         ]
         assert missing == []
 
+    @pytest.mark.req("FR-GOV-10")
+    def test_service_guardrails_follow_the_profile(
+        self, platform: Platform, assigned: dict[tuple[str, str], Assigned]
+    ) -> None:
+        """サービス別のガードレールを、切り替え項目どおりに、拒否または記録だけにしていること。"""
+        recorded_only = {
+            group: sorted(
+                name
+                for (owner, name), item in assigned.items()
+                if owner == group and item.properties.get("enforcementMode") == "DoNotEnforce"
+            )
+            for group in ("platform", "landingzones")
+        }
+        if platform.toggles["guardrails_enforced"]:
+            assert recorded_only == {"platform": [], "landingzones": []}
+        else:
+            # 記録だけにするのは、ライブラリが決めたもの。基盤と利用者とで同じ。
+            assert recorded_only["platform"] == recorded_only["landingzones"]
+            assert {"Enforce-Encrypt-CMK0", *AI_GUARDRAILS} <= set(recorded_only["platform"])
+        # ほかの管理グループには、記録だけの割り当てを置かない。
+        elsewhere = [
+            key
+            for key, item in assigned.items()
+            if key[0] not in recorded_only
+            and item.properties.get("enforcementMode") == "DoNotEnforce"
+        ]
+        assert elsewhere == []
+
+    @pytest.mark.req("FR-GOV-10", "NFR-CST-01")
+    def test_network_guardrails_need_only_what_the_platform_has(
+        self, platform: Platform, assigned: dict[tuple[str, str], Assigned]
+    ) -> None:
+        """基盤の部品がないと満たせないガードレールは、部品があるときだけ有効にしていること。"""
+        routes = "Deny" if platform.toggles["firewall"] else "Disabled"
+        ddos = "Modify" if platform.toggles["ddos_protection"] == "network" else "Disabled"
+        for group in ("platform", "landingzones"):
+            item = assigned[(group, "Enforce-GR-Network0")]
+            assert item.parameter("subnetUdr") == routes, group
+            assert item.parameter("vnetModifyDdos") == ddos, group
+
     @pytest.mark.req("NFR-CST-01")
     def test_costly_assignments_follow_the_profile(
         self, platform: Platform, assigned: dict[tuple[str, str], Assigned]

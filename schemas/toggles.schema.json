@@ -111,6 +111,11 @@
       "title": "仮想マシンの自動バックアップ",
       "description": "バックアップのない仮想マシンに、ポリシーで自動的にバックアップを設定する。バックアップの費用がかかる。",
       "type": "boolean"
+    },
+    "guardrails_enforced": {
+      "title": "サービス別のガードレールの強制",
+      "description": "ALZ ライブラリが、違反を記録するだけの設定で割り当てるガードレール（Enforce-GR-*、Enforce-Encrypt-CMK0、Enforce-Subnet-Private）を、違反を拒否する設定にする。有効にすると、利用者は、顧客管理の鍵、プライベート エンドポイント、上位の SKU などを使うことになり、費用が増える。",
+      "type": "boolean"
     }
   },
   "$defs": {
