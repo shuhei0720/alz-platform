@@ -248,6 +248,36 @@ def not_to_service_principals(
     return [item for item in assignments if item.principal_type != "ServicePrincipal"]
 
 
+ROLE_DEFINITION_TYPE = "Microsoft.Authorization/roleDefinitions"
+
+
+def broad_role_definitions(changes: list[Change]) -> list[str]:
+    """plan が作成・更新するロールのうち、操作を 1 つずつ列挙していないもの。
+
+    ワイルドカードや権限の管理（Microsoft.Authorization）を含むロールを作れば、
+    所有者に相当する権限を CI 用の ID に与えられてしまう。
+    中身が plan の時点で決まらないものも含める。
+    """
+    found: list[str] = []
+    for change in changes:
+        if change.arm_type != ROLE_DEFINITION_TYPE or not change.writes:
+            continue
+        properties = _mapping(_mapping(_mapping(change.after).get("body")).get("properties"))
+        permissions = properties.get("permissions")
+        actions = [
+            action
+            for permission in (permissions if isinstance(permissions, list) else [])
+            for key in ("actions", "dataActions")
+            for action in _mapping(permission).get(key) or []
+        ]
+        if not actions or any(
+            "*" in action or action.lower().startswith("microsoft.authorization/")
+            for action in actions
+        ):
+            found.append(change.address)
+    return found
+
+
 # --- ポリシー ---------------------------------------------------------------
 
 POLICY_ASSIGNMENT_TYPE = "Microsoft.Authorization/policyAssignments"

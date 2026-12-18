@@ -8,6 +8,8 @@ locals {
     resource_policy_contributor   = "36243c78-bf99-498c-9df9-86d9f8d28608"
     rbac_administrator            = "f58310d9-a9f6-439a-9e8d-f62e7b41a168"
     storage_blob_data_contributor = "ba92f5b4-2d11-453d-a403-e96b0029c9fe"
+    # このスタックが作るロール（下の network_manager_scope_role）。
+    network_manager_scope = uuidv5(local.assignment_namespace, "${local.anchors["root"]}/network-manager-scope")
   }
 
   # すべての CI 用の ID。governance は、これらにロールを割り当てられない（自分の権限を広げられない）。
@@ -58,9 +60,12 @@ locals {
   )
 
   # connectivity は、接続用サブスクリプションにリソースを作る。
-  # ネットワークの管理（AVNM）の範囲は本番の階層の全体。管理グループへのリソースプロバイダーの登録は、種まきが行う。
+  # ネットワークの管理（AVNM）の範囲は本番の階層の全体。範囲に管理グループを指定するには、
+  # その管理グループで仮想ネットワークに書き込める必要があるので、その操作だけのロールを与える。
+  # 管理グループへのリソースプロバイダーの登録は、種まきが行う。
   connectivity_assignments = [
     { scope_key = "connectivity", scope = "/subscriptions/${module.config.subscriptions.connectivity}", role = "contributor", condition = null },
+    { scope_key = "root", scope = local.anchors["root"], role = "network_manager_scope", condition = null },
   ]
 
   assignments = merge(
@@ -96,6 +101,30 @@ locals {
   assignment_namespace = "0f3b4e0c-63b4-4b0e-9d8e-3f2f3d5b7c21"
 }
 
+# ネットワークの管理（AVNM）の範囲に管理グループを指定するためのロール。
+# Azure は、範囲に指定する管理グループで「仮想ネットワークへの書き込み」を許可されていることを求める。
+# 組み込みロールでこれを満たすのは、ネットワーク共同作成者など範囲の広いものだけなので、この操作だけのロールを作る。
+resource "azapi_resource" "network_manager_scope_role" {
+  type      = "Microsoft.Authorization/roleDefinitions@2022-04-01"
+  parent_id = local.anchors["root"]
+  name      = local.role["network_manager_scope"]
+
+  body = {
+    properties = {
+      roleName         = "${module.config.root_id}-network-manager-scope"
+      description      = "ネットワークの管理（AVNM）が、この管理グループを範囲にするために要る操作だけを持つ。"
+      type             = "CustomRole"
+      assignableScopes = [local.anchors["root"]]
+      permissions = [{
+        actions        = ["Microsoft.Network/virtualNetworks/write"]
+        notActions     = []
+        dataActions    = []
+        notDataActions = []
+      }]
+    }
+  }
+}
+
 resource "azapi_resource" "role_assignment" {
   for_each = local.assignments
 
@@ -118,13 +147,13 @@ resource "azapi_resource" "role_assignment" {
     )
   }
 
-  depends_on = [azapi_resource.state_container]
+  depends_on = [azapi_resource.state_container, azapi_resource.network_manager_scope_role]
 
   # 割り当て先は更新できない。ID を作り直したときは、割り当ても作り直す。
   replace_triggers_refs = ["properties.principalId"]
 
-  # 作ったばかりの ID が、ロール割り当て側からまだ見えないことがある。
+  # 作ったばかりの ID やロールが、ロール割り当て側からまだ見えないことがある。
   retry = {
-    error_message_regex = ["PrincipalNotFound"]
+    error_message_regex = ["PrincipalNotFound", "RoleDefinitionDoesNotExist"]
   }
 }

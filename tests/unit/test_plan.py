@@ -150,6 +150,51 @@ def test_role_assignments_are_read_from_the_plan() -> None:
     assert found["c"].role is None and found["c"].has_condition is True
 
 
+def _definition(address: str, body: object, actions: tuple[str, ...] = ("create",)) -> dict:
+    return {
+        "address": address,
+        "type": "azapi_resource",
+        "change": {
+            "actions": list(actions),
+            "before": None,
+            "after": {"type": "Microsoft.Authorization/roleDefinitions@2022-04-01", "body": body},
+        },
+    }
+
+
+def _permissions(*actions: str, data: tuple[str, ...] = ()) -> dict:
+    return {"properties": {"permissions": [{"actions": list(actions), "dataActions": list(data)}]}}
+
+
+@pytest.mark.req("FR-IAM-04")
+def test_created_roles_must_list_their_actions_one_by_one() -> None:
+    changes = plan.read_changes(
+        {
+            "resource_changes": [
+                _definition("narrow", _permissions("Microsoft.Network/virtualNetworks/write")),
+                _definition("wildcard", _permissions("Microsoft.Network/*")),
+                _definition("everything", _permissions("*")),
+                _definition(
+                    "access", _permissions("Microsoft.Authorization/roleAssignments/write")
+                ),
+                _definition("data", _permissions("Microsoft.Network/x/read", data=("*",))),
+                _definition("empty", _permissions()),
+                _definition("undecided", None),
+                _definition("gone", _permissions("*"), actions=("delete",)),
+            ]
+        }
+    )
+
+    assert plan.broad_role_definitions(changes) == [
+        "wildcard",
+        "everything",
+        "access",
+        "data",
+        "empty",
+        "undecided",
+    ]
+
+
 @pytest.mark.req("FR-IAM-04")
 def test_role_assignment_rules() -> None:
     from alzkit import roles

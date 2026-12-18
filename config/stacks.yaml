@@ -18,6 +18,7 @@ stacks:
     layer: control-plane
     resource_types:
       - Microsoft.Authorization/roleAssignments
+      - Microsoft.Authorization/roleDefinitions
       - Microsoft.ManagedIdentity/userAssignedIdentities
       - Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials
       - Microsoft.Storage/storageAccounts/blobServices/containers
