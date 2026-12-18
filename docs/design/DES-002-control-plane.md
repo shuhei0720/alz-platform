@@ -194,7 +194,7 @@ governance がロールを割り当て・削除できるのは、次をすべて
 |:--|:--|
 | `terraform.yaml` | 1 つのスタックの plan、apply、実環境テスト。ほかのワークフローから呼び出す |
 | `control-plane.yaml` | 常設部分のスタック。PR で plan、`main` へのマージで apply。削除はしない |
-| `landing-zone.yaml` | 基盤のスタック。PR で plan、`main` へのマージでデプロイ済みのスタックに apply、手動で全体のデプロイと削除（[DES-003](DES-003-governance.md) の 4 章） |
+| `landing-zone.yaml` | 基盤のスタック。PR で plan、`main` へのマージで、基盤がデプロイ済みなら apply、手動で全体のデプロイと削除（[DES-003](DES-003-governance.md) の 4 章） |
 
 1 つのスタックの流れ。
 

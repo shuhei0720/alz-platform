@@ -115,27 +115,77 @@ def test_state_exists_does_not_hide_other_failures(platform: config.Platform) ->
 MAIN = "refs/heads/main"
 
 
+def _never() -> bool:
+    raise AssertionError("基盤がデプロイ済みかは、マージと定期実行のときだけ問い合わせる")
+
+
 @pytest.mark.req("FR-CICD-02", "FR-CICD-03", "FR-CICD-05", "FR-CICD-06")
 @pytest.mark.parametrize(
-    ("event", "ref", "action", "confirm", "expected"),
+    ("event", "ref", "action", "confirm", "deployed", "expected"),
     [
-        ("pull_request", "refs/pull/1/merge", "", "", ("plan", "false")),
-        # マージでは、デプロイ済みのスタックだけを変える。基盤がなければ何もしない。
-        ("push", MAIN, "", "", ("apply", "true")),
+        ("pull_request", "refs/pull/1/merge", "", "", None, "plan"),
+        # マージでは、基盤がデプロイ済みのときだけ変える。足したスタックも、そのとき入る。
+        ("push", MAIN, "", "", True, "apply"),
+        ("push", MAIN, "", "", False, "plan"),
         # 毎日の定期実行も同じ。手で変えたものを、設定どおりに戻す。
-        ("schedule", MAIN, "", "", ("apply", "true")),
-        ("workflow_dispatch", MAIN, "plan", "", ("plan", "false")),
-        ("workflow_dispatch", MAIN, "deploy", "", ("apply", "false")),
-        ("workflow_dispatch", MAIN, "destroy", "alz", ("destroy", "false")),
-        ("workflow_dispatch", "refs/heads/feature", "plan", "", ("plan", "false")),
+        ("schedule", MAIN, "", "", True, "apply"),
+        ("schedule", MAIN, "", "", False, "plan"),
+        ("workflow_dispatch", MAIN, "plan", "", None, "plan"),
+        ("workflow_dispatch", MAIN, "deploy", "", None, "apply"),
+        ("workflow_dispatch", MAIN, "destroy", "alz", None, "destroy"),
+        ("workflow_dispatch", "refs/heads/feature", "plan", "", None, "plan"),
     ],
 )
 def test_landing_zone_mode(
-    platform: config.Platform, event: str, ref: str, action: str, confirm: str, expected: tuple
+    platform: config.Platform,
+    event: str,
+    ref: str,
+    action: str,
+    confirm: str,
+    deployed: bool | None,
+    expected: str,
 ) -> None:
-    decided = ci.landing_zone_mode(platform, event=event, ref=ref, action=action, confirm=confirm)
+    mode = ci.landing_zone_mode(
+        platform,
+        event=event,
+        ref=ref,
+        action=action,
+        confirm=confirm,
+        deployed=_never if deployed is None else lambda: deployed,
+    )
 
-    assert (decided["mode"], decided["only_if_deployed"]) == expected
+    assert mode == expected
+
+
+@pytest.mark.req("FR-CICD-03")
+@pytest.mark.parametrize(
+    ("status", "state", "expected"),
+    [
+        (200, {"resources": [{"type": "azapi_resource"}]}, True),
+        # 削除の後は、空の state が残る。
+        (200, {"resources": []}, False),
+        (404, None, False),
+    ],
+)
+def test_deployed_means_the_state_holds_resources(
+    platform: config.Platform, status: int, state: dict | None, expected: bool
+) -> None:
+    class Credential:
+        def get_token(self, *scopes: str):
+            return type("Token", (), {"token": "t", "expires_on": 2**62})()
+
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(status, json=state)
+
+    transport = httpx.MockTransport(handler)
+    assert ci.deployed(platform, Credential(), "management-groups", transport=transport) is expected
+    assert (seen[0].method, seen[0].url.path) == (
+        "GET",
+        "/tfstate-management-groups/terraform.tfstate",
+    )
 
 
 @pytest.mark.req("FR-CICD-06", "FR-IAM-05")
@@ -156,7 +206,12 @@ def test_landing_zone_mode_refuses_unsafe_requests(
 ) -> None:
     with pytest.raises(ci.Refused):
         ci.landing_zone_mode(
-            platform, event="workflow_dispatch", ref=ref, action=action, confirm=confirm
+            platform,
+            event="workflow_dispatch",
+            ref=ref,
+            action=action,
+            confirm=confirm,
+            deployed=_never,
         )
 
 
@@ -165,8 +220,8 @@ def test_landing_zone_mode_command_reports_a_refusal(
 ) -> None:
     arguments = ["--root", str(repo.root), "ci", "landing-zone-mode", "--ref", MAIN]
 
-    assert main([*arguments, "--event", "push"]) == 0
-    assert capsys.readouterr().out.splitlines() == ["mode=apply", "only_if_deployed=true"]
+    assert main([*arguments, "--event", "pull_request"]) == 0
+    assert capsys.readouterr().out.splitlines() == ["mode=plan"]
 
     assert main([*arguments, "--event", "workflow_dispatch", "--action", "destroy"]) == 1
     captured = capsys.readouterr()

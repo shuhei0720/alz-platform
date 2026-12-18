@@ -320,7 +320,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | 要件 | テスト |
 |:--|:--|
 | FR-CICD-02 | `tests/unit/test_ci.py::test_landing_zone_mode` |
-| FR-CICD-03 | `tests/unit/test_ci.py::test_landing_zone_mode` |
+| FR-CICD-03 | `tests/unit/test_ci.py::test_deployed_means_the_state_holds_resources`, `tests/unit/test_ci.py::test_landing_zone_mode` |
 | FR-CICD-05 | `tests/unit/test_ci.py::test_landing_zone_mode`, `tests/unit/test_ci.py::test_scheduled_runs_report_every_stack` |
 | FR-CICD-06 | `tests/unit/test_ci.py::test_control_plane_workflow_never_destroys`, `tests/unit/test_ci.py::test_landing_zone_mode`, `tests/unit/test_ci.py::test_landing_zone_mode_refuses_unsafe_requests`, `tests/unit/test_ci.py::test_landing_zone_workflow_follows_the_stack_list` |
 | FR-CICD-09 | `tests/spec/test_destroyed.py::test_no_budget_is_left`, `tests/spec/test_destroyed.py::test_no_management_group_is_left_under_the_top`, `tests/spec/test_destroyed.py::test_no_platform_resource_group_is_left`, `tests/spec/test_destroyed.py::test_no_policy_is_left_on_the_top_group`, `tests/spec/test_destroyed.py::test_platform_subscriptions_return_to_the_top_group` |

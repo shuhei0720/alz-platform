@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 import httpx
@@ -69,6 +70,31 @@ def backend_config(platform: Platform, stack: str) -> str:
     return "".join(f'{key} = "{value}"\n' for key, value in settings.items())
 
 
+def _state(
+    platform: Platform,
+    credential: TokenCredential,
+    stack: str,
+    method: str,
+    transport: httpx.BaseTransport | None,
+) -> httpx.Response | None:
+    """スタックの state のファイルを読む。なければ None。"""
+    control = naming.control_plane(platform)
+    url = (
+        f"https://{control.state_storage_account_name}.blob.core.windows.net/"
+        f"{naming.state_container(stack)}/{STATE_KEY}"
+    )
+    headers = {
+        "Authorization": f"Bearer {credential.get_token(STORAGE_SCOPE).token}",
+        "x-ms-version": STORAGE_API_VERSION,
+    }
+    with httpx.Client(transport=transport, timeout=30) as http:
+        response = http.request(method, url, headers=headers)
+    if response.status_code == 404:
+        return None
+    response.raise_for_status()
+    return response
+
+
 def state_exists(
     platform: Platform,
     credential: TokenCredential,
@@ -81,21 +107,19 @@ def state_exists(
     state がないとき、`terraform init` は空の state を書き込もうとする。読み取り専用の ID では
     失敗するので、plan のジョブは先にこれで確かめ、なければ空の状態から plan を作る。
     """
-    control = naming.control_plane(platform)
-    url = (
-        f"https://{control.state_storage_account_name}.blob.core.windows.net/"
-        f"{naming.state_container(stack)}/{STATE_KEY}"
-    )
-    headers = {
-        "Authorization": f"Bearer {credential.get_token(STORAGE_SCOPE).token}",
-        "x-ms-version": STORAGE_API_VERSION,
-    }
-    with httpx.Client(transport=transport, timeout=30) as http:
-        response = http.head(url, headers=headers)
-    if response.status_code == 404:
-        return False
-    response.raise_for_status()
-    return True
+    return _state(platform, credential, stack, "HEAD", transport) is not None
+
+
+def deployed(
+    platform: Platform,
+    credential: TokenCredential,
+    stack: str,
+    *,
+    transport: httpx.BaseTransport | None = None,
+) -> bool:
+    """スタックがデプロイ済みか（state にリソースがあるか）。削除の後は、空の state が残る。"""
+    response = _state(platform, credential, stack, "GET", transport)
+    return response is not None and bool(response.json().get("resources"))
 
 
 class Refused(Exception):
@@ -106,24 +130,33 @@ MAIN_REF = "refs/heads/main"
 
 
 def landing_zone_mode(
-    platform: Platform, *, event: str, ref: str, action: str, confirm: str
-) -> dict[str, str]:
-    """基盤のパイプラインが、今回の実行で何をするか。
+    platform: Platform,
+    *,
+    event: str,
+    ref: str,
+    action: str,
+    confirm: str,
+    deployed: Callable[[], bool],
+) -> str:
+    """基盤のパイプラインが、今回の実行で何をするか（plan、apply、destroy）。
 
     - PR: plan
-    - main へのマージと、毎日の定期実行: デプロイ済みのスタックにだけ apply
-    - 手動: plan、deploy（すべて apply）、destroy（すべて削除）
+    - main へのマージと、毎日の定期実行: 基盤がデプロイ済みなら apply、なければ plan。
+      デプロイ済みの基盤には、新しく足したスタックも、ここでデプロイされる
+    - 手動: plan、deploy（apply）、destroy
 
-    apply と削除は main からだけ。削除は、最上位の管理グループ ID の入力が合っているときだけ。
+    どれも、すべてのスタックが対象。apply と削除は main からだけ。
+    削除は、最上位の管理グループ ID の入力が合っているときだけ。
+    `deployed` は、基盤がデプロイ済みかを Azure に問い合わせる。要るときだけ呼ぶ。
     """
     if event in ("push", "schedule"):
-        mode, only_if_deployed = "apply", True
+        mode = "apply" if deployed() else "plan"
     elif event == "workflow_dispatch" and action == "deploy":
-        mode, only_if_deployed = "apply", False
+        mode = "apply"
     elif event == "workflow_dispatch" and action == "destroy":
-        mode, only_if_deployed = "destroy", False
+        mode = "destroy"
     else:
-        mode, only_if_deployed = "plan", False
+        mode = "plan"
 
     if mode != "plan" and ref != MAIN_REF:
         raise Refused(f"デプロイと削除は main からだけ実行できます（今のブランチ: {ref}）")
@@ -132,4 +165,4 @@ def landing_zone_mode(
             "基盤を削除するには、confirm に最上位の管理グループ ID"
             "（config/platform.yaml の root_id）を入力してください"
         )
-    return {"mode": mode, "only_if_deployed": "true" if only_if_deployed else "false"}
+    return mode

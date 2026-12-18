@@ -1,7 +1,8 @@
 # 基盤（管理グループ、ポリシーなど）のパイプライン。常設部分は control-plane.yaml が扱う。
 #
 # - PR:              すべてのスタックの plan と、plan の検査
-# - main へのマージ: デプロイ済みのスタックにだけ apply する（基盤をデプロイしていなければ何もしない）
+# - main へのマージ: 基盤がデプロイ済みなら、すべてのスタックに apply する（足したスタックも、ここでデプロイされる）。
+#                    デプロイしていなければ、plan だけで何も変えない
 # - 毎日:            main へのマージと同じことをする。手で変えたものを設定どおりに戻し、ポリシーの修復と
 #                    実環境テストを実行する。差分と失敗は Issue で知らせる
 # - 手動 deploy:     すべてのスタックを、上から順に apply し、実環境テストを通す
@@ -71,11 +72,12 @@ jobs:
        github.actor != 'dependabot[bot]')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    environment: plan
     permissions:
       contents: read # リポジトリを読む
+      id-token: write # Azure へ OIDC でサインインする（基盤がデプロイ済みかを読む）
     outputs:
       mode: ${{ steps.mode.outputs.mode }}
-      only_if_deployed: ${{ steps.mode.outputs.only_if_deployed }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -85,6 +87,11 @@ jobs:
       - name: Set up tools
         uses: $/.github/actions/setup
 
+      - name: Sign-in settings
+        run: uv run alzkit ci env >> "$GITHUB_ENV"
+
+      # plan、apply、destroy のどれか。すべてのスタックが、同じ動作をする。
+      # マージと定期実行では、基盤がデプロイ済みなら apply、なければ plan になる。
       - name: Decide what to do
         id: mode
         env:
@@ -108,7 +115,6 @@ jobs:
       stack: management-groups
       identity: bootstrap
       mode: ${{ needs.settings.outputs.mode }}
-      only_if_deployed: ${{ needs.settings.outputs.only_if_deployed == 'true' }}
 
   management:
     name: management
@@ -122,7 +128,6 @@ jobs:
       stack: management
       identity: management
       mode: ${{ needs.settings.outputs.mode }}
-      only_if_deployed: ${{ needs.settings.outputs.only_if_deployed == 'true' }}
 
   connectivity:
     name: connectivity
@@ -136,7 +141,6 @@ jobs:
       stack: connectivity
       identity: connectivity
       mode: ${{ needs.settings.outputs.mode }}
-      only_if_deployed: ${{ needs.settings.outputs.only_if_deployed == 'true' }}
 
   policy-canary:
     name: policy-canary
@@ -150,7 +154,6 @@ jobs:
       stack: policy-canary
       identity: governance
       mode: ${{ needs.settings.outputs.mode }}
-      only_if_deployed: ${{ needs.settings.outputs.only_if_deployed == 'true' }}
 
   policy:
     name: policy
@@ -164,7 +167,6 @@ jobs:
       stack: policy
       identity: governance
       mode: ${{ needs.settings.outputs.mode }}
-      only_if_deployed: ${{ needs.settings.outputs.only_if_deployed == 'true' }}
       remediate: true
 
   # main へのマージと定期実行の結果を、Issue で知らせる。正常なら、開いている Issue を閉じる。
