@@ -42,7 +42,8 @@ EXPECTED: Mapping[str, tuple[str, ...]] = {
 }
 # AI サービス向けのガードレール。利用者のサブスクリプションと、基盤の両方に掛ける。
 AI_GUARDRAILS = ("Enforce-GR-CogServ0", "Enforce-GR-MachLearn0", "Enforce-GR-OpenAI0")
-# 修復用の ID を持つが、ロールは対象のリソースができてから別のスタックが割り当てるもの。
+# 修復用の ID を持つが、ロールの対象のリソース（Private DNS ゾーン）を作るスタックがまだないので、
+# ロールを割り当てていないもの。
 ROLES_ASSIGNED_LATER = {"Deploy-Private-DNS-Zones"}
 
 

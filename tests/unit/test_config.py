@@ -26,6 +26,7 @@ def _platform(**overrides: object) -> dict:
             "japaneast": {"role": "primary", "short_name": "jpe"},
             "japanwest": {"role": "secondary", "short_name": "jpw"},
         },
+        "budgets": {"management": 1000},
         "contacts": {"security": ["a@b.jp"]},
         "tags": {"deployed_by": "terraform"},
         **overrides,
@@ -170,3 +171,27 @@ def test_costly_policies_are_assigned_only_when_their_toggle_is_on(repo: RepoPat
     # 選択式の項目は、指定した値のときだけ割り当てる。
     assert excluded(**{**on, "ddos_protection": "ip"}) == ["Enable-DDoS-VNET"]
     assert "Deploy-VM-Backup" in excluded(**{**on, "vm_backup": False})
+
+
+@pytest.mark.req("FR-MGT-07")
+def test_repository_logging_alerts_before_the_daily_cap_is_reached(repo: RepoPaths) -> None:
+    logging = config.load_logging(repo.config)
+
+    assert 0 < logging.daily_cap_alert_gb < logging.daily_cap_gb
+    # 取り込み料金に含まれる保持の範囲を超えない（費用を増やさない）。
+    assert logging.retention_days == 30
+    assert all(days > logging.retention_days for days in logging.long_term_retention.values())
+
+
+@pytest.mark.req("NFR-CST-06")
+def test_every_platform_subscription_has_a_budget(repo: RepoPaths) -> None:
+    platform = config.load(repo.config, repo.schemas)
+
+    assert set(platform.budgets) == set(platform.subscriptions)
+
+
+def test_stacks_register_only_the_resource_providers_they_declare(repo: RepoPaths) -> None:
+    stacks = {stack.name: stack for stack in config.load_stacks(repo.config)}
+
+    assert stacks["policy"].resource_providers == ()
+    assert "Microsoft.OperationalInsights" in stacks["management"].resource_providers

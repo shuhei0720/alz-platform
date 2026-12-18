@@ -7,7 +7,7 @@
 # - 手動 plan:       差分を表示するだけ
 #
 # スタックの順序と ID は config/stacks.yaml と同じにする（tests/unit/test_ci.py が一致を確かめる）。
-# スタックを足すときは、デプロイのジョブを末尾に、削除のジョブを先頭に足す。
+# スタックを足すときは、一覧と同じ位置に、デプロイのジョブと削除のジョブ（逆順）を足す。
 name: Landing zone
 
 on:
@@ -106,9 +106,23 @@ jobs:
       mode: ${{ needs.settings.outputs.mode }}
       only_if_deployed: ${{ needs.settings.outputs.only_if_deployed == 'true' }}
 
+  management:
+    name: management
+    needs: [settings, management-groups]
+    if: needs.settings.outputs.mode != 'destroy'
+    uses: $/.github/workflows/terraform.yaml
+    permissions:
+      contents: read # リポジトリを読む
+      id-token: write # Azure へ OIDC でサインインする
+    with:
+      stack: management
+      identity: management
+      mode: ${{ needs.settings.outputs.mode }}
+      only_if_deployed: ${{ needs.settings.outputs.only_if_deployed == 'true' }}
+
   policy-canary:
     name: policy-canary
-    needs: [settings, management-groups]
+    needs: [settings, management]
     if: needs.settings.outputs.mode != 'destroy'
     uses: $/.github/workflows/terraform.yaml
     permissions:
@@ -162,9 +176,22 @@ jobs:
       identity: governance
       mode: destroy
 
+  destroy-management:
+    name: destroy management
+    needs: [settings, destroy-policy-canary]
+    if: needs.settings.outputs.mode == 'destroy'
+    uses: $/.github/workflows/terraform.yaml
+    permissions:
+      contents: read # リポジトリを読む
+      id-token: write # Azure へ OIDC でサインインする
+    with:
+      stack: management
+      identity: management
+      mode: destroy
+
   destroy-management-groups:
     name: destroy management-groups
-    needs: [settings, destroy-policy-canary]
+    needs: [settings, destroy-management]
     if: needs.settings.outputs.mode == 'destroy'
     uses: $/.github/workflows/terraform.yaml
     permissions:

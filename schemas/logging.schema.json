@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "logging.schema.json",
+  "title": "ログの保存先の設定",
+  "description": "config/logging.yaml に置く。運用ログ用の Log Analytics ワークスペースの、保持と取り込み量の設定。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "workspace",
+    "long_term_retention"
+  ],
+  "properties": {
+    "workspace": {
+      "title": "ワークスペース",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "retention_days",
+        "daily_cap_gb",
+        "daily_cap_alert_percent"
+      ],
+      "properties": {
+        "retention_days": {
+          "title": "分析用の保持（日）",
+          "description": "検索できる期間。30 日までは取り込み料金に含まれる。",
+          "type": "integer",
+          "minimum": 30,
+          "maximum": 730
+        },
+        "daily_cap_gb": {
+          "title": "1 日あたりの取り込み上限（GB）",
+          "description": "異常時の歯止め。上限に達すると、その日の残りのログは取り込まれない。通常時には達しない値にする。",
+          "type": "number",
+          "minimum": 0.1
+        },
+        "daily_cap_alert_percent": {
+          "title": "通知する割合（%）",
+          "description": "直近 24 時間の取り込み量が、上限のこの割合を超えたら、基盤管理者に通知する。",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        }
+      }
+    },
+    "long_term_retention": {
+      "title": "長期保管するテーブル",
+      "description": "テーブル名から、合計の保持期間（日）への対応。分析用の保持を過ぎた分は、安い長期保管に移る。",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+      },
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 31,
+        "maximum": 4383
+      }
+    }
+  }
+}

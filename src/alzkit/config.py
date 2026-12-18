@@ -68,6 +68,8 @@ class Platform:
     github: GitHubRepository
     regions: Mapping[str, Region]
     toggles: Mapping[str, Any]
+    budgets: Mapping[str, int]
+    """基盤用サブスクリプションごとの、1 か月の予算（請求の通貨）。"""
     contacts: Mapping[str, list[str]]
     tags: Mapping[str, str]
 
@@ -119,6 +121,7 @@ def resolve(platform: Mapping[str, Any], profile: Mapping[str, Any], keys: Toggl
         github=GitHubRepository(**platform["github"]),
         regions=regions,
         toggles=toggles,
+        budgets=dict(platform["budgets"]),
         contacts={name: list(emails) for name, emails in platform["contacts"].items()},
         tags=dict(platform["tags"]),
     )
@@ -186,6 +189,8 @@ class Stack:
     layer: str
     resource_types: tuple[str, ...]
     """このスタックが作成・変更・削除してよい ARM のリソースの種類。"""
+    resource_providers: tuple[str, ...] = ()
+    """このスタックが、デプロイ先のサブスクリプションに登録するリソースプロバイダー。"""
 
 
 def load_stacks(config_dir: Path) -> list[Stack]:
@@ -196,9 +201,37 @@ def load_stacks(config_dir: Path) -> list[Stack]:
             identity=stack["identity"],
             layer=stack["layer"],
             resource_types=tuple(stack["resource_types"]),
+            resource_providers=tuple(stack.get("resource_providers", ())),
         )
         for stack in read_yaml(config_dir / "stacks.yaml")["stacks"]
     ]
+
+
+@dataclass(frozen=True)
+class Logging:
+    """運用ログ用のワークスペースの設定（config/logging.yaml）。"""
+
+    retention_days: int
+    daily_cap_gb: float
+    daily_cap_alert_percent: int
+    long_term_retention: Mapping[str, int]
+    """テーブル名から、合計の保持期間（日）への対応。"""
+
+    @property
+    def daily_cap_alert_gb(self) -> float:
+        """通知するしきい値（GB）。Terraform の modules/config と同じ計算。"""
+        return self.daily_cap_gb * self.daily_cap_alert_percent / 100
+
+
+def load_logging(config_dir: Path) -> Logging:
+    data = read_yaml(config_dir / "logging.yaml")
+    workspace = data["workspace"]
+    return Logging(
+        retention_days=workspace["retention_days"],
+        daily_cap_gb=workspace["daily_cap_gb"],
+        daily_cap_alert_percent=workspace["daily_cap_alert_percent"],
+        long_term_retention=dict(data["long_term_retention"]),
+    )
 
 
 # 最上位の管理グループの下に作れる階層の深さ。Terraform は、深さごとにリソースを分けて順に作る。

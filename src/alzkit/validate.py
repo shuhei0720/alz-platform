@@ -142,6 +142,15 @@ def _check_optional_files(paths: RepoPaths) -> list[Problem]:
             ]
         problems += found
 
+    logging_path = paths.config / "logging.yaml"
+    if logging_path.is_file():
+        problems += schema.validate(
+            config.read_yaml(logging_path),
+            "logging.schema.json",
+            paths.schemas,
+            paths.relative(logging_path),
+        )
+
     seed_path = paths.config / "seed.yaml"
     if seed_path.is_file():
         problems += schema.validate(

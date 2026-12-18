@@ -234,6 +234,44 @@ def test_changes_outside_the_declared_resource_types_are_reported() -> None:
     ]
 
 
+def _action(address: str, arm_type: str, action: str, method: str = "POST") -> dict:
+    return {
+        "address": address,
+        "type": "azapi_resource_action",
+        "change": {
+            "actions": ["create"],
+            "before": None,
+            "after": {"type": f"{arm_type}@2021-04-01", "action": action, "method": method},
+        },
+    }
+
+
+@pytest.mark.req("FR-IAM-04")
+def test_only_declared_resource_providers_can_be_registered() -> None:
+    subscription = "Microsoft.Resources/subscriptions"
+    changes = plan.read_changes(
+        {
+            "resource_changes": [
+                _action("declared", subscription, "providers/Microsoft.Insights/register"),
+                _action("undeclared", subscription, "providers/Microsoft.Compute/register"),
+                # 登録以外の操作は、種類を宣言していても通さない。
+                _action("unregister", subscription, "providers/Microsoft.Insights/unregister"),
+                _action("other", "Microsoft.Network/networkManagers", "commit"),
+                _action("not-post", subscription, "providers/Microsoft.Insights/register", "PUT"),
+            ]
+        }
+    )
+
+    found = plan.outside_declared_types(
+        changes,
+        declared={subscription, "Microsoft.Network/networkManagers"},
+        resource_providers={"microsoft.insights"},
+    )
+
+    assert sorted(_addresses(found)) == ["not-post", "other", "undeclared", "unregister"]
+    assert plan.outside_declared_types(changes[:1], declared=set()) == changes[:1]
+
+
 def _policy_assignment(address: str, parameters: dict, actions=("create",)) -> dict:
     return {
         "address": address,

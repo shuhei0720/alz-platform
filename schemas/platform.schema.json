@@ -14,6 +14,7 @@
     "control_plane",
     "github",
     "regions",
+    "budgets",
     "contacts",
     "tags"
   ],
@@ -107,6 +108,19 @@
       "description": "プロファイルの既定値を上書きする項目だけを書く。",
       "$ref": "toggles.schema.json#/$defs/all_partial"
     },
+    "budgets": {
+      "title": "月ごとの予算",
+      "description": "基盤用サブスクリプションごとの、1 か月の予算。単位は請求の通貨。実際の費用か月末の見込みが超えると、contacts.platform_alerts に通知する。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["management", "connectivity", "identity", "security"],
+      "properties": {
+        "management": { "title": "管理用", "$ref": "#/$defs/amount" },
+        "connectivity": { "title": "接続用", "$ref": "#/$defs/amount" },
+        "identity": { "title": "ID 用", "$ref": "#/$defs/amount" },
+        "security": { "title": "セキュリティ用", "$ref": "#/$defs/amount" }
+      }
+    },
     "contacts": {
       "title": "通知先",
       "type": "object",
@@ -137,6 +151,10 @@
     }
   },
   "$defs": {
+    "amount": {
+      "type": "integer",
+      "minimum": 1
+    },
     "guid": {
       "type": "string",
       "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"

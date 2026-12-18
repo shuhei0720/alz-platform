@@ -51,6 +51,16 @@
               "type": "string",
               "pattern": "^Microsoft\\.[A-Za-z]+(/[A-Za-z]+)+$"
             }
+          },
+          "resource_providers": {
+            "title": "登録するリソースプロバイダー",
+            "description": "このスタックが、デプロイ先のサブスクリプションに登録するリソースプロバイダー。plan にこれ以外の登録があれば、plan の検査が失敗する。",
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^Microsoft\\.[A-Za-z]+$"
+            }
           }
         }
       }

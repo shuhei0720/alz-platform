@@ -16,11 +16,14 @@ def test_stack_touches_only_the_resource_types_it_declares(
     if stack is None:
         pytest.skip("--stack の指定があるときだけ検査する")
     assert stack in stacks, f"config/stacks.yaml に {stack} がありません"
-    found = plan.outside_declared_types(changes, stacks[stack].resource_types)
+    found = plan.outside_declared_types(
+        changes, stacks[stack].resource_types, stacks[stack].resource_providers
+    )
 
     assert not found, (
         f"{stack} が宣言していない種類のリソースを変更しようとしています。"
-        "意図した変更なら config/stacks.yaml の resource_types に足してください:\n"
+        "意図した変更なら config/stacks.yaml の resource_types"
+        "（リソースプロバイダーの登録は resource_providers）に足してください:\n"
         + "\n".join(
             f"  {change.address} ({change.arm_type or change.terraform_type})"
             f" {list(change.actions)}"

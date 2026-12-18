@@ -90,3 +90,29 @@ def test_no_policy_is_left_on_the_top_group(
     ]
 
     assert left == []
+
+
+@pytest.mark.req("FR-CICD-09")
+def test_no_platform_resource_group_is_left(
+    arm: ArmClient, platform: Platform, eventually: Callable[..., Any]
+) -> None:
+    """基盤のリソースグループ（ログの保存先）が残っていないこと。"""
+    resources = naming.platform_resources(platform)
+
+    def check() -> None:
+        assert arm.get_or_none(resources["logs_resource_group_id"], "2021-04-01") is None
+
+    eventually(check)
+
+
+@pytest.mark.req("FR-CICD-09")
+def test_no_budget_is_left(arm: ArmClient, platform: Platform) -> None:
+    """基盤用サブスクリプションに、基盤の予算が残っていないこと。"""
+    resources = naming.platform_resources(platform)
+    left = [
+        budget_id
+        for budget_id in resources["budget_ids"].values()
+        if arm.get_or_none(budget_id, "2023-11-01") is not None
+    ]
+
+    assert left == []

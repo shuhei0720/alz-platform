@@ -30,9 +30,12 @@
 | ADR-0020 | [構成図は、実環境と実行状況から毎回描く](adr/ADR-0020-live-architecture-diagram.md) | 基盤管理者 | 作成中 | 2026-12-17 |
 | ADR-0021 | [管理グループの階層は bootstrap の ID で作り、governance はポリシーだけを扱う](adr/ADR-0021-hierarchy-is-built-by-bootstrap.md) | 基盤管理者 | 作成中 | 2026-12-18 |
 | ADR-0022 | [state 用ストレージは、削除ロックではなくポリシーで削除から守る](adr/ADR-0022-state-storage-protected-by-policy.md) | 基盤管理者 | 作成中 | 2026-12-18 |
+| ADR-0023 | [リソースプロバイダーは、スタックが宣言して登録する](adr/ADR-0023-resource-providers-declared-per-stack.md) | 基盤管理者 | 作成中 | 2026-12-18 |
+| ADR-0024 | [ポリシーは、基盤のリソースの後にデプロイし、先に削除する](adr/ADR-0024-policy-after-platform-resources.md) | 基盤管理者 | 作成中 | 2026-12-18 |
 | DES-001 | [基本設計書（全体方式）](design/DES-001-architecture.md) | 基盤管理者 | 作成中 | 2026-12-18 |
 | DES-002 | [詳細設計書（常設部分の土台）](design/DES-002-control-plane.md) | 基盤管理者 | 作成中 | 2026-12-18 |
 | DES-003 | [詳細設計書（管理グループとポリシー）](design/DES-003-governance.md) | 基盤管理者 | 作成中 | 2026-12-18 |
+| DES-004 | [詳細設計書（ログ基盤、通知、予算）](design/DES-004-management.md) | 基盤管理者 | 作成中 | 2026-12-18 |
 | OPS-001 | [初期構築の手順（種まき）](operations/OPS-001-initial-setup.md) | 基盤管理者 | 作成中 | 2026-12-18 |
 | OPS-002 | [基盤のデプロイと削除の手順](operations/OPS-002-landing-zone-lifecycle.md) | 基盤管理者 | 作成中 | 2026-12-18 |
 | REQ-001 | [要件定義書](requirements/REQ-001-requirements.md) | 基盤管理者 | 作成中 | 2026-12-18 |

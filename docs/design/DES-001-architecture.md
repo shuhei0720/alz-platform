@@ -124,19 +124,23 @@ state はスタックごとに分ける。あるスタックの失敗や誤操�
 | `bootstrap` | 常設部分 | スタックごとの state の置き場所、CI 用の ID とフェデレーション、ロール割り当て | bootstrap |
 | `portal` | 常設部分 | ポータル、問い合わせエージェント、定期ジョブ、メール送信 | portal |
 | `management-groups` | 基盤 | 最上位の管理グループより下の階層（本番、検証用）、基盤用サブスクリプションの配置 | bootstrap |
-| `policy-canary` | 基盤 | ALZ と AMBA のポリシーを、検証用の階層に適用 | governance |
-| `policy` | 基盤 | 同じポリシーを、本番の階層に適用 | governance |
-| `management` | 基盤 | 運用ログ用のワークスペース、データ収集ルール、Azure Monitor エージェント用の ID | management |
+| `management` | 基盤 | 運用ログ用のワークスペース、データ収集ルール、Azure Monitor エージェント用の ID、基盤管理者への通知、予算 | management |
 | `security` | 基盤 | Defender for Cloud の設定、Sentinel 用のワークスペース、管理グループと Entra ID の診断設定 | management |
 | `connectivity-global` | 基盤 | AVNM（IPAM プール、接続・ルーティング・セキュリティ管理の構成）、Private DNS ゾーン | connectivity |
 | `connectivity-<リージョン>` | 基盤 | ハブ VNet、Azure Firewall、Bastion、ゲートウェイ、DNS Private Resolver | connectivity |
 | `firewall-rules-<リージョン>` | 基盤 | ファイアウォールのルール。変更が多いので state を分ける | connectivity |
+| `policy-canary` | 基盤 | ALZ と AMBA のポリシーを、検証用の階層に適用 | governance |
+| `policy` | 基盤 | 同じポリシーを、本番の階層に適用。修復用の ID へのロール割り当て | governance |
 | `landing-zones` | 基盤 | 払い出し。1 件につき state 1 つ | vending |
 
 state 用のストレージ、最初の ID、最上位の管理グループ（基盤の置き場所）は、スタックではなく種まき
-（人が 1 回実行する処理）で作る。スタックの一覧は `config/stacks.yaml` にあり、上から順にデプロイする。
-スタックごとに、扱ってよいリソースの種類を同じファイルに書く。plan にそれ以外の種類があれば、検査が失敗する。
-詳細は [DES-002](DES-002-control-plane.md)。
+（人が 1 回実行する処理）で作る。スタックの一覧は `config/stacks.yaml` にあり、上から順にデプロイし、下から順に削除する。
+スタックごとに、扱ってよいリソースの種類と、登録するリソースプロバイダーを同じファイルに書く。
+plan にそれ以外があれば、検査が失敗する。詳細は [DES-002](DES-002-control-plane.md)。
+
+順序は「管理グループ → 基盤のリソース → ポリシー → 払い出し」にする。ポリシーは、基盤のリソース
+（ログの保存先、Private DNS ゾーン）を参照し、削除から守る。リソースが先にあり、ポリシーが先に消える順にする
+（[ADR-0024](../adr/ADR-0024-policy-after-platform-resources.md)）。
 
 スタック間の値の受け渡しは、次の 2 つで行う。ほかのスタックの state は読まない。
 
@@ -191,12 +195,12 @@ state 用のストレージ、最初の ID、最上位の管理グループ（�
 |:--|:--|
 | ワークスペース | 運用ログ用（管理用サブスクリプション）。Sentinel 用（セキュリティ用サブスクリプション）は Sentinel が有効なときだけ置く |
 | 集めるログ | アクティビティログは全サブスクリプションから集める（取り込み無料）。リソースの診断ログは監査のカテゴリだけを既定にする |
-| ログの歯止め | 分析用の保持は 30 日。ワークスペースに 1 日あたりの取り込み上限を設定し、近づいたら通知する |
+| ログの歯止め | 分析用の保持は 30 日。ワークスペースに 1 日あたりの取り込み上限を設定し、近づいたら通知する（[DES-004](DES-004-management.md)） |
 | 長期保管 | テーブルの合計保持期間。不変ストレージへの書き出しは切り替え項目 |
 | アラート | AMBA。通知先は `platform.yaml` の `contacts` |
 | 診断ログ | 管理グループと Entra ID の診断設定を Sentinel 用のワークスペースへ |
 | Defender for Cloud | 無料の基本機能（ベンチマークによる評価、推奨事項、セキュアスコア）を全サブスクリプションで使う。有料プランは切り替え項目。適用除外は申請と PR で管理する |
-| 予算 | 基盤用と常設部分用のサブスクリプションに予算を設定し、超過の見込みを通知する |
+| 予算 | 基盤用と常設部分用のサブスクリプションに予算を設定し、超過の見込みを通知する（[DES-004](DES-004-management.md)） |
 | 基盤の PaaS | 公開アクセスを閉じる |
 | 常設部分の PaaS | 基盤のネットワークにつながないので、公開エンドポイントのまま使う。共有キーを無効にし、Entra ID の認証とマネージド ID だけを通す |
 

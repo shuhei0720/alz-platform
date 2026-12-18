@@ -76,7 +76,7 @@ output "state_container_prefix" {
 }
 
 output "stacks" {
-  description = "スタックの一覧（name、identity、layer）。デプロイする順に並んでいる。"
+  description = "スタックの一覧（name、identity、layer、resource_types、resource_providers）。デプロイする順に並んでいる。"
   value       = local.stacks
 }
 
@@ -103,6 +103,16 @@ output "primary_region" {
 output "toggles" {
   description = "全体の解決済みの切り替え項目。"
   value       = local.toggles
+}
+
+output "budgets" {
+  description = "基盤用サブスクリプションごとの、1 か月の予算（請求の通貨）。"
+  value       = local.platform.budgets
+}
+
+output "logging" {
+  description = "運用ログ用のワークスペースの設定（config/logging.yaml）。"
+  value       = local.logging
 }
 
 output "contacts" {

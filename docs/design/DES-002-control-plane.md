@@ -126,6 +126,9 @@ subject に所有者とリポジトリの ID を含むので、名前を取り�
 | governance | リソース ポリシー共同作成者 | `alz`、`alz-canary` | |
 | governance | ロールベースのアクセス制御の管理者 | `alz`、`alz-canary` | 下の 3 つをすべて満たす割り当てだけ |
 | governance | ストレージ BLOB データ共同作成者 | `tfstate-policy-canary`、`tfstate-policy` | |
+| management | 共同作成者 | 管理用、セキュリティ用のサブスクリプション | |
+| management | コスト管理の共同作成者 | 接続用、ID 用のサブスクリプション | |
+| management | ストレージ BLOB データ共同作成者 | `tfstate-management` | |
 
 governance がロールを割り当て・削除できるのは、次をすべて満たす場合だけ。
 
@@ -154,6 +157,12 @@ governance がロールを割り当て・削除できるのは、次をすべて
   基盤用サブスクリプションは `alz` の下に置き、権限は階層から継承する。
 - スタックごとに、扱ってよいリソースの種類を `config/stacks.yaml` に書く。
   強い権限の ID で apply するスタックに、関係のないリソースを紛れ込ませないため。
+- management は、基盤のリソース（ログの保存先など）を作る。共同作成者は、ロールの割り当てと
+  ポリシーの変更ができないので、自分の権限を広げられない。予算だけを置くサブスクリプションには、
+  予算を扱うロールだけを与える（[DES-004](DES-004-management.md)）。
+- スタックが使うリソースプロバイダーは、スタックが自分で登録する。登録してよいものは
+  `config/stacks.yaml` の `resource_providers` に書く
+  （[ADR-0023](../adr/ADR-0023-resource-providers-declared-per-stack.md)）。
 
 ### 残る危険
 
@@ -211,6 +220,7 @@ flowchart LR
 |:--|:--|
 | 作り直すと影響が大きい種類のリソースを、許可なく削除・作り直ししない | すべて |
 | 宣言した種類（`config/stacks.yaml` の `resource_types`）のリソースだけを扱う | すべて |
+| 宣言したもの（同 `resource_providers`）のほかに、リソースプロバイダーを登録しない。登録のほかの操作を呼ばない | すべて |
 | CI 用の ID に、所有者に相当するロールを与えない | `bootstrap` |
 | ロールを割り当てる権限は、必ず条件つきで与える | `bootstrap` |
 | ポリシーのマネージド ID に割り当てるロールが、`config/policy-roles.yaml` にある | `policy-canary`、`policy` |
@@ -226,10 +236,16 @@ ID が持つロール割り当てが設計とちょうど一致すること（�
 
 ## 7. スタックを足すとき
 
-1. `config/stacks.yaml` に足す（名前、apply 用の ID、区分、扱ってよいリソースの種類）。
-2. 新しい ID を使うなら、`stacks/bootstrap/roles.tf` にその ID の権限を書く。
+1. `config/stacks.yaml` に足す（名前、apply 用の ID、区分、扱ってよいリソースの種類、登録するリソースプロバイダー）。
+   位置は、依存の順で決める。ポリシーが参照するリソースを作るスタックは、ポリシーより上に置く
+   （[ADR-0024](../adr/ADR-0024-policy-after-platform-resources.md)）。
+2. 新しい ID を使うなら、`stacks/bootstrap/roles.tf` にその ID の権限を書き、
+   `tests/spec/test_bootstrap.py` に、その ID が持つはずのロールを書く。
 3. `stacks/<名前>/` を作る。backend は `azurerm` を空で宣言する（置き場所はパイプラインが渡す）。
+   リソースプロバイダーは、`config/stacks.yaml` に書いたものを `azapi_resource_action` で登録する。
 4. `tests/spec/test_<名前>.py` に、デプロイ後の仕様を書く（名前の `-` は `_` にする）。
-5. 基盤のスタックなら、`landing-zone.yaml` のデプロイのジョブの末尾と、削除のジョブの先頭に足す。
+5. 基盤のスタックなら、`landing-zone.yaml` に、一覧と同じ位置でデプロイのジョブと削除のジョブ（逆順）を足す。
    順序と ID が一覧と合っていることは、単体テストが確かめる。
 6. 削除後に残ってはいけないものを、`tests/spec/test_destroyed.py` に足す。
+7. ポリシーの修復用の ID が、このスタックのリソースを対象にしたロールを要るなら、
+   `modules/policy/settings.tf` の `resource_groups_ready` に、リソースグループを足す。
