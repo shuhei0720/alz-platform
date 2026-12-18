@@ -1,0 +1,318 @@
+"""基盤のパイプライン（.github/workflows/landing-zone.yaml）の起動と、進み具合。
+
+ポータルは、Azure を変更しない（FR-PRT-13）。基盤のデプロイと削除は、GitHub のワークフローを起動し、
+その進み具合を読んで見せるだけ。進み具合は保存しない。表示のたびに、GitHub に聞く。
+
+だれが起動したかは、ポータルの記録（records.py）に書く。GitHub へは、記録と結び付けるための、
+意味のない番号だけを渡す（FR-PRT-08）。番号は、ワークフローの実行の題（run-name）に出る。
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import secrets
+import threading
+import time
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, replace
+from typing import Any
+
+import httpx
+from azure.core.exceptions import AzureError
+
+from alzkit.config import Stack
+from alzportal.auth import Principal
+from alzportal.cache import TtlCache
+from alzportal.github import GitHubApp, GitHubError
+from alzportal.records import Records, RecordsError
+
+log = logging.getLogger("alzportal")
+
+WORKFLOW = "landing-zone.yaml"
+VENDING = "vending.yaml"
+"""払い出しのパイプライン。これが動いている間は、基盤の削除を始めさせない。"""
+
+# 実行の種類。
+DEPLOY = "deploy"
+DESTROY = "destroy"
+PLAN = "plan"
+"""差分の表示だけ（手動）。"""
+CHANGE = "change"
+"""main へのマージで動いた、変更の反映。"""
+DAILY = "daily"
+"""毎日の実行（ずれの修正と、実環境テスト）。"""
+MANUAL = "manual"
+"""手動。何をしたかは、題から読み取れない。"""
+
+# 実行と、その中のスタックの状態。
+QUEUED = "queued"
+RUNNING = "running"
+SUCCEEDED = "succeeded"
+FAILED = "failed"
+CANCELLED = "cancelled"
+SKIPPED = "skipped"
+ACTIVE = (QUEUED, RUNNING)
+
+VERIFY = "verify"
+"""削除の最後の、残っているものがないことの確認。スタックではないが、進み具合には並べる。"""
+_VERIFY_JOB = "Verify nothing is left"
+
+# 手動で起動した実行の題。ワークフローの run-name と同じ形（テストが、一致を確かめる）。
+_TITLE = re.compile(r"(plan|deploy|destroy)(?: ([0-9a-f]{8}))?")
+# ジョブの名前。「<スタック> / <段階>」「destroy <スタック> / <段階>」。
+# 払い出しは「landing-zones (<名前>) / <段階>」。
+# 削除の実行にも、デプロイのジョブが「飛ばした」として並ぶ。削除のジョブかどうかで、見分ける。
+_JOB = re.compile(
+    r"(?P<destroy>destroy )?(?P<stack>[a-z0-9-]+)(?: \((?P<item>[^)]*)\))?(?: / (?P<phase>.+))?"
+)
+_PHASES = {"Plan": "plan", "Apply": "apply", "Live spec": "spec"}
+_LAST_PHASE = "spec"
+
+
+class Busy(Exception):
+    """いまは始められない。理由（画面に出す文）を持つ。"""
+
+
+@dataclass(frozen=True)
+class Run:
+    id: int
+    action: str
+    state: str
+    started: str
+    """いつ始めたか（UTC）。"""
+    url: str
+    """GitHub での、この実行のページ。"""
+    by: str = ""
+    """ポータルから起動した人。ポータルの外から起動したものは、空。"""
+    operation: str = ""
+    """ポータルの記録と結び付ける番号。"""
+
+
+@dataclass(frozen=True)
+class Step:
+    name: str
+    """スタックの名前。または `verify`。"""
+    state: str
+    phase: str = ""
+    """実行中のとき、いまの段階（`plan`、`apply`、`spec`）。"""
+    url: str = ""
+    """GitHub での、ログのページ。"""
+
+
+class Pipeline:
+    def __init__(
+        self,
+        github: GitHubApp,
+        records: Records,
+        stacks: Iterable[Stack],
+        *,
+        on_finish: Callable[[], None] = lambda: None,
+        remember: float = 3,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        self._github = github
+        self._records = records
+        self._on_finish = on_finish
+        """デプロイか削除が終わったのを見つけたときに呼ぶ。基盤の状態が変わっているので、読み直させる。"""
+        self._was_active = False
+        # ポータルのスタックは、ポータルのパイプラインが扱う。
+        self._stacks = [stack for stack in stacks if stack.layer != "portal"]
+        self._clock = clock
+        # 画面は、3 秒おきに聞いてくる。何人が見ていても、GitHub に聞くのは 3 秒に 1 回。
+        self._remembered = TtlCache(remember)
+        self._starting = threading.Lock()
+        self._started: tuple[float, Run] | None = None
+        """起動した直後。GitHub の一覧に出てくるまでの数秒は、これで「動いている」と答える。"""
+
+    def forget(self) -> None:
+        self._remembered.clear()
+        self._started = None
+
+    # --- 読む ---------------------------------------------------------------
+
+    def runs(self) -> list[Run]:
+        """`main` での実行。新しい順に 10 件。"""
+        runs: list[Run] = self._remembered.get("runs", self._runs)
+        return runs
+
+    def current(self) -> Run | None:
+        """いま動いている、デプロイか削除。なければ None。"""
+        shown = self.shown()
+        return shown if shown and shown.state in ACTIVE else None
+
+    def shown(self) -> Run | None:
+        """進み具合を見せる実行。動いているデプロイか削除。なければ、最後に終わったもの。"""
+        operations = [run for run in self.runs() if run.action in (DEPLOY, DESTROY)]
+        active = [run for run in operations if run.state in ACTIVE]
+        return next(iter(active or operations), None)
+
+    def steps(self, run: Run) -> list[Step]:
+        """スタックごとの進み具合。実行する順に並べる。"""
+        key = ("steps", run.id, run.state)
+        steps: list[Step] = self._remembered.get(key, lambda: self._steps(run))
+        return steps
+
+    # --- 起動する -----------------------------------------------------------
+
+    def start(self, who: Principal, action: str, confirm: str = "") -> Run:
+        """基盤のデプロイか削除を起動する。先に、だれが起動したかを記録する。"""
+        if action not in (DEPLOY, DESTROY):
+            raise ValueError(action)
+        with self._starting:
+            self._remembered.clear()
+            if self.current():
+                raise Busy(
+                    "基盤のデプロイか削除が、いま動いています。終わってから、試してください。"
+                )
+            if action == DESTROY and self._vending():
+                # 払い出しの適用と、基盤の削除が重なると、消したものが作り直されて残る。
+                raise Busy(
+                    "払い出しの適用が、いま動いています。終わってから、削除を始めてください。"
+                )
+            operation = secrets.token_hex(4)
+            # 記録を残せないなら、起動しない。
+            self._records.add_event(who, action, operation)
+            inputs = {"action": action, "confirm": confirm, "request": operation}
+            answer = self._github.request(
+                "POST",
+                f"/actions/workflows/{WORKFLOW}/dispatches",
+                json={"ref": "main", "inputs": inputs},
+            )
+            now = self._clock()
+            run = Run(
+                id=int((answer or {}).get("workflow_run_id", 0)),
+                action=action,
+                state=QUEUED,
+                started=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
+                url=str((answer or {}).get("html_url", "")),
+                by=who.name,
+                operation=operation,
+            )
+            self._started = (now + 60, run)
+            self._remembered.clear()
+            return run
+
+    # --- GitHub に聞く ------------------------------------------------------
+
+    def _runs(self) -> list[Run]:
+        found = self._github.request(
+            "GET",
+            f"/actions/workflows/{WORKFLOW}/runs",
+            params={"branch": "main", "per_page": "10"},
+        )
+        # ポータルが付けた番号は、ポータルの App が起動した実行のものだけを信じる。
+        bot = f"{self._github.status().slug}[bot]"
+        runs = [_run(item, bot) for item in found["workflow_runs"]]
+        if any(run.operation for run in runs):
+            try:
+                people = {event.target: event.who for event in self._records.events()}
+            except (httpx.HTTPError, RecordsError, AzureError) as error:
+                # だれが起動したかを出せないだけ。進み具合は見せる。
+                log.warning("操作の記録を読めない: %r", error)
+                people = {}
+            runs = [replace(run, by=people.get(run.operation, "")) for run in runs]
+        if self._started:
+            until, started = self._started
+            listed = any(run.operation == started.operation for run in runs)
+            if listed or until < self._clock():
+                self._started = None
+            else:
+                runs.insert(0, started)
+        active = any(run.action in (DEPLOY, DESTROY) and run.state in ACTIVE for run in runs)
+        if self._was_active and not active:
+            self._on_finish()
+        self._was_active = active
+        return runs
+
+    def _vending(self) -> bool:
+        """払い出しのパイプラインが、`main` で動いているか。"""
+        found = self._github.request(
+            "GET",
+            f"/actions/workflows/{VENDING}/runs",
+            params={"branch": "main", "event": "push", "per_page": "10"},
+        )
+        return any(_state(item) in ACTIVE for item in found["workflow_runs"])
+
+    def _steps(self, run: Run) -> list[Step]:
+        jobs: list[dict[str, Any]] = []
+        if run.id:
+            params = {"per_page": "100", "filter": "latest"}
+            try:
+                found = self._github.request("GET", f"/actions/runs/{run.id}/jobs", params=params)
+                jobs = found["jobs"]
+            except GitHubError as error:
+                # 起動した直後は、GitHub が、まだその実行を知らないことがある。
+                if error.status != 404:
+                    raise
+        destroying = run.action == DESTROY
+        by_stack: dict[str, list[dict[str, Any]]] = {}
+        for job in jobs:
+            if job["name"] == _VERIFY_JOB:
+                by_stack.setdefault(VERIFY, []).append({**job, "item": "", "phase": _LAST_PHASE})
+                continue
+            parsed = _JOB.fullmatch(job["name"])
+            if parsed and bool(parsed["destroy"]) == destroying:
+                phase = _PHASES.get(parsed["phase"] or "", "")
+                by_stack.setdefault(parsed["stack"], []).append(
+                    {**job, "item": parsed["item"] or "", "phase": phase}
+                )
+        if destroying:
+            # 常設部分は削除しない。下から順に削除し、最後に、残っているものがないことを確かめる。
+            names = [s.name for s in reversed(self._stacks) if s.layer == "landing-zone"] + [VERIFY]
+        else:
+            names = [stack.name for stack in self._stacks]
+        active = run.state in ACTIVE
+        return [_step(name, by_stack.get(name, []), active) for name in names]
+
+
+def _run(item: dict[str, Any], bot: str) -> Run:
+    action, operation = {"push": CHANGE, "schedule": DAILY}.get(item["event"], MANUAL), ""
+    title = _TITLE.fullmatch(item.get("display_title") or "")
+    if item["event"] == "workflow_dispatch" and title:
+        action = title[1]
+        if (item.get("triggering_actor") or {}).get("login") == bot:
+            operation = title[2] or ""
+    return Run(
+        id=item["id"],
+        action=action,
+        state=_state(item),
+        started=item.get("run_started_at") or item["created_at"],
+        url=item["html_url"],
+        operation=operation,
+    )
+
+
+def _state(item: dict[str, Any]) -> str:
+    """GitHub の実行やジョブの状態を、ポータルの言葉にする。"""
+    if item["status"] != "completed":
+        return RUNNING if item["status"] == "in_progress" else QUEUED
+    known = {"success": SUCCEEDED, "skipped": SKIPPED, "cancelled": CANCELLED}
+    return known.get(item["conclusion"], FAILED)
+
+
+def _step(name: str, jobs: list[dict[str, Any]], active: bool) -> Step:
+    """1 つのスタックのジョブ（plan、apply、実環境テスト。払い出しは件数分）から、状態を決める。"""
+    if not jobs:
+        # まだ順番が来ていない。実行が終わっているなら、手前で止まって、実行されなかった。
+        return Step(name, QUEUED if active else SKIPPED)
+    states = [(_state(job), job) for job in jobs]
+    for wanted in (FAILED, CANCELLED, RUNNING):
+        for state, job in states:
+            if state == wanted:
+                return Step(
+                    name, wanted, job["phase"] if wanted == RUNNING else "", job["html_url"]
+                )
+    url = jobs[-1]["html_url"]
+    if all(state == SKIPPED for state, _ in states):
+        return Step(name, SKIPPED, url=url)
+    # ジョブは、順番が来たものから一覧に出てくる。最後の段階が終わるまでは、途中。
+    items = {job["item"] for job in jobs}
+    finished = {
+        job["item"]
+        for state, job in states
+        if job["phase"] == _LAST_PHASE and state in (SUCCEEDED, SKIPPED)
+    }
+    if items <= finished or not active:
+        return Step(name, SUCCEEDED, url=url)
+    return Step(name, RUNNING, url=url)

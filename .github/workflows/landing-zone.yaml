@@ -25,6 +25,11 @@
 # スタックを足すときは、一覧と同じ位置に、デプロイのジョブと削除のジョブ（逆順）を足す。
 name: Landing zone
 
+# 手動で起動した実行の題。何をしたか（action）と、ポータルが付けた番号（request）を出す。
+# ポータルは、この題から、実行の種類と、起動した人の記録を見分ける（src/alzportal/pipeline.py）。
+# 手動でないとき（PR、マージ、毎日）は空になり、GitHub が決める題になる。
+run-name: ${{ inputs.action }}${{ inputs.request && format(' {0}', inputs.request) || '' }}
+
 on:
   pull_request:
     paths: &paths
@@ -62,6 +67,10 @@ on:
         default: plan
       confirm:
         description: destroy のときだけ。最上位の管理グループ ID（config/platform.yaml の root_id）を入力する
+        type: string
+        required: false
+      request:
+        description: ポータルが付ける番号（だれが起動したかの記録と結び付ける）。手で起動するときは空のまま
         type: string
         required: false
 

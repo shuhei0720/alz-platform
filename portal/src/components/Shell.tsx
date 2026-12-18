@@ -169,7 +169,11 @@ function Platform({ platform }: { platform: Session["platform"] }) {
         <dd className="mono">{platform.profile}</dd>
         <dt>状態</dt>
         <dd>
-          {platform.deployed ? (
+          {platform.operation ? (
+            <Badge tone="info" icon={CircleDashed}>
+              {platform.operation.action === "destroy" ? "削除中" : "デプロイ中"}
+            </Badge>
+          ) : platform.deployed ? (
             <Badge tone="ok" icon={CircleCheck}>
               デプロイ済み
             </Badge>

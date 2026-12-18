@@ -20,7 +20,17 @@ from alzportal.auth import NotSignedIn, Principal, from_sign_in, parse_principal
 from alzportal.demo import Demo
 from alzportal.directory import Directory, Subscription
 from alzportal.documents import Library
-from alzportal.github import LOST, NONE, PERMISSIONS, GitHubApp, SetupError
+from alzportal.github import (
+    INSTALLED,
+    LOST,
+    NONE,
+    PERMISSIONS,
+    GitHubApp,
+    GitHubError,
+    SetupError,
+)
+from alzportal.pipeline import DEPLOY, DESTROY, Busy, Pipeline
+from alzportal.records import RecordsError
 
 log = logging.getLogger("alzportal")
 
@@ -50,6 +60,7 @@ class Services:
     directory: Directory
     library: Library
     github: GitHubApp
+    pipeline: Pipeline
     static_dir: Path | None = None
     """ビルド済みの画面のファイル。なければ、API だけを返す。"""
     principal_header: Callable[[Request], str | None] = lambda request: from_sign_in(
@@ -112,6 +123,39 @@ def create_app(services: Services) -> FastAPI:
             status_code=502,
         )
 
+    @app.exception_handler(GitHubError)
+    async def github_failed(request: Request, error: GitHubError) -> JSONResponse:
+        # 何が起きたかは、github.py が記録に書いている。
+        return JSONResponse(
+            {"detail": "GitHub を操作できませんでした。少し待って、もう一度試してください。"},
+            status_code=502,
+        )
+
+    @app.exception_handler(RecordsError)
+    async def records_failed(request: Request, error: RecordsError) -> JSONResponse:
+        log.error("記録の読み書きに失敗: %s", error)
+        detail = "操作の記録を残せなかったので、何もしていません。少し待って、試してください。"
+        return JSONResponse({"detail": detail}, status_code=502)
+
+    def operation() -> dict[str, str] | None:
+        """いま動いている、基盤のデプロイか削除。"""
+        if services.github.status().state != INSTALLED:
+            return None
+        try:
+            run = services.pipeline.current()
+        except GitHubError:
+            # GitHub に聞けない間も、ほかの画面は見せる。
+            return None
+        return {"action": run.action, "state": run.state} if run else None
+
+    def start(principal: Principal, action: str, confirm: str = "") -> dict[str, Any]:
+        if services.github.status().state != INSTALLED:
+            raise HTTPException(status_code=409, detail="先に、初期設定を済ませてください。")
+        try:
+            return asdict(services.pipeline.start(principal, action, confirm))
+        except Busy as busy:
+            raise HTTPException(status_code=409, detail=str(busy)) from None
+
     @app.get("/healthz")
     def health() -> dict[str, str]:
         return {"status": "ok"}
@@ -129,6 +173,8 @@ def create_app(services: Services) -> FastAPI:
                 "repository": f"{platform.github.owner}/{platform.github.repository}",
                 # 初期設定（GitHub App）が済んでいるか。済むまで、申請と基盤のデプロイは使えない。
                 "github_app": services.github.status().state,
+                # 基盤のデプロイか削除が動いている間は、その種類。申請は止める。
+                "operation": operation(),
             },
             "demo": services.demo.describe(request) if services.demo else None,
         }
@@ -197,6 +243,31 @@ def create_app(services: Services) -> FastAPI:
         response = RedirectResponse(f"/admin?setup={failed or 'created'}", status_code=303)
         response.delete_cookie(SETUP_COOKIE, path=SETUP_PATH)
         return response
+
+    @app.get("/api/platform/pipeline")
+    def pipeline(principal: Admin) -> dict[str, Any]:
+        """基盤のパイプラインの履歴と、いまの（なければ最後の）デプロイか削除の進み具合。"""
+        if services.github.status().state != INSTALLED:
+            return {"runs": [], "shown": None}
+        shown = services.pipeline.shown()
+        steps = [asdict(step) for step in services.pipeline.steps(shown)] if shown else []
+        return {
+            "runs": [asdict(run) for run in services.pipeline.runs()],
+            "shown": {**asdict(shown), "steps": steps} if shown else None,
+        }
+
+    @app.post("/api/platform/deploy")
+    def deploy(principal: Admin) -> dict[str, Any]:
+        return start(principal, DEPLOY)
+
+    @app.post("/api/platform/destroy")
+    def destroy(principal: Admin, body: dict[str, str]) -> dict[str, Any]:
+        # ワークフローも同じ確認をする。ここでは、打ち間違いを、起動する前に返す。
+        root_id = services.platform.root_id
+        if body.get("confirm") != root_id:
+            detail = "確認の入力が、最上位の管理グループ ID と合っていません。"
+            raise HTTPException(status_code=400, detail=detail)
+        return start(principal, DESTROY, root_id)
 
     if services.demo is not None:
         demo = services.demo

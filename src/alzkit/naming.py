@@ -74,6 +74,7 @@ class Portal:
     registration_name: str
     records_table_name: str
     records_table_id: str
+    tables_uri: str
     vault_name: str
     vault_id: str
     vault_uri: str
@@ -128,6 +129,7 @@ def portal(platform: Platform) -> Portal:
         # ポータルの記録（操作、申請）を置くテーブル。
         records_table_name=records,
         records_table_id=f"{storage_account_id}/tableServices/default/tables/{records}",
+        tables_uri=f"https://{storage_account_name}.table.core.windows.net",
         # GitHub App の秘密鍵を置くキーコンテナー。鍵は取り出せない。ポータルは、署名だけを頼む。
         vault_name=vault_name,
         vault_id=f"{resource_group_id}/providers/Microsoft.KeyVault/vaults/{vault_name}",

@@ -61,6 +61,7 @@ output "portal" {
     # ポータルの記録（操作、申請）を置くテーブル。
     records_table_name = local.portal_records_table
     records_table_id   = "${local.portal_storage_account_id}/tableServices/default/tables/${local.portal_records_table}"
+    tables_uri         = "https://${local.portal_storage_account}.table.core.windows.net"
     # GitHub App の秘密鍵を置くキーコンテナー。鍵は取り出せない。ポータルは、署名だけを依頼する。
     vault_name = local.portal_vault
     vault_id   = "${local.portal_resource_group_id}/providers/Microsoft.KeyVault/vaults/${local.portal_vault}"

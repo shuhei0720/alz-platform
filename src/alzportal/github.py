@@ -60,6 +60,14 @@ UNKNOWN = "unknown"
 _CODE = re.compile(r"[A-Za-z0-9_-]{1,200}")
 
 
+class GitHubError(Exception):
+    """GitHub を操作できない。`status` は、GitHub の答え（つながらないときは 0）。"""
+
+    def __init__(self, status: int, detail: str) -> None:
+        super().__init__(f"{detail} -> {status}")
+        self.status = status
+
+
 class SetupError(Exception):
     """初期設定を進められない。`reason` は、画面に出す文言を選ぶための短い名前。"""
 
@@ -108,6 +116,8 @@ class GitHubApp:
             },
         )
         self._remembered = TtlCache(60)
+        self._token: tuple[float, str] | None = None
+        """インストールとしてのトークンと、使うのをやめる時刻。"""
 
     # --- 初期設定 -----------------------------------------------------------
 
@@ -120,6 +130,7 @@ class GitHubApp:
     def forget(self) -> None:
         """覚えている状態を捨てる。"""
         self._remembered.clear()
+        self._token = None
 
     def registration(self, state: str) -> dict[str, Any]:
         """App を作るために、基盤管理者のブラウザーが GitHub へ送るもの。
@@ -173,6 +184,48 @@ class GitHubApp:
             log.error("GitHub App の鍵を取り込めない: %s", type(error).__name__)
             raise SetupError("vault") from None
         self._remembered.clear()
+
+    # --- リポジトリの操作 ---------------------------------------------------
+
+    def request(self, method: str, path: str, **kwargs: Any) -> Any:
+        """このリポジトリの API を、App として呼ぶ。`path` は、リポジトリからの続き。"""
+        repository = f"/repos/{self._repository.owner}/{self._repository.repository}"
+        try:
+            response = self._http.request(
+                method,
+                repository + path,
+                headers={"Authorization": f"Bearer {self._installation_token()}"},
+                **kwargs,
+            )
+        except (httpx.HTTPError, VaultError, AzureError, KeyError) as error:
+            log.warning("GitHub を操作できない: %s %s: %r", method, path, error)
+            raise GitHubError(0, f"{method} {path}") from None
+        if response.is_error:
+            log.warning("GitHub を操作できない: %s %s -> %s", method, path, response.status_code)
+            raise GitHubError(response.status_code, f"{method} {path}")
+        return response.json() if response.content else None
+
+    def _installation_token(self) -> str:
+        """このリポジトリだけを操作できる、1 時間だけ使えるトークン。期限の 5 分前に取り直す。"""
+        if self._token and self._token[0] > self._clock():
+            return self._token[1]
+        key = self._key.read()
+        if key is None:
+            raise KeyError("GitHub App がない")
+        app = {"Authorization": f"Bearer {self._jwt(key)}"}
+        repository = f"/repos/{self._repository.owner}/{self._repository.repository}"
+        installation = self._http.get(f"{repository}/installation", headers=app)
+        installation.raise_for_status()
+        issued = self._http.post(
+            f"/app/installations/{installation.json()['id']}/access_tokens",
+            headers=app,
+            # App をほかのリポジトリにもインストールしていても、このリポジトリだけに絞る。
+            json={"repositories": [self._repository.repository]},
+        )
+        issued.raise_for_status()
+        token = issued.json()["token"]
+        self._token = (self._clock() + 55 * 60, token)
+        return str(token)
 
     def _status(self) -> AppStatus:
         try:

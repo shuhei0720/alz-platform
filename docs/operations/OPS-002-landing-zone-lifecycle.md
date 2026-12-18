@@ -16,23 +16,31 @@ updated: 2026-12-18
 |:--|:--|
 | 種まきと `bootstrap` スタックが済んでいる | [OPS-001](OPS-001-initial-setup.md) の「確かめる」 |
 | ワークフロー「Landing zone」の `main` での最後の実行で、`bootstrap` が成功している | GitHub の Actions |
-| リポジトリのワークフローを手動で実行できる権限 | |
+| ポータルの基盤管理者であること。ポータルの初期設定（GitHub App）が済んでいる | ポータルの「管理」に「初期設定は済んでいます」と出る（[OPS-001](OPS-001-initial-setup.md) の手順 6） |
+
+ポータルを使わずに GitHub から起動する場合は、ポータルの代わりに、リポジトリのワークフローを手動で実行できる権限が要る。
 
 ## デプロイする
 
-1. GitHub の Actions →「Landing zone」→ Run workflow を開く。
-2. ブランチは `main`、`action` は `deploy` を選んで実行する。
+1. ポータルの「管理」を開く。
+2. 「基盤をデプロイする」を押し、出てきた説明を確かめて「デプロイを始める」を押す。
 3. スタックが上から順に適用される。常設部分（`bootstrap`）、検証用の階層（管理グループ → ポリシー）、続けて本番
    （管理グループ → ログ基盤 → ネットワーク → ポリシー → 払い出し）。スタックごとに、plan、plan の検査、
    apply、実環境テストが動く。どれかが失敗すると、後ろのスタックは動かない。GitHub の環境に承認者を設定している場合は、apply の前に承認で止まる。
+4. 進み具合は、同じ画面に出る。画面を閉じても、デプロイは進む。開き直せば、続きが見える。
+   全部が「成功」になり、状態が「デプロイ済み」になれば終わり。30 分ほどかかる。
 
-コマンドで起動する場合。
+途中で失敗したら、失敗したスタックの「ログ」で原因を確かめ、直してから、もう一度デプロイする。
+できているものはそのまま残り、続きから進む。
+
+動いている間は、次のデプロイや削除を始められない。だれが、いつ起動したかは、「管理」の履歴に出る。
+
+GitHub から起動する場合（ポータルが使えないとき）。Actions →「Landing zone」→ Run workflow で、ブランチは `main`、
+`action` は `deploy` を選ぶ。コマンドでは、次のとおり。動くものは、ポータルから起動したときと同じ。
 
 ```bash
 gh workflow run landing-zone.yaml --ref main -f action=deploy
 ```
-
-途中で失敗したら、原因を直して、もう一度 `deploy` を実行する。できているものはそのまま残り、続きから進む。
 
 ## 変更を反映する
 
@@ -48,13 +56,17 @@ gh workflow run landing-zone.yaml --ref main -f action=deploy
 
 ## 削除する
 
-1. 払い出しの PR を、削除が終わるまでマージしない。動いている「Vending」の実行があれば、終わるのを待つ。
-2. GitHub の Actions →「Landing zone」→ Run workflow を開く。
-3. ブランチは `main`、`action` は `destroy`、`confirm` に最上位の管理グループ ID
-   （`config/platform.yaml` の `root_id`）を入力して実行する。
+1. 払い出しの PR を、削除が終わるまでマージしない。
+2. ポータルの「管理」を開き、「基盤を削除する」を押す。
+3. 出てきた説明を確かめ、最上位の管理グループ ID（`config/platform.yaml` の `root_id`）を入力して、
+   「削除を始める」を押す。払い出しの適用（「Vending」の実行）が動いている間は、始められない。終わってから、もう一度押す。
 4. スタックが下から順に削除される（払い出し → ポリシー → ネットワーク → ログ基盤 → 管理グループ、
    その後に検証用の階層のポリシー → 管理グループ）。最後に、残っているものがないことと、
    常設部分が無事なことを確かめる。
+5. 進み具合は、同じ画面に出る。全部が「成功」になり、状態が「未デプロイ」になれば終わり。
+
+GitHub から起動する場合（ポータルが使えないとき）。先に、動いている「Vending」の実行がないことを確かめる。
+Actions →「Landing zone」→ Run workflow で、ブランチは `main`、`action` は `destroy`、`confirm` に最上位の管理グループ ID を入力する。
 
 ```bash
 gh workflow run landing-zone.yaml --ref main -f action=destroy -f confirm=<root_id>
@@ -78,7 +90,8 @@ gh workflow run landing-zone.yaml --ref main -f action=destroy -f confirm=<root_
 そのあいだは、テストが待つ（最大 35 分）。削除してすぐにデプロイし直しても、失敗しない
 （[ADR-0029](../adr/ADR-0029-subscription-settings-by-terraform.md)）。
 
-`confirm` が合っていない、または `main` 以外から実行した場合は、最初のジョブで止まり、何も削除しない。
+確認の入力が合っていない場合は、ポータルが起動を断る。GitHub から起動して `confirm` が合っていない、
+または `main` 以外から実行した場合は、最初のジョブで止まり、何も削除しない。
 
 ## Entra ID の監査ログを送る（1 回だけ）
 
@@ -114,4 +127,5 @@ uv run pytest --live --after-destroy tests/spec/test_destroyed.py tests/spec/tes
 
 ## 差分だけを見る
 
-`action` に `plan` を選ぶと、何も変えずに、設定と実環境の差分を表示する。どのブランチからでも実行できる。
+GitHub の Actions →「Landing zone」→ Run workflow で、`action` に `plan` を選ぶと、何も変えずに、
+設定と実環境の差分を表示する。どのブランチからでも実行できる。
