@@ -2,7 +2,6 @@
 id: DES-001
 title: 基本設計書（全体方式）
 status: draft
-audience: platform
 updated: 2026-12-18
 ---
 
@@ -63,7 +62,7 @@ flowchart TB
 |:--|:--|
 | `config/` | 入力のすべて。`platform.yaml`、`profiles/`、スタックの一覧、管理グループの階層、ポリシーの設定とロールの一覧、払い出しの定義 |
 | `schemas/` | 入力と文書の見出し情報の JSON Schema。ポータルのフォームもここから作る |
-| `modules/config/` | 設定を読み、切り替え項目を解決する Terraform モジュール。全スタックが使う |
+| `modules/config/` | 設定を読み、命名規則からリソースの名前と ID を組み立てる Terraform モジュール。全スタックが使う |
 | `modules/policy/` | ポリシーの定義、割り当て、ロール割り当て。本番と検証用のスタックが、同じものを使う |
 | `stacks/` | Terraform のスタック。一覧は `config/stacks.yaml` |
 | `lib/` | `alz` プロバイダーが読むライブラリ。ALZ ライブラリの版の指定、階層の定義（設定から生成）、この基盤だけのポリシー |
@@ -74,40 +73,46 @@ flowchart TB
 | `portal/` | セルフサービスポータル（フェーズ 6 で追加） |
 | `samples/` | 通しの確認に使うサンプルアプリ（フェーズ 7 で追加）。基盤の一部ではない |
 | `docs/` | 文書 |
+| `.github/workflows/` | 静的検査の CI、常設部分のパイプライン、基盤のデプロイと削除のパイプライン |
+
+### 単純に保つための決まり
+
+リポジトリとコードは、できる限り単純に保つ（NFR-MNT-04）。
+
+- 足す前に、いまあるもので足りないかを確かめる。対象は、スタック、設定ファイル、設定項目、モジュール、抽象化。
+- 使う場面がまだない仕組みは作らない。`production` だけの部品は、`free` が完成してから作る。
+- 同じことを 2 か所に書かない。例外は命名規則（Terraform と Python の両方にある）で、一致をテストで確かめる。
+- 使わなくなったものは、その変更の中で消す。移行のためのコードは、移行が終わったら消す。
+- フェーズの終わりごとに、消せるものがないかを見直す。
 
 ## 3. 設定とプロファイル
 
 入力は `config/platform.yaml` と、払い出しの定義だけにする。
-高額な部品や任意の機能は切り替え項目にし、プロファイルが既定値を与える。
-
-値は次の順に上書きされる。
-
-1. プロファイル（`config/profiles/<名前>.yaml`）の既定値
-2. `platform.yaml` の `toggle_overrides`（全体）
-3. `platform.yaml` の `regions.<リージョン>.toggle_overrides`（そのリージョンだけ。リージョン単位の項目に限る）
+高額な部品や任意の機能は切り替え項目にし、値の組をプロファイル（`config/profiles/<名前>.yaml`）に書く。
+`platform.yaml` の `profile` で、使うプロファイルを選ぶ。項目ごとの上書きは持たない。
+別の組み合わせを試すときは、プロファイルのファイルを足す。
 
 <!-- generated:toggles:start -->
-| 項目 | キー | free | production | リージョン単位の上書き | 説明 |
-|:--|:--|:--|:--|:--|:--|
-| Azure Firewall | `firewall` | 無効 | 有効 | できる | ハブに Azure Firewall を置く。無効のリージョンには Corp の払い出しをしない。 |
-| Azure Firewall の SKU | `firewall_sku` | Standard | Premium | できる | firewall が有効なときに使う SKU。 |
-| Azure Bastion | `bastion` | 無効 | 有効 | できる | ハブに Azure Bastion を置く。 |
-| Azure Bastion の SKU | `bastion_sku` | Standard | Premium | できる | bastion が有効なときに使う SKU。Developer はピアリング先に届かないため選べない。 |
-| DNS Private Resolver | `dns_private_resolver` | 無効 | 有効 | できる | オンプレミスとの名前解決と、Foundry Agent Service を閉域で使う払い出しに必要。 |
-| ExpressRoute ゲートウェイ | `expressroute_gateway` | 無効 | 有効 | できる | ハブに ExpressRoute ゲートウェイを置く。 |
-| VPN ゲートウェイ | `vpn_gateway` | 無効 | 有効 | できる | ハブに VPN ゲートウェイを置く。 |
-| DDoS 保護 | `ddos_protection` | none | network | できない | none: なし / ip: パブリック IP 単位 / network: DDoS ネットワーク保護プラン。 |
-| Microsoft Sentinel | `sentinel` | 無効 | 有効 | できない | セキュリティ用サブスクリプションのワークスペースで Sentinel を有効にする。 |
-| Defender for Cloud の有料プラン | `defender_paid_plans` | 無効 | 有効 | できない | 無効のときは無料の基本機能だけを使う。 |
-| ログのリージョン複製 | `log_replication` | 無効 | 無効 | できない | Log Analytics ワークスペースをもう一方のリージョンに複製する。VM Insights・Container Insights と併用できない。 |
-| 不変ストレージへのログ書き出し | `log_immutable_export` | 無効 | 有効 | できない | テーブルの長期保持に加えて、不変ストレージへ書き出す。 |
-| Network Security Perimeter | `network_security_perimeter` | 無効 | 有効 | できない | 基盤の PaaS（ワークスペース、ストレージ）を Network Security Perimeter で囲む。 |
-| Traffic Analytics | `traffic_analytics` | 無効 | 有効 | できない | VNet フローログを Traffic Analytics で分析する。 |
-| VM Insights | `vm_insights` | 無効 | 有効 | できない | 仮想マシンの性能と依存関係のデータを、ポリシーで自動的に集める。ログの取り込みに費用がかかる。 |
-| 変更履歴とインベントリ | `change_tracking` | 無効 | 有効 | できない | 仮想マシンの構成の変更履歴を、ポリシーで自動的に集める。ログの取り込みに費用がかかる。 |
-| 仮想マシンの自動バックアップ | `vm_backup` | 無効 | 有効 | できない | バックアップのない仮想マシンに、ポリシーで自動的にバックアップを設定する。バックアップの費用がかかる。 |
-| セルフサービスポータル | `portal` | 有効 | 有効 | できない | 申請と文書閲覧のためのポータルを置く。 |
-| 問い合わせエージェント | `portal_agent` | 有効 | 有効 | できない | ポータルに問い合わせエージェントを置く。portal が有効なときだけ有効にできる。 |
+| 項目 | キー | free | production | 説明 |
+|:--|:--|:--|:--|:--|
+| Azure Firewall | `firewall` | 無効 | 有効 | ハブに Azure Firewall を置く。無効のリージョンには Corp の払い出しをしない。 |
+| Azure Firewall の SKU | `firewall_sku` | Standard | Premium | firewall が有効なときに使う SKU。 |
+| Azure Bastion | `bastion` | 無効 | 有効 | ハブに Azure Bastion を置く。 |
+| Azure Bastion の SKU | `bastion_sku` | Standard | Premium | bastion が有効なときに使う SKU。Developer はピアリング先に届かないため選べない。 |
+| DNS Private Resolver | `dns_private_resolver` | 無効 | 有効 | オンプレミスとの名前解決と、Foundry Agent Service を閉域で使う払い出しに必要。 |
+| ExpressRoute ゲートウェイ | `expressroute_gateway` | 無効 | 有効 | ハブに ExpressRoute ゲートウェイを置く。 |
+| VPN ゲートウェイ | `vpn_gateway` | 無効 | 有効 | ハブに VPN ゲートウェイを置く。 |
+| DDoS 保護 | `ddos_protection` | none | network | none: なし / ip: パブリック IP 単位 / network: DDoS ネットワーク保護プラン。 |
+| Microsoft Sentinel | `sentinel` | 無効 | 有効 | セキュリティ用サブスクリプションのワークスペースで Sentinel を有効にする。 |
+| Defender for Cloud の有料プラン | `defender_paid_plans` | 無効 | 有効 | 無効のときは無料の基本機能だけを使う。 |
+| ログのリージョン複製 | `log_replication` | 無効 | 無効 | Log Analytics ワークスペースをもう一方のリージョンに複製する。VM Insights・Container Insights と併用できない。 |
+| 不変ストレージへのログ書き出し | `log_immutable_export` | 無効 | 有効 | テーブルの長期保持に加えて、不変ストレージへ書き出す。 |
+| リソースの診断ログをすべて集める | `resource_logs_all` | 無効 | 有効 | 有効: すべての種類の診断ログを、ポリシーで自動的に集める。無効: 監査の種類だけを集める。ログの取り込みに費用がかかる。 |
+| Network Security Perimeter | `network_security_perimeter` | 無効 | 有効 | 基盤の PaaS（ワークスペース、ストレージ）を Network Security Perimeter で囲む。 |
+| Traffic Analytics | `traffic_analytics` | 無効 | 有効 | VNet フローログを Traffic Analytics で分析する。 |
+| VM Insights | `vm_insights` | 無効 | 有効 | 仮想マシンの性能と依存関係のデータを、ポリシーで自動的に集める。ログの取り込みに費用がかかる。 |
+| 変更履歴とインベントリ | `change_tracking` | 無効 | 有効 | 仮想マシンの構成の変更履歴を、ポリシーで自動的に集める。ログの取り込みに費用がかかる。 |
+| 仮想マシンの自動バックアップ | `vm_backup` | 無効 | 有効 | バックアップのない仮想マシンに、ポリシーで自動的にバックアップを設定する。バックアップの費用がかかる。 |
 <!-- generated:toggles:end -->
 
 この解決は Terraform（`modules/config`）と Python（`alzkit.config`）の両方に実装がある。
@@ -124,13 +129,12 @@ state はスタックごとに分ける。あるスタックの失敗や誤操�
 | `bootstrap` | 常設部分 | スタックごとの state の置き場所、CI 用の ID とフェデレーション、ロール割り当て | bootstrap |
 | `portal` | 常設部分 | ポータル、問い合わせエージェント、定期ジョブ、メール送信 | portal |
 | `management-groups` | 基盤 | 最上位の管理グループより下の階層（本番、検証用）、基盤用サブスクリプションの配置 | bootstrap |
-| `management` | 基盤 | 運用ログ用のワークスペース、データ収集ルール、Azure Monitor エージェント用の ID、基盤管理者への通知、予算 | management |
-| `security` | 基盤 | Defender for Cloud の設定、Sentinel 用のワークスペース、管理グループと Entra ID の診断設定 | management |
+| `management` | 基盤 | 運用ログ用のワークスペース、データ収集ルール、Azure Monitor エージェント用の ID、基盤管理者への通知、予算、管理グループの診断設定 | management |
 | `connectivity-global` | 基盤 | AVNM（IPAM プール、接続・ルーティング・セキュリティ管理の構成）、Private DNS ゾーン | connectivity |
 | `connectivity-<リージョン>` | 基盤 | ハブ VNet、Azure Firewall、Bastion、ゲートウェイ、DNS Private Resolver | connectivity |
 | `firewall-rules-<リージョン>` | 基盤 | ファイアウォールのルール。変更が多いので state を分ける | connectivity |
-| `policy-canary` | 基盤 | ALZ と AMBA のポリシーを、検証用の階層に適用 | governance |
-| `policy` | 基盤 | 同じポリシーを、本番の階層に適用。修復用の ID へのロール割り当て | governance |
+| `policy-canary` | 基盤 | ALZ のポリシーを、検証用の階層に適用 | governance |
+| `policy` | 基盤 | 同じポリシーを、本番の階層に適用。修復用の ID へのロール割り当て。修復タスクの実行（Defender for Cloud の設定も、ここで入る） | governance |
 | `landing-zones` | 基盤 | 払い出し。1 件につき state 1 つ | vending |
 
 state 用のストレージ、最初の ID、最上位の管理グループ（基盤の置き場所）は、スタックではなく種まき
@@ -155,7 +159,7 @@ plan にそれ以外があれば、検査が失敗する。詳細は [DES-002](D
 | bootstrap | `bootstrap`・`management-groups` の apply | 常設部分での ID と state の置き場所の作成、ロール割り当ての作成、管理グループの階層の作成とサブスクリプションの配置。基盤の最上位の管理グループで、所有者に相当する |
 | portal | `portal` の apply | 常設部分用サブスクリプションの、ポータル用リソースグループでのリソース管理 |
 | governance | `policy-canary`・`policy` の apply | ポリシーの定義と割り当て、ポリシーのマネージド ID へのロール割り当て（割り当て先とロールを条件で制限）。管理グループは作れない |
-| management | `management`・`security` の apply | 管理用・セキュリティ用サブスクリプションでのリソース管理 |
+| management | `management` の apply | 管理用・セキュリティ用サブスクリプションでのリソース管理、基盤用サブスクリプションの予算、管理グループの診断設定 |
 | connectivity | 接続系スタックの apply | 接続用サブスクリプションでのリソース管理 |
 | vending | `landing-zones` の apply | サブスクリプションの作成、払い出したサブスクリプションの初期構成 |
 
@@ -185,20 +189,20 @@ plan にそれ以外があれば、検査が失敗する。詳細は [DES-002](D
 | スポークの境界 | 基盤が VNet 本体、DNS、接続、ルート、管理ルールを持つ。サブネットは基盤管理か利用者管理かを払い出しごとに選ぶ |
 | フローログ | VNet フローログ |
 
-東日本では Azure Firewall の新規デプロイが止まっている。
-ファイアウォールはリージョン単位で切り替えられるので、作れるリージョンから有効にする。
-ファイアウォールのないリージョンには `corp` の払い出しをしない。
+東日本では Azure Firewall の新規デプロイが止まっている。`free` はファイアウォールを置かないので、影響しない。
+`production` を使うときは、リージョンごとの指定を足すか、作れるリージョンを主にする
+（[ADR-0004](../adr/ADR-0004-yaml-and-profiles.md)）。ファイアウォールのない構成には `corp` の払い出しをしない。
 
 ## 7. 管理、監視、セキュリティ
 
 | 項目 | 方式 |
 |:--|:--|
-| ワークスペース | 運用ログ用（管理用サブスクリプション）。Sentinel 用（セキュリティ用サブスクリプション）は Sentinel が有効なときだけ置く |
+| ワークスペース | 運用ログ用（管理用サブスクリプション）。Sentinel 用（セキュリティ用サブスクリプション）は `production` だけの部品で、まだ作っていない |
 | 集めるログ | アクティビティログは全サブスクリプションから集める（取り込み無料）。リソースの診断ログは監査のカテゴリだけを既定にする |
 | ログの歯止め | 分析用の保持は 30 日。ワークスペースに 1 日あたりの取り込み上限を設定し、近づいたら通知する（[DES-004](DES-004-management.md)） |
 | 長期保管 | テーブルの合計保持期間。不変ストレージへの書き出しは切り替え項目 |
-| アラート | AMBA。通知先は `platform.yaml` の `contacts` |
-| 診断ログ | 管理グループと Entra ID の診断設定を Sentinel 用のワークスペースへ |
+| アラート | サービス正常性の通知（ポリシーが各サブスクリプションに作る）、ログの取り込み量のアラート、予算の通知。通知先は `platform.yaml` の `contacts`。AMBA は `production` だけの部品で、まだ作っていない |
+| 管理グループと Entra ID のログ | 管理グループの操作の記録は、診断設定で運用ログ用のワークスペースへ送る。Entra ID の監査ログは、基盤管理者が 1 回だけ設定する（[DES-004](DES-004-management.md)） |
 | Defender for Cloud | 無料の基本機能（ベンチマークによる評価、推奨事項、セキュアスコア）を全サブスクリプションで使う。有料プランは切り替え項目。適用除外は申請と PR で管理する |
 | 予算 | 基盤用と常設部分用のサブスクリプションに予算を設定し、超過の見込みを通知する（[DES-004](DES-004-management.md)） |
 | 基盤の PaaS | 公開アクセスを閉じる |
@@ -385,7 +389,7 @@ flowchart LR
 | 段階 | 内容 | 実行の契機 |
 |:--|:--|:--|
 | 静的検査 | 書式、構文、lint、設定と文書の検証、ワークフローの検査 | PR、`main` への push |
-| 単体テスト | `tests/unit`（pytest）と、モジュールの `terraform test` | 同上 |
+| 単体テスト | `tests/unit`（pytest） | 同上 |
 | plan と検査 | plan を作り、`tests/plan`（pytest）で検査する。保護対象の削除・作り直しを止める | PR |
 | apply | デプロイ済みのスタックに適用する（環境に承認者を設定していれば承認の後）。ポリシーは検証用の階層が先 | `main` へのマージ後 |
 | 実環境テスト | `tests/spec`（pytest）。Azure Resource Manager を直接読む | apply の後、日次 |
@@ -405,13 +409,4 @@ plan のファイルは成果物として保存しない（公開リポジトリ
 
 ## 13. フェーズ
 
-| フェーズ | 内容 |
-|:--|:--|
-| 0 | リポジトリの骨格、設定とスキーマ、検証ツール、テストの枠組み、静的検査の CI、文書の枠組み |
-| 1 | 常設部分の土台: 種まき、`bootstrap`、デプロイと削除のワークフロー |
-| 2 | `management-groups`、`policy-canary`、`policy`、基盤全体のデプロイと削除のワークフロー |
-| 3 | `management`、`security` |
-| 4 | `connectivity-global`、`connectivity-<リージョン>`、`firewall-rules-<リージョン>` |
-| 5 | `landing-zones` |
-| 6 | `portal`（申請、文書の閲覧、管理者用の画面、構成図、費用と準拠のダッシュボード、エージェント、定期通知）、利用者ガイド |
-| 7 | 模擬利用者とサンプルアプリでの通しの確認、運用（差分検知、修復、期限の監視）、運用手順書、障害時の手順書 |
+進め方と、いまの状態は [README](../../README.md) の「いまの状態」にある。

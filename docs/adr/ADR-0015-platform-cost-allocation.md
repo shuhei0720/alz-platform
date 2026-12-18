@@ -2,7 +2,6 @@
 id: ADR-0015
 title: 基盤の費用を、利用者の費用に比例して配賦する
 status: draft
-audience: platform
 updated: 2026-12-17
 ---
 

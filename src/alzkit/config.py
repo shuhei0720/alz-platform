@@ -1,10 +1,6 @@
-"""基盤設定の読み込みと、切り替え項目の解決。
+"""基盤設定の読み込み。Terraform の modules/config と同じ値を返す。
 
-解決の規則（Terraform の modules/config と同じ）:
-
-1. 全体の値 = プロファイルの既定値 に `toggle_overrides` を上書きしたもの
-2. リージョンの値 = 全体の値のうちリージョン単位の項目 に、
-   そのリージョンの `toggle_overrides` を上書きしたもの
+切り替え項目の値は、`platform.yaml` の `profile` が指すプロファイルで決まる。
 """
 
 from __future__ import annotations
@@ -24,21 +20,10 @@ def read_yaml(path: Path) -> Any:
     return yaml.safe_load(path.read_text(encoding="utf-8"))
 
 
-@dataclass(frozen=True)
-class ToggleKeys:
-    """切り替え項目のキー。スキーマから読む。"""
-
-    all: tuple[str, ...]
-    regional: tuple[str, ...]
-
-
-def read_toggle_keys(schemas_dir: Path) -> ToggleKeys:
+def read_toggle_definitions(schemas_dir: Path) -> dict[str, Any]:
+    """切り替え項目の定義（キー、題名、説明、取れる値）。スキーマから読む。"""
     schema = json.loads((schemas_dir / TOGGLES_SCHEMA).read_text(encoding="utf-8"))
-    defs = schema["$defs"]
-    return ToggleKeys(
-        all=tuple(defs["all_partial"]["properties"]),
-        regional=tuple(defs["regional_partial"]["properties"]),
-    )
+    return schema["properties"]
 
 
 @dataclass(frozen=True)
@@ -46,7 +31,6 @@ class Region:
     name: str
     role: str
     short_name: str
-    toggles: Mapping[str, Any]
 
 
 @dataclass(frozen=True)
@@ -80,35 +64,11 @@ class Platform:
             raise ValueError(f"primary のリージョンが {len(primaries)} 個あります")
         return primaries[0]
 
-    def is_enabled(self, toggle: str, region: Region | None = None) -> bool:
-        """切り替え項目が有効か。`region` を渡すと、そのリージョンでの値を見る。
 
-        真偽値の項目は true、選択式の項目は "none" 以外を有効とみなす。
-        """
-        if region is not None and toggle in region.toggles:
-            value = region.toggles[toggle]
-        else:
-            value = self.toggles[toggle]
-        return value not in (False, "none")
-
-    def enabled_regions(self, toggle: str) -> list[Region]:
-        """リージョン単位の切り替え項目 `toggle` が有効なリージョン。"""
-        return [region for region in self.regions.values() if self.is_enabled(toggle, region)]
-
-
-def resolve(platform: Mapping[str, Any], profile: Mapping[str, Any], keys: ToggleKeys) -> Platform:
-    """検証済みの設定から、切り替え項目を解決した `Platform` を作る。"""
-    toggles = {**profile["toggles"], **platform.get("toggle_overrides", {})}
+def resolve(platform: Mapping[str, Any], profile: Mapping[str, Any]) -> Platform:
+    """検証済みの設定とプロファイルから `Platform` を作る。"""
     regions = {
-        name: Region(
-            name=name,
-            role=region["role"],
-            short_name=region["short_name"],
-            toggles={
-                **{key: toggles[key] for key in keys.regional},
-                **region.get("toggle_overrides", {}),
-            },
-        )
+        name: Region(name=name, role=region["role"], short_name=region["short_name"])
         for name, region in platform["regions"].items()
     }
     return Platform(
@@ -120,18 +80,18 @@ def resolve(platform: Mapping[str, Any], profile: Mapping[str, Any], keys: Toggl
         control_plane_subscription_id=platform["control_plane"]["subscription_id"],
         github=GitHubRepository(**platform["github"]),
         regions=regions,
-        toggles=toggles,
+        toggles=dict(profile["toggles"]),
         budgets=dict(platform["budgets"]),
         contacts={name: list(emails) for name, emails in platform["contacts"].items()},
         tags=dict(platform["tags"]),
     )
 
 
-def load(config_dir: Path, schemas_dir: Path) -> Platform:
-    """`config_dir` の設定を読んで解決する。検証は `alzkit.validate` が行う。"""
+def load(config_dir: Path) -> Platform:
+    """`config_dir` の設定を読む。検証は `alzkit.validate` が行う。"""
     platform = read_yaml(config_dir / "platform.yaml")
     profile = read_yaml(config_dir / "profiles" / f"{platform['profile']}.yaml")
-    return resolve(platform, profile, read_toggle_keys(schemas_dir))
+    return resolve(platform, profile)
 
 
 def load_policy_roles(config_dir: Path) -> dict[str, str]:
@@ -145,13 +105,12 @@ class PolicyGate:
     """切り替え項目が有効なときだけ割り当てるポリシー。"""
 
     toggle: str
-    equals: str | None
-    """選択式の項目で、割り当てる値。None なら、項目が true のときに割り当てる。"""
+    equals: str | bool
+    """項目がこの値のときに割り当てる。"""
     assignments: tuple[str, ...]
 
     def is_open(self, toggles: Mapping[str, Any]) -> bool:
-        value = toggles[self.toggle]
-        return value is True if self.equals is None else value == self.equals
+        return toggles[self.toggle] == self.equals
 
 
 def load_policy_gates(config_dir: Path) -> list[PolicyGate]:
@@ -160,7 +119,7 @@ def load_policy_gates(config_dir: Path) -> list[PolicyGate]:
     return [
         PolicyGate(
             toggle=gate["toggle"],
-            equals=gate.get("equals"),
+            equals=gate.get("equals", True),
             assignments=tuple(gate["assignments"]),
         )
         for gate in data["gated_assignments"]
@@ -235,7 +194,7 @@ def load_logging(config_dir: Path) -> Logging:
 
 
 # 最上位の管理グループの下に作れる階層の深さ。Terraform は、深さごとにリソースを分けて順に作る。
-MAX_MANAGEMENT_GROUP_DEPTH = 3
+MAX_MANAGEMENT_GROUP_DEPTH = 2
 
 
 @dataclass(frozen=True)

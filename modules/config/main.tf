@@ -1,33 +1,13 @@
-# 基盤設定を読み、切り替え項目を解決する。全スタックがこのモジュールを通して設定を読む。
-#
-# 解決の規則（Python の alzkit.config と同じ。tests/unit/test_terraform_parity.py が一致を確認する）:
-#   1. 全体の値       = プロファイルの既定値 に toggle_overrides を上書き
-#   2. リージョンの値 = 全体の値のうちリージョン単位の項目 に、そのリージョンの toggle_overrides を上書き
+# 基盤設定を読む。全スタックがこのモジュールを通して設定を読む。
+# Python の alzkit.config・alzkit.naming と同じ値を返す（tests/unit/test_terraform_parity.py が一致を確認する）。
 
 locals {
-  profiles_dir = coalesce(var.profiles_dir, "${var.config_dir}/profiles")
-  schemas_dir  = coalesce(var.schemas_dir, "${path.module}/../../schemas")
-
   platform = yamldecode(file("${var.config_dir}/platform.yaml"))
-  profile  = yamldecode(file("${local.profiles_dir}/${local.platform.profile}.yaml"))
 
-  # リージョン単位で上書きできる項目は、スキーマの定義から読む。
-  toggles_schema = jsondecode(file("${local.schemas_dir}/toggles.schema.json"))
-  regional_keys  = keys(local.toggles_schema["$defs"]["regional_partial"]["properties"])
+  # 切り替え項目の値は、プロファイルで決まる。
+  toggles = yamldecode(file("${var.config_dir}/profiles/${local.platform.profile}.yaml")).toggles
 
-  toggles = merge(local.profile.toggles, try(local.platform.toggle_overrides, {}))
-
-  regions = {
-    for name, region in local.platform.regions : name => {
-      role       = region.role
-      short_name = region.short_name
-      toggles = merge(
-        { for key in local.regional_keys : key => local.toggles[key] },
-        try(region.toggle_overrides, {}),
-      )
-    }
-  }
-
+  regions         = local.platform.regions
   primary_regions = [for name, region in local.regions : name if region.role == "primary"]
 }
 
@@ -52,17 +32,12 @@ locals {
 
 # ポリシーのマネージド ID に割り当ててよいロール（config/policy-roles.yaml）。
 locals {
-  policy_roles_path = "${var.config_dir}/policy-roles.yaml"
-  policy_role_ids = (
-    fileexists(local.policy_roles_path)
-    ? [for role in yamldecode(file(local.policy_roles_path)).roles : role.id]
-    : []
-  )
+  policy_role_ids = [for role in yamldecode(file("${var.config_dir}/policy-roles.yaml")).roles : role.id]
 }
 
 # ポリシーの設定（config/policy.yaml）。
 locals {
-  policy_gates = try(yamldecode(file("${var.config_dir}/policy.yaml")).gated_assignments, [])
+  policy_gates = yamldecode(file("${var.config_dir}/policy.yaml")).gated_assignments
   # 切り替え項目が無効なので、割り当てないポリシー。
   # equals があれば、項目がその値のときだけ割り当てる。なければ、項目が true のときに割り当てる。
   excluded_policy_assignments = sort(distinct(flatten([
@@ -73,11 +48,8 @@ locals {
 
 # スタックの一覧（config/stacks.yaml）。
 locals {
-  stacks_path = "${var.config_dir}/stacks.yaml"
-  # ファイルがなければ、スタックはない。
-  stacks_raw = try(yamldecode(file(local.stacks_path)).stacks, [])
   stacks = [
-    for stack in local.stacks_raw : {
+    for stack in yamldecode(file("${var.config_dir}/stacks.yaml")).stacks : {
       name           = stack.name
       identity       = stack.identity
       layer          = stack.layer
@@ -90,9 +62,8 @@ locals {
 
 # ログの保存先の設定（config/logging.yaml）。
 locals {
-  logging_path = "${var.config_dir}/logging.yaml"
-  logging_raw  = try(yamldecode(file(local.logging_path)), null)
-  logging = local.logging_raw == null ? null : {
+  logging_raw = yamldecode(file("${var.config_dir}/logging.yaml"))
+  logging = {
     retention_days          = local.logging_raw.workspace.retention_days
     daily_cap_gb            = local.logging_raw.workspace.daily_cap_gb
     daily_cap_alert_percent = local.logging_raw.workspace.daily_cap_alert_percent
@@ -106,20 +77,7 @@ locals {
 # 本番の階層（root）と検証用の階層（canary）は、同じ構成になる。
 # Python の alzkit.config・alzkit.naming と同じ規則（tests/unit/test_terraform_parity.py が一致を確認する）。
 locals {
-  hierarchy_path = "${var.config_dir}/management-groups.yaml"
-  # ファイルがなければ、最上位の下には何も作らない。
-  hierarchy_groups = try(yamldecode(file(local.hierarchy_path)).management_groups, [])
-
-  # 最上位からの深さ。Terraform は、深さごとにリソースを分けて順に作る。
-  group_parents  = { for group in local.hierarchy_groups : group.name => try(group.parent, null) }
-  groups_level_1 = [for name, parent in local.group_parents : name if parent == null]
-  groups_level_2 = [for name, parent in local.group_parents : name if contains(local.groups_level_1, coalesce(parent, "-"))]
-  groups_level_3 = [for name, parent in local.group_parents : name if contains(local.groups_level_2, coalesce(parent, "-"))]
-  group_levels = merge(
-    { for name in local.groups_level_1 : name => 1 },
-    { for name in local.groups_level_2 : name => 2 },
-    { for name in local.groups_level_3 : name => 3 },
-  )
+  hierarchy_groups = yamldecode(file("${var.config_dir}/management-groups.yaml")).management_groups
 
   top_ids = {
     root   = local.root_id
@@ -137,7 +95,8 @@ locals {
           resource_id  = "/providers/Microsoft.Management/managementGroups/${top_id}-${group.name}"
           display_name = key == "root" ? group.display_name : "${group.display_name} (canary)"
           parent_id    = try(group.parent, null) == null ? top_id : "${top_id}-${group.parent}"
-          level        = local.group_levels[group.name]
+          # 最上位からの深さ（1 か 2）。Terraform は、深さごとにリソースを分けて順に作る。
+          level = try(group.parent, null) == null ? 1 : 2
           # 基盤用サブスクリプションを置くのは、本番の階層だけ。
           subscriptions = {
             for name in(key == "root" ? try(group.subscriptions, []) : []) :

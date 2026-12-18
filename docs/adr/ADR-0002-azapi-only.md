@@ -2,7 +2,6 @@
 id: ADR-0002
 title: Terraform のプロバイダーは azapi だけを使う
 status: approved
-audience: platform
 updated: 2026-12-17
 ---
 

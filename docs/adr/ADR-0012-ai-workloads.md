@@ -2,7 +2,6 @@
 id: ADR-0012
 title: AI ワークロードは既存の管理グループ階層に載せる
 status: approved
-audience: platform
 updated: 2026-12-17
 ---
 

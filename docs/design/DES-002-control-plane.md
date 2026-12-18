@@ -2,7 +2,6 @@
 id: DES-002
 title: 詳細設計書（常設部分の土台）
 status: draft
-audience: platform
 updated: 2026-12-18
 ---
 
@@ -108,7 +107,6 @@ Entra ID がマネージド ID のトークンに交換する。信頼する相�
 ```text
 issuer:   https://token.actions.githubusercontent.com
 subject:  repo:<所有者>@<所有者の ID>/<リポジトリ>@<リポジトリの ID>:environment:<環境名>
-audience: api://AzureADTokenExchange
 ```
 
 subject に所有者とリポジトリの ID を含むので、名前を取り直した別のリポジトリは同じ subject を名乗れない。
@@ -128,6 +126,7 @@ subject に所有者とリポジトリの ID を含むので、名前を取り�
 | governance | ストレージ BLOB データ共同作成者 | `tfstate-policy-canary`、`tfstate-policy` | |
 | management | 共同作成者 | 管理用、セキュリティ用のサブスクリプション | |
 | management | コスト管理の共同作成者 | 接続用、ID 用のサブスクリプション | |
+| management | 監視の共同作成者 | `alz` | 管理グループの診断設定のため |
 | management | ストレージ BLOB データ共同作成者 | `tfstate-management` | |
 
 governance がロールを割り当て・削除できるのは、次をすべて満たす場合だけ。
@@ -227,12 +226,8 @@ flowchart LR
 | ロール割り当てに、割り当て先の種類を書いている | `policy-canary`、`policy` |
 | ポリシーの割り当てに、ライブラリの仮の値が残っていない | すべて |
 
-### 実環境テスト（`tests/spec/test_bootstrap.py`）
-
-state 用ストレージの設定、スタックごとの state コンテナー、ID が信頼する相手、
-ID が持つロール割り当てが設計とちょうど一致すること（余分がないこと）、
-ロールを割り当てる権限の条件、管理グループの設定、
-基盤用サブスクリプションが階層の中にあり、常設部分のサブスクリプションが階層の外にあることを確かめる。
+実環境テスト（`tests/spec/test_bootstrap.py`）が確かめることと、要件との対応は、
+[要件定義書の 9 章](../requirements/REQ-001-requirements.md)（自動生成）にある。
 
 ## 7. スタックを足すとき
 

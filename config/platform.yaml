@@ -7,6 +7,7 @@ root_id: alz
 root_display_name: Azure Landing Zones
 tenant_id: d6dbddb8-cd0c-4335-baa7-12ad416687d9
 
+# 切り替え項目の値の組（config/profiles/<名前>.yaml）。
 # free: 高額な部品を置かない / production: すべて置く
 profile: free
 
@@ -36,9 +37,6 @@ regions:
   japanwest:
     role: secondary
     short_name: jpw
-
-# プロファイルの既定値を全体で上書きする項目だけを書く。
-toggle_overrides: {}
 
 # 月ごとの予算。単位は請求の通貨（この環境では円）。
 # 実際の費用か、月末の見込みが予算を超えると、contacts.platform_alerts に通知する。

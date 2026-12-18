@@ -2,7 +2,6 @@
 id: ADR-0019
 title: 模擬利用者とサンプルアプリで、申請から利用までを通しで確認する
 status: draft
-audience: platform
 updated: 2026-12-17
 ---
 

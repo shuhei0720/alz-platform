@@ -3,19 +3,9 @@ output "root_id" {
   value       = local.platform.root_id
 }
 
-output "root_display_name" {
-  description = "最上位の管理グループの表示名。"
-  value       = local.platform.root_display_name
-}
-
 output "tenant_id" {
   description = "テナント ID。"
   value       = local.platform.tenant_id
-}
-
-output "profile" {
-  description = "選択中のプロファイル名。"
-  value       = local.platform.profile
 }
 
 output "subscriptions" {
@@ -42,22 +32,12 @@ output "control_plane" {
   }
 }
 
-output "github" {
-  description = "このリポジトリの所有者・名前と、それぞれの ID。"
-  value       = local.github
-}
-
 output "oidc_subject_prefix" {
   description = "GitHub Actions の OIDC トークンの subject のうち、環境名の手前まで。後ろに GitHub の環境名を付けて使う。"
   value = join("", [
     "repo:${local.github.owner}@${local.github.owner_id}/",
     "${local.github.repository}@${local.github.repository_id}:environment:",
   ])
-}
-
-output "management_group_ids" {
-  description = "最上位の管理グループ ID。root は本番の階層、canary は検証用の階層。"
-  value       = local.top_ids
 }
 
 output "hierarchies" {
@@ -91,7 +71,7 @@ output "excluded_policy_assignments" {
 }
 
 output "regions" {
-  description = "リージョンごとの役割・短縮名・解決済みの切り替え項目。"
+  description = "リージョンごとの役割と短縮名。"
   value       = local.regions
 }
 
@@ -101,7 +81,7 @@ output "primary_region" {
 }
 
 output "toggles" {
-  description = "全体の解決済みの切り替え項目。"
+  description = "切り替え項目の値（選択中のプロファイル）。"
   value       = local.toggles
 }
 

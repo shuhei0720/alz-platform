@@ -26,10 +26,7 @@ locals {
   }
   identities = setsubtract(toset(values(local.stacks)), local.seed_identities)
 
-  anchors = {
-    for key, id in module.config.management_group_ids :
-    key => "/providers/Microsoft.Management/managementGroups/${id}"
-  }
+  anchors                 = { for key, hierarchy in module.config.hierarchies : key => hierarchy.top_resource_id }
   state_containers_parent = "${local.control.state_storage_account_id}/blobServices/default"
 }
 

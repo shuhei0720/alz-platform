@@ -2,7 +2,6 @@
 id: ADR-0005
 title: ネットワークを Azure Virtual Network Manager で管理する
 status: approved
-audience: platform
 updated: 2026-12-17
 ---
 

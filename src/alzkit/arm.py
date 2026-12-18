@@ -2,13 +2,14 @@
 
 - `ArmClient`: 読み取りだけ（GET と Resource Graph の検索）。実環境テストはこれを使う。
   Terraform を通さずに Azure の実際の状態を見るため。
-- `ArmWriter`: 変更もできる。種まき（`alzkit seed`）だけが使う。
+- `ArmWriter`: 変更もできる。種まき（`alzkit seed`）と、ポリシーの修復
+  （`alzkit policy remediate`）が使う。
 """
 
 from __future__ import annotations
 
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any, Protocol
 
 import httpx
@@ -176,31 +177,34 @@ class ArmWriter(ArmClient):
         return self.get(path, api_version)
 
     def post(
-        self, path: str, api_version: str, body: dict[str, Any] | None = None
+        self, path: str, api_version: str, body: dict[str, Any] | None = None, **params: str
     ) -> dict[str, Any]:
-        """操作（リソースプロバイダーの登録など）を実行する。"""
-        response = self._request("POST", path, params={"api-version": api_version}, json=body)
+        """操作（ポリシーの評価のやり直し、準拠状況の検索など）を実行し、終わるまで待つ。"""
+        response = self._request(
+            "POST", path, params={"api-version": api_version, **params}, json=body
+        )
         self._wait(response)
         return response.json() if response.content else {}
-
-    def delete(self, path: str, api_version: str) -> None:
-        """リソースを削除する。すでになければ何もしない。"""
-        try:
-            response = self._request("DELETE", path, params={"api-version": api_version})
-        except ArmError as error:
-            if error.status_code == 404:
-                return
-            raise
-        self._wait(response)
 
     def register_provider(self, subscription_id: str, namespace: str) -> None:
         """リソースプロバイダーを登録し、登録が終わるまで待つ。"""
         path = f"/subscriptions/{subscription_id}/providers/{namespace}"
         self._request("POST", f"{path}/register", params={"api-version": PROVIDER_API_VERSION})
+        self.wait_for(
+            path, PROVIDER_API_VERSION, lambda found: found.get("registrationState") == "Registered"
+        )
+
+    def wait_for(
+        self, path: str, api_version: str, done: Callable[[dict[str, Any]], bool]
+    ) -> dict[str, Any]:
+        """リソースが `done` を満たすまで、間隔をあけて読み直す。満たしたときの状態を返す。"""
         waited = 0.0
-        while self.get(path, PROVIDER_API_VERSION).get("registrationState") != "Registered":
+        while True:
+            found = self.get(path, api_version)
+            if done(found):
+                return found
             if waited >= self._poll_timeout:
-                raise TimeoutError(f"{namespace} の登録が完了しませんでした")
+                raise TimeoutError(f"{path} が {self._poll_timeout:.0f} 秒で完了しませんでした")
             self._sleep(self._poll_interval)
             waited += self._poll_interval
 

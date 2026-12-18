@@ -8,7 +8,7 @@ terraform {
     }
   }
 
-  # 置き場所は init のときに渡す（uv run alzkit terraform backend bootstrap）。
+  # 置き場所は init のときに渡す（uv run alzkit ci backend bootstrap）。
   backend "azurerm" {}
 }
 

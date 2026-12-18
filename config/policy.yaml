@@ -7,8 +7,8 @@
 # 切り替え項目が有効なときだけ割り当てるポリシー。無効なら割り当てない。
 # どれも、対象のリソースに対して費用のかかる機能を自動で有効にするもの。
 #
-# toggle:      切り替え項目（config/profiles/*.yaml の toggles。リージョン単位の項目は使えない）
-# equals:      選択式の項目で、この値のときだけ割り当てる（省略時は、項目が true のとき）
+# toggle:      切り替え項目（config/profiles/*.yaml の toggles）
+# equals:      項目がこの値のときだけ割り当てる（省略時は、項目が true のとき）
 # assignments: 割り当ての名前
 gated_assignments:
   - toggle: defender_paid_plans
@@ -26,6 +26,17 @@ gated_assignments:
     reason: DDoS ネットワーク保護プランへの VNet の関連付け。プランがあるときだけ
     assignments:
       - Enable-DDoS-VNET
+
+  # リソースの診断ログ。どちらか一方だけを割り当てる。
+  - toggle: resource_logs_all
+    reason: すべての種類の診断ログ（ログの取り込みに費用がかかる）
+    assignments:
+      - Deploy-Diag-LogsCat
+  - toggle: resource_logs_all
+    equals: false
+    reason: 監査の種類の診断ログ。すべての種類を集めないときの既定
+    assignments:
+      - Deploy-Diag-LogsAudit
 
   - toggle: vm_insights
     reason: VM Insights（ログの取り込みに費用がかかる）

@@ -5,7 +5,6 @@ test_policy.py と test_policy_canary.py が `PolicySpec` を継承し、対象�
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,16 +12,13 @@ from typing import Any, ClassVar
 
 import pytest
 
-from alzkit import config, naming
+from alzkit import config, naming, plan
 from alzkit.arm import ArmClient
 from alzkit.config import Platform
 
 CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
 ASSIGNMENT_API = "2024-04-01"
 DEFINITION_API = "2023-04-01"
-PLACEHOLDER = re.compile(
-    r"placeholder|changeme|00000000-0000-0000-0000-000000000000", re.IGNORECASE
-)
 
 # 設計が前提にしている割り当て。管理グループの名前（最上位は ""）ごとに、あるはずのもの。
 # 全部を並べてはいない。ライブラリの更新で消えたり移ったりすると困るものを挙げる。
@@ -157,46 +153,46 @@ class PolicySpec:
 
     @pytest.mark.req("NFR-CST-01")
     def test_defender_paid_plans_follow_the_profile(
-        self, platform: Platform, assigned: dict[tuple[str, str], Assigned]
+        self, arm: ArmClient, platform: Platform, assigned: dict[tuple[str, str], Assigned]
     ) -> None:
-        """Defender for Cloud の有料プランを、切り替え項目が無効なら 1 つも有効にしないこと。"""
-        parameters = assigned[("", "Deploy-MDFC-Config-H224")].properties["parameters"]
+        """Defender for Cloud の有料プランを、切り替え項目が無効なら 1 つも有効にしないこと。
+
+        イニシアティブが持つプランのすべてに、割り当てが値を渡していること
+        （渡していないプランは、イニシアティブの既定で有効になる）。
+        """
+        properties = assigned[("", "Deploy-MDFC-Config-H224")].properties
+        definition = arm.get(properties["policyDefinitionId"], DEFINITION_API)
         plans = {
+            name
+            for name in definition["properties"]["parameters"]
+            if name.startswith("enableAscFor")
+        }
+        passed = {
             name: value["value"]
-            for name, value in parameters.items()
+            for name, value in properties["parameters"].items()
             if name.startswith("enableAscFor")
         }
         expected = "DeployIfNotExists" if platform.toggles["defender_paid_plans"] else "Disabled"
 
-        assert len(plans) >= 12
-        assert set(plans.values()) == {expected}, plans
+        assert len(plans) >= 13
+        assert passed == dict.fromkeys(plans, expected)
 
     @pytest.mark.req("FR-GOV-02")
     def test_assignments_carry_no_placeholder_values(
         self, assigned: dict[tuple[str, str], Assigned]
     ) -> None:
         """割り当てのパラメーターに、ALZ ライブラリの仮の値が残っていないこと。"""
-
-        def strings(value: Any) -> list[str]:
-            if isinstance(value, str):
-                return [value]
-            if isinstance(value, Mapping):
-                return [found for item in value.values() for found in strings(item)]
-            if isinstance(value, list):
-                return [found for item in value for found in strings(item)]
-            return []
-
         found = {
             key: [
                 value
-                for value in strings(item.properties.get("parameters"))
-                if PLACEHOLDER.search(value)
+                for _, value in plan.strings(item.properties.get("parameters"), "")
+                if plan.PLACEHOLDER.search(value)
             ]
             for key, item in assigned.items()
         }
         assert {key: values for key, values in found.items() if values} == {}
 
-    @pytest.mark.req("FR-GOV-02")
+    @pytest.mark.req("FR-GOV-02", "FR-MGT-03")
     def test_assignments_point_at_the_platform_resources(
         self, platform: Platform, assigned: dict[tuple[str, str], Assigned]
     ) -> None:

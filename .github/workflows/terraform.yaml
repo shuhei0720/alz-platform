@@ -26,13 +26,10 @@ on:
         description: true のとき、すでにデプロイ済み（state にリソースがある）のスタックだけを変更する
         type: boolean
         default: false
-    outputs:
-      changes:
-        description: 差分があったか（true / false）
-        value: ${{ jobs.plan.outputs.changes }}
-      deployed:
-        description: 実行前に、state にリソースがあったか（true / false）
-        value: ${{ jobs.plan.outputs.deployed }}
+      remediate:
+        description: true のとき、apply のあとに、ポリシーの修復タスクを実行する（本番の階層のポリシーのスタック用）
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -180,6 +177,11 @@ jobs:
       - name: Apply
         working-directory: stacks/${{ inputs.stack }}
         run: terraform apply -lock-timeout=30m "$RUNNER_TEMP/tfplan"
+
+      # 割り当てより前からあるリソース（サブスクリプションそのものを含む）を、修復タスクで直す。
+      - name: Remediate
+        if: inputs.remediate && inputs.mode == 'apply'
+        run: uv run alzkit policy remediate
 
   spec:
     name: Live spec

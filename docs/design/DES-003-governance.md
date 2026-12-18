@@ -2,7 +2,6 @@
 id: DES-003
 title: 詳細設計書（管理グループとポリシー）
 status: draft
-audience: platform
 updated: 2026-12-18
 ---
 
@@ -114,9 +113,11 @@ flowchart LR
 | アーキタイプ | 管理グループ | 割り当て | 目的 |
 |:--|:--|:--|:--|
 | `platform_custom` | `platform` | `Audit-Tag-DeployedBy`、`Audit-Tag-DeployedBy-Rg` | 基盤のサブスクリプションで、共通タグ `deployed_by` のないリソースとリソースグループを検出する。Terraform で管理していないものを見つける |
+| `root_custom` | 最上位 | `Deploy-Diag-LogsAudit` | リソースの診断ログのうち、監査の種類だけをログの保存先へ送る（3.4） |
 
-定義は ALZ ライブラリのもの（`Audit-Tags-Mandatory`、`Audit-Tags-Mandatory-Rg`）を使う。
+タグの定義は ALZ ライブラリのもの（`Audit-Tags-Mandatory`、`Audit-Tags-Mandatory-Rg`）を使う。
 利用者のサブスクリプションには割り当てない（利用者のリソースは、この基盤の Terraform の管理の外にある）。
+診断ログの定義は、Azure の組み込みのイニシアティブ（監査の種類だけを送るもの）を使う。
 
 ### 3.3 基盤の値の渡し方
 
@@ -145,9 +146,15 @@ ALZ の割り当ては、ログの保存先などを仮の値で持っている�
 | `vm_insights` | `Deploy-VM-Monitoring`、`Deploy-VMSS-Monitoring`、`Deploy-vmHybr-Monitoring` | 割り当てない | 割り当てる |
 | `change_tracking` | `Deploy-VM-ChangeTrack`、`Deploy-VMSS-ChangeTrack`、`Deploy-vmArc-ChangeTrack` | 割り当てない | 割り当てる |
 | `vm_backup` | `Deploy-VM-Backup` | 割り当てない | 割り当てる |
+| `resource_logs_all` | `Deploy-Diag-LogsCat`（すべての種類の診断ログを送る） | 割り当てない | 割り当てる |
+| `resource_logs_all`（無効のとき） | `Deploy-Diag-LogsAudit`（監査の種類だけを送る） | 割り当てる | 割り当てない |
+
+診断ログは取り込んだ量に応じて費用がかかる。`free` は監査の種類だけを集める。
 
 Defender for Cloud の構成（`Deploy-MDFC-Config-H224`）は、どちらのプロファイルでも割り当てる。
 有料プランを有効にするパラメーターは、`defender_paid_plans` が有効なときだけ有効にする。
+イニシアティブが持つプランのすべてに、割り当てが値を渡す。イニシアティブの既定には任せない
+（既定が有効のプランがあり、渡さないと、修復がそのプランを有効にする）。
 無料の基本機能（セキュアスコア、推奨事項）は、どちらでも使える（[ADR-0016](../adr/ADR-0016-defender-for-cloud.md)）。
 
 ### 3.5 修復用の ID とロール
@@ -164,7 +171,6 @@ Defender for Cloud の構成（`Deploy-MDFC-Config-H224`）は、どちらのプ
 - 対象が特定のリソースのロールは、本番の階層でだけ割り当てる。検証用の階層にはサブスクリプションがなく、
   修復が動かない。検証用の階層の ID に、本番のリソースへの権限を持たせない。
 - どのリソースグループが「先にできている」かは、`modules/policy/settings.tf` の `resource_groups_ready` に書く。
-  まだ割り当てていないものは、スタックの出力 `role_assignments_waiting` に出る。
 
 - 割り当てられるロールは `config/policy-roles.yaml` にあるものだけ。governance の ID は、それ以外を割り当てられない。
   ライブラリの更新で新しいロールが要るようになったら、plan の検査が失敗する。必要性を確かめて一覧に足す。
@@ -177,41 +183,46 @@ ALZ のガードレール（`Enforce-GR-*`、`Enforce-Encrypt-CMK0` など）は
 違反を拒否せずに記録だけする設定（DoNotEnforce）で割り当てる。どれを強制に切り替えるかは、
 サンプルアプリで影響を確かめてから決める（フェーズ 5 と 7）。
 
+### 3.7 修復
+
+自動修復型のポリシー（DeployIfNotExists、Modify）が自分で直すのは、割り当てた後に作られたか、変更されたリソースだけ。
+割り当てより前からあるもの（サブスクリプションそのものを含む）は、修復タスクを作って直す。
+
+`policy` スタックの apply の直後に、同じジョブで `alzkit policy remediate` を実行する。
+
+1. 本番の階層の下にあるサブスクリプションで、ポリシーの評価をやり直す
+2. 自動修復型のポリシーに非準拠のリソースを、サブスクリプションと割り当てごとに数える
+3. その組ごとに修復タスクを作り、終わるまで待つ。失敗したタスクがあれば、ジョブを失敗にする
+
+- 評価と修復に要るリソースプロバイダー（`Microsoft.PolicyInsights`）は、`policy` スタックが
+  基盤用サブスクリプションのすべてに登録する（[ADR-0023](../adr/ADR-0023-resource-providers-declared-per-stack.md)）。
+- 手元からも同じコマンドで実行できる（`uv run alzkit policy remediate`）。
+- 修復が作るもの（サブスクリプションのアクティビティログを送る設定、Defender for Cloud の設定、
+  サービス正常性のアラート）は、Terraform の state に入らない。基盤を削除しても残る
+  （[OPS-002](../operations/OPS-002-landing-zone-lifecycle.md)）。
+
 ## 4. デプロイと削除
 
-`landing-zone.yaml` が、スタックを `config/stacks.yaml` の順に扱う。
-
-| きっかけ | 動作 |
-|:--|:--|
-| PR | すべてのスタックの plan と、plan の検査 |
-| `main` へのマージ | デプロイ済みのスタックにだけ apply する。基盤をデプロイしていなければ、何も変えない |
-| 手動で `deploy` | すべてのスタックを上から順に apply し、スタックごとに実環境テストを通す |
-| 手動で `destroy` | すべてのスタックを下から順に削除し、最後に、残っているものがないことを確かめる |
+`landing-zone.yaml` が、スタックを `config/stacks.yaml` の順に扱う。きっかけごとの動作は
+[DES-001](DES-001-architecture.md) の 11 章、手順は [OPS-002](../operations/OPS-002-landing-zone-lifecycle.md) にある。
 
 - デプロイと削除は `main` からだけ実行できる。
 - 削除は、確認の入力（最上位の管理グループ ID）が合っているときだけ動く。
 - 通常の変更（PR とマージ）で、基盤が新しく作られたり、消えたりすることはない。
 - ポータルの管理者用の画面は、このワークフローを起動する（フェーズ 6）。
 
-手順は [OPS-002](../operations/OPS-002-landing-zone-lifecycle.md) にある。
-
 ## 5. テスト
 
-| 種類 | 確かめること |
-|:--|:--|
-| 単体（`tests/unit`） | 階層の解決と命名が Terraform と Python で一致する。生成した定義が設定と合っている。割り当ての出し分け。ワークフローのジョブの順序が、スタックの一覧と合っている |
-| plan の検査（`tests/plan`） | スタックが、宣言した種類のリソースだけを扱う。ロールが一覧にある。割り当て先の種類を書いている。割り当てに仮の値が残っていない |
-| 実環境（`tests/spec/test_management_groups.py`） | 階層が設定とちょうど一致する（過不足なし）。サブスクリプションの配置。検証用の階層にサブスクリプションがない。bootstrap 以外の ID が所有者になっていない |
-| 実環境（`tests/spec/test_policy_canary.py`、`test_policy.py`） | 設計が前提にする割り当てがある。費用のかかる割り当てがプロファイルどおり。仮の値がない。基盤のリソースを指している。修復用の ID が、許可したロールだけを持つ。本番の階層が、検証用で確かめたものと同じ。本番の階層の修復用の ID が、ログの保存先を対象にしたロールを持つ |
-| 実環境（`tests/spec/test_destroyed.py`） | 基盤の削除後に、管理グループ、割り当て、独自の定義が残っていない。サブスクリプションが `alz` の直下に戻っている |
+実環境テストは `tests/spec/test_management_groups.py`、`test_policy_canary.py`、`test_policy.py`、
+削除後の確認は `test_destroyed.py`。確かめることと、要件との対応は、
+[要件定義書の 9 章](../requirements/REQ-001-requirements.md)（自動生成）にある。
 
 ## 6. これから決めること
 
 | 項目 | 時期 |
 |:--|:--|
-| AMBA（Azure Monitor Baseline Alerts）のポリシー | フェーズ 3 |
-| 修復タスクの実行と、基盤のリソースに拒否のポリシーへの非準拠がないことの確認 | フェーズ 3 |
-| 診断設定のポリシー（`Deploy-Diag-LogsCat`）で集めるログの範囲。全部か、監査だけか | フェーズ 3 |
+| AMBA（Azure Monitor Baseline Alerts）のポリシー。アラートのほとんどが従量課金なので `production` だけの部品にし、まだ作っていない。`free` のサービス正常性の通知は、ALZ の `Deploy-SvcHealth-BuiltIn` が作る | `free` の完成後 |
+| 払い出したサブスクリプションの修復と、定期的な修復 | フェーズ 5、7 |
 | Private DNS ゾーンを対象にしたロール割り当て | フェーズ 4 |
 | AI サービスで許可するモデルとリージョン | フェーズ 5 |
 | 強制に切り替えるガードレール、ALZ の独自のロール定義 | フェーズ 5、7 |

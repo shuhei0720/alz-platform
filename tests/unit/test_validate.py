@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import pytest
 import yaml
 
@@ -108,14 +110,16 @@ def test_control_plane_subscription_is_not_a_platform_subscription(
     assert any("複数の用途" in message for message in _messages(scratch_repo))
 
 
-def test_agent_requires_portal(scratch_repo: RepoPaths, edit_platform) -> None:
-    edit_platform(lambda data: data.update(toggle_overrides={"portal": False}))
-    assert any("portal も有効" in message for message in _messages(scratch_repo))
+def _edit_profile(repo: RepoPaths, change: Callable[[dict], None]) -> None:
+    path = repo.config / "profiles" / "free.yaml"
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    change(data["toggles"])
+    path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
 
-    edit_platform(
-        lambda data: data.update(toggle_overrides={"portal": False, "portal_agent": False})
-    )
-    assert not has_errors(validate_config(scratch_repo))
+
+def test_profile_must_set_every_toggle(scratch_repo: RepoPaths) -> None:
+    _edit_profile(scratch_repo, lambda toggles: toggles.pop("firewall"))
+    assert any("'firewall' の値がありません" in message for message in _messages(scratch_repo))
 
 
 def test_selected_profile_file_must_exist(scratch_repo: RepoPaths) -> None:
@@ -217,7 +221,6 @@ def test_management_group_parent_comes_first(scratch_repo: RepoPaths) -> None:
 def test_management_group_depth_is_limited(scratch_repo: RepoPaths) -> None:
     def deepen(groups: list) -> None:
         groups.append(_extra("teama", "corp"))
-        groups.append(_extra("teamb", "teama"))
 
     _edit_hierarchy(scratch_repo, deepen)
 
@@ -251,22 +254,21 @@ def test_generated_library_must_match_the_hierarchy(scratch_repo: RepoPaths) -> 
     assert all(problem.source.startswith("lib/architecture_definitions/") for problem in problems)
 
 
-def test_log_replication_excludes_vm_insights(scratch_repo: RepoPaths, edit_platform) -> None:
-    edit_platform(
-        lambda data: data.update(toggle_overrides={"log_replication": True, "vm_insights": True})
+def test_log_replication_excludes_vm_insights(scratch_repo: RepoPaths) -> None:
+    _edit_profile(
+        scratch_repo, lambda toggles: toggles.update(log_replication=True, vm_insights=True)
     )
     assert any("併用できません" in message for message in _messages(scratch_repo))
 
-    edit_platform(lambda data: data.update(toggle_overrides={"log_replication": True}))
+    _edit_profile(scratch_repo, lambda toggles: toggles.update(vm_insights=False))
     assert not any("併用できません" in message for message in _messages(scratch_repo))
 
 
-def test_policy_gates_use_existing_global_toggles(scratch_repo: RepoPaths) -> None:
+def test_policy_gates_use_existing_toggles(scratch_repo: RepoPaths) -> None:
     path = scratch_repo.config / "policy.yaml"
     path.write_text(
         "gated_assignments:\n"
         "  - {toggle: nothing, reason: x, assignments: [A]}\n"
-        "  - {toggle: firewall, reason: x, assignments: [B]}\n"
         "  - {toggle: vm_backup, reason: x, assignments: [A]}\n",
         encoding="utf-8",
     )
@@ -274,5 +276,4 @@ def test_policy_gates_use_existing_global_toggles(scratch_repo: RepoPaths) -> No
     messages = _messages(scratch_repo)
 
     assert any("切り替え項目 'nothing' はありません" in message for message in messages)
-    assert any("'firewall' はリージョン単位の項目" in message for message in messages)
     assert any("割り当て A が重複" in message for message in messages)

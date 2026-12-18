@@ -13,7 +13,7 @@ ARCHITECTURES = "lib/architecture_definitions"
 
 
 def _architecture(repo: RepoPaths, key: str) -> dict:
-    platform = config.load(repo.config, repo.schemas)
+    platform = config.load(repo.config)
     return library.architecture(platform, config.load_hierarchy(repo.config), key)
 
 
@@ -25,7 +25,7 @@ def test_architecture_lists_every_group_under_the_existing_top_group(repo: RepoP
     assert definition["name"] == "alz-hierarchy"
     # 最上位は種まきが作るので、プロバイダーには「既にある」と伝える。
     assert groups["alz"]["exists"] is True and groups["alz"]["parent_id"] is None
-    assert groups["alz"]["archetypes"] == ["root"]
+    assert groups["alz"]["archetypes"] == ["root", "root_custom"]
     assert all(not group["exists"] for key, group in groups.items() if key != "alz")
     assert groups["alz-corp"]["parent_id"] == "alz-landingzones"
     assert groups["alz-corp"]["archetypes"] == ["corp"]

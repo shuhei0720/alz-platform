@@ -26,7 +26,7 @@ from alzkit.validate import validate_config
 
 
 def _ci(paths: RepoPaths, args: argparse.Namespace) -> int:
-    platform = config.load(paths.config, paths.schemas)
+    platform = config.load(paths.config)
 
     if args.ci_command == "backend":
         print(ci.backend_config(platform, args.stack), end="")
@@ -74,7 +74,7 @@ def _seed(paths: RepoPaths, *, apply: bool) -> int:
     problems = validate_config(paths, strict=True)
     if has_errors(problems):
         return _report(problems, "")
-    platform = config.load(paths.config, paths.schemas)
+    platform = config.load(paths.config)
     with ArmWriter(default_credential(platform.tenant_id)) as arm:
         result = seed.run(platform, arm, apply=apply)
     for change in result.changes:
@@ -88,6 +88,21 @@ def _seed(paths: RepoPaths, *, apply: bool) -> int:
         print(f"\n更新: config/{seed.SEED_FILE}（コミットしてください）")
     print(f"\n種まきが終わりました。変更したもの: {len(result.pending)} 件")
     return 0
+
+
+def _remediate(paths: RepoPaths, *, skip_evaluation: bool) -> int:
+    from alzkit import remediate
+    from alzkit.arm import ArmWriter
+    from alzkit.credential import default_credential
+
+    platform = config.load(paths.config)
+    with ArmWriter(default_credential(platform.tenant_id)) as arm:
+        results = remediate.run(arm, platform, skip_evaluation=skip_evaluation)
+    for result in results:
+        print(f"{result.state:<10} {result.target.label}（{result.target.resources} 件）")
+    failed = [result for result in results if not result.succeeded]
+    print(f"\n修復タスク: {len(results)} 件（失敗 {len(failed)} 件）")
+    return 1 if failed else 0
 
 
 def _report(problems: list[Problem], ok_message: str) -> int:
@@ -126,6 +141,17 @@ def main(argv: list[str] | None = None) -> int:
     seed_commands = seed_parser.add_subparsers(dest="seed_command", required=True)
     seed_commands.add_parser("plan", help="何が変わるかを表示する（読み取りだけ）")
     seed_commands.add_parser("apply", help="実行する")
+
+    policy_parser = commands.add_parser("policy", help="ポリシーの運用")
+    policy_commands = policy_parser.add_subparsers(dest="policy_command", required=True)
+    policy_remediate = policy_commands.add_parser(
+        "remediate", help="自動修復型のポリシーに非準拠のリソースを、修復タスクで直す"
+    )
+    policy_remediate.add_argument(
+        "--skip-evaluation",
+        action="store_true",
+        help="ポリシーの評価をやり直さずに、いまの結果を使う",
+    )
 
     ci_parser = commands.add_parser("ci", help="パイプラインが使う道具")
     ci_commands = ci_parser.add_subparsers(dest="ci_command", required=True)
@@ -167,6 +193,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "seed":
         return _seed(paths, apply=args.seed_command == "apply")
+
+    if args.command == "policy":
+        return _remediate(paths, skip_evaluation=args.skip_evaluation)
 
     if args.command == "ci":
         return _ci(paths, args)

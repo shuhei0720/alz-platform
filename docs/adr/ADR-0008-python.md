@@ -2,7 +2,6 @@
 id: ADR-0008
 title: Terraform 以外のコードは Python で書く
 status: approved
-audience: platform
 updated: 2026-12-17
 ---
 

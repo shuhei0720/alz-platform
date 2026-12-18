@@ -6,39 +6,39 @@
 ## 文書一覧
 
 <!-- generated:index:start -->
-| ID | 題名 | 読者 | 状態 | 更新日 |
-|:--|:--|:--|:--|:--|
-| ADR-0001 | [リポジトリを公開する](adr/ADR-0001-public-repository.md) | 基盤管理者 | 承認済み | 2026-12-17 |
-| ADR-0002 | [Terraform のプロバイダーは azapi だけを使う](adr/ADR-0002-azapi-only.md) | 基盤管理者 | 承認済み | 2026-12-17 |
-| ADR-0003 | [スタック、state、ID を信頼境界ごとに分ける](adr/ADR-0003-stacks-and-identities.md) | 基盤管理者 | 承認済み | 2026-12-18 |
-| ADR-0004 | [入力は YAML にし、高額な部品はプロファイルで切り替える](adr/ADR-0004-yaml-and-profiles.md) | 基盤管理者 | 承認済み | 2026-12-17 |
-| ADR-0005 | [ネットワークを Azure Virtual Network Manager で管理する](adr/ADR-0005-network-manager.md) | 基盤管理者 | 承認済み | 2026-12-17 |
-| ADR-0006 | [Private DNS のインターネットへのフォールバックを有効にする](adr/ADR-0006-dns-internet-fallback.md) | 基盤管理者 | 承認済み | 2026-12-17 |
-| ADR-0007 | [テストは pytest で書き、実環境テストを先に書く](adr/ADR-0007-testing.md) | 基盤管理者 | 承認済み | 2026-12-17 |
-| ADR-0008 | [Terraform 以外のコードは Python で書く](adr/ADR-0008-python.md) | 基盤管理者 | 承認済み | 2026-12-17 |
-| ADR-0009 | [ポータルは申請を PR にし、Azure を直接変更しない](adr/ADR-0009-portal-requests-become-pull-requests.md) | 基盤管理者 | 承認済み | 2026-12-17 |
-| ADR-0010 | [認証はマネージド ID と OIDC で行い、シークレットを持たない](adr/ADR-0010-no-secrets.md) | 基盤管理者 | 承認済み | 2026-12-17 |
-| ADR-0011 | [エージェントが読める範囲を、Azure の権限とポータルの絞り込みで強制する](adr/ADR-0011-agent-read-scope.md) | 基盤管理者 | 承認済み | 2026-12-17 |
-| ADR-0012 | [AI ワークロードは既存の管理グループ階層に載せる](adr/ADR-0012-ai-workloads.md) | 基盤管理者 | 承認済み | 2026-12-17 |
-| ADR-0013 | [文書はリポジトリで管理し、ポータルで見せる](adr/ADR-0013-documentation.md) | 基盤管理者 | 承認済み | 2026-12-17 |
-| ADR-0014 | [常設部分を基盤の外に置き、基盤は作って消せるようにする](adr/ADR-0014-control-plane-outside-landing-zone.md) | 基盤管理者 | 作成中 | 2026-12-17 |
-| ADR-0015 | [基盤の費用を、利用者の費用に比例して配賦する](adr/ADR-0015-platform-cost-allocation.md) | 基盤管理者 | 作成中 | 2026-12-17 |
-| ADR-0016 | [Defender for Cloud は無料の基本機能を全体で使い、適用除外は申請と PR で管理する](adr/ADR-0016-defender-for-cloud.md) | 基盤管理者 | 作成中 | 2026-12-17 |
-| ADR-0017 | [費用と準拠のダッシュボード、定期通知は、ポータルが Azure から読んで作る](adr/ADR-0017-dashboards-and-notifications.md) | 基盤管理者 | 作成中 | 2026-12-17 |
-| ADR-0018 | [同じ要件を満たせるなら安い方式を選ぶ](adr/ADR-0018-cost-efficiency.md) | 基盤管理者 | 作成中 | 2026-12-17 |
-| ADR-0019 | [模擬利用者とサンプルアプリで、申請から利用までを通しで確認する](adr/ADR-0019-mock-users-and-sample-apps.md) | 基盤管理者 | 作成中 | 2026-12-17 |
-| ADR-0020 | [構成図は、実環境と実行状況から毎回描く](adr/ADR-0020-live-architecture-diagram.md) | 基盤管理者 | 作成中 | 2026-12-17 |
-| ADR-0021 | [管理グループの階層は bootstrap の ID で作り、governance はポリシーだけを扱う](adr/ADR-0021-hierarchy-is-built-by-bootstrap.md) | 基盤管理者 | 作成中 | 2026-12-18 |
-| ADR-0022 | [state 用ストレージは、削除ロックではなくポリシーで削除から守る](adr/ADR-0022-state-storage-protected-by-policy.md) | 基盤管理者 | 作成中 | 2026-12-18 |
-| ADR-0023 | [リソースプロバイダーは、スタックが宣言して登録する](adr/ADR-0023-resource-providers-declared-per-stack.md) | 基盤管理者 | 作成中 | 2026-12-18 |
-| ADR-0024 | [ポリシーは、基盤のリソースの後にデプロイし、先に削除する](adr/ADR-0024-policy-after-platform-resources.md) | 基盤管理者 | 作成中 | 2026-12-18 |
-| DES-001 | [基本設計書（全体方式）](design/DES-001-architecture.md) | 基盤管理者 | 作成中 | 2026-12-18 |
-| DES-002 | [詳細設計書（常設部分の土台）](design/DES-002-control-plane.md) | 基盤管理者 | 作成中 | 2026-12-18 |
-| DES-003 | [詳細設計書（管理グループとポリシー）](design/DES-003-governance.md) | 基盤管理者 | 作成中 | 2026-12-18 |
-| DES-004 | [詳細設計書（ログ基盤、通知、予算）](design/DES-004-management.md) | 基盤管理者 | 作成中 | 2026-12-18 |
-| OPS-001 | [初期構築の手順（種まき）](operations/OPS-001-initial-setup.md) | 基盤管理者 | 作成中 | 2026-12-18 |
-| OPS-002 | [基盤のデプロイと削除の手順](operations/OPS-002-landing-zone-lifecycle.md) | 基盤管理者 | 作成中 | 2026-12-18 |
-| REQ-001 | [要件定義書](requirements/REQ-001-requirements.md) | 基盤管理者 | 作成中 | 2026-12-18 |
+| ID | 題名 | 状態 | 更新日 |
+|:--|:--|:--|:--|
+| ADR-0001 | [リポジトリを公開する](adr/ADR-0001-public-repository.md) | 承認済み | 2026-12-17 |
+| ADR-0002 | [Terraform のプロバイダーは azapi だけを使う](adr/ADR-0002-azapi-only.md) | 承認済み | 2026-12-17 |
+| ADR-0003 | [スタック、state、ID を信頼境界ごとに分ける](adr/ADR-0003-stacks-and-identities.md) | 承認済み | 2026-12-18 |
+| ADR-0004 | [入力は YAML にし、高額な部品はプロファイルで切り替える](adr/ADR-0004-yaml-and-profiles.md) | 承認済み | 2026-12-17 |
+| ADR-0005 | [ネットワークを Azure Virtual Network Manager で管理する](adr/ADR-0005-network-manager.md) | 承認済み | 2026-12-17 |
+| ADR-0006 | [Private DNS のインターネットへのフォールバックを有効にする](adr/ADR-0006-dns-internet-fallback.md) | 承認済み | 2026-12-17 |
+| ADR-0007 | [テストは pytest で書き、実環境テストを先に書く](adr/ADR-0007-testing.md) | 承認済み | 2026-12-17 |
+| ADR-0008 | [Terraform 以外のコードは Python で書く](adr/ADR-0008-python.md) | 承認済み | 2026-12-17 |
+| ADR-0009 | [ポータルは申請を PR にし、Azure を直接変更しない](adr/ADR-0009-portal-requests-become-pull-requests.md) | 承認済み | 2026-12-17 |
+| ADR-0010 | [認証はマネージド ID と OIDC で行い、シークレットを持たない](adr/ADR-0010-no-secrets.md) | 承認済み | 2026-12-17 |
+| ADR-0011 | [エージェントが読める範囲を、Azure の権限とポータルの絞り込みで強制する](adr/ADR-0011-agent-read-scope.md) | 承認済み | 2026-12-17 |
+| ADR-0012 | [AI ワークロードは既存の管理グループ階層に載せる](adr/ADR-0012-ai-workloads.md) | 承認済み | 2026-12-17 |
+| ADR-0013 | [文書はリポジトリで管理し、ポータルで見せる](adr/ADR-0013-documentation.md) | 承認済み | 2026-12-17 |
+| ADR-0014 | [常設部分を基盤の外に置き、基盤は作って消せるようにする](adr/ADR-0014-control-plane-outside-landing-zone.md) | 作成中 | 2026-12-17 |
+| ADR-0015 | [基盤の費用を、利用者の費用に比例して配賦する](adr/ADR-0015-platform-cost-allocation.md) | 作成中 | 2026-12-17 |
+| ADR-0016 | [Defender for Cloud は無料の基本機能を全体で使い、適用除外は申請と PR で管理する](adr/ADR-0016-defender-for-cloud.md) | 作成中 | 2026-12-17 |
+| ADR-0017 | [費用と準拠のダッシュボード、定期通知は、ポータルが Azure から読んで作る](adr/ADR-0017-dashboards-and-notifications.md) | 作成中 | 2026-12-17 |
+| ADR-0018 | [同じ要件を満たせるなら安い方式を選ぶ](adr/ADR-0018-cost-efficiency.md) | 作成中 | 2026-12-17 |
+| ADR-0019 | [模擬利用者とサンプルアプリで、申請から利用までを通しで確認する](adr/ADR-0019-mock-users-and-sample-apps.md) | 作成中 | 2026-12-17 |
+| ADR-0020 | [構成図は、実環境と実行状況から毎回描く](adr/ADR-0020-live-architecture-diagram.md) | 作成中 | 2026-12-17 |
+| ADR-0021 | [管理グループの階層は bootstrap の ID で作り、governance はポリシーだけを扱う](adr/ADR-0021-hierarchy-is-built-by-bootstrap.md) | 作成中 | 2026-12-18 |
+| ADR-0022 | [state 用ストレージは、削除ロックではなくポリシーで削除から守る](adr/ADR-0022-state-storage-protected-by-policy.md) | 作成中 | 2026-12-18 |
+| ADR-0023 | [リソースプロバイダーは、スタックが宣言して登録する](adr/ADR-0023-resource-providers-declared-per-stack.md) | 作成中 | 2026-12-18 |
+| ADR-0024 | [ポリシーは、基盤のリソースの後にデプロイし、先に削除する](adr/ADR-0024-policy-after-platform-resources.md) | 作成中 | 2026-12-18 |
+| DES-001 | [基本設計書（全体方式）](design/DES-001-architecture.md) | 作成中 | 2026-12-18 |
+| DES-002 | [詳細設計書（常設部分の土台）](design/DES-002-control-plane.md) | 作成中 | 2026-12-18 |
+| DES-003 | [詳細設計書（管理グループとポリシー）](design/DES-003-governance.md) | 作成中 | 2026-12-18 |
+| DES-004 | [詳細設計書（ログ基盤、通知、予算）](design/DES-004-management.md) | 作成中 | 2026-12-18 |
+| OPS-001 | [初期構築の手順（種まき）](operations/OPS-001-initial-setup.md) | 作成中 | 2026-12-18 |
+| OPS-002 | [基盤のデプロイと削除の手順](operations/OPS-002-landing-zone-lifecycle.md) | 作成中 | 2026-12-18 |
+| REQ-001 | [要件定義書](requirements/REQ-001-requirements.md) | 作成中 | 2026-12-18 |
 <!-- generated:index:end -->
 
 ## 文書の種類と置き場所
@@ -61,7 +61,6 @@
   id: DES-001
   title: 基本設計書
   status: draft        # draft: 作成中 / approved: 承認済み / superseded: 廃止
-  audience: platform   # platform: 基盤管理者 / user: 利用者
   updated: 2026-12-17
   ---
   ```

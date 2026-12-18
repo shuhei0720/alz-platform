@@ -7,9 +7,6 @@ import pytest
 from alzkit import config
 from alzkit.paths import RepoPaths
 
-KEYS = config.ToggleKeys(
-    all=("firewall", "firewall_sku", "ddos_protection"), regional=("firewall", "firewall_sku")
-)
 PROFILE = {"toggles": {"firewall": False, "firewall_sku": "Standard", "ddos_protection": "none"}}
 
 
@@ -33,61 +30,21 @@ def _platform(**overrides: object) -> dict:
     }
 
 
-def test_profile_defaults_are_used_without_overrides() -> None:
-    resolved = config.resolve(_platform(), PROFILE, KEYS)
+def test_toggles_come_from_the_profile() -> None:
+    resolved = config.resolve(_platform(), PROFILE)
 
     assert resolved.toggles == PROFILE["toggles"]
-    assert resolved.regions["japaneast"].toggles == {"firewall": False, "firewall_sku": "Standard"}
-
-
-@pytest.mark.req("NFR-CST-03")
-def test_overrides_apply_in_order_profile_global_region() -> None:
-    platform = _platform(toggle_overrides={"firewall": True, "ddos_protection": "ip"})
-    platform["regions"]["japaneast"]["toggle_overrides"] = {"firewall": False}
-    platform["regions"]["japanwest"]["toggle_overrides"] = {"firewall_sku": "Premium"}
-
-    resolved = config.resolve(platform, PROFILE, KEYS)
-
-    assert resolved.toggles == {
-        "firewall": True,
-        "firewall_sku": "Standard",
-        "ddos_protection": "ip",
-    }
-    assert resolved.regions["japaneast"].toggles == {"firewall": False, "firewall_sku": "Standard"}
-    assert resolved.regions["japanwest"].toggles == {"firewall": True, "firewall_sku": "Premium"}
-
-
-def test_is_enabled_reads_region_value_for_regional_toggles() -> None:
-    platform = _platform()
-    platform["regions"]["japanwest"]["toggle_overrides"] = {"firewall": True}
-    resolved = config.resolve(platform, PROFILE, KEYS)
-
-    assert not resolved.is_enabled("firewall")
-    assert not resolved.is_enabled("firewall", resolved.regions["japaneast"])
-    assert resolved.is_enabled("firewall", resolved.regions["japanwest"])
-    assert [region.name for region in resolved.enabled_regions("firewall")] == ["japanwest"]
-
-
-def test_choice_toggle_is_enabled_unless_none() -> None:
-    assert not config.resolve(_platform(), PROFILE, KEYS).is_enabled("ddos_protection")
-    with_ddos = config.resolve(_platform(toggle_overrides={"ddos_protection": "ip"}), PROFILE, KEYS)
-    assert with_ddos.is_enabled("ddos_protection")
-    # リージョン単位でない項目は、リージョンを渡しても全体の値を見る。
-    assert with_ddos.is_enabled("ddos_protection", with_ddos.regions["japaneast"])
-
-
-def test_primary_region() -> None:
-    assert config.resolve(_platform(), PROFILE, KEYS).primary_region.name == "japaneast"
+    assert resolved.primary_region.name == "japaneast"
 
 
 def test_repository_config_loads(repo: RepoPaths) -> None:
-    platform = config.load(repo.config, repo.schemas)
+    platform = config.load(repo.config)
 
     assert platform.root_id == "alz"
     assert platform.primary_region.name == "japaneast"
     assert set(platform.subscriptions) == {"management", "connectivity", "identity", "security"}
     assert platform.control_plane_subscription_id not in platform.subscriptions.values()
-    assert set(platform.toggles) == set(config.read_toggle_keys(repo.schemas).all)
+    assert set(platform.toggles) == set(config.read_toggle_definitions(repo.schemas))
 
 
 def _hierarchy(*groups: dict) -> dict:
@@ -150,7 +107,7 @@ def test_repository_hierarchy_follows_the_alz_architecture(repo: RepoPaths) -> N
 def test_costly_policies_are_assigned_only_when_their_toggle_is_on(repo: RepoPaths) -> None:
     """費用のかかる機能を自動で有効にするポリシーは、切り替え項目が有効なときだけ割り当てること。"""
     gates = config.load_policy_gates(repo.config)
-    platform = config.load(repo.config, repo.schemas)
+    platform = config.load(repo.config)
 
     def excluded(**toggles: object) -> list[str]:
         changed = dataclasses.replace(platform, toggles={**platform.toggles, **toggles})
@@ -163,13 +120,16 @@ def test_costly_policies_are_assigned_only_when_their_toggle_is_on(repo: RepoPat
         "vm_insights": False,
         "change_tracking": False,
         "vm_backup": False,
+        "resource_logs_all": False,
     }
     on = {**dict.fromkeys(off, True), "ddos_protection": "network"}
+    # 監査の種類だけを集める割り当ては、すべての種類を集めないときの代わり。
+    audit_only = "Deploy-Diag-LogsAudit"
 
-    assert excluded(**off) == everything
-    assert excluded(**on) == []
+    assert excluded(**off) == [name for name in everything if name != audit_only]
+    assert excluded(**on) == [audit_only]
     # 選択式の項目は、指定した値のときだけ割り当てる。
-    assert excluded(**{**on, "ddos_protection": "ip"}) == ["Enable-DDoS-VNET"]
+    assert excluded(**{**on, "ddos_protection": "ip"}) == [audit_only, "Enable-DDoS-VNET"]
     assert "Deploy-VM-Backup" in excluded(**{**on, "vm_backup": False})
 
 
@@ -185,7 +145,7 @@ def test_repository_logging_alerts_before_the_daily_cap_is_reached(repo: RepoPat
 
 @pytest.mark.req("NFR-CST-06")
 def test_every_platform_subscription_has_a_budget(repo: RepoPaths) -> None:
-    platform = config.load(repo.config, repo.schemas)
+    platform = config.load(repo.config)
 
     assert set(platform.budgets) == set(platform.subscriptions)
 
@@ -193,5 +153,6 @@ def test_every_platform_subscription_has_a_budget(repo: RepoPaths) -> None:
 def test_stacks_register_only_the_resource_providers_they_declare(repo: RepoPaths) -> None:
     stacks = {stack.name: stack for stack in config.load_stacks(repo.config)}
 
-    assert stacks["policy"].resource_providers == ()
+    assert stacks["policy-canary"].resource_providers == ()
+    assert stacks["policy"].resource_providers == ("Microsoft.PolicyInsights",)
     assert "Microsoft.OperationalInsights" in stacks["management"].resource_providers

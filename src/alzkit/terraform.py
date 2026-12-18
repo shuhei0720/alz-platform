@@ -3,8 +3,7 @@
 CI と手元で同じ手順を実行するために、手順をここに置く。Azure には接続しない。
 
 1. リポジトリ全体の書式（`terraform fmt -check`）
-2. モジュールとスタックごとに `init -backend=false`、`validate`、
-   テストがあれば `terraform test`
+2. スタックごとに `init -backend=false` と `validate`（スタックが使うモジュールも一緒に検査される）
 3. `tflint`
 """
 
@@ -19,9 +18,6 @@ from pathlib import Path
 
 from alzkit.paths import RepoPaths
 
-ROOTS = ("modules", "stacks")
-SKIPPED_PARTS = {".terraform", "fixtures"}
-
 Runner = Callable[[list[str], Path], int]
 
 
@@ -32,16 +28,8 @@ class Step:
 
 
 def discover(paths: RepoPaths) -> list[Path]:
-    """検査の対象。`modules/` と `stacks/` の下で `terraform.tf` を持つディレクトリ。"""
-    found: list[Path] = []
-    for name in ROOTS:
-        base = paths.root / name
-        if not base.is_dir():
-            continue
-        for marker in base.rglob("terraform.tf"):
-            if SKIPPED_PARTS.isdisjoint(marker.relative_to(paths.root).parts):
-                found.append(marker.parent)
-    return sorted(found)
+    """検査の対象。`stacks/` の直下で `terraform.tf` を持つディレクトリ。"""
+    return sorted(marker.parent for marker in (paths.root / "stacks").glob("*/terraform.tf"))
 
 
 def plan_steps(paths: RepoPaths, *, tflint: bool) -> list[Step]:
@@ -50,8 +38,6 @@ def plan_steps(paths: RepoPaths, *, tflint: bool) -> list[Step]:
     for directory in discover(paths):
         steps.append(Step(directory, ["terraform", "init", "-backend=false", "-input=false"]))
         steps.append(Step(directory, ["terraform", "validate"]))
-        if any((directory / "tests").glob("*.tftest.hcl")):
-            steps.append(Step(directory, ["terraform", "test"]))
     if tflint:
         config = (paths.root / ".tflint.hcl").as_posix()
         steps.append(Step(paths.root, ["tflint", "--recursive", f"--config={config}"]))

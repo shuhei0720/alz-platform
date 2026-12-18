@@ -26,7 +26,7 @@ locals {
 
   # 親を先に作る必要がある。深さごとにリソースを分け、浅いほうから順に作る。
   groups_by_level = {
-    for level in [1, 2, 3] : level => {
+    for level in [1, 2] : level => {
       for id, group in local.groups : id => group if group.level == level
     }
   }
@@ -114,32 +114,6 @@ resource "azapi_resource" "level_2" {
   depends_on = [azapi_resource.level_1]
 }
 
-resource "azapi_resource" "level_3" {
-  for_each = local.groups_by_level[3]
-
-  type      = local.group_type
-  parent_id = "/"
-  name      = each.key
-
-  body = {
-    properties = {
-      displayName = each.value.display_name
-      details = {
-        parent = { id = "${local.group_id_prefix}${each.value.parent_id}" }
-      }
-    }
-  }
-
-  retry = local.retry
-
-  timeouts {
-    create = "30m"
-    delete = "30m"
-  }
-
-  depends_on = [azapi_resource.level_2]
-}
-
 # 基盤用サブスクリプションを、決まった管理グループに置く。
 # 削除すると、サブスクリプションは既定の配置先（最上位の管理グループ）へ戻る。
 resource "azapi_resource" "placement" {
@@ -153,5 +127,5 @@ resource "azapi_resource" "placement" {
 
   retry = local.retry
 
-  depends_on = [azapi_resource.level_1, azapi_resource.level_2, azapi_resource.level_3]
+  depends_on = [azapi_resource.level_1, azapi_resource.level_2]
 }

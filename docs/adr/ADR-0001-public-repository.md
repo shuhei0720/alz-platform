@@ -2,7 +2,6 @@
 id: ADR-0001
 title: リポジトリを公開する
 status: approved
-audience: platform
 updated: 2026-12-17
 ---
 

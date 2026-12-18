@@ -23,14 +23,17 @@
         "properties": {
           "toggle": {
             "title": "切り替え項目",
-            "description": "config/profiles/*.yaml の toggles のキー。リージョン単位の項目は使えない。",
+            "description": "config/profiles/*.yaml の toggles のキー。",
             "type": "string",
             "pattern": "^[a-z][a-z0-9_]*$"
           },
           "equals": {
             "title": "割り当てる値",
-            "description": "選択式の項目で、この値のときだけ割り当てる。省略時は、項目が true のときに割り当てる。",
-            "type": "string"
+            "description": "項目がこの値のときだけ割り当てる。省略時は、項目が true のときに割り当てる。",
+            "type": [
+              "string",
+              "boolean"
+            ]
           },
           "reason": {
             "title": "切り替え項目に合わせる理由",

@@ -36,7 +36,6 @@ MANAGEMENT_GROUP_API = "2023-04-01"
 ROLE_ASSIGNMENT_API = "2022-04-01"
 POLICY_DEFINITION_API = "2023-04-01"
 POLICY_ASSIGNMENT_API = "2024-04-01"
-LOCK_API = "2020-05-01"
 
 # 種まきが作る ID。ほかの ID は bootstrap スタックが作る。
 IDENTITIES = ("plan", "bootstrap")
@@ -51,14 +50,12 @@ SEED_FILE_HEADER = (
 
 CREATE = "create"
 UPDATE = "update"
-DELETE = "delete"
 NONE = "none"
 PENDING = "pending"
 
 SYMBOLS = {
     CREATE: "+ 作成    ",
     UPDATE: "~ 変更    ",
-    DELETE: "- 削除    ",
     NONE: "= 変更なし",
     PENDING: "+ 作成    ",
 }
@@ -248,12 +245,6 @@ def state_protection_assignment(platform: Platform) -> Resource:
     )
 
 
-def retired_delete_lock(platform: Platform) -> str:
-    """以前の種まきが作っていた削除ロック。残っていれば消す。"""
-    control = naming.control_plane(platform)
-    return f"{control.state_storage_account_id}/providers/Microsoft.Authorization/locks/state"
-
-
 def identity(platform: Platform, name: str) -> Resource:
     return Resource(
         title=f"CI 用の ID {naming.cicd_identity_name(platform, name)}",
@@ -362,23 +353,6 @@ def role_assignments(platform: Platform) -> list[RoleAssignment]:
     ]
 
 
-def retired_role_assignments(platform: Platform) -> list[RoleAssignment]:
-    """以前の種まきが作り、今は要らなくなったロール割り当て。残っていれば消す。
-
-    基盤用サブスクリプションは最上位の管理グループの下に置くので、権限はそこから継承する。
-    """
-    root = naming.management_group_resource_id(naming.management_group_ids(platform)["root"])
-    return [
-        RoleAssignment("bootstrap", root, roles.RBAC_ADMINISTRATOR),
-        *(
-            RoleAssignment(
-                "bootstrap", f"/subscriptions/{subscription_id}", roles.RBAC_ADMINISTRATOR
-            )
-            for subscription_id in platform.subscriptions.values()
-        ),
-    ]
-
-
 def subscription_placement(platform: Platform, subscription_id: str) -> Resource:
     """基盤用サブスクリプションを、最上位の管理グループの直下に置く。"""
     root = naming.management_group_ids(platform)["root"]
@@ -471,14 +445,6 @@ class Seeder:
             current = self._arm.put(resource.path, resource.api_version, dict(resource.body))
         return current
 
-    def absent(self, title: str, path: str, api_version: str) -> None:
-        """リソースがあれば消す。"""
-        if self._arm.get_or_none(path, api_version) is None:
-            return
-        self.result.changes.append(Change(DELETE, title, path))
-        if self._apply:
-            self._arm.delete(path, api_version)
-
     def inside(self, platform: Platform) -> set[str] | None:
         """最上位の管理グループの下（子孫を含む）にあるサブスクリプション。
 
@@ -523,14 +489,8 @@ def run(platform: Platform, arm: ArmWriter, *, apply: bool) -> Result:
     seeder.ensure(storage_account(platform))
     seeder.ensure(blob_service(platform))
     seeder.ensure(state_container(platform, "bootstrap"))
-    # 新しい守りを作ってから、古い守り（削除ロック）を外す。
     seeder.ensure(state_protection_definition(platform))
     seeder.ensure(state_protection_assignment(platform))
-    seeder.absent(
-        "（不要になった）state 用のストレージアカウントの削除ロック",
-        retired_delete_lock(platform),
-        LOCK_API,
-    )
 
     principal_ids: dict[str, str] = {}
     for name in IDENTITIES:
@@ -556,12 +516,6 @@ def run(platform: Platform, arm: ArmWriter, *, apply: bool) -> Result:
             seeder.pending(
                 f"{assignment.identity} に {role_name}: {_short_scope(assignment.scope)}"
             )
-
-    # 新しい権限を与えてから、古い権限を消す。
-    for assignment in retired_role_assignments(platform):
-        if assignment.identity in principal_ids:
-            retired = role_assignment(assignment, principal_ids[assignment.identity])
-            seeder.absent(f"（不要になった）{retired.title}", retired.path, retired.api_version)
 
     return seeder.result
 

@@ -2,237 +2,111 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "toggles.schema.json",
   "title": "切り替え項目",
-  "description": "高額な部品や任意の機能を有効・無効にする項目。項目の定義はこのファイルだけに置き、Terraform と Python の両方がここから読む。",
-  "$defs": {
-    "items": {
-      "firewall": {
-        "title": "Azure Firewall",
-        "description": "ハブに Azure Firewall を置く。無効のリージョンには Corp の払い出しをしない。",
-        "type": "boolean"
-      },
-      "firewall_sku": {
-        "title": "Azure Firewall の SKU",
-        "description": "firewall が有効なときに使う SKU。",
-        "enum": [
-          "Basic",
-          "Standard",
-          "Premium"
-        ]
-      },
-      "bastion": {
-        "title": "Azure Bastion",
-        "description": "ハブに Azure Bastion を置く。",
-        "type": "boolean"
-      },
-      "bastion_sku": {
-        "title": "Azure Bastion の SKU",
-        "description": "bastion が有効なときに使う SKU。Developer はピアリング先に届かないため選べない。",
-        "enum": [
-          "Basic",
-          "Standard",
-          "Premium"
-        ]
-      },
-      "dns_private_resolver": {
-        "title": "DNS Private Resolver",
-        "description": "オンプレミスとの名前解決と、Foundry Agent Service を閉域で使う払い出しに必要。",
-        "type": "boolean"
-      },
-      "expressroute_gateway": {
-        "title": "ExpressRoute ゲートウェイ",
-        "description": "ハブに ExpressRoute ゲートウェイを置く。",
-        "type": "boolean"
-      },
-      "vpn_gateway": {
-        "title": "VPN ゲートウェイ",
-        "description": "ハブに VPN ゲートウェイを置く。",
-        "type": "boolean"
-      },
-      "ddos_protection": {
-        "title": "DDoS 保護",
-        "description": "none: なし / ip: パブリック IP 単位 / network: DDoS ネットワーク保護プラン。",
-        "enum": [
-          "none",
-          "ip",
-          "network"
-        ]
-      },
-      "sentinel": {
-        "title": "Microsoft Sentinel",
-        "description": "セキュリティ用サブスクリプションのワークスペースで Sentinel を有効にする。",
-        "type": "boolean"
-      },
-      "defender_paid_plans": {
-        "title": "Defender for Cloud の有料プラン",
-        "description": "無効のときは無料の基本機能だけを使う。",
-        "type": "boolean"
-      },
-      "log_replication": {
-        "title": "ログのリージョン複製",
-        "description": "Log Analytics ワークスペースをもう一方のリージョンに複製する。VM Insights・Container Insights と併用できない。",
-        "type": "boolean"
-      },
-      "log_immutable_export": {
-        "title": "不変ストレージへのログ書き出し",
-        "description": "テーブルの長期保持に加えて、不変ストレージへ書き出す。",
-        "type": "boolean"
-      },
-      "network_security_perimeter": {
-        "title": "Network Security Perimeter",
-        "description": "基盤の PaaS（ワークスペース、ストレージ）を Network Security Perimeter で囲む。",
-        "type": "boolean"
-      },
-      "traffic_analytics": {
-        "title": "Traffic Analytics",
-        "description": "VNet フローログを Traffic Analytics で分析する。",
-        "type": "boolean"
-      },
-      "vm_insights": {
-        "title": "VM Insights",
-        "description": "仮想マシンの性能と依存関係のデータを、ポリシーで自動的に集める。ログの取り込みに費用がかかる。",
-        "type": "boolean"
-      },
-      "change_tracking": {
-        "title": "変更履歴とインベントリ",
-        "description": "仮想マシンの構成の変更履歴を、ポリシーで自動的に集める。ログの取り込みに費用がかかる。",
-        "type": "boolean"
-      },
-      "vm_backup": {
-        "title": "仮想マシンの自動バックアップ",
-        "description": "バックアップのない仮想マシンに、ポリシーで自動的にバックアップを設定する。バックアップの費用がかかる。",
-        "type": "boolean"
-      },
-      "portal": {
-        "title": "セルフサービスポータル",
-        "description": "申請と文書閲覧のためのポータルを置く。",
-        "type": "boolean"
-      },
-      "portal_agent": {
-        "title": "問い合わせエージェント",
-        "description": "ポータルに問い合わせエージェントを置く。portal が有効なときだけ有効にできる。",
-        "type": "boolean"
-      }
+  "description": "高額な部品や任意の機能を有効・無効にする項目。項目の定義はこのファイルだけに置き、Terraform と Python の両方がここから読む。プロファイル（config/profiles/*.yaml）は、すべての項目に値を書く。",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "firewall": {
+      "title": "Azure Firewall",
+      "description": "ハブに Azure Firewall を置く。無効のリージョンには Corp の払い出しをしない。",
+      "type": "boolean"
     },
-    "regional_partial": {
-      "title": "リージョン単位で上書きできる項目",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "firewall": {
-          "$ref": "#/$defs/items/firewall"
-        },
-        "firewall_sku": {
-          "$ref": "#/$defs/items/firewall_sku"
-        },
-        "bastion": {
-          "$ref": "#/$defs/items/bastion"
-        },
-        "bastion_sku": {
-          "$ref": "#/$defs/items/bastion_sku"
-        },
-        "dns_private_resolver": {
-          "$ref": "#/$defs/items/dns_private_resolver"
-        },
-        "expressroute_gateway": {
-          "$ref": "#/$defs/items/expressroute_gateway"
-        },
-        "vpn_gateway": {
-          "$ref": "#/$defs/items/vpn_gateway"
-        }
-      }
-    },
-    "all_partial": {
-      "title": "全項目（一部だけ指定できる）",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "firewall": {
-          "$ref": "#/$defs/items/firewall"
-        },
-        "firewall_sku": {
-          "$ref": "#/$defs/items/firewall_sku"
-        },
-        "bastion": {
-          "$ref": "#/$defs/items/bastion"
-        },
-        "bastion_sku": {
-          "$ref": "#/$defs/items/bastion_sku"
-        },
-        "dns_private_resolver": {
-          "$ref": "#/$defs/items/dns_private_resolver"
-        },
-        "expressroute_gateway": {
-          "$ref": "#/$defs/items/expressroute_gateway"
-        },
-        "vpn_gateway": {
-          "$ref": "#/$defs/items/vpn_gateway"
-        },
-        "ddos_protection": {
-          "$ref": "#/$defs/items/ddos_protection"
-        },
-        "sentinel": {
-          "$ref": "#/$defs/items/sentinel"
-        },
-        "defender_paid_plans": {
-          "$ref": "#/$defs/items/defender_paid_plans"
-        },
-        "log_replication": {
-          "$ref": "#/$defs/items/log_replication"
-        },
-        "log_immutable_export": {
-          "$ref": "#/$defs/items/log_immutable_export"
-        },
-        "network_security_perimeter": {
-          "$ref": "#/$defs/items/network_security_perimeter"
-        },
-        "traffic_analytics": {
-          "$ref": "#/$defs/items/traffic_analytics"
-        },
-        "vm_insights": {
-          "$ref": "#/$defs/items/vm_insights"
-        },
-        "change_tracking": {
-          "$ref": "#/$defs/items/change_tracking"
-        },
-        "vm_backup": {
-          "$ref": "#/$defs/items/vm_backup"
-        },
-        "portal": {
-          "$ref": "#/$defs/items/portal"
-        },
-        "portal_agent": {
-          "$ref": "#/$defs/items/portal_agent"
-        }
-      }
-    },
-    "all_required": {
-      "title": "全項目（すべて指定する）",
-      "allOf": [
-        {
-          "$ref": "#/$defs/all_partial"
-        }
-      ],
-      "required": [
-        "firewall",
-        "firewall_sku",
-        "bastion",
-        "bastion_sku",
-        "dns_private_resolver",
-        "expressroute_gateway",
-        "vpn_gateway",
-        "ddos_protection",
-        "sentinel",
-        "defender_paid_plans",
-        "log_replication",
-        "log_immutable_export",
-        "network_security_perimeter",
-        "traffic_analytics",
-        "vm_insights",
-        "change_tracking",
-        "vm_backup",
-        "portal",
-        "portal_agent"
+    "firewall_sku": {
+      "title": "Azure Firewall の SKU",
+      "description": "firewall が有効なときに使う SKU。",
+      "enum": [
+        "Basic",
+        "Standard",
+        "Premium"
       ]
+    },
+    "bastion": {
+      "title": "Azure Bastion",
+      "description": "ハブに Azure Bastion を置く。",
+      "type": "boolean"
+    },
+    "bastion_sku": {
+      "title": "Azure Bastion の SKU",
+      "description": "bastion が有効なときに使う SKU。Developer はピアリング先に届かないため選べない。",
+      "enum": [
+        "Basic",
+        "Standard",
+        "Premium"
+      ]
+    },
+    "dns_private_resolver": {
+      "title": "DNS Private Resolver",
+      "description": "オンプレミスとの名前解決と、Foundry Agent Service を閉域で使う払い出しに必要。",
+      "type": "boolean"
+    },
+    "expressroute_gateway": {
+      "title": "ExpressRoute ゲートウェイ",
+      "description": "ハブに ExpressRoute ゲートウェイを置く。",
+      "type": "boolean"
+    },
+    "vpn_gateway": {
+      "title": "VPN ゲートウェイ",
+      "description": "ハブに VPN ゲートウェイを置く。",
+      "type": "boolean"
+    },
+    "ddos_protection": {
+      "title": "DDoS 保護",
+      "description": "none: なし / ip: パブリック IP 単位 / network: DDoS ネットワーク保護プラン。",
+      "enum": [
+        "none",
+        "ip",
+        "network"
+      ]
+    },
+    "sentinel": {
+      "title": "Microsoft Sentinel",
+      "description": "セキュリティ用サブスクリプションのワークスペースで Sentinel を有効にする。",
+      "type": "boolean"
+    },
+    "defender_paid_plans": {
+      "title": "Defender for Cloud の有料プラン",
+      "description": "無効のときは無料の基本機能だけを使う。",
+      "type": "boolean"
+    },
+    "log_replication": {
+      "title": "ログのリージョン複製",
+      "description": "Log Analytics ワークスペースをもう一方のリージョンに複製する。VM Insights・Container Insights と併用できない。",
+      "type": "boolean"
+    },
+    "log_immutable_export": {
+      "title": "不変ストレージへのログ書き出し",
+      "description": "テーブルの長期保持に加えて、不変ストレージへ書き出す。",
+      "type": "boolean"
+    },
+    "resource_logs_all": {
+      "title": "リソースの診断ログをすべて集める",
+      "description": "有効: すべての種類の診断ログを、ポリシーで自動的に集める。無効: 監査の種類だけを集める。ログの取り込みに費用がかかる。",
+      "type": "boolean"
+    },
+    "network_security_perimeter": {
+      "title": "Network Security Perimeter",
+      "description": "基盤の PaaS（ワークスペース、ストレージ）を Network Security Perimeter で囲む。",
+      "type": "boolean"
+    },
+    "traffic_analytics": {
+      "title": "Traffic Analytics",
+      "description": "VNet フローログを Traffic Analytics で分析する。",
+      "type": "boolean"
+    },
+    "vm_insights": {
+      "title": "VM Insights",
+      "description": "仮想マシンの性能と依存関係のデータを、ポリシーで自動的に集める。ログの取り込みに費用がかかる。",
+      "type": "boolean"
+    },
+    "change_tracking": {
+      "title": "変更履歴とインベントリ",
+      "description": "仮想マシンの構成の変更履歴を、ポリシーで自動的に集める。ログの取り込みに費用がかかる。",
+      "type": "boolean"
+    },
+    "vm_backup": {
+      "title": "仮想マシンの自動バックアップ",
+      "description": "バックアップのない仮想マシンに、ポリシーで自動的にバックアップを設定する。バックアップの費用がかかる。",
+      "type": "boolean"
     }
   }
 }

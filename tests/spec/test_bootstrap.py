@@ -255,8 +255,11 @@ def test_management_identity_has_exactly_the_designed_roles(
     ]
     # 管理用とセキュリティ用のサブスクリプションにリソースを作る。ロールの割り当てはできない。
     # 残りの基盤用サブスクリプションでは、予算だけを扱える。
+    # 本番の階層では、監視の設定（管理グループの操作ログを送る診断設定）だけを扱える。
     resource_subscriptions = ("management", "security")
+    top = naming.management_group_resource_id(naming.management_group_ids(platform)["root"])
     expected = {
+        (top.lower(), roles.MONITORING_CONTRIBUTOR),
         *(
             (
                 f"/subscriptions/{subscription_id}".lower(),

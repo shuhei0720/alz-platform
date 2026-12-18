@@ -11,7 +11,6 @@ VALID = """---
 id: {doc_id}
 title: {title}
 status: draft
-audience: platform
 updated: 2026-12-17
 ---
 
@@ -41,7 +40,6 @@ def test_front_matter_is_split_and_dates_stay_strings() -> None:
         "id": "REQ-001",
         "title": "要件",
         "status": "draft",
-        "audience": "platform",
         "updated": "2026-12-17",
     }
     assert body.strip() == "# 要件"
@@ -156,7 +154,7 @@ def test_generated_index_is_checked_and_rewritten(scratch_repo: RepoPaths) -> No
 
     assert changed == [readme] and problems == []
     text = readme.read_text(encoding="utf-8")
-    assert "| ADR-0001 | [判断](adr/ADR-0001-x.md) | 基盤管理者 | 作成中 | 2026-12-17 |" in text
+    assert "| ADR-0001 | [判断](adr/ADR-0001-x.md) | 作成中 | 2026-12-17 |" in text
     assert text.index("ADR-0001") < text.index("REQ-001")
     assert "古い" not in text
     assert _messages(scratch_repo) == []
@@ -167,16 +165,13 @@ def test_generated_index_is_checked_and_rewritten(scratch_repo: RepoPaths) -> No
 def test_generated_toggles_table_follows_schema_and_profiles(scratch_repo: RepoPaths) -> None:
     table = docs.render_toggles(scratch_repo, scratch_repo.docs / "x.md")
 
-    assert (
-        table.splitlines()[0]
-        == "| 項目 | キー | free | production | リージョン単位の上書き | 説明 |"
-    )
+    assert table.splitlines()[0] == "| 項目 | キー | free | production | 説明 |"
     assert any(
-        line.startswith("| Azure Firewall | `firewall` | 無効 | 有効 | できる |")
+        line.startswith("| Azure Firewall | `firewall` | 無効 | 有効 |")
         for line in table.splitlines()
     )
     assert any(
-        line.startswith("| DDoS 保護 | `ddos_protection` | none | network | できない |")
+        line.startswith("| DDoS 保護 | `ddos_protection` | none | network |")
         for line in table.splitlines()
     )
 

@@ -2,7 +2,6 @@
 id: ADR-0023
 title: リソースプロバイダーは、スタックが宣言して登録する
 status: draft
-audience: platform
 updated: 2026-12-18
 ---
 

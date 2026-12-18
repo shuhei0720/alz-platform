@@ -25,6 +25,7 @@ RULE_API = "2023-03-11"
 ACTION_GROUP_API = "2023-01-01"
 ALERT_API = "2023-12-01"
 BUDGET_API = "2023-11-01"
+GROUP_DIAGNOSTIC_API = "2020-01-01-preview"
 
 # 切り替え項目が有効なときだけ作るデータ収集ルール。
 RULE_TOGGLES = {"changetracking": "change_tracking", "defendersql": "defender_paid_plans"}
@@ -122,7 +123,7 @@ def test_data_collection_rules_follow_the_profile(
     for name, rule_id in resources["data_collection_rule_ids"].items():
         toggle = RULE_TOGGLES.get(name)
         rule = arm.get_or_none(rule_id, RULE_API)
-        if toggle is not None and not platform.is_enabled(toggle):
+        if toggle is not None and not platform.toggles[toggle]:
             assert rule is None, f"{name}: {toggle} が無効なのに、ルールがある"
             continue
         assert rule is not None, name
@@ -149,6 +150,34 @@ def test_platform_subscriptions_have_budgets_that_notify(
         assert ("Actual", 100) in kinds, name
 
 
+@pytest.mark.req("FR-MGT-04")
+def test_management_group_activity_goes_to_the_workspace(
+    arm: ArmClient, hierarchies: dict[str, dict[str, Any]], resources: dict[str, Any]
+) -> None:
+    """管理グループでの操作（ポリシーやロールの割り当てなど）の記録が、保存先へ送られること。"""
+    root = hierarchies["root"]
+    groups = [root["top_resource_id"]] + [group["resource_id"] for group in root["groups"].values()]
+    workspace = resources["log_analytics_workspace_id"].lower()
+
+    def categories(group: str) -> set[str]:
+        return {
+            log["category"]
+            for setting in arm.list(
+                f"{group}/providers/Microsoft.Insights/diagnosticSettings", GROUP_DIAGNOSTIC_API
+            )
+            if (setting["properties"].get("workspaceId") or "").lower() == workspace
+            for log in setting["properties"]["logs"]
+            if log["enabled"]
+        }
+
+    incomplete = {
+        group: sorted(found)
+        for group in groups
+        if (found := categories(group)) != {"Administrative", "Policy"}
+    }
+    assert incomplete == {}
+
+
 @pytest.mark.req("FR-GOV-06")
 def test_resources_carry_the_common_tags(
     arm: ArmClient, platform: Platform, resources: dict[str, Any]
@@ -167,4 +196,4 @@ def test_resources_carry_the_common_tags(
 @pytest.mark.req("NFR-CST-01")
 def test_replication_follows_the_profile(platform: Platform, workspace: dict[str, Any]) -> None:
     replication = workspace["properties"].get("replication") or {}
-    assert bool(replication.get("enabled")) is platform.is_enabled("log_replication")
+    assert bool(replication.get("enabled")) is platform.toggles["log_replication"]

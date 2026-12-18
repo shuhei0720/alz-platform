@@ -2,7 +2,6 @@
 id: ADR-0003
 title: スタック、state、ID を信頼境界ごとに分ける
 status: approved
-audience: platform
 updated: 2026-12-18
 ---
 
