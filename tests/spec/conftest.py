@@ -8,6 +8,8 @@
 - `@pytest.mark.after_destroy` を付けたテストは、基盤を削除した後の状態を確かめる。
   `--after-destroy` を付けたときだけ実行する。
 - `--instance <名前>` を付けると、払い出しのテストは、その払い出しだけを見る。
+- `@pytest.mark.preflight` を付けたテストは、デプロイの事前検証で、ポリシーによる拒否を確かめる。
+  何も作らないが、デプロイできる権限が要るので、`--preflight` を付けたときだけ実行する。
 """
 
 from __future__ import annotations
@@ -39,6 +41,11 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
         "--instance", default="", help="払い出しのテストを、この名前の払い出しだけにする"
     )
+    parser.addoption(
+        "--preflight",
+        action="store_true",
+        help="デプロイの事前検証で確かめるテストも実行する（デプロイできる権限が要る）",
+    )
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
@@ -47,11 +54,18 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         for item in items:
             item.add_marker(skip)
         return
-    if not config.getoption("--after-destroy"):
-        skip = pytest.mark.skip(reason="基盤を削除した後のテストは --after-destroy で実行する")
-        for item in items:
-            if item.get_closest_marker("after_destroy"):
-                item.add_marker(skip)
+    opt_in = {
+        "after_destroy": (
+            "--after-destroy",
+            "基盤を削除した後のテストは --after-destroy で実行する",
+        ),
+        "preflight": ("--preflight", "デプロイの事前検証を使うテストは --preflight で実行する"),
+    }
+    for marker, (option, reason) in opt_in.items():
+        if not config.getoption(option):
+            for item in items:
+                if item.get_closest_marker(marker):
+                    item.add_marker(pytest.mark.skip(reason=reason))
 
 
 @pytest.fixture(scope="session")

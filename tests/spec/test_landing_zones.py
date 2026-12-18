@@ -18,7 +18,7 @@ import pytest
 import subscription_checks
 
 from alzkit import config, naming, roles
-from alzkit.arm import ArmClient
+from alzkit.arm import ArmClient, ArmError
 from alzkit.config import Platform, Stack
 from alzkit.paths import RepoPaths
 
@@ -28,6 +28,7 @@ NETWORK_API = "2026-03-01"
 DNS_ZONE_API = "2024-06-01"
 BUDGET_API = "2026-06-01"
 POLICY_CHECK_API = "2024-10-01"
+DEPLOYMENT_API = "2024-11-01"
 ROLE_ASSIGNMENT_API = "2022-04-01"
 PROVIDERS_API = "2021-04-01"
 
@@ -181,27 +182,18 @@ def test_networks_take_their_address_from_the_landing_zone_pool(
         ]
 
 
-@pytest.mark.req("FR-NET-03")
-def test_networks_outside_the_pool_are_denied(
-    arm: ArmClient,
-    platform: Platform,
-    definition: dict,
-    subscription_id: str,
-    eventually: Callable[..., Any],
-) -> None:
-    """プール以外からアドレスを取る VNet は、ポリシーが拒否すること。
-
-    Azure に「この内容の VNet を作れるか」を問い合わせて確かめる。実際には作らない。
-    sandbox と、廃止したものは対象外（ほかとつながらないので、アドレスが重なっても困らない）。
-    """
-    if definition["management_group"] == "sandbox" or definition.get("decommissioned"):
-        pytest.skip("corp と online だけが対象")
+def _address_spaces(
+    platform: Platform, subscription_id: str
+) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+    """VNet のアドレス空間の書き方。作れるものと、ポリシーが拒否するもの。"""
     region = platform.primary_region.name
-    resources = naming.platform_resources(platform)
-    pool = resources["network_regions"][region]["ipam_pools"]["landingzones"]
+    pools = naming.platform_resources(platform)["network_regions"][region]["ipam_pools"]
+    pool, other_pool = pools["landingzones"], pools["platform"]
     taken = str(next(ipaddress.ip_network(pool["address_prefix"]).subnets(new_prefix=24)))
+    second = str(next(ipaddress.ip_network(other_pool["address_prefix"]).subnets(new_prefix=24)))
     elsewhere = "192.168.250.0/24"
     from_pool = {"pool": {"id": pool["id"]}, "numberOfIpAddresses": "256"}
+    from_other_pool = {"pool": {"id": other_pool["id"]}, "numberOfIpAddresses": "256"}
     # 利用者が、自分のサブスクリプションに作った Network Manager のプール。
     own_pool = (
         f"/subscriptions/{subscription_id}/resourceGroups/rg-own/providers/Microsoft.Network"
@@ -213,17 +205,55 @@ def test_networks_outside_the_pool_are_denied(
             "addressPrefixes": [taken],
             "ipamPoolPrefixAllocations": [{**from_pool, "allocatedAddressPrefixes": [taken]}],
         },
+        "2 つのプールから取った VNet を、読んだ内容のまま更新する": {
+            "addressPrefixes": [taken, second],
+            "ipamPoolPrefixAllocations": [
+                {**from_pool, "allocatedAddressPrefixes": [taken]},
+                {**from_other_pool, "allocatedAddressPrefixes": [second]},
+            ],
+        },
     }
     denied = {
-        "手で書いたアドレス": {"addressPrefixes": [elsewhere]},
-        "基盤のものではないプール": {
-            "ipamPoolPrefixAllocations": [{**from_pool, "pool": {"id": own_pool}}]
-        },
         "プールから取ったアドレスに、手で書いたアドレスを足す": {
             "addressPrefixes": [taken, elsewhere],
             "ipamPoolPrefixAllocations": [{**from_pool, "allocatedAddressPrefixes": [taken]}],
         },
+        "手で書いたアドレス": {"addressPrefixes": [elsewhere]},
+        "基盤のものではないプール": {
+            "ipamPoolPrefixAllocations": [{**from_pool, "pool": {"id": own_pool}}]
+        },
+        "作るときに、プールと、手で書いたアドレスの両方を書く": {
+            "addressPrefixes": [elsewhere],
+            "ipamPoolPrefixAllocations": [from_pool],
+        },
     }
+    return allowed, denied
+
+
+def _skip_unless_address_policy_applies(definition: dict) -> None:
+    """sandbox と、廃止したものは対象外（ほかとつながらないので、アドレスが重なっても困らない）。"""
+    if definition["management_group"] == "sandbox" or definition.get("decommissioned"):
+        pytest.skip("corp と online だけが対象")
+
+
+@pytest.mark.req("FR-NET-03")
+def test_networks_outside_the_pool_are_denied(
+    arm: ArmClient,
+    platform: Platform,
+    definition: dict,
+    subscription_id: str,
+    eventually: Callable[..., Any],
+) -> None:
+    """プールから取ったアドレスに、手で書いたアドレスを足した VNet は、ポリシーが拒否すること。
+
+    Azure に「この内容の VNet を作れるか」を問い合わせて確かめる。実際には作らない。
+    この問い合わせ（checkPolicyRestrictions）は、読み取りの権限で使えるが、渡した内容だけで拒否が
+    決まる場合しか答えない。書いていない項目が決め手になる場合（プールの指定がない、など）は、
+    `test_networks_outside_the_pool_are_denied_at_deployment` が、デプロイの事前検証で確かめる。
+    """
+    _skip_unless_address_policy_applies(definition)
+    allowed, denied = _address_spaces(platform, subscription_id)
+    mixed = "プールから取ったアドレスに、手で書いたアドレスを足す"
 
     def refused(address_space: dict[str, Any]) -> bool:
         result = arm.check(
@@ -235,7 +265,7 @@ def test_networks_outside_the_pool_are_denied(
                     "apiVersion": NETWORK_API,
                     "resourceContent": {
                         "type": "Microsoft.Network/virtualNetworks",
-                        "location": region,
+                        "location": platform.primary_region.name,
                         "properties": {"addressSpace": address_space},
                     },
                 }
@@ -247,11 +277,60 @@ def test_networks_outside_the_pool_are_denied(
         )
 
     def check() -> None:
-        assert [label for label, space in denied.items() if not refused(space)] == []
+        assert refused(denied[mixed])
         assert [label for label, space in allowed.items() if refused(space)] == []
 
     # 割り当てた直後は、効き始めるまで時間がかかる。
     eventually(check, timeout=900)
+
+
+@pytest.mark.preflight
+@pytest.mark.req("FR-NET-03", "NFR-TST-03")
+def test_networks_outside_the_pool_are_denied_at_deployment(
+    arm: ArmClient, platform: Platform, definition: dict, subscription_id: str, zone: dict[str, Any]
+) -> None:
+    """プール以外からアドレスを取る VNet のデプロイを、ポリシーが拒否すること。
+
+    デプロイの事前検証（validate）で確かめる。実際のデプロイと同じ判定を受け、何も作らない。
+    デプロイできる権限が要るので、`--preflight` を付けたときだけ実行する。
+    """
+    _skip_unless_address_policy_applies(definition)
+    region = platform.primary_region.name
+    if region not in zone["networks"]:
+        pytest.skip("VNet を持つ払い出しで確かめる")
+    allowed, denied = _address_spaces(platform, subscription_id)
+
+    def refused(address_space: dict[str, Any]) -> bool:
+        template = {
+            "$schema": (
+                "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#"
+            ),
+            "contentVersion": "1.0.0.0",
+            "resources": [
+                {
+                    "type": "Microsoft.Network/virtualNetworks",
+                    "apiVersion": NETWORK_API,
+                    "name": "vnet-policy-check",
+                    "location": region,
+                    "properties": {"addressSpace": address_space},
+                }
+            ],
+        }
+        try:
+            arm.check(
+                f"{zone['networks'][region]['resource_group_id']}"
+                "/providers/Microsoft.Resources/deployments/policy-check/validate",
+                DEPLOYMENT_API,
+                {"properties": {"mode": "Incremental", "template": template}},
+            )
+        except ArmError as error:
+            if "RequestDisallowedByPolicy" not in error.text:
+                raise
+            return "Deny-VNet-Without-Ipam" in error.text
+        return False
+
+    assert [label for label, space in denied.items() if not refused(space)] == []
+    assert [label for label, space in allowed.items() if refused(space)] == []
 
 
 @pytest.mark.req("FR-VND-04")
