@@ -2,18 +2,20 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "toggles.schema.json",
   "title": "切り替え項目",
-  "description": "高額な部品や任意の機能を有効・無効にする項目。項目の定義はこのファイルだけに置き、Terraform と Python の両方がここから読む。プロファイル（config/profiles/*.yaml）は、すべての項目に値を書く。",
+  "description": "高額な部品や任意の機能を有効・無効にする項目。項目の定義はこのファイルだけに置き、Terraform と Python の両方がここから読む。プロファイル（config/profiles/*.yaml）は、すべての項目に値を書く。x-cost は、有効にしたときに何に費用がかかるか。x-cost のない項目は費用がかからないので、free と production で同じ値にする。",
   "type": "object",
   "additionalProperties": false,
   "properties": {
     "firewall": {
       "title": "Azure Firewall",
       "description": "ハブに Azure Firewall を置く。無効のときは、corp のスポークはインターネットへの出口を持たない。",
+      "x-cost": "Azure Firewall の時間料金と、通したデータの量",
       "type": "boolean"
     },
     "firewall_sku": {
       "title": "Azure Firewall の SKU",
       "description": "firewall が有効なときに使う SKU。",
+      "x-cost": "SKU ごとに、Azure Firewall の時間料金が違う",
       "enum": [
         "Basic",
         "Standard",
@@ -23,11 +25,13 @@
     "bastion": {
       "title": "Azure Bastion",
       "description": "ハブに Azure Bastion を置く。",
+      "x-cost": "Azure Bastion の時間料金",
       "type": "boolean"
     },
     "bastion_sku": {
       "title": "Azure Bastion の SKU",
       "description": "bastion が有効なときに使う SKU。Developer はピアリング先に届かないため選べない。",
+      "x-cost": "SKU ごとに、Azure Bastion の時間料金が違う",
       "enum": [
         "Basic",
         "Standard",
@@ -37,21 +41,25 @@
     "dns_private_resolver": {
       "title": "DNS Private Resolver",
       "description": "オンプレミスとの名前解決と、Foundry Agent Service を閉域で使う払い出しに必要。",
+      "x-cost": "エンドポイントごとの月額",
       "type": "boolean"
     },
     "expressroute_gateway": {
       "title": "ExpressRoute ゲートウェイ",
       "description": "ハブに ExpressRoute ゲートウェイを置く。",
+      "x-cost": "ゲートウェイの時間料金",
       "type": "boolean"
     },
     "vpn_gateway": {
       "title": "VPN ゲートウェイ",
       "description": "ハブに VPN ゲートウェイを置く。",
+      "x-cost": "ゲートウェイの時間料金",
       "type": "boolean"
     },
     "ddos_protection": {
       "title": "DDoS 保護",
       "description": "none: なし / ip: パブリック IP 単位 / network: DDoS ネットワーク保護プラン。",
+      "x-cost": "保護するパブリック IP ごと、またはプランの月額",
       "enum": [
         "none",
         "ip",
@@ -61,11 +69,13 @@
     "sentinel": {
       "title": "Microsoft Sentinel",
       "description": "セキュリティ用サブスクリプションのワークスペースで Sentinel を有効にする。",
+      "x-cost": "ワークスペースに取り込むログの量",
       "type": "boolean"
     },
     "defender_plans": {
       "title": "Defender for Cloud の有料プラン",
       "description": "基盤用のサブスクリプションと、払い出したサブスクリプションで、既定で有効にするプラン。書いたものだけを有効にする。費用は、それぞれのサブスクリプションに掛かる。払い出しごとに変えるときは、払い出しの定義に書く。",
+      "x-cost": "プランごとに、サブスクリプションやリソースの数",
       "type": "array",
       "uniqueItems": true,
       "items": {
@@ -75,16 +85,19 @@
     "log_replication": {
       "title": "ログのリージョン複製",
       "description": "Log Analytics ワークスペースをもう一方のリージョンに複製する。VM Insights・Container Insights と併用できない。",
+      "x-cost": "複製するログの量",
       "type": "boolean"
     },
     "log_immutable_export": {
       "title": "不変ストレージへのログ書き出し",
       "description": "テーブルの長期保持に加えて、不変ストレージへ書き出す。",
+      "x-cost": "書き出すログの量と、ストレージの保管料",
       "type": "boolean"
     },
     "resource_logs_all": {
       "title": "リソースの診断ログをすべて集める",
       "description": "有効: すべての種類の診断ログを、ポリシーで自動的に集める。無効: 監査の種類だけを集める。ログの取り込みに費用がかかる。",
+      "x-cost": "取り込むログの量",
       "type": "boolean"
     },
     "network_security_perimeter": {
@@ -95,26 +108,30 @@
     "traffic_analytics": {
       "title": "Traffic Analytics",
       "description": "VNet フローログを Traffic Analytics で分析する。",
+      "x-cost": "分析するフローログの量",
       "type": "boolean"
     },
     "vm_insights": {
       "title": "VM Insights",
       "description": "仮想マシンの性能と依存関係のデータを、ポリシーで自動的に集める。ログの取り込みに費用がかかる。",
+      "x-cost": "取り込むログの量",
       "type": "boolean"
     },
     "change_tracking": {
       "title": "変更履歴とインベントリ",
       "description": "仮想マシンの構成の変更履歴を、ポリシーで自動的に集める。ログの取り込みに費用がかかる。",
+      "x-cost": "取り込むログの量",
       "type": "boolean"
     },
     "vm_backup": {
       "title": "仮想マシンの自動バックアップ",
       "description": "バックアップのない仮想マシンに、ポリシーで自動的にバックアップを設定する。バックアップの費用がかかる。",
+      "x-cost": "保護する仮想マシンの数と、バックアップの保管料",
       "type": "boolean"
     },
     "guardrails_enforced": {
       "title": "サービス別のガードレールの強制",
-      "description": "ALZ ライブラリが、違反を記録するだけの設定で割り当てるガードレール（Enforce-GR-*、Enforce-Encrypt-CMK0、Enforce-Subnet-Private）を、違反を拒否する設定にする。有効にすると、利用者は、顧客管理の鍵、プライベート エンドポイント、上位の SKU などを使うことになり、費用が増える。",
+      "description": "ALZ ライブラリが、違反を記録するだけの設定で割り当てるガードレール（Enforce-GR-*、Enforce-Encrypt-CMK0、Enforce-Subnet-Private）を、違反を拒否する設定にする。無効にすると、ライブラリの既定（記録だけ）のままになる。すでにリソースのある環境に入れるときに、記録だけから始めるための項目。",
       "type": "boolean"
     }
   },

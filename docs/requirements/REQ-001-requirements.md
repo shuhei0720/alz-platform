@@ -56,7 +56,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-GOV-07 | 自動修復型のポリシーの非準拠を、修復タスクで解消する手段を持つ |
 | FR-GOV-08 | AI サービス向けのガードレール（OpenAI、Cognitive Services、Machine Learning）を適用し、利用を許可するモデルとリージョンを設定で決める |
 | FR-GOV-09 | AI ワークロード専用の管理グループは作らない。社内向けは `corp`、インターネット向けは `online` に置く |
-| FR-GOV-10 | ALZ のサービス別のガードレール（ストレージ、Key Vault、コンピュート、AI サービスなど 28 個）は、`production` では違反を拒否し、`free` では違反を記録して利用者に見せる。基本の拒否（管理ポートの公開、NSG のないサブネット、暗号化なしの通信など）は、どちらでも効かせる |
+| FR-GOV-10 | ALZ のサービス別のガードレール（ストレージ、Key Vault、コンピュート、AI サービスなど 28 個）は、基本の拒否（管理ポートの公開、NSG のないサブネット、暗号化なしの通信など）と同じく、どちらのプロファイルでも違反を拒否する。通したいものは、適用除外を申請する。基盤が作るリソースは、どれにも違反させない |
 
 ### 4.2 ID と権限
 
@@ -238,6 +238,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | NFR-CST-04 | 同じ要件を満たす方式が複数あるときは、安いほうを選ぶ。使わない間は課金が止まる方式（従量課金、0 までの縮小、無料枠）を優先する |
 | NFR-CST-05 | ポータルを含む常設部分は、固定費のかかる部品を使わない。アクセスがなければ 0 まで縮小する従量課金の部品と、無料枠で組む。利用がない間の費用が 0 にならないものがあれば、設計書に金額つきで書く |
 | NFR-CST-06 | 基盤用と常設部分用のサブスクリプションに予算を設定し、超過の見込みを基盤管理者に通知する |
+| NFR-CST-07 | `free` と `production` の差は、費用のかかる項目だけにする。費用のかからない設定（ポリシーの強制など）は、`free` でも `production` と同じにする。どの項目に費用がかかるかは、切り替え項目の定義に書く |
 
 ### 5.5 テスト
 
@@ -320,7 +321,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 テストのない要件は、対応するフェーズで実環境テストを先に書いて追加する。
 
 <!-- generated:traceability:start -->
-テストが対応している要件: 69 / 136
+テストが対応している要件: 70 / 137
 
 | 要件 | テスト |
 |:--|:--|
@@ -342,7 +343,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-GOV-07 | `tests/spec/policy_checks.py::test_remediation_identities_hold_only_allowed_roles`, `tests/spec/test_policy.py::test_remediation_identities_can_use_the_log_workspace`, `tests/unit/test_remediate.py::test_a_failed_task_is_reported`, `tests/unit/test_remediate.py::test_non_compliant_resources_get_a_remediation_task_per_policy`, `tests/unit/test_remediate.py::test_nothing_is_created_when_everything_is_compliant` |
 | FR-GOV-08 | `tests/spec/policy_checks.py::test_ai_guardrails_cover_platform_and_landing_zones` |
 | FR-GOV-09 | `tests/unit/test_config.py::test_repository_hierarchy_follows_the_alz_architecture` |
-| FR-GOV-10 | `tests/spec/policy_checks.py::test_network_guardrails_need_only_what_the_platform_has`, `tests/spec/policy_checks.py::test_service_guardrails_follow_the_profile` |
+| FR-GOV-10 | `tests/spec/policy_checks.py::test_network_guardrails_need_only_what_the_platform_has`, `tests/spec/policy_checks.py::test_service_guardrails_follow_the_profile`, `tests/spec/test_landing_zones.py::test_what_the_platform_made_passes_the_enforced_guardrails`, `tests/spec/test_policy.py::test_platform_resources_pass_the_enforced_guardrails` |
 | FR-IAM-01 | `tests/spec/test_bootstrap.py::test_identities_trust_only_their_own_github_environment`, `tests/unit/test_ci.py::test_sign_in_environment_uses_oidc_and_carries_no_secret`, `tests/unit/test_seed.py::test_identities_trust_only_their_own_github_environment` |
 | FR-IAM-02 | `tests/spec/test_bootstrap.py::test_plan_identity_cannot_change_anything`, `tests/unit/test_seed.py::test_plan_identity_can_only_read` |
 | FR-IAM-03 | `tests/spec/test_bootstrap.py::test_connectivity_identity_has_exactly_the_designed_roles`, `tests/spec/test_bootstrap.py::test_governance_identity_has_exactly_the_designed_roles`, `tests/spec/test_bootstrap.py::test_management_identity_has_exactly_the_designed_roles`, `tests/spec/test_bootstrap.py::test_vending_identity_has_exactly_the_designed_roles`, `tests/unit/test_ci.py::test_landing_zone_workflow_follows_the_stack_list`, `tests/unit/test_ci.py::test_request_pipeline_only_runs_the_landing_zones_stack` |
@@ -375,12 +376,13 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-VND-01 | `tests/unit/test_config.py::test_landing_zones_are_read_one_file_each`, `tests/unit/test_validate.py::test_landing_zone_definition_follows_the_schema`, `tests/unit/test_validate.py::test_landing_zone_definition_passes`, `tests/unit/test_validate.py::test_landing_zone_file_name_is_the_name` |
 | FR-VND-02 | `tests/spec/test_bootstrap.py::test_vending_identity_has_exactly_the_designed_roles`, `tests/unit/test_validate.py::test_landing_zone_does_not_take_a_subscription_in_use`, `tests/unit/test_validate.py::test_new_subscription_needs_a_billing_scope` |
 | FR-VND-03 | `tests/spec/test_landing_zones.py::test_activity_log_and_service_health_are_set_up`, `tests/spec/test_landing_zones.py::test_budget_notifies_the_owner`, `tests/spec/test_landing_zones.py::test_defender_plans_and_contacts_follow_the_definition`, `tests/spec/test_landing_zones.py::test_people_in_the_definition_hold_their_roles`, `tests/spec/test_landing_zones.py::test_resource_providers_are_registered`, `tests/spec/test_landing_zones.py::test_subscription_sits_in_its_management_group`, `tests/unit/test_naming.py::test_landing_zone_names_follow_the_convention`, `tests/unit/test_validate.py::test_landing_zone_access_has_no_duplicates` |
-| FR-VND-04 | `tests/spec/test_landing_zones.py::test_networks_take_their_address_from_the_landing_zone_pool`, `tests/spec/test_landing_zones.py::test_platform_made_subnets_are_private_and_filtered`, `tests/unit/test_naming.py::test_landing_zone_names_follow_the_convention`, `tests/unit/test_validate.py::test_landing_zone_networks_are_checked`, `tests/unit/test_validate.py::test_subnets_are_packed_like_cidrsubnets` |
+| FR-VND-04 | `tests/spec/test_landing_zones.py::test_networks_take_their_address_from_the_landing_zone_pool`, `tests/spec/test_landing_zones.py::test_platform_made_subnets_are_private_and_filtered`, `tests/spec/test_landing_zones.py::test_what_the_platform_made_passes_the_enforced_guardrails`, `tests/unit/test_naming.py::test_landing_zone_names_follow_the_convention`, `tests/unit/test_validate.py::test_landing_zone_networks_are_checked`, `tests/unit/test_validate.py::test_subnets_are_packed_like_cidrsubnets` |
 | FR-VND-07 | `tests/spec/test_destroyed.py::test_no_subscription_setting_is_left`, `tests/spec/test_destroyed.py::test_nothing_made_for_a_landing_zone_is_left`, `tests/spec/test_landing_zones.py::test_removed_landing_zone_keeps_no_subscription_setting`, `tests/spec/test_landing_zones.py::test_removed_landing_zone_leaves_nothing`, `tests/unit/test_ci.py::test_each_landing_zone_keeps_its_own_state`, `tests/unit/test_ci.py::test_pipeline_handles_defined_landing_zones_and_leftovers`, `tests/unit/test_config.py::test_removed_landing_zone_counts_as_not_defined`, `tests/unit/test_plan.py::test_landing_zone_allowance_applies_to_that_landing_zone_only`, `tests/unit/test_validate.py::test_removed_landing_zone_frees_its_subscription` |
 | FR-VND-08 | `tests/spec/test_landing_zones.py::test_subscription_sits_in_its_management_group`, `tests/unit/test_naming.py::test_decommissioned_landing_zone_moves_and_nothing_else_changes` |
 | NFR-CST-01 | `tests/spec/policy_checks.py::test_assignments_the_platform_does_not_use_are_absent`, `tests/spec/policy_checks.py::test_costly_assignments_follow_the_profile`, `tests/spec/policy_checks.py::test_network_guardrails_need_only_what_the_platform_has`, `tests/spec/test_connectivity.py::test_parts_that_are_switched_off_do_not_exist`, `tests/spec/test_management.py::test_data_collection_rules_follow_the_profile`, `tests/spec/test_management.py::test_replication_follows_the_profile`, `tests/spec/test_policy.py::test_policy_leaves_the_defender_settings_alone`, `tests/unit/test_config.py::test_costly_policies_are_assigned_only_when_their_toggle_is_on`, `tests/unit/test_naming.py::test_defender_plans_of_each_profile` |
 | NFR-CST-04 | `tests/spec/test_management.py::test_workspace_sits_in_the_management_subscription_and_bills_by_usage` |
 | NFR-CST-06 | `tests/spec/test_management.py::test_platform_subscriptions_have_budgets_that_notify`, `tests/unit/test_config.py::test_every_platform_subscription_has_a_budget`, `tests/unit/test_validate.py::test_identity_subscription_is_optional_but_needs_a_place_and_a_budget` |
+| NFR-CST-07 | `tests/unit/test_config.py::test_free_differs_from_production_only_where_it_costs_money` |
 | NFR-MNT-03 | `tests/unit/test_validate.py::test_repository_config_passes_strict` |
 | NFR-OPS-03 | `tests/plan/test_destroy_guard.py::test_protected_resources_are_not_destroyed` |
 | NFR-OPS-04 | `tests/unit/test_versions.py` |

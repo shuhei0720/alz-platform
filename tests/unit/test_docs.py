@@ -165,11 +165,13 @@ def test_generated_index_is_checked_and_rewritten(scratch_repo: RepoPaths) -> No
 def test_generated_toggles_table_follows_schema_and_profiles(scratch_repo: RepoPaths) -> None:
     table = docs.render_toggles(scratch_repo, scratch_repo.docs / "x.md")
 
-    assert table.splitlines()[0] == "| 項目 | キー | free | production | 説明 |"
-    assert any(
-        line.startswith("| Azure Firewall | `firewall` | 無効 | 有効 |")
-        for line in table.splitlines()
-    )
+    lines = table.splitlines()
+    assert lines[0] == "| 項目 | キー | free | production | 説明 | 費用がかかるもの |"
+    assert any(line.startswith("| Azure Firewall | `firewall` | 無効 | 有効 |") for line in lines)
+    # 費用のかかる項目には何にかかるかを、かからない項目には「なし」を書く。
+    costs = {line.split(" | ")[1]: line.rstrip(" |").rsplit(" | ", 1)[-1] for line in lines[2:]}
+    assert costs["`guardrails_enforced`"] == "なし"
+    assert costs["`firewall`"] not in ("", "なし")
     assert any(
         line.startswith("| DDoS 保護 | `ddos_protection` | none | network |")
         for line in table.splitlines()

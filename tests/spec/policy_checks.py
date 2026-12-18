@@ -84,6 +84,35 @@ def list_assigned(arm: ArmClient, hierarchy: Mapping[str, Any]) -> list[Assigned
     ]
 
 
+def would_be_denied(
+    arm: ArmClient, hierarchy: Mapping[str, Any], subscription_ids: list[str]
+) -> list[tuple[str, str, str]]:
+    """違反を拒否しているポリシーに、違反しているリソース（リソース ID、割り当て、ポリシー）。
+
+    いまは動いていても、次に更新するときに拒否される。
+    """
+    enforced = {
+        item.name.lower()
+        for item in list_assigned(arm, hierarchy)
+        if item.properties.get("enforcementMode") != "DoNotEnforce"
+    }
+    rows = arm.graph(
+        "policyresources"
+        " | where type =~ 'microsoft.policyinsights/policystates'"
+        " | where properties.complianceState =~ 'NonCompliant'"
+        " | where properties.policyDefinitionAction =~ 'deny'"
+        " | project resource = tostring(properties.resourceId),"
+        " assignment = tostring(properties.policyAssignmentName),"
+        " policy = tostring(properties.policyDefinitionReferenceId)",
+        subscriptions=subscription_ids,
+    )
+    return sorted(
+        (row["resource"], row["assignment"], row["policy"])
+        for row in rows
+        if row["assignment"].lower() in enforced
+    )
+
+
 def comparable(item: Assigned, top_id: str) -> dict[str, Any]:
     """階層の間で比べるための形。最上位の ID だけが違うはずなので、そこを置き換える。"""
     properties = item.properties

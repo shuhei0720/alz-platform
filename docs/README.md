@@ -37,9 +37,10 @@
 | ADR-0027 | [基盤の変更は、検証用の階層に通してから本番に進める](adr/ADR-0027-canary-first.md) | 作成中 | 2026-12-18 |
 | ADR-0028 | [パイプラインは、だれの変更かで 2 本に分ける](adr/ADR-0028-pipelines-by-who-changes.md) | 作成中 | 2026-12-18 |
 | ADR-0029 | [サブスクリプションごとの設定は、ポリシーの修復ではなく Terraform が置く](adr/ADR-0029-subscription-settings-by-terraform.md) | 作成中 | 2026-12-18 |
-| ADR-0030 | [サービス別のガードレールは、production では強制し、free では記録だけにする](adr/ADR-0030-service-guardrails.md) | 作成中 | 2026-12-18 |
+| ADR-0030 | [サービス別のガードレールは、どちらのプロファイルでも強制する](adr/ADR-0030-service-guardrails.md) | 作成中 | 2026-12-18 |
 | ADR-0031 | [ポータルは、Python の API と React の画面を 1 つのコンテナーにして、Container Apps に置く](adr/ADR-0031-portal-on-container-apps.md) | 作成中 | 2026-12-18 |
 | ADR-0032 | [ポータルの配布に、コンテナーレジストリを使わない](adr/ADR-0032-portal-release-without-registry.md) | 作成中 | 2026-12-18 |
+| ADR-0033 | [利用者にはサブスクリプションの所有者を渡し、利用者が作るものは state に入れない](adr/ADR-0033-users-own-their-subscription.md) | 作成中 | 2026-12-18 |
 | DES-001 | [基本設計書（全体方式）](design/DES-001-architecture.md) | 作成中 | 2026-12-18 |
 | DES-002 | [詳細設計書（常設部分の土台）](design/DES-002-control-plane.md) | 作成中 | 2026-12-18 |
 | DES-003 | [詳細設計書（管理グループとポリシー）](design/DES-003-governance.md) | 作成中 | 2026-12-18 |

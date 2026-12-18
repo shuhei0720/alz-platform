@@ -52,6 +52,28 @@ def test_repository_config_loads(repo: RepoPaths) -> None:
     assert set(platform.toggles) == set(config.read_toggle_definitions(repo.schemas))
 
 
+# まだ作っていない項目。作るときに、費用がかからなければ free でも有効にする。
+NOT_BUILT_YET = {"network_security_perimeter"}
+
+
+@pytest.mark.req("NFR-CST-07")
+def test_free_differs_from_production_only_where_it_costs_money(repo: RepoPaths) -> None:
+    """free と production の差は、費用のかかる項目だけであること。
+
+    ポリシーの強制のように、費用のかからない設定は、free でも production と同じにする。
+    """
+    definitions = config.read_toggle_definitions(repo.schemas)
+    free, production = (
+        config.read_yaml(repo.config / "profiles" / f"{name}.yaml")["toggles"]
+        for name in ("free", "production")
+    )
+
+    different = {key for key in definitions if free[key] != production[key]}
+    free_of_charge = {key for key in definitions if "x-cost" not in definitions[key]}
+
+    assert different & free_of_charge == NOT_BUILT_YET
+
+
 def _hierarchy(*groups: dict) -> dict:
     return {"root": {"archetypes": ["root"]}, "management_groups": list(groups)}
 

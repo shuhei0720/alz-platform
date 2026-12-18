@@ -16,6 +16,7 @@ from typing import Any
 import defender_checks
 import pytest
 import subscription_checks
+from policy_checks import would_be_denied
 
 from alzkit import config, naming, roles
 from alzkit.arm import ArmClient, ArmError
@@ -363,6 +364,30 @@ def test_platform_made_subnets_are_private_and_filtered(
                 == network["security_group_id"].lower()
             )
             start += block
+
+
+@pytest.mark.req("FR-GOV-10", "FR-VND-04")
+def test_what_the_platform_made_passes_the_enforced_guardrails(
+    arm: ArmClient,
+    subscription_id: str,
+    zone: dict[str, Any],
+    hierarchies: dict[str, dict[str, Any]],
+) -> None:
+    """払い出しで基盤が作ったもの（VNet、サブネット、NSG）が、拒否で強制しているポリシーに違反していないこと。
+
+    違反していると、次の払い出しや作り直しが拒否される。利用者が自分で作ったものは、ここでは見ない。
+    """
+    made = tuple(
+        network[key].lower()
+        for network in zone["networks"].values()
+        for key in ("virtual_network_id", "security_group_id")
+    )
+    violations = [
+        found
+        for found in would_be_denied(arm, hierarchies["root"], [subscription_id])
+        if found[0].lower().startswith(made)
+    ]
+    assert violations == []
 
 
 @pytest.mark.req("FR-NET-01", "FR-NET-04")

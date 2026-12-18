@@ -296,10 +296,11 @@ def render_toggles(paths: RepoPaths, target: Path) -> str:
             f"`{key}`",
             *(profile[key] for profile in profiles.values()),
             item["description"],
+            item.get("x-cost", "なし"),
         ]
         for key, item in items.items()
     ]
-    return _table(["項目", "キー", *profiles, "説明"], rows)
+    return _table(["項目", "キー", *profiles, "説明", "費用がかかるもの"], rows)
 
 
 def render_traceability(paths: RepoPaths, target: Path) -> str:
