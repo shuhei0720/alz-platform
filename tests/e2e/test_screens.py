@@ -12,6 +12,8 @@ pytestmark = pytest.mark.req("NFR-TST-07")
 
 SALES = "aaaaaaaa-0000-4000-8000-000000000001"
 NARROW = {"viewport": {"width": 390, "height": 844}}
+# 指で操作するスマホ。幅が狭いだけの窓（NARROW）と違い、押すものを大きくする決まりも効く。
+PHONE = {**NARROW, "has_touch": True, "is_mobile": True}
 
 
 def _cards(page: Page) -> Any:
@@ -313,6 +315,134 @@ def test_narrow_screen_does_not_scroll_sideways(page: Page, sign_in: Any, path: 
     overflow = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
 
     assert overflow <= 0
+
+
+@pytest.mark.req("FR-PRT-19")
+@pytest.mark.browser_context_args(**PHONE)
+def test_phone_keeps_the_menu_at_hand_while_reading(page: Page) -> None:
+    page.goto("/docs/DES-007")
+    # 図を描き終えるまでは、文書の長さが変わる。描き終えてから、位置を比べる。
+    expect(page.locator(".diagram svg").first).to_be_visible()
+    expect(page.locator(".diagram.skeleton")).to_have_count(0)
+    page.evaluate("window.scrollTo(0, 3000)")
+    before = page.evaluate("window.scrollY")
+    assert before > 0
+
+    # 長い文書の途中でも、題字の帯は上に残っていて、メニューを開ける。
+    # tap() は、押す前に要素を画面の中へ動かそうとして、上に残る帯では位置をずらす。
+    # 指と同じに、場所を押す。
+    button = page.get_by_role("button", name="メニューを開く").bounding_box()
+    assert button
+    page.touchscreen.tap(button["x"] + button["width"] / 2, button["y"] + button["height"] / 2)
+    home = page.get_by_role("navigation", name="メニュー").get_by_role("link", name="ホーム")
+    expect(home).to_be_in_viewport()
+    # メニューは本文に重ねて出す。読んでいた位置は動かない。
+    assert page.evaluate("window.scrollY") == before
+
+    home.tap()
+
+    expect(page.get_by_role("heading", level=1)).to_contain_text("こんにちは")
+
+
+@pytest.mark.req("FR-PRT-19")
+@pytest.mark.browser_context_args(**PHONE)
+def test_phone_reaches_a_section_from_the_top_of_the_document(page: Page) -> None:
+    page.goto("/docs/DES-007")
+    target = page.get_by_role("heading", name="11. パイプラインとテスト")
+    expect(target).not_to_be_in_viewport()
+
+    page.locator("summary").filter(has_text="この文書の見出し").tap()
+    page.get_by_role("navigation", name="この文書の見出し").get_by_role(
+        "link", name="11. パイプラインとテスト"
+    ).tap()
+
+    expect(target).to_be_in_viewport()
+    # 上に残る帯の下に、見出しが隠れない。
+    masthead = page.locator(".masthead").bounding_box()
+    heading = target.bounding_box()
+    assert masthead and heading
+    assert heading["y"] >= masthead["y"] + masthead["height"]
+
+
+@pytest.mark.req("FR-PRT-19")
+@pytest.mark.browser_context_args(**PHONE)
+def test_phone_shows_tables_as_cards(page: Page) -> None:
+    page.goto("/docs/DES-007")
+    table = page.get_by_role("article").locator("table").first
+    expect(table).to_be_visible()
+
+    # 列の見出しは出さず、行ごとの札にして、欄の前に見出しを付ける。横には動かさない。
+    expect(table.locator("thead")).to_be_hidden()
+    headers = table.locator("thead th").all_text_contents()
+    labels = (
+        table.locator("tbody tr")
+        .first.locator("td")
+        .evaluate_all("cells => cells.map(cell => getComputedStyle(cell, '::before').content)")
+    )
+    assert labels[1:] == [f'"{header}"' for header in headers[1:]]
+    widths = table.locator("tbody td").evaluate_all(
+        "cells => cells.map(cell => cell.getBoundingClientRect().right)"
+    )
+    assert max(widths) <= NARROW["viewport"]["width"]
+
+
+@pytest.mark.req("FR-PRT-19")
+@pytest.mark.browser_context_args(**PHONE)
+def test_phone_enlarges_diagrams_to_a_readable_size(page: Page) -> None:
+    page.goto("/docs/DES-007")
+    figure = page.locator(".diagram").first
+    expect(figure.locator("svg").first).to_be_visible()
+
+    figure.get_by_role("button", name="図を大きく表示").tap()
+
+    # 画面いっぱいに開き、図は縮めずに出す。はみ出す分は、指で動かして見る。
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_be_visible()
+    box = dialog.bounding_box()
+    assert box and box["width"] == NARROW["viewport"]["width"]
+    area = dialog.locator(".diagram__large")
+    scale = area.locator("svg").evaluate(
+        "svg => svg.getBoundingClientRect().width / svg.viewBox.baseVal.width"
+    )
+    assert scale >= 0.99
+    assert area.evaluate("area => area.scrollWidth > area.clientWidth")
+
+    dialog.get_by_role("button", name="閉じる").tap()
+    expect(page.get_by_role("dialog")).to_have_count(0)
+
+
+@pytest.mark.req("FR-PRT-19")
+@pytest.mark.browser_context_args(**PHONE)
+@pytest.mark.parametrize("path", ["/", "/docs", "/docs/DES-007", "/admin"])
+def test_phone_gives_fingers_room(page: Page, sign_in: Any, path: str) -> None:
+    sign_in("tanaka")
+    page.goto(path)
+    expect(page.get_by_role("heading", level=1)).to_be_visible()
+    page.get_by_role("button", name="メニューを開く").tap()
+
+    # ボタン、入力欄、メニューや一覧のリンク。文の中のリンクは、行の高さのままでよい。
+    # 見本のデータを切り替える帯は、見本のときだけの道具なので数えない。
+    small, fine = page.evaluate(
+        """() => {
+            const shown = element => element.getClientRects().length > 0;
+            const all = selector => [...document.querySelectorAll(selector)]
+                .filter(element => shown(element) && !element.closest(".demobar"));
+            const height = element =>
+                (element.closest("label.field") ?? element).getBoundingClientRect().height;
+            const pressed = all("button, summary, input, select, nav a, li > a:only-child");
+            return [
+                pressed.filter(element => height(element) < 40)
+                    .map(element => element.textContent.trim().slice(0, 20) || element.tagName),
+                all("input, select, textarea")
+                    .filter(element => parseFloat(getComputedStyle(element).fontSize) < 16)
+                    .map(element => element.tagName),
+            ];
+        }"""
+    )
+
+    assert small == []
+    # 文字が 16px より小さい入力欄は、iOS が入力のときに画面を拡大してしまう。
+    assert fine == []
 
 
 @pytest.mark.req("FR-PRT-19")

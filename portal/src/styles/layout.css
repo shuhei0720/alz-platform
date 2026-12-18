@@ -273,8 +273,15 @@
     box-shadow: none;
   }
 
+  /* 題字の帯とメニューは、画面を下へ動かしても、上に残す。長い文書の途中からでも、ほかの画面へ移れる。 */
+  .masthead {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+  }
+
   .banner {
-    padding: 16px 64px 14px 16px;
+    padding: 12px 64px 12px max(16px, env(safe-area-inset-left));
   }
 
   .banner__title {
@@ -288,19 +295,20 @@
     height: 28px;
   }
 
+  /* 上に残す帯は、低くする。副題は出さない。 */
   .banner__sub {
-    font-size: 11.5px;
-    letter-spacing: 0.04em;
+    display: none;
   }
 
   .banner__menu {
     position: absolute;
-    top: 14px;
-    right: 14px;
+    top: 50%;
+    right: max(12px, env(safe-area-inset-right));
     display: grid;
     place-items: center;
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
+    margin-top: -22px;
     border: 1px solid var(--banner-ink-2);
     border-radius: 2px;
     background: transparent;
@@ -313,8 +321,16 @@
     padding: 0;
   }
 
+  /* 開いたメニューは、帯のすぐ下に、本文に重ねて出す。本文の位置は動かない。 */
   .gnav[data-open="true"] {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
     display: block;
+    max-height: calc(100dvh - 68px);
+    overflow-y: auto;
+    box-shadow: 0 8px 14px var(--shadow);
   }
 
   .gnav__links {
@@ -345,7 +361,7 @@
   .columns {
     grid-template-columns: minmax(0, 1fr);
     gap: 30px;
-    padding: 20px 16px 32px;
+    padding: 20px max(16px, env(safe-area-inset-right)) 32px max(16px, env(safe-area-inset-left));
   }
 
   .side {
@@ -360,7 +376,59 @@
   }
 
   .footer {
-    padding: 12px 16px 14px;
+    padding: 12px max(16px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom))
+      max(16px, env(safe-area-inset-left));
+  }
+
+  /* 見本の帯は、1 行にまとめる。 */
+  .demobar__inner {
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+
+  .demobar__title span {
+    display: none;
+  }
+
+  .demobar label {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .demobar select {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+/* 指で押す端末では、押すものを大きくする。 */
+@media (pointer: coarse) {
+  .module__list li {
+    padding-block: 0;
+  }
+
+  .module__list a,
+  .module__more a {
+    display: inline-block;
+    padding-block: 11px;
+  }
+
+  .banner__title {
+    min-height: 44px;
+  }
+
+  .footer a {
+    display: inline-block;
+    padding-block: 11px;
+  }
+
+  .module__list li::before {
+    top: 1.5em;
+  }
+
+  .demobar select {
+    min-height: 36px;
+    font-size: 16px;
   }
 }
 
