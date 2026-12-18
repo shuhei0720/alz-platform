@@ -160,7 +160,7 @@ flowchart TB
 | 使うもの | 取り込み量のアラート。基盤のアラートを足すときは、これを通知先にする |
 
 - 宛先に仮のアドレスが残っていると、デプロイ前の検証（`alzkit validate --strict`）が失敗する。
-- サービス正常性の通知と AMBA の通知先は、ポリシーが各サブスクリプションに作る（[DES-003](DES-003-governance.md)）。
+- サービス正常性の通知とその通知先は、ポリシーが各サブスクリプションに作る（[DES-003](DES-003-governance.md)）。
 
 ## 7. 予算
 
@@ -208,6 +208,5 @@ flowchart TB
 
 | 項目 | 時期 |
 |:--|:--|
-| AMBA のアラート | フェーズ 3 の続き |
 | 常設部分のサブスクリプションの予算 | フェーズ 6（ポータルと一緒に） |
-| Sentinel（`sentinel`）、不変ストレージへの書き出し（`log_immutable_export`）。`production` だけの部品で、まだ作っていない | `free` の完成後 |
+| Sentinel（`sentinel`）、不変ストレージへの書き出し（`log_immutable_export`）、AMBA のアラート。`production` だけの部品で、まだ作っていない | `free` の完成後 |

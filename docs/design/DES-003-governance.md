@@ -219,7 +219,7 @@ ALZ のガードレール（`Enforce-GR-*`、`Enforce-Encrypt-CMK0` など）は
 
 | 項目 | 時期 |
 |:--|:--|
-| AMBA（Azure Monitor Baseline Alerts）のポリシー | フェーズ 3 |
+| AMBA（Azure Monitor Baseline Alerts）のポリシー。アラートのほとんどが従量課金なので `production` だけの部品にし、まだ作っていない。`free` のサービス正常性の通知は、ALZ の `Deploy-SvcHealth-BuiltIn` が作る | `free` の完成後 |
 | 払い出したサブスクリプションの修復と、定期的な修復 | フェーズ 5、7 |
 | Private DNS ゾーンを対象にしたロール割り当て | フェーズ 4 |
 | AI サービスで許可するモデルとリージョン | フェーズ 5 |

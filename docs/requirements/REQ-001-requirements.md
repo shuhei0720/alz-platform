@@ -48,7 +48,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | ID | 要件 |
 |:--|:--|
 | FR-GOV-01 | 管理グループ階層を、Azure Landing Zones（ALZ）の現行アーキテクチャで作る。`platform` の下に `management`・`connectivity`・`identity`・`security`、`landingzones` の下に `corp`・`online`、ほかに `sandbox` と `decommissioned` を置く |
-| FR-GOV-02 | ALZ と Azure Monitor Baseline Alerts（AMBA）のポリシーを、バージョンを固定したライブラリから適用する |
+| FR-GOV-02 | ALZ のポリシーを、バージョンを固定したライブラリから適用する |
 | FR-GOV-03 | ポリシーの変更は、検証用の管理グループ階層に適用して確認してから、本番の階層に適用する |
 | FR-GOV-04 | ポリシーの適用除外は期限を必須にし、期限の 30 日前に警告する |
 | FR-GOV-05 | 管理グループを指定せずに作られたサブスクリプションが、階層の外に置かれないようにする。既定の配置先を基盤の最上位の管理グループにし、管理グループの作成には権限を求める |
@@ -93,7 +93,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 |:--|:--|
 | FR-MGT-01 | 運用ログ用の Log Analytics ワークスペースを、管理用サブスクリプションに置く |
 | FR-MGT-02 | ログの長期保管は、テーブルの合計保持期間で行う。不変ストレージへの書き出しは切り替え項目にする |
-| FR-MGT-03 | AMBA のアラートを適用する。通知先は実在のアドレスにし、仮のアドレスはデプロイ前の検証で拒否する |
+| FR-MGT-03 | 基盤の異常を基盤管理者に通知する。既定は、サービス正常性の通知、ログの取り込み量のアラート、予算の通知。Azure Monitor Baseline Alerts（AMBA）のアラートは、ほとんどが従量課金なので `production` だけの部品にする。通知先は実在のアドレスにし、仮のアドレスはデプロイ前の検証で拒否する |
 | FR-MGT-04 | 管理グループと Entra ID の診断ログを収集する |
 | FR-MGT-05 | 仮想マシンの監視に使うデータ収集ルールと、Azure Monitor エージェント用の ID を用意する |
 | FR-MGT-06 | 既定で集めるログは、無料で取り込める種類と、監査に必要な種類に限る。それ以外は切り替え項目か、払い出しごとの指定で有効にする |
@@ -331,7 +331,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-IAM-06 | `tests/spec/test_bootstrap.py::test_seeded_identities_have_exactly_the_designed_roles`, `tests/unit/test_seed.py::test_apply_is_idempotent`, `tests/unit/test_seed.py::test_plan_reads_only_and_lists_everything_to_create` |
 | FR-MGT-01 | `tests/spec/test_management.py::test_workspace_sits_in_the_management_subscription_and_bills_by_usage`, `tests/spec/test_policy.py::test_remediation_identities_can_use_the_log_workspace` |
 | FR-MGT-02 | `tests/spec/test_management.py::test_audit_tables_are_kept_for_the_long_term` |
-| FR-MGT-03 | `tests/unit/test_validate.py::test_placeholders_are_warnings_by_default_and_errors_when_strict` |
+| FR-MGT-03 | `tests/spec/policy_checks.py::test_assignments_point_at_the_platform_resources`, `tests/unit/test_validate.py::test_placeholders_are_warnings_by_default_and_errors_when_strict` |
 | FR-MGT-04 | `tests/spec/test_management.py::test_management_group_activity_goes_to_the_workspace` |
 | FR-MGT-05 | `tests/spec/test_management.py::test_data_collection_rules_follow_the_profile`, `tests/spec/test_management.py::test_monitor_agent_identity_is_ready` |
 | FR-MGT-06 | `tests/spec/test_policy.py::test_platform_subscriptions_send_the_activity_log_to_the_workspace` |

@@ -182,7 +182,7 @@ class PolicySpec:
         }
         assert {key: values for key, values in found.items() if values} == {}
 
-    @pytest.mark.req("FR-GOV-02")
+    @pytest.mark.req("FR-GOV-02", "FR-MGT-03")
     def test_assignments_point_at_the_platform_resources(
         self, platform: Platform, assigned: dict[tuple[str, str], Assigned]
     ) -> None:

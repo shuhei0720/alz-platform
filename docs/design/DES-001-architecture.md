@@ -123,7 +123,7 @@ state はスタックごとに分ける。あるスタックの失敗や誤操�
 | `connectivity-global` | 基盤 | AVNM（IPAM プール、接続・ルーティング・セキュリティ管理の構成）、Private DNS ゾーン | connectivity |
 | `connectivity-<リージョン>` | 基盤 | ハブ VNet、Azure Firewall、Bastion、ゲートウェイ、DNS Private Resolver | connectivity |
 | `firewall-rules-<リージョン>` | 基盤 | ファイアウォールのルール。変更が多いので state を分ける | connectivity |
-| `policy-canary` | 基盤 | ALZ と AMBA のポリシーを、検証用の階層に適用 | governance |
+| `policy-canary` | 基盤 | ALZ のポリシーを、検証用の階層に適用 | governance |
 | `policy` | 基盤 | 同じポリシーを、本番の階層に適用。修復用の ID へのロール割り当て。修復タスクの実行（Defender for Cloud の設定も、ここで入る） | governance |
 | `landing-zones` | 基盤 | 払い出し。1 件につき state 1 つ | vending |
 
@@ -191,7 +191,7 @@ plan にそれ以外があれば、検査が失敗する。詳細は [DES-002](D
 | 集めるログ | アクティビティログは全サブスクリプションから集める（取り込み無料）。リソースの診断ログは監査のカテゴリだけを既定にする |
 | ログの歯止め | 分析用の保持は 30 日。ワークスペースに 1 日あたりの取り込み上限を設定し、近づいたら通知する（[DES-004](DES-004-management.md)） |
 | 長期保管 | テーブルの合計保持期間。不変ストレージへの書き出しは切り替え項目 |
-| アラート | AMBA。通知先は `platform.yaml` の `contacts` |
+| アラート | サービス正常性の通知（ポリシーが各サブスクリプションに作る）、ログの取り込み量のアラート、予算の通知。通知先は `platform.yaml` の `contacts`。AMBA は `production` だけの部品で、まだ作っていない |
 | 管理グループと Entra ID のログ | 管理グループの操作の記録は、診断設定で運用ログ用のワークスペースへ送る。Entra ID の監査ログは、基盤管理者が 1 回だけ設定する（[DES-004](DES-004-management.md)） |
 | Defender for Cloud | 無料の基本機能（ベンチマークによる評価、推奨事項、セキュアスコア）を全サブスクリプションで使う。有料プランは切り替え項目。適用除外は申請と PR で管理する |
 | 予算 | 基盤用と常設部分用のサブスクリプションに予算を設定し、超過の見込みを通知する（[DES-004](DES-004-management.md)） |
