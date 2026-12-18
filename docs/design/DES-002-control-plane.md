@@ -129,6 +129,7 @@ subject に所有者とリポジトリの ID を含むので、名前を取り�
 | management | 監視の共同作成者 | `alz` | 管理グループの診断設定のため |
 | management | ストレージ BLOB データ共同作成者 | `tfstate-management` | |
 | connectivity | 共同作成者 | 接続用のサブスクリプション | |
+| connectivity | `alz-network-manager-scope`（このスタックが作るロール） | `alz` | 操作は「仮想ネットワークへの書き込み」だけ。下の説明 |
 | connectivity | ストレージ BLOB データ共同作成者 | `tfstate-connectivity` | |
 
 governance がロールを割り当て・削除できるのは、次をすべて満たす場合だけ。
@@ -161,6 +162,13 @@ governance がロールを割り当て・削除できるのは、次をすべて
 - management は、基盤のリソース（ログの保存先など）を作る。共同作成者は、ロールの割り当てと
   ポリシーの変更ができないので、自分の権限を広げられない。予算だけを置くサブスクリプションには、
   予算を扱うロールだけを与える（[DES-004](DES-004-management.md)）。
+- ネットワークの管理（AVNM）の範囲に管理グループを指定するには、その管理グループで
+  「仮想ネットワークへの書き込み」（`Microsoft.Network/virtualNetworks/write`）を許可されている必要がある
+  （ないと、作成が `LinkedAuthorizationFailed` で失敗する。実環境で確かめた）。
+  組み込みロールでこれを満たすのは、ネットワーク共同作成者など範囲の広いものだけなので、
+  この操作だけのロールを `bootstrap` スタックが作り、connectivity に `alz` で与える。
+  作るロールは、操作を 1 つずつ列挙する。ワイルドカードと権限の管理（`Microsoft.Authorization`）を
+  含むロールは、plan の検査が止める。
 - スタックが使うリソースプロバイダーは、スタックが自分で登録する。登録してよいものは
   `config/stacks.yaml` の `resource_providers` に書く
   （[ADR-0023](../adr/ADR-0023-resource-providers-declared-per-stack.md)）。
@@ -170,6 +178,8 @@ governance がロールを割り当て・削除できるのは、次をすべて
 - bootstrap は、`alz` の下で所有者に相当する。ID を作ってロールを割り当てることもできる。
   bootstrap で apply するスタック（`stacks/bootstrap`、`stacks/management-groups`）の変更は、
   ほかの変更より慎重にレビューする。
+- connectivity は、`alz` の下のすべてのサブスクリプションで、仮想ネットワークを作成・変更できる
+  （削除はできない）。AVNM の範囲に管理グループを指定するための Azure の要件で、AVNM を使う限りなくせない。
 - `config/policy-roles.yaml` には所有者とユーザー アクセス管理者がある（ALZ の Defender for Cloud の構成と
   監視エージェントの配布のポリシーが使う）。governance は、ポリシーの定義と割り当てを書き換えられるので、
   ポリシーのマネージド ID を通じて、`alz` の下でできることが広い。ALZ の方式に伴う性質で、なくせない。
@@ -224,6 +234,7 @@ flowchart LR
 | 宣言したもの（同 `resource_providers`）のほかに、リソースプロバイダーを登録しない。登録のほかの操作を呼ばない | すべて |
 | CI 用の ID に、所有者に相当するロールを与えない | `bootstrap` |
 | ロールを割り当てる権限は、必ず条件つきで与える | `bootstrap` |
+| 作るロールは、操作を 1 つずつ列挙する（ワイルドカードと権限の管理を含まない） | `bootstrap` |
 | ポリシーのマネージド ID に割り当てるロールが、`config/policy-roles.yaml` にある | `policy-canary`、`policy` |
 | ロール割り当てに、割り当て先の種類を書いている | `policy-canary`、`policy` |
 | ポリシーの割り当てに、ライブラリの仮の値が残っていない | すべて |

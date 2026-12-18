@@ -19,6 +19,7 @@ IDENTITY_API = "2024-11-30"
 MANAGEMENT_GROUP_API = "2023-04-01"
 LOCK_API = "2020-05-01"
 POLICY_EXEMPTION_API = "2022-07-01-preview"
+ROLE_DEFINITION_API = "2022-04-01"
 
 
 def _identity(arm: ArmClient, platform: Platform, name: str) -> dict[str, Any]:
@@ -294,9 +295,26 @@ def test_connectivity_identity_has_exactly_the_designed_roles(
         for stack in stacks
         if stack.identity == "connectivity"
     ]
+    root = naming.management_group_resource_id(naming.management_group_ids(platform)["root"])
+    (scope_role,) = arm.list(
+        f"{root}/providers/Microsoft.Authorization/roleDefinitions",
+        ROLE_DEFINITION_API,
+        **{"$filter": f"roleName eq '{platform.root_id}-network-manager-scope'"},
+    )
+    # ネットワークの管理（AVNM）の範囲に管理グループを指定するための、操作が 1 つだけのロール。
+    assert scope_role["properties"]["assignableScopes"] == [root]
+    assert scope_role["properties"]["permissions"] == [
+        {
+            "actions": ["Microsoft.Network/virtualNetworks/write"],
+            "notActions": [],
+            "dataActions": [],
+            "notDataActions": [],
+        }
+    ]
     # 接続用サブスクリプションにリソースを作る。ロールの割り当てはできない。
     expected = {
         (f"/subscriptions/{platform.subscriptions['connectivity']}".lower(), roles.CONTRIBUTOR),
+        (root.lower(), scope_role["name"].lower()),
         *((scope.lower(), roles.STORAGE_BLOB_DATA_CONTRIBUTOR) for scope in containers),
     }
 

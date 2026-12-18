@@ -43,6 +43,21 @@ def test_role_delegation_is_always_conditional(
 
 
 @pytest.mark.req("FR-IAM-04")
+def test_created_roles_list_their_actions_one_by_one(
+    changes: list[plan.Change], stack: str | None
+) -> None:
+    """作るロールが、ワイルドカードと権限の管理を含まないこと。"""
+    if stack not in CICD_STACKS:
+        pytest.skip("CI 用の ID にロールを与えるスタックだけが対象")
+    found = plan.broad_role_definitions(changes)
+
+    assert not found, (
+        "操作を 1 つずつ列挙していないロール、または権限の管理を含むロールを作ろうとしています:\n"
+        + "\n".join(f"  {address}" for address in found)
+    )
+
+
+@pytest.mark.req("FR-IAM-04")
 def test_policy_identities_get_only_allowed_roles(
     changes: list[plan.Change], stack: str | None, policy_roles: dict[str, str]
 ) -> None:

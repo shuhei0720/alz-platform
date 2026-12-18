@@ -184,7 +184,11 @@ Private Endpoint の名前解決に使うゾーン（`privatelink.*`）を、1 �
 | ID | 範囲 | ロール | 用途 |
 |:--|:--|:--|:--|
 | connectivity | 接続用サブスクリプション | 共同作成者 | このスタックのリソースの作成と削除 |
+| connectivity | 最上位の管理グループ（`alz`） | `alz-network-manager-scope` | AVNM の範囲に、この管理グループを指定する |
 
+AVNM の範囲に管理グループを指定するには、その管理グループで「仮想ネットワークへの書き込み」を
+許可されている必要がある。この操作だけを持つロールを `bootstrap` スタックが作って与える
+（[DES-002](DES-002-control-plane.md) の 4 章）。
 最上位の管理グループへの `Microsoft.Network` の登録は、CI 用の ID ではなく、種まき（人の権限）が行う。
 
 扱ってよいリソースの種類は `config/stacks.yaml` に書いてあり、plan にそれ以外があれば検査が失敗する。
