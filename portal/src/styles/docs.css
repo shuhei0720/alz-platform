@@ -1,124 +1,40 @@
-/* 文書の画面。左に一覧、中央に本文、右にこの文書の見出し。 */
-.docs {
-  display: grid;
-  grid-template-columns: 280px minmax(0, 1fr);
-  gap: 28px;
-  align-items: start;
+/* 文書の画面。記事の欄に本文、サイドバーに見出しの一覧。 */
+
+/* 文書の一覧。種類ごとに、題名を並べる。 */
+.docs__kind {
+  scroll-margin-top: 12px;
 }
 
-.docs__list {
-  position: sticky;
-  top: 20px;
-  max-height: calc(100vh - 40px);
-  overflow-y: auto;
-  padding-right: 4px;
-}
-
-.docs__group {
-  margin-top: 16px;
-}
-
-.docs__group-title {
-  margin: 0 10px 4px;
-  font-size: 12px;
-  font-weight: 650;
-  color: var(--text-3);
-  letter-spacing: 0.05em;
-}
-
-.docs__item {
-  display: block;
-  padding: 6px 10px;
-  border-radius: 7px;
-  color: var(--text-2);
-  font-size: 13.5px;
-  line-height: 1.45;
-}
-
-.docs__item:hover {
-  background: var(--surface-2);
-  color: var(--text);
-  text-decoration: none;
-}
-
-.docs__item[aria-current="page"] {
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-weight: 600;
-}
-
-.docs__item-id {
-  display: block;
-  font-size: 11.5px;
-  color: var(--text-3);
+.docs__id {
+  color: var(--ink-3);
   font-family: var(--mono);
-}
-
-.docs__snippet {
-  display: block;
-  margin-top: 2px;
-  font-size: 12.5px;
-  color: var(--text-3);
-}
-
-.doc {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 200px;
-  gap: 28px;
-  align-items: start;
-}
-
-.doc__meta {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-bottom: 14px;
-  color: var(--text-2);
-  font-size: 13px;
-}
-
-.doc__toc {
-  position: sticky;
-  top: 20px;
-  max-height: calc(100vh - 40px);
-  overflow-y: auto;
-  font-size: 13px;
-}
-
-.doc__toc-title {
-  margin-bottom: 6px;
   font-size: 12px;
-  font-weight: 650;
-  color: var(--text-3);
-  letter-spacing: 0.05em;
 }
 
-.doc__toc a {
+/* サイドバーの、この文書の見出し。 */
+.toc a {
   display: block;
-  padding: 3px 0 3px 10px;
-  border-left: 2px solid var(--border);
-  color: var(--text-2);
-  line-height: 1.45;
+  padding: 4px 0 4px 10px;
+  border-left: 2px solid var(--rule);
+  line-height: 1.5;
 }
 
-.doc__toc a[data-level="3"] {
+.toc a[data-level="3"] {
   padding-left: 22px;
+  font-size: 12.5px;
 }
 
-.doc__toc a:hover {
-  color: var(--text);
-  border-left-color: var(--border-strong);
-  text-decoration: none;
+.toc a:hover {
+  border-left-color: var(--accent);
 }
 
 /* 図。 */
 .diagram {
   position: relative;
   padding: 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 0;
+  background: var(--paper);
   text-align: center;
 }
 
@@ -131,7 +47,7 @@
   position: absolute;
   top: 6px;
   right: 6px;
-  background: var(--surface);
+  background: var(--paper);
 }
 
 /* 大きく表示したときは、図を元の大きさで見せ、はみ出す分は動かして見る。 */
@@ -139,11 +55,11 @@
   width: min(96vw, 1500px);
   max-height: 92vh;
   padding: 12px 16px 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: var(--shadow-2);
+  border: 1px solid var(--rule);
+  border-radius: 0;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 6px 6px 0 var(--shadow);
 }
 
 .diagram__dialog::backdrop {
@@ -173,26 +89,43 @@
   margin-top: 0;
 }
 
+/* 文書の題。記事の題と同じ見た目にする。 */
 .prose h1 {
-  font-size: 25px;
-  margin: 0 0 14px;
+  margin: 0 0 16px;
+  padding: 4px 0 8px 14px;
+  border-left: 7px solid var(--accent);
+  border-bottom: 1px dotted var(--rule-strong);
+  font-family: var(--serif);
+  font-size: 23px;
+  letter-spacing: 0.04em;
 }
 
 .prose h2 {
+  margin: 40px 0 14px;
+  padding-bottom: 5px;
+  border-bottom: 3px double var(--rule-strong);
+  font-family: var(--serif);
   font-size: 19px;
-  margin: 36px 0 12px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--border);
+  letter-spacing: 0.03em;
 }
 
 .prose h3 {
+  margin: 28px 0 8px;
   font-size: 16px;
-  margin: 26px 0 8px;
+}
+
+.prose h3::before {
+  content: "■";
+  margin-right: 6px;
+  color: var(--accent);
+  font-size: 0.7em;
+  vertical-align: 0.15em;
 }
 
 .prose h4 {
-  font-size: 15px;
   margin: 20px 0 6px;
+  color: var(--ink-2);
+  font-size: 15px;
 }
 
 .prose :is(h2, h3, h4) {
@@ -211,67 +144,87 @@
 
 .prose ul,
 .prose ol {
-  padding-left: 1.5em;
+  padding-left: 1.6em;
+}
+
+.prose ul {
+  list-style: square;
+}
+
+.prose li::marker {
+  color: var(--rule-strong);
+}
+
+.prose ol > li::marker {
+  color: var(--ink-2);
 }
 
 .prose li + li {
-  margin-top: 4px;
+  margin-top: 3px;
 }
 
 .prose code {
-  padding: 1px 5px;
-  border-radius: 5px;
-  background: var(--surface-2);
+  padding: 0 5px;
+  border: 1px solid var(--rule);
+  background: var(--paper-2);
   font-family: var(--mono);
-  font-size: 0.9em;
+  font-size: 0.88em;
 }
 
 .prose pre {
-  padding: 14px 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
+  padding: 12px 16px;
+  border: 1px dotted var(--rule-strong);
+  background: var(--paper-2);
   overflow-x: auto;
-  line-height: 1.55;
+  line-height: 1.6;
 }
 
 .prose pre code {
   padding: 0;
+  border: 0;
   background: transparent;
   font-size: 13px;
 }
 
 .prose blockquote {
-  padding: 2px 16px;
-  border-left: 3px solid var(--border-strong);
-  color: var(--text-2);
+  padding: 4px 16px;
+  border-left: 4px solid var(--rule-strong);
+  background: var(--paper-2);
+  color: var(--ink-2);
 }
 
 .prose .table-wrap {
   overflow-x: auto;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  border: 1px solid var(--rule-strong);
 }
 
 .prose table {
   width: 100%;
   border-collapse: collapse;
   font-size: 13.5px;
-  line-height: 1.55;
+  line-height: 1.6;
 }
 
 .prose th,
 .prose td {
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--border);
+  /* 短い言葉の列が、1 文字ずつ折り返さないようにする。 */
+  min-width: 4.5em;
+  padding: 7px 12px;
+  border-bottom: 1px dotted var(--rule-strong);
   text-align: left;
   vertical-align: top;
 }
 
 .prose th {
-  background: var(--surface-2);
-  font-weight: 650;
+  border-bottom-style: solid;
+  background: var(--paper-2);
+  font-weight: 700;
   white-space: nowrap;
+}
+
+.prose th + th,
+.prose td + td {
+  border-left: 1px dotted var(--rule);
 }
 
 .prose tr:last-child td {
@@ -281,31 +234,5 @@
 .prose hr {
   margin: 28px 0;
   border: 0;
-  border-top: 1px solid var(--border);
-}
-
-@media (max-width: 1180px) {
-  .doc {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .doc__toc {
-    display: none;
-  }
-}
-
-@media (max-width: 900px) {
-  .docs {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .docs__list {
-    position: static;
-    max-height: none;
-  }
-
-  /* 文書を開いているときは、一覧をたたんで本文を先に見せる。 */
-  .docs[data-reading="true"] .docs__list {
-    display: none;
-  }
+  border-top: 1px dotted var(--rule-strong);
 }

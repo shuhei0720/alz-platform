@@ -12,10 +12,10 @@ export function Loading({
   return (
     <div role="status" aria-live="polite">
       <span className="visually-hidden">{label}</span>
-      <div className="grid" aria-hidden="true">
+      <div className="loading" aria-hidden="true">
         {Array.from({ length: rows }, (_, index) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: 並びが変わらない飾りなので、位置を鍵にしてよい
-          <div key={index} className="skeleton" style={{ height: 112 }} />
+          <div key={index} className="skeleton" style={{ height: 72 }} />
         ))}
       </div>
     </div>

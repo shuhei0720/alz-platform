@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -80,11 +81,15 @@ class Library:
         return (in_title + in_body)[:MAX_RESULTS]
 
 
+# 抜粋から取り除く、Markdown の記号（見出し、表、強調、コード、リンク先）。
+MARKUP = re.compile(r"\]\([^)]*\)?|[#|*`\[\]]|^[-:| ]+$", re.MULTILINE)
+
+
 def _snippet(body: str, position: int) -> str:
     """見つかった場所の前後を、1 行にして返す。本文になければ、最初の段落。"""
     if position < 0:
         position = 0
     start = max(0, position - SNIPPET_RADIUS)
     end = min(len(body), position + SNIPPET_RADIUS)
-    text = " ".join(body[start:end].split())
+    text = " ".join(MARKUP.sub(" ", body[start:end]).split())
     return ("…" if start > 0 else "") + text + ("…" if end < len(body) else "")

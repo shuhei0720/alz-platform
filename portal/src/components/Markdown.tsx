@@ -103,10 +103,26 @@ function Diagram({ chart }: { chart: string }) {
     const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
     import("mermaid")
       .then(async ({ default: mermaid }) => {
+        // 図の色を、画面の色（tokens.css）に合わせる。
+        const tokens = getComputedStyle(document.documentElement);
+        const color = (name: string) => tokens.getPropertyValue(name).trim();
         mermaid.initialize({
           startOnLoad: false,
           securityLevel: "strict",
-          theme: dark ? "dark" : "neutral",
+          theme: "base",
+          themeVariables: {
+            darkMode: dark,
+            background: color("--paper"),
+            primaryColor: color("--paper-2"),
+            primaryTextColor: color("--ink"),
+            primaryBorderColor: color("--rule-strong"),
+            secondaryColor: color("--paper-2"),
+            tertiaryColor: color("--paper"),
+            lineColor: color("--ink-2"),
+            clusterBkg: color("--paper"),
+            clusterBorder: color("--rule-strong"),
+            edgeLabelBackground: color("--paper"),
+          },
           // 文字の幅を測るのに使うので、「inherit」ではなく、実際の書体の名前を渡す。
           fontFamily: getComputedStyle(document.body).fontFamily,
         });

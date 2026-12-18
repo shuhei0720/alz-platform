@@ -1,20 +1,132 @@
 /* 画面で繰り返し使う部品。 */
 
+/* 記事。日付の札、朱の印のついた題、本文、右寄せの追記の順に並ぶ。 */
+.entry__stamp {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+/* 日付の札。 */
+.entry__date {
+  display: inline-block;
+  padding: 1px 12px;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-family: var(--serif);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+.entry__title {
+  padding: 4px 0 8px 14px;
+  border-left: 7px solid var(--accent);
+  border-bottom: 1px dotted var(--rule-strong);
+  font-family: var(--serif);
+  font-size: 23px;
+  letter-spacing: 0.04em;
+}
+
+h2.entry__title {
+  font-size: 19px;
+}
+
+.entry__note {
+  margin-top: 6px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.entry__body {
+  margin-top: 14px;
+}
+
+.entry__body > * + * {
+  margin-top: 12px;
+}
+
+/* 記事の追記。昔のブログの「投稿者 | 固定リンク | コメント」の位置。 */
+.entry__foot {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 2px 0;
+  margin-top: 18px;
+  padding-top: 8px;
+  border-top: 1px dotted var(--rule-strong);
+  color: var(--ink-3);
+  font-size: 12.5px;
+}
+
+.entry__foot > * + *::before {
+  content: "|";
+  margin: 0 9px;
+  color: var(--rule-strong);
+}
+
+/* 前後の記事へ。 */
+.pager {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  margin-top: 26px;
+  padding: 10px 12px;
+  border: 1px dotted var(--rule-strong);
+  background: var(--paper-2);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.pager__next {
+  text-align: right;
+}
+
+/* サブスクリプションなどの札。紙を 1 枚重ねたように見せる。 */
+.grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 .card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-1);
-  padding: 18px 20px;
+  height: 100%;
+  padding: 14px 16px 12px;
+  border: 1px solid var(--rule-strong);
+  background: var(--paper);
+  box-shadow: 3px 3px 0 var(--paper-2);
+}
+
+.card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
 }
 
 .card__title {
-  font-size: 15.5px;
+  font-family: var(--serif);
+  font-size: 16.5px;
+  letter-spacing: 0.03em;
+}
+
+.card__title::before {
+  content: "■";
+  margin-right: 6px;
+  color: var(--accent);
+  font-size: 0.7em;
+  vertical-align: 0.15em;
 }
 
 .card__meta {
   margin-top: 2px;
-  color: var(--text-2);
+  color: var(--ink-2);
   font-size: 13px;
 }
 
@@ -22,26 +134,12 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px 10px;
   flex-wrap: wrap;
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dotted var(--rule-strong);
   font-size: 13px;
-}
-
-.card--link {
-  display: block;
-  color: inherit;
-  transition:
-    border-color 0.12s,
-    box-shadow 0.12s;
-}
-
-.card--link:hover {
-  border-color: var(--border-strong);
-  box-shadow: var(--shadow-2);
-  text-decoration: none;
 }
 
 /* 状態や区分を示す札。色だけに頼らず、記号と文字を必ず入れる。 */
@@ -49,14 +147,15 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 2px 9px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.6;
-  white-space: nowrap;
+  padding: 0 8px;
+  border: 1px solid currentColor;
+  border-radius: 2px;
   background: var(--neutral-soft);
   color: var(--neutral);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.7;
+  white-space: nowrap;
 }
 
 .badge--ok {
@@ -79,69 +178,72 @@
   color: var(--info);
 }
 
+/* ボタン。少し浮かせて、押すと沈む。 */
 .button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 7px;
-  padding: 8px 14px;
-  border: 1px solid var(--border-strong);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--text);
-  font-weight: 600;
+  padding: 5px 14px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 2px;
+  background: var(--paper-2);
+  box-shadow: 2px 2px 0 var(--rule);
+  color: var(--ink);
   font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
   cursor: pointer;
 }
 
+.button:visited {
+  color: var(--ink);
+}
+
 .button:hover {
-  background: var(--surface-2);
-  text-decoration: none;
+  background: var(--mark);
 }
 
-.button--primary {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--accent-contrast);
-}
-
-.button--primary:hover {
-  background: var(--accent-hover);
-  border-color: var(--accent-hover);
+.button:active {
+  box-shadow: none;
+  transform: translate(2px, 2px);
 }
 
 .button--ghost {
   border-color: transparent;
   background: transparent;
-  color: var(--text-2);
+  box-shadow: none;
+  color: var(--ink-2);
 }
 
 .button--icon {
-  padding: 7px;
+  padding: 6px;
 }
 
 /* 知らせ。状態の説明や、次にすることの案内に使う。 */
 .callout {
   display: flex;
   gap: 12px;
-  padding: 14px 16px;
-  border: 1px solid var(--border);
-  border-left: 4px solid var(--info);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
+  margin-top: 22px;
+  padding: 12px 16px;
+  border: 1px dotted var(--rule-strong);
+  border-left: 5px solid var(--info);
+  background: var(--info-soft);
 }
 
 .callout--warn {
   border-left-color: var(--warn);
+  background: var(--warn-soft);
 }
 
 .callout--danger {
   border-left-color: var(--danger);
+  background: var(--danger-soft);
 }
 
 .callout__icon {
   flex: none;
-  margin-top: 2px;
+  margin-top: 4px;
   color: var(--info);
 }
 
@@ -154,11 +256,10 @@
 }
 
 .callout__title {
-  font-weight: 650;
+  font-weight: 700;
 }
 
 .callout__body {
-  color: var(--text-2);
   font-size: 14px;
 }
 
@@ -166,26 +267,35 @@
 .state {
   display: grid;
   justify-items: center;
-  gap: 8px;
-  padding: 40px 20px;
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--radius);
-  color: var(--text-2);
+  gap: 6px;
+  padding: 34px 20px;
+  border: 1px dashed var(--rule-strong);
+  color: var(--ink-2);
   text-align: center;
 }
 
 .state__icon {
-  color: var(--text-3);
+  color: var(--ink-3);
 }
 
 .state__title {
-  color: var(--text);
-  font-weight: 650;
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.state .button {
+  margin-top: 8px;
+}
+
+.loading {
+  display: grid;
+  gap: 12px;
 }
 
 .skeleton {
-  border-radius: var(--radius);
-  background: linear-gradient(90deg, var(--surface-2) 25%, var(--border) 37%, var(--surface-2) 63%);
+  background: linear-gradient(90deg, var(--paper-2) 25%, var(--rule) 37%, var(--paper-2) 63%);
   background-size: 400% 100%;
   animation: skeleton 1.4s ease infinite;
 }
@@ -199,44 +309,49 @@
   }
 }
 
+/* 入力欄。 */
 .field {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: 8px;
-  background: var(--surface);
+  padding: 3px 10px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 2px;
+  background: var(--paper);
+  box-shadow: inset 1px 1px 0 var(--rule);
 }
 
 .field:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .field input {
   flex: 1;
   min-width: 0;
+  width: 15em;
   border: 0;
   outline: 0;
   background: transparent;
+  font-size: 14px;
 }
 
 .field__icon {
-  color: var(--text-3);
+  color: var(--ink-3);
   flex: none;
 }
 
+/* 名前と値の組。 */
 .kv {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
-  gap: 4px 14px;
-  margin: 12px 0 0;
+  gap: 2px 14px;
+  margin: 10px 0 0;
   font-size: 13.5px;
 }
 
 .kv dt {
-  color: var(--text-2);
+  color: var(--ink-2);
 }
 
 .kv dd {
@@ -244,36 +359,50 @@
   overflow-wrap: anywhere;
 }
 
-.mono {
-  font-family: var(--mono);
-  font-size: 0.92em;
-}
-
+/* 題名と日付の並び。 */
 .linklist {
-  display: grid;
-  gap: 2px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.linklist a {
+.linklist li {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 10px;
-  border-radius: 8px;
-  color: var(--text);
+  align-items: baseline;
+  gap: 4px 12px;
+  flex-wrap: wrap;
+  padding: 7px 2px 7px 16px;
+  border-bottom: 1px dotted var(--rule);
+  position: relative;
 }
 
-.linklist a:hover {
-  background: var(--surface-2);
-  text-decoration: none;
+.linklist li::before {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 1.2em;
+  width: 5px;
+  height: 5px;
+  background: var(--rule-strong);
 }
 
 .linklist__meta {
   margin-left: auto;
-  color: var(--text-3);
+  color: var(--ink-3);
   font-size: 12.5px;
   white-space: nowrap;
+}
+
+.linklist__snippet {
+  flex-basis: 100%;
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+/* 記事と記事、記事と知らせの間。 */
+.entry + .entry,
+.entry + .callout,
+.callout + .entry {
+  margin-top: 34px;
 }

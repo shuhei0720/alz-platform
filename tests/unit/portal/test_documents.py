@@ -51,6 +51,16 @@ def test_search_puts_title_matches_first(library: Library) -> None:
     assert in_title == sorted(in_title, reverse=True)
 
 
+def test_snippet_is_plain_text(library: Library) -> None:
+    """抜粋は、画面にそのまま出す。Markdown の記号やリンク先を残さない。"""
+    snippets = [result["snippet"] for result in library.search("フォールバック")]
+
+    assert snippets
+    for snippet in snippets:
+        assert not set(snippet) & set("#|`*[]")
+        assert "](" not in snippet and ".md" not in snippet
+
+
 def test_search_ignores_case_and_blank_text(library: Library) -> None:
     assert library.search("container apps") == library.search("Container Apps") != []
     assert library.search("   ") == []
