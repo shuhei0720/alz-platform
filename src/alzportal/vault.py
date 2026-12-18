@@ -11,7 +11,9 @@ import base64
 import hashlib
 import time
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
@@ -32,6 +34,14 @@ class VaultError(Exception):
         )
 
 
+@dataclass(frozen=True)
+class Key:
+    id: str
+    """版まで含む、鍵の ID（`https://<キーコンテナー>/keys/github-app/<版>`）。"""
+    tags: dict[str, str]
+    """鍵に付けた札（GitHub App の ID と名前）。"""
+
+
 class SigningKey:
     def __init__(
         self,
@@ -45,12 +55,13 @@ class SigningKey:
         self._http = httpx.Client(base_url=vault_uri, transport=transport, timeout=10)
         self._token: AccessToken | None = None
 
-    def tags(self) -> dict[str, str] | None:
-        """鍵に付けた札（GitHub App の ID と名前）。鍵がなければ None。"""
+    def read(self) -> Key | None:
+        """いまの版の鍵。秘密の部分は、返ってこない。鍵がなければ None。"""
         response = self._request("GET", f"/keys/{KEY_NAME}")
         if response.status_code == 404:
             return None
-        return dict(self._checked(response).json().get("tags") or {})
+        found = self._checked(response).json()
+        return Key(found["key"]["kid"], dict(found.get("tags") or {}))
 
     def import_pem(self, pem: str, tags: Mapping[str, str]) -> None:
         """PEM 形式の RSA の秘密鍵を取り込む。同じ名前の鍵があれば、新しい版になる。"""
@@ -60,11 +71,12 @@ class SigningKey:
         body = {"key": {**jwk(key), "key_ops": ["sign"]}, "tags": dict(tags)}
         self._checked(self._request("PUT", f"/keys/{KEY_NAME}", json=body))
 
-    def sign(self, message: bytes) -> bytes:
+    def sign(self, key: Key, message: bytes) -> bytes:
         """`message` の RS256 の署名（SHA-256 のハッシュ値への、RSASSA-PKCS1-v1_5 の署名）。"""
         body = {"alg": "RS256", "value": _encode(hashlib.sha256(message).digest())}
-        response = self._checked(self._request("POST", f"/keys/{KEY_NAME}/sign", json=body))
-        return _decode(response.json()["value"])
+        # 署名は、版を指定して依頼する（キーコンテナーの決まり）。
+        path = f"{urlsplit(key.id).path}/sign"
+        return _decode(self._checked(self._request("POST", path, json=body)).json()["value"])
 
     def _request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
         # 期限の 5 分前に取り直す。

@@ -28,7 +28,7 @@ from azure.core.exceptions import AzureError
 
 from alzkit.config import Platform
 from alzportal.cache import TtlCache
-from alzportal.vault import SigningKey, VaultError
+from alzportal.vault import Key, SigningKey, VaultError
 
 log = logging.getLogger("alzportal")
 
@@ -176,13 +176,13 @@ class GitHubApp:
 
     def _status(self) -> AppStatus:
         try:
-            tags = self._key.tags()
-            if tags is None:
+            key = self._key.read()
+            if key is None:
                 return AppStatus(NONE)
-            app_id, slug = tags["app_id"], tags["slug"]
+            slug = key.tags["slug"]
             response = self._http.get(
                 f"/repos/{self._repository.owner}/{self._repository.repository}/installation",
-                headers={"Authorization": f"Bearer {self._jwt(app_id)}"},
+                headers={"Authorization": f"Bearer {self._jwt(key)}"},
             )
         except (httpx.HTTPError, VaultError, AzureError, KeyError) as error:
             # つながらない、権限がまだ効いていない、このポータルが取り込んだのではない鍵がある。
@@ -205,13 +205,14 @@ class GitHubApp:
 
     # --- 認証 ---------------------------------------------------------------
 
-    def _jwt(self, app_id: str) -> str:
+    def _jwt(self, key: Key) -> str:
         """App としての、10 分だけ使えるトークン。署名は、キーコンテナーに依頼する。"""
         now = int(self._clock())
         # 時計のずれに備えて、発行の時刻を 1 分前にする（GitHub の勧め）。
-        claims = {"iat": now - 60, "exp": now + 540, "iss": app_id}
+        claims = {"iat": now - 60, "exp": now + 540, "iss": key.tags["app_id"]}
         signing_input = f"{_encode({'alg': 'RS256', 'typ': 'JWT'})}.{_encode(claims)}"
-        signature = base64.urlsafe_b64encode(self._key.sign(signing_input.encode())).rstrip(b"=")
+        signed = self._key.sign(key, signing_input.encode())
+        signature = base64.urlsafe_b64encode(signed).rstrip(b"=")
         return f"{signing_input}.{signature.decode()}"
 
 

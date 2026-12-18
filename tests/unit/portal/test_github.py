@@ -77,12 +77,20 @@ def test_setup_goes_from_nothing_to_installed(
     assert github.status(fresh=True).state == "installed"
 
 
-@pytest.mark.req("FR-PRT-26")
-def test_app_deleted_on_github_is_noticed(github: GitHubApp, hub: demo.DemoGitHub) -> None:
+@pytest.mark.req("FR-PRT-26", "NFR-SEC-01")
+def test_app_deleted_on_github_is_noticed_and_can_be_created_again(
+    github: GitHubApp, hub: demo.DemoGitHub, vault: demo.DemoVault
+) -> None:
     github.complete(demo.DemoGitHub.CODE)
+    first = vault.version
     hub.exists = False
 
     assert github.status(fresh=True).state == "lost"
+
+    # 作り直すと、鍵は新しい版になる。署名は、いつも、いまの版に依頼する。
+    github.complete(demo.DemoGitHub.CODE)
+    assert vault.version == first + 1
+    assert github.status().state == "created"
 
 
 @pytest.mark.req("FR-PRT-26")

@@ -230,9 +230,22 @@ def principal_header(request: Request) -> str:
 class DemoVault:
     """キーコンテナーの代わりに答える。取り込んだ鍵で、本物と同じ署名を返す。"""
 
+    URL = "https://demo.vault.azure.net"
+
     def __init__(self) -> None:
-        self.key: dict[str, Any] | None = None
+        self._key: dict[str, Any] | None = None
+        self.version = 0
+        """いまの鍵の版。取り込むたびに、1 つ進む。"""
+
+    @property
+    def key(self) -> dict[str, Any] | None:
         """取り込まれた鍵（JSON Web Key）と札。なければ None。"""
+        return self._key
+
+    @key.setter
+    def key(self, value: dict[str, Any] | None) -> None:
+        self._key = value
+        self.version += 1
 
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self._handle)
@@ -241,18 +254,26 @@ class DemoVault:
         path = request.url.path
         if path == "/keys/github-app" and request.method == "PUT":
             self.key = json.loads(request.content)
-            return _json({"tags": self.key["tags"]})
+            return _json(self._bundle())
         if self.key is None:
             return _json({"error": {"code": "KeyNotFound"}}, 404)
         if path == "/keys/github-app" and request.method == "GET":
-            return _json({"tags": self.key["tags"]})
-        if path == "/keys/github-app/sign" and request.method == "POST":
+            return _json(self._bundle())
+        # 署名は、本物と同じく、版を指定したものだけを受け付ける。
+        if path == f"/keys/github-app/{self.version}/sign" and request.method == "POST":
             digest = _unbase64(json.loads(request.content)["value"])
             signature = _private_key(self.key["key"]).sign(
                 digest, padding.PKCS1v15(), utils.Prehashed(hashes.SHA256())
             )
             return _json({"value": base64.urlsafe_b64encode(signature).rstrip(b"=").decode()})
         return _json({"error": {"code": "NotInDemo"}}, 404)
+
+    def _bundle(self) -> dict[str, Any]:
+        """鍵の公開の部分と札。秘密の部分は、本物と同じく、返さない。"""
+        assert self.key is not None
+        public = {name: self.key["key"][name] for name in ("kty", "n", "e")}
+        kid = f"{self.URL}/keys/github-app/{self.version}"
+        return {"key": {**public, "kid": kid}, "tags": self.key["tags"]}
 
 
 class DemoGitHub:
