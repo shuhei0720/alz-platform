@@ -25,7 +25,7 @@ from typing import Any
 
 import httpx
 import pytest
-from playwright.sync_api import BrowserContext, Page
+from playwright.sync_api import BrowserContext, Page, expect
 
 REPO = Path(__file__).resolve().parents[2]
 SCREENS = REPO / "src" / "alzportal" / "static" / "index.html"
@@ -50,6 +50,8 @@ def base_url(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFa
     given = request.config.getoption("base_url")
     if given:
         _wait_until_awake(given.rstrip("/"))
+        # 起動した直後は、最初の Azure の読み取りに時間がかかる。画面が出そろうのを、長めに待つ。
+        expect.set_options(timeout=30_000)
         yield given.rstrip("/")
         return
     if not SCREENS.is_file():
