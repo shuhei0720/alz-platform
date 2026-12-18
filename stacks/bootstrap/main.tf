@@ -2,7 +2,8 @@
 #
 # - スタックごとの state の置き場所
 # - スタックを apply する CI 用の ID と、GitHub Actions の環境への信頼
-# - その ID へのロール割り当て
+# - ポータルが Azure を読むのに使う ID
+# - それらの ID へのロール割り当て
 #
 # plan 用と bootstrap 用の ID、state 用のストレージアカウント、最上位の管理グループは、
 # 種まき（uv run alzkit seed apply）が作る。このスタックはそれらを変更しない。
@@ -14,6 +15,7 @@ module "config" {
 
 locals {
   control = module.config.control_plane
+  portal  = module.config.portal
   tags    = module.config.tags
 
   # 種まきが作った ID。このスタックは読むだけ。
@@ -77,6 +79,21 @@ resource "azapi_resource" "federated_credential" {
       audiences = ["api://AzureADTokenExchange"]
     }
   }
+}
+
+# --- ポータルの ID -------------------------------------------------------------
+
+# ポータル（Container App）が、Azure を読むのに使う。GitHub Actions からは使えない（信頼を作らない）。
+resource "azapi_resource" "portal_identity" {
+  type      = "Microsoft.ManagedIdentity/userAssignedIdentities@2024-11-30"
+  parent_id = local.control.resource_group_id
+  name      = local.portal.identity_name
+  location  = local.control.location
+  tags      = local.tags
+
+  body = {}
+
+  response_export_values = ["properties.principalId"]
 }
 
 data "azapi_resource" "seed_identity" {

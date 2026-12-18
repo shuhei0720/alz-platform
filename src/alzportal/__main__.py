@@ -7,10 +7,10 @@
 
 置き場所は環境変数で渡す。
 
-    ALZPORTAL_REPO     config/、schemas/、docs/ を持つディレクトリ。省略すると、このリポジトリ
-    ALZPORTAL_STATIC   ビルド済みの画面のディレクトリ。省略すると、パッケージの中の static/
-    AZURE_CLIENT_ID    デプロイ先で使うマネージド ID
-    PORT               待ち受けるポート。省略すると 8000
+    ALZPORTAL_REPO      config/、schemas/、docs/ を持つディレクトリ。省略すると、このリポジトリ
+    ALZPORTAL_STATIC    ビルド済みの画面のディレクトリ。省略すると、パッケージの中の static/
+    ALZPORTAL_IDENTITY  デプロイ先で使うマネージド ID（リソース ID）
+    PORT                待ち受けるポート。省略すると 8000
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ from alzkit.arm import ArmClient
 from alzkit.paths import RepoPaths, find_repo_root
 from alzportal import demo
 from alzportal.app import Services, create_app
-from alzportal.auth import Principal, encode_principal
+from alzportal.auth import Principal, SignInGuard, encode_principal
 from alzportal.directory import Directory
 from alzportal.documents import Library
 
@@ -71,12 +71,15 @@ def build(args: argparse.Namespace) -> Services:
 
     from azure.identity import ManagedIdentityCredential
 
-    arm = ArmClient(ManagedIdentityCredential(client_id=os.environ["AZURE_CLIENT_ID"]))
+    # ID は、リソース ID で指定する。命名規則から決まるので、Terraform は ID を読みに行かずに済む。
+    identity = {"resource_id": os.environ["ALZPORTAL_IDENTITY"]}
+    arm = ArmClient(ManagedIdentityCredential(identity_config=identity))
     return Services(
         platform=platform,
         directory=Directory(platform, arm, landing_zones),
         library=library,
         static_dir=static_dir,
+        sign_in_enforced=SignInGuard(platform, arm).enforced,
     )
 
 

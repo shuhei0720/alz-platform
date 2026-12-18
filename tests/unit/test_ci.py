@@ -418,9 +418,9 @@ def test_landing_zone_workflow_follows_the_stack_list(repo: RepoPaths) -> None:
 
     デプロイは、常設部分、検証用の階層、本番、払い出しの順に 1 本でつながる。
     前が失敗すると、後ろは動かない。
-    スタックごとの ID も、一覧と同じであること。
+    スタックごとの ID も、一覧と同じであること。ポータルのスタックは、ポータルのパイプラインが扱う。
     """
-    stacks = config.load_stacks(repo.config)
+    stacks = [stack for stack in config.load_stacks(repo.config) if stack.layer != "portal"]
     jobs = _workflow(repo, "landing-zone.yaml")["jobs"]
     calls = _terraform_calls(jobs)
     deploy = {name for name, job in calls.items() if job["with"]["mode"] != "destroy"}
@@ -510,9 +510,83 @@ def test_portal_changes_do_not_start_the_other_pipelines(repo: RepoPaths, event:
         assert _starts(portal, event, path), path
         assert not any(_starts(other, event, path) for other in others), path
 
+    # ポータルのスタックと、その実環境テストも、ポータルのパイプラインだけ。
+    for path in ("stacks/portal/main.tf", "stacks/portal/start.py", "tests/spec/test_portal.py"):
+        assert _starts(portal, event, path), path
+        assert not any(_starts(other, event, path) for other in others), path
+
     # ポータルは alzkit を使い、文書と設定を入れて配る。それらが変わったら、画面のテストをやり直す。
     for path in ("src/alzkit/arm.py", "docs/guide/GUIDE-001-portal.md", "config/platform.yaml"):
         assert _starts(portal, event, path), path
+
+
+@pytest.mark.req("FR-CICD-12", "FR-IAM-03")
+def test_portal_workflow_deploys_what_the_screen_tests_checked(repo: RepoPaths) -> None:
+    """ポータルのスタックを、画面のテストに通った配布物で、ポータル用の ID でデプロイすること。
+
+    PR では plan だけ。main では、ID と権限（bootstrap）、ポータル、デプロイ後の画面のテストの順。
+    """
+    stacks = {stack.name: stack for stack in config.load_stacks(repo.config)}
+    portal = [stack for stack in stacks.values() if stack.layer == "portal"]
+    jobs = _workflow(repo, "portal.yaml")["jobs"]
+    calls = _terraform_calls(jobs)
+
+    assert [(job["with"]["stack"], job["with"]["identity"]) for job in calls.values()] == [
+        ("bootstrap", stacks["bootstrap"].identity),
+        *((stack.name, stack.identity) for stack in portal),
+    ]
+    # PR は、Azure を変更しない。
+    assert "!= 'pull_request'" in jobs["bootstrap"]["if"]
+    assert "refs/heads/main" in jobs["bootstrap"]["if"]
+    deploy = jobs["portal"]
+    assert (
+        deploy["with"]["mode"] == "${{ needs.bootstrap.result == 'success' && 'apply' || 'plan' }}"
+    )
+    # 配布物は、同じ実行の画面のテストが作ったもの。名前は、コミット ID。
+    assert set(_needs(deploy)) == {"screens", "bootstrap"}
+    assert "needs.screens.result == 'success'" in deploy["if"]
+    assert "sha" in deploy["with"]["release"]
+    steps = [step.get("name") for step in jobs["screens"]["steps"]]
+    assert steps.index("Screen tests") < steps.index("Build the release")
+    # デプロイしたポータルを、読み取り専用の ID で確かめる。
+    assert set(_needs(jobs["deployed"])) == {"bootstrap", "portal"}
+    assert jobs["deployed"]["environment"] == "plan"
+    assert "if" not in jobs["deployed"]
+
+
+@pytest.mark.req("FR-CICD-12")
+def test_release_is_put_in_storage_before_apply(repo: RepoPaths) -> None:
+    """配布物をストレージに置くのは、plan の検査の後、apply の前。ポータルのスタックだけ。"""
+    steps = _workflow(repo, "terraform.yaml")["jobs"]["apply"]["steps"]
+    names = [step.get("name") for step in steps]
+
+    assert (
+        names.index("Plan checks")
+        < names.index("Download the release")
+        < names.index("Put the release in storage")
+        < names.index("Apply")
+    )
+    for name in ("Download the release", "Put the release in storage"):
+        assert steps[names.index(name)]["if"] == "inputs.release != ''"
+
+
+def test_client_id_is_empty_until_bootstrap_creates_the_identity(
+    platform: config.Platform,
+) -> None:
+    """スタックを足す PR では、そのスタックの ID がまだない。plan は進め、apply は止めること。"""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(404, json={"error": {"code": "ResourceNotFound"}})
+
+    with ArmClient(FakeCredential(), transport=httpx.MockTransport(handler)) as arm:
+        assert ci.lookup_client_id(platform, arm, "portal") == ""
+
+
+def test_env_command_refuses_an_empty_client_id(
+    repo: RepoPaths, capsys: pytest.CaptureFixture
+) -> None:
+    assert main(["--root", str(repo.root), "ci", "env", "--client-id", ""]) == 1
+    assert "bootstrap" in capsys.readouterr().err
 
 
 @pytest.mark.req("FR-CICD-10", "FR-IAM-03")

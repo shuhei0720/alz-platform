@@ -37,6 +37,12 @@ def _ci(paths: RepoPaths, args: argparse.Namespace) -> int:
         return 0
 
     if args.ci_command == "env":
+        if args.client_id == "":
+            print(
+                "apply に使う CI 用の ID が、まだない。bootstrap スタックを先に適用する",
+                file=sys.stderr,
+            )
+            return 1
         try:
             client_id = args.client_id or ci.plan_client_id(paths.config)
         except ci.SeedMissing as error:
@@ -90,6 +96,14 @@ def _ci(paths: RepoPaths, args: argparse.Namespace) -> int:
         print(f"mode={mode}")
         return 0
 
+    if args.ci_command == "portal-url":
+        hostname = config.load_seed(paths.config).get("portal_hostname")
+        if hostname is None:
+            print(ci.SeedMissing(), file=sys.stderr)
+            return 1
+        print(f"https://{hostname}")
+        return 0
+
     from alzkit.arm import ArmClient
     from alzkit.credential import default_credential
 
@@ -97,6 +111,21 @@ def _ci(paths: RepoPaths, args: argparse.Namespace) -> int:
     if args.ci_command == "state-exists":
         exists = ci.state_exists(platform, credential, args.stack, args.instance or None)
         print("true" if exists else "false")
+        return 0
+    if args.ci_command == "release":
+        from alzkit import release
+
+        if args.release_command == "build":
+            try:
+                release.build(paths, args.file)
+            except release.ScreensMissing as error:
+                print(error, file=sys.stderr)
+                return 1
+            return 0
+        with release.Releases(platform, credential) as releases:
+            releases.upload(args.name, args.file)
+            for name in releases.prune():
+                print(f"古い配布物を消した: {name}")
         return 0
     if args.ci_command == "landing-zones":
         defined = config.read_landing_zones(paths.config)
@@ -115,13 +144,15 @@ def _ci(paths: RepoPaths, args: argparse.Namespace) -> int:
 def _seed(paths: RepoPaths, *, apply: bool) -> int:
     from alzkit.arm import ArmWriter
     from alzkit.credential import default_credential
+    from alzkit.graph import GraphClient
 
     problems = validate_config(paths, strict=True)
     if has_errors(problems):
         return _report(problems, "")
     platform = config.load(paths.config)
-    with ArmWriter(default_credential(platform.tenant_id)) as arm:
-        result = seed.run(platform, arm, apply=apply)
+    credential = default_credential(platform.tenant_id)
+    with ArmWriter(credential) as arm, GraphClient(credential) as graph:
+        result = seed.run(platform, arm, graph, apply=apply)
     for change in result.changes:
         print(change)
     if not apply:
@@ -242,6 +273,16 @@ def main(argv: list[str] | None = None) -> int:
     ci_state = ci_commands.add_parser("state-exists", help="state があれば true、なければ false")
     ci_state.add_argument("stack", help="スタックの名前")
     ci_state.add_argument("--instance", help="払い出しの名前（払い出しのスタックだけ）")
+    ci_release = ci_commands.add_parser("release", help="ポータルの配布物")
+    release_commands = ci_release.add_subparsers(dest="release_command", required=True)
+    release_build = release_commands.add_parser("build", help="配布物を作る")
+    release_build.add_argument("file", type=Path, help="作るファイル（.tar.gz）")
+    release_upload = release_commands.add_parser(
+        "upload", help="配布物をストレージに置き、古いものを消す"
+    )
+    release_upload.add_argument("name", help="配布物の名前（コミット ID）")
+    release_upload.add_argument("file", type=Path, help="置くファイル")
+    ci_commands.add_parser("portal-url", help="ポータルの URL を出す")
     ci_zones = ci_commands.add_parser(
         "landing-zones", help="パイプラインが扱う払い出しの名前を JSON で出す"
     )

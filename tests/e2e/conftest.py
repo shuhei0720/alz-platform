@@ -7,6 +7,8 @@
 
 - `--base-url` を付けないと、見本のデータでポータルを起動する。Azure にも GitHub にもつながない。
 - `--base-url` を付けると、`@pytest.mark.deployed` を付けたテストだけを実行する。
+  サインインは、読み取り専用の CI 用の ID（`plan`）のトークンで行う。パイプラインの中でだけ動く
+  （人のサインインでは、ポータルあてのトークンを取れない）。
 - ブラウザーのコンソールにエラーが出たら、そのテストは失敗にする。
 """
 
@@ -94,8 +96,37 @@ def browser_type_launch_args(browser_type_launch_args: dict[str, Any]) -> dict[s
 
 
 @pytest.fixture(scope="session")
-def browser_context_args(browser_context_args: dict[str, Any]) -> dict[str, Any]:
-    return {**browser_context_args, "locale": "ja-JP", "viewport": {"width": 1280, "height": 900}}
+def sign_in_token(request: pytest.FixtureRequest) -> str:
+    """デプロイしたポータルにサインインするためのトークン。見本のデータでは、空文字。
+
+    ポータルのサインイン用のアプリ登録あてのトークンを、いまの資格情報（パイプラインでは
+    読み取り専用の CI 用の ID）で取る。ポータルの組み込み認証が、これを受け付ける。
+    """
+    if not request.config.getoption("base_url"):
+        return ""
+    from alzkit import config
+    from alzkit.credential import default_credential
+
+    platform = config.load(REPO / "config")
+    client_id = config.load_seed(REPO / "config")["portal_client_id"]
+    return default_credential(platform.tenant_id).get_token(f"{client_id}/.default").token
+
+
+@pytest.fixture(scope="session")
+def browser_context_args(
+    browser_context_args: dict[str, Any], sign_in_token: str
+) -> dict[str, Any]:
+    signed_in = (
+        {"extra_http_headers": {"Authorization": f"Bearer {sign_in_token}"}}
+        if sign_in_token
+        else {}
+    )
+    return {
+        **browser_context_args,
+        **signed_in,
+        "locale": "ja-JP",
+        "viewport": {"width": 1280, "height": 900},
+    }
 
 
 @pytest.fixture(autouse=True)

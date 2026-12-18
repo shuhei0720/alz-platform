@@ -134,7 +134,7 @@ state はスタックごとに分ける。あるスタックの失敗や誤操�
 | スタック | 区分 | 内容 | apply 用の ID |
 |:--|:--|:--|:--|
 | `bootstrap` | 常設部分 | スタックごとの state の置き場所、CI 用の ID とフェデレーション、ロール割り当て | bootstrap |
-| `portal` | 常設部分（ポータル） | ポータル、問い合わせエージェント、定期ジョブ、メール送信。ポータルのパイプラインが扱う | portal |
+| `portal` | 常設部分（ポータル） | ポータル（Container App と、サインインの設定）。問い合わせエージェント、定期ジョブ、メール送信は、作る段階で足す。ポータルのパイプラインが扱う | portal |
 | `management-groups-canary` | 基盤（検証用） | 検証用の階層。本番と同じ構成で、サブスクリプションは置かない | bootstrap |
 | `policy-canary` | 基盤（検証用） | ALZ のポリシーを、検証用の階層に適用 | governance |
 | `management-groups` | 基盤 | 最上位の管理グループより下の階層、基盤用サブスクリプションの配置 | bootstrap |
@@ -167,13 +167,16 @@ plan にそれ以外があれば、検査が失敗する。詳細は [DES-002](D
 |:--|:--|:--|
 | plan | すべてのスタックの plan（PR）、実環境テスト | 最上位の管理グループの閲覧者と、state の読み取り。state のロックは取らない |
 | bootstrap | `bootstrap`・`management-groups-canary`・`management-groups` の apply | 常設部分での ID と state の置き場所の作成、ロール割り当ての作成、管理グループの階層の作成とサブスクリプションの配置。基盤の最上位の管理グループで、所有者に相当する |
-| portal | `portal` の apply | 常設部分用サブスクリプションの、ポータル用リソースグループでのリソース管理 |
+| portal | `portal` の apply | 常設部分用サブスクリプションの、ポータル用リソースグループでの Container Apps の管理と、配布物の置き場所への書き込み |
 | governance | `policy-canary`・`policy` の apply | ポリシーの定義と割り当て、ポリシーのマネージド ID へのロール割り当て（割り当て先とロールを条件で制限）。管理グループは作れない |
 | management | `management` の apply | 管理用・セキュリティ用サブスクリプションでのリソース管理、基盤用サブスクリプションの予算、管理グループの診断設定 |
 | connectivity | `connectivity` の apply | 接続用サブスクリプションでのリソース管理 |
 | vending | `landing-zones` の apply | サブスクリプションの作成と管理グループへの配置、払い出したサブスクリプションの初期構成（その中では所有者）、払い出した VNet を共有のネットワークに結び付ける操作 |
 
 - どの ID もシークレットを持たず、GitHub Actions の OIDC で認証する。
+- 動いているポータルが Azure を読むのに使う ID（`id-<root_id>-portal`）は、CI 用の ID と別に持つ。
+  GitHub Actions からは使えない。基盤の最上位の管理グループの閲覧者で、何も変更できない
+  （[DES-007](DES-007-portal.md) の 3 章）。
 - apply 用の ID のフェデレーションは、その ID 専用の GitHub の環境に結び付ける。apply は `main` からだけ行う。
   環境に承認者を設定すると、apply の前に承認で止まる（[OPS-001](../operations/OPS-001-initial-setup.md)）。
 - 人が行うのは種まきだけ。state 用のストレージ、最初の ID（plan と bootstrap）とそのフェデレーション、

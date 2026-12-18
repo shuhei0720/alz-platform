@@ -32,6 +32,35 @@ output "control_plane" {
   }
 }
 
+output "seed" {
+  description = "種まきの結果（plan_client_id、portal_client_id、portal_hostname）。種まきがまだなら、空。"
+  value       = local.seed
+}
+
+output "portal" {
+  description = "ポータルのリソースの置き場所と名前。命名規則から決まるので、リソースがまだなくても参照できる。"
+  value = {
+    resource_group_name     = local.portal_resource_group
+    resource_group_id       = local.portal_resource_group_id
+    storage_account_name    = local.portal_storage_account
+    storage_account_id      = local.portal_storage_account_id
+    releases_container_name = local.portal_releases_container
+    releases_container_id   = "${local.portal_storage_account_id}/blobServices/default/containers/${local.portal_releases_container}"
+    environment_name        = local.portal_environment
+    environment_id          = "${local.portal_resource_group_id}/providers/Microsoft.App/managedEnvironments/${local.portal_environment}"
+    app_name                = local.portal_app
+    app_id                  = "${local.portal_resource_group_id}/providers/Microsoft.App/containerApps/${local.portal_app}"
+    # ポータルが Azure を読むのに使う ID。CI 用の ID と同じ場所に、bootstrap が作る。
+    identity_name = local.portal_identity
+    identity_id = join("/", [
+      local.control_plane_resource_group_id,
+      "providers/Microsoft.ManagedIdentity/userAssignedIdentities", local.portal_identity,
+    ])
+    # サインイン用のアプリ登録の、テナントの中で一意な名前。
+    registration_name = "${local.root_id}-portal"
+  }
+}
+
 output "oidc_subject_prefix" {
   description = "GitHub Actions の OIDC トークンの subject のうち、環境名の手前まで。後ろに GitHub の環境名を付けて使う。"
   value = join("", [

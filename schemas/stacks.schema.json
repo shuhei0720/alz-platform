@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "stacks.schema.json",
   "title": "スタックの一覧",
-  "description": "config/stacks.yaml に置く。上から順にデプロイし、下から順に削除する。",
+  "description": "config/stacks.yaml に置く。基盤のパイプラインが、上から順にデプロイし、下から順に削除する。ポータルのスタックは、ポータルのパイプラインがデプロイする。",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -35,10 +35,11 @@
           },
           "layer": {
             "title": "区分",
-            "description": "control-plane は常設部分、landing-zone は基盤。",
+            "description": "control-plane は常設部分、landing-zone は基盤、portal はポータル。",
             "enum": [
               "control-plane",
-              "landing-zone"
+              "landing-zone",
+              "portal"
             ]
           },
           "resource_types": {

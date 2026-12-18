@@ -54,6 +54,66 @@ def control_plane(platform: Platform) -> ControlPlane:
     )
 
 
+@dataclass(frozen=True)
+class Portal:
+    """ポータルのリソースの置き場所と名前。常設部分のサブスクリプションに置く。"""
+
+    resource_group_name: str
+    resource_group_id: str
+    storage_account_name: str
+    storage_account_id: str
+    releases_container_name: str
+    releases_container_id: str
+    environment_name: str
+    environment_id: str
+    app_name: str
+    app_id: str
+    identity_name: str
+    identity_id: str
+    registration_name: str
+
+
+def portal(platform: Platform) -> Portal:
+    control = control_plane(platform)
+    root = platform.root_id
+    resource_group_name = f"rg-{root}-portal-{platform.primary_region.short_name}"
+    resource_group_id = (
+        f"/subscriptions/{control.subscription_id}/resourceGroups/{resource_group_name}"
+    )
+    # ストレージアカウント名は全世界で一意にする必要がある。state 用と同じ決め方にする。
+    suffix = hashlib.sha256(control.subscription_id.encode()).hexdigest()[:8]
+    storage_account_name = f"st{root}pt{suffix}"
+    storage_account_id = (
+        f"{resource_group_id}/providers/Microsoft.Storage/storageAccounts/{storage_account_name}"
+    )
+    releases = "releases"
+    environment_name = f"cae-{root}-portal-{platform.primary_region.short_name}"
+    app_name = f"ca-{root}-portal"
+    identity_name = f"id-{root}-portal"
+    return Portal(
+        resource_group_name=resource_group_name,
+        resource_group_id=resource_group_id,
+        storage_account_name=storage_account_name,
+        storage_account_id=storage_account_id,
+        releases_container_name=releases,
+        releases_container_id=f"{storage_account_id}/blobServices/default/containers/{releases}",
+        environment_name=environment_name,
+        environment_id=(
+            f"{resource_group_id}/providers/Microsoft.App/managedEnvironments/{environment_name}"
+        ),
+        app_name=app_name,
+        app_id=f"{resource_group_id}/providers/Microsoft.App/containerApps/{app_name}",
+        # ポータルが Azure を読むのに使う ID。CI 用の ID と同じ場所に、bootstrap が作る。
+        identity_name=identity_name,
+        identity_id=(
+            f"{control.resource_group_id}/providers/Microsoft.ManagedIdentity/"
+            f"userAssignedIdentities/{identity_name}"
+        ),
+        # サインイン用のアプリ登録の、テナントの中で一意な名前。
+        registration_name=f"{root}-portal",
+    )
+
+
 def state_protection_definition_id(platform: Platform) -> str:
     """ストレージアカウントの削除を拒否するポリシー定義。常設部分のサブスクリプションに置く。"""
     return (
@@ -67,6 +127,14 @@ def state_protection_assignment_id(platform: Platform) -> str:
     return (
         f"{control_plane(platform).resource_group_id}/providers/"
         "Microsoft.Authorization/policyAssignments/deny-state-storage-delete"
+    )
+
+
+def portal_protection_assignment_id(platform: Platform) -> str:
+    """同じ定義の割り当て。ポータルのリソースグループに割り当てる。"""
+    return (
+        f"{portal(platform).resource_group_id}/providers/"
+        "Microsoft.Authorization/policyAssignments/deny-portal-storage-delete"
     )
 
 

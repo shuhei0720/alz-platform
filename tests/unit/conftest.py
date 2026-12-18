@@ -15,6 +15,7 @@ import pytest
 import yaml
 
 from alzkit.arm import ArmWriter
+from alzkit.graph import GraphClient
 from alzkit.paths import RepoPaths
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -125,15 +126,106 @@ class FakeArm:
                     "principalId": str(uuid.uuid5(uuid.NAMESPACE_URL, f"principal:{key}")),
                     "clientId": str(uuid.uuid5(uuid.NAMESPACE_URL, f"client:{key}")),
                 }
+            if "/managedenvironments/" in key:
+                # 環境ごとに決まるドメイン。Azure が決める。
+                resource["properties"]["defaultDomain"] = "fake-0a1b2c3d.japaneast.example.io"
             self.resources[key] = resource
             return httpx.Response(201 if created else 200, json=resource)
 
         return httpx.Response(405)
 
 
+class FakeGraph:
+    """メモリ上の Microsoft Graph。種まきが使う操作だけを持つ。"""
+
+    ME = "99999999-9999-9999-9999-999999999999"
+    MICROSOFT_GRAPH_ID = "00000000-aaaa-bbbb-cccc-000000000003"
+
+    def __init__(self) -> None:
+        self.applications: dict[str, dict[str, Any]] = {}
+        self.principals: dict[str, dict[str, Any]] = {}
+        self.role_assignments: list[dict[str, Any]] = []
+        self.grants: list[dict[str, Any]] = []
+        self.requests: list[httpx.Request] = []
+
+    @property
+    def writes(self) -> list[httpx.Request]:
+        return [request for request in self.requests if request.method != "GET"]
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        path = request.url.path.removeprefix("/v1.0")
+        body = json.loads(request.content) if request.content else {}
+        missing = httpx.Response(404, json={"error": {"code": "Request_ResourceNotFound"}})
+
+        if match := re.fullmatch(r"/applications\(uniqueName='([^']+)'\)", path):
+            return self._keyed(request, self.applications, match[1], body, missing, with_app=True)
+        if match := re.fullmatch(r"/servicePrincipals\(appId='([^']+)'\)", path):
+            if match[1] == "00000003-0000-0000-c000-000000000000":
+                return httpx.Response(200, json={"id": self.MICROSOFT_GRAPH_ID})
+            return self._keyed(request, self.principals, match[1], body, missing, with_app=False)
+        if path == "/me":
+            return httpx.Response(200, json={"id": self.ME})
+        if path.endswith("/appRoleAssignedTo"):
+            if request.method == "POST":
+                self.role_assignments.append(body)
+                return httpx.Response(201, json=body)
+            return httpx.Response(200, json={"value": self.role_assignments})
+        if path == "/oauth2PermissionGrants":
+            if request.method == "POST":
+                grant = {"id": f"grant-{len(self.grants)}", **body}
+                self.grants.append(grant)
+                return httpx.Response(201, json=grant)
+            wanted = request.url.params["$filter"]
+            found = [grant for grant in self.grants if f"'{grant['clientId']}'" in wanted]
+            return httpx.Response(200, json={"value": found})
+        if match := re.fullmatch(r"/oauth2PermissionGrants/([^/]+)", path):
+            next(grant for grant in self.grants if grant["id"] == match[1]).update(body)
+            return httpx.Response(204)
+        return httpx.Response(405)
+
+    def _keyed(
+        self,
+        request: httpx.Request,
+        store: dict[str, dict[str, Any]],
+        key: str,
+        body: dict[str, Any],
+        missing: httpx.Response,
+        *,
+        with_app: bool,
+    ) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, json=store[key]) if key in store else missing
+        if request.method != "PATCH":
+            return httpx.Response(405)
+        if key not in store:
+            if request.headers.get("Prefer") != "create-if-missing":
+                return missing
+            store[key] = {"id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"object:{key}"))}
+            if with_app:
+                store[key]["appId"] = str(uuid.uuid5(uuid.NAMESPACE_URL, f"app:{key}"))
+        store[key].update(body)
+        # Entra ID は、アプリロールに自分の項目を足して返す。
+        for role in store[key].get("appRoles", []):
+            role["origin"] = "Application"
+        return httpx.Response(204)
+
+
 @pytest.fixture
 def fake_arm() -> FakeArm:
     return FakeArm()
+
+
+@pytest.fixture
+def fake_graph() -> FakeGraph:
+    return FakeGraph()
+
+
+@pytest.fixture
+def graph(fake_graph: FakeGraph) -> Iterator[GraphClient]:
+    transport = httpx.MockTransport(fake_graph.handler)
+    with GraphClient(FakeCredential(), transport=transport) as client:
+        yield client
 
 
 @pytest.fixture

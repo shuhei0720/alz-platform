@@ -28,6 +28,7 @@ on:
   pull_request:
     paths: &paths
       - stacks/**
+      - "!stacks/portal/**" # ポータルのスタックは portal.yaml が扱う
       - modules/**
       - lib/**
       - config/**
@@ -36,6 +37,7 @@ on:
       - src/alzkit/** # ポータルの API（src/alzportal）は portal.yaml が扱う
       - tests/plan/**
       - tests/spec/**
+      - "!tests/spec/test_portal.py"
       - pyproject.toml
       - uv.lock
       - .github/actions/**

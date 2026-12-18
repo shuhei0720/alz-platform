@@ -1,4 +1,9 @@
-# `alzkit seed apply` が書く。手で編集しない。
-# パイプラインが最初に Azure へサインインするときに使う ID。秘密ではない。
+# `alzkit seed apply` が書く。手で編集しない。どれも秘密ではない。
+#
+# plan_client_id:   パイプラインが最初に Azure へサインインするときに使う ID
+# portal_client_id: ポータルのサインイン用のアプリ登録
+# portal_hostname:  ポータルのホスト名
 
 plan_client_id: "64b79671-155b-4788-a59c-9c8099a643c7"
+portal_client_id: "0b4929d9-7a58-495a-8bfc-069ac2e574e2"
+portal_hostname: "ca-alz-portal.livelypond-470f0714.japaneast.azurecontainerapps.io"
