@@ -1,6 +1,6 @@
 # パイプラインの結果を Issue で知らせる（NFR-OPS-08）。正常なら、開いている Issue を閉じる。
 #
-# - 失敗: 失敗したスタックがあれば知らせる
+# - 失敗: 失敗したジョブがあれば知らせる
 # - 差分: 定期実行で、デプロイ済みのスタックに設定との差分があれば知らせる。
 #         差分は、同じ実行の apply が設定どおりに戻している
 #
@@ -13,7 +13,7 @@ inputs:
     description: ラベルの先頭に付ける名前（landing-zone か vending）
     required: true
   jobs:
-    description: スタックのジョブの結果。呼び出すジョブの needs を JSON にしたもの
+    description: 最初のジョブとスタックのジョブの結果。呼び出すジョブの needs を JSON にしたもの
     required: true
 
 runs:
@@ -28,7 +28,7 @@ runs:
         failed=$(jq -r '[to_entries[] | select(.value.result == "failure") | .key] | join("、")' <<< "$JOBS")
         changed=$(jq -r '[to_entries[] | select(.value.outputs.changed == "true") | .key] | join("、")' <<< "$JOBS")
         if [ -n "$failed" ]; then
-          printf '失敗したスタック: %s\n\n実行の記録: %s\n\n対応は、運用設計書（docs/operations/OPS-003-operations.md）の 4 章にあります。\n' \
+          printf '失敗したジョブ: %s\n\n実行の記録: %s\n\n対応は、運用設計書（docs/operations/OPS-003-operations.md）の 4 章にあります。\n' \
             "$failed" "$RUN_URL" > "$RUNNER_TEMP/failure.md"
         fi
         if [ -n "$changed" ]; then

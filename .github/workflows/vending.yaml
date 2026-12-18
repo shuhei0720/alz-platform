@@ -102,7 +102,7 @@ jobs:
   # マージの結果を、Issue で知らせる。正常なら、開いている Issue を閉じる。
   report:
     name: Report
-    needs: [landing-zones]
+    needs: [settings, landing-zones]
     if: always() && github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 5

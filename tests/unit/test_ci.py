@@ -509,7 +509,8 @@ def test_scheduled_runs_report_every_stack(repo: RepoPaths) -> None:
 
     # YAML は、キーの on を真偽値の True として読む。
     assert "schedule" in workflow[True]
-    assert set(_needs(jobs["report"])) == deploy
+    # 最初のジョブ（何をするかを決める）の失敗も、報告する。
+    assert set(_needs(jobs["report"])) == deploy | {"settings"}
     assert jobs["report"]["if"].startswith("always()")
 
 
@@ -517,5 +518,5 @@ def test_scheduled_runs_report_every_stack(repo: RepoPaths) -> None:
 def test_failed_requests_are_reported(repo: RepoPaths) -> None:
     jobs = _workflow(repo, "vending.yaml")["jobs"]
 
-    assert set(_needs(jobs["report"])) == set(_terraform_calls(jobs))
+    assert set(_needs(jobs["report"])) == set(_terraform_calls(jobs)) | {"settings"}
     assert jobs["report"]["if"].startswith("always()")

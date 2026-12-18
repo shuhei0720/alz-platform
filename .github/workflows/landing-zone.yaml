@@ -244,6 +244,7 @@ jobs:
   report:
     name: Report
     needs:
+      - settings
       - bootstrap
       - management-groups-canary
       - policy-canary
