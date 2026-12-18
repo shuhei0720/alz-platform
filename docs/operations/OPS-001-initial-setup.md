@@ -94,22 +94,35 @@ uv run alzkit seed apply
 3. 「GitHub でインストールする」。GitHub の画面で「Only select repositories」を選び、このリポジトリだけを選んで
    「Install」を押す。ポータルに戻り、「初期設定は済んでいます」と出る。
 
+4. `main` を保護する。「管理」の初期設定の 3 つ目の手順に、同じ案内が出る。
+   1. リポジトリの `.github/rulesets/main.json` を、手元に保存する。
+   2. GitHub の、リポジトリの Settings → Rules → Rulesets で「New ruleset」→「Import a ruleset」を選び、
+      保存したファイルを選んで「Create」を押す。
+   3. ポータルに戻り、「確かめ直す」を押す。「初期設定は済んでいます」と出る。
+
+   GitHub CLI を使うなら、リポジトリの管理者として、次のコマンドでも同じ。
+
+   ```bash
+   gh api -X POST repos/<所有者>/<リポジトリ>/rulesets --input .github/rulesets/main.json
+   ```
+
 App の秘密鍵は、ポータルがキーコンテナーに取り込む。画面にも、ファイルにも出ない。人が保管するものはない。
+
+`main` の保護で、`main` に入れるには、PR と、検査 `Static checks` の合格が要るようになる。
+ポータルが関わった変更を、払い出しの定義だけに限る検査は、これがあって、はじめて効く
+（[DES-007](../design/DES-007-portal.md) の 10.5）。ポータルには、この設定を変える権限を与えていない。
+非公開のリポジトリでは、ルールを使うのに GitHub の有料プランが要る。
 
 ここまでで常設部分ができる。基盤（管理グループ、ポリシーなど）のデプロイは
 [OPS-002](OPS-002-landing-zone-lifecycle.md) で行う。
 
-### 7. GitHub の環境を保護する（推奨）
+### 7. GitHub の環境に承認者を設定する（任意）
 
-リポジトリの Settings → Environments で、apply 用の環境（`plan` 以外）に次を設定する。
+リポジトリの Settings → Environments で、apply 用の環境（`plan` 以外）に「Required reviewers」として
+基盤管理者を設定すると、apply の前に、GitHub で承認が要るようになる。設定しなくてもパイプラインは動く。
 
-| 設定 | 値 | 効果 |
-|:--|:--|:--|
-| Required reviewers | 基盤管理者 | apply の前に承認で止まる |
-| Deployment branches and tags | Selected branches: `main` | `main` 以外のブランチから ID を使えない |
-
-設定しなくてもパイプラインは動く。その場合、リポジトリに書き込める人は、
-承認なしで apply でき、ブランチからも ID を使える。
+変更用の ID を `main` 以外のブランチから使えないようにする設定は、要らない。ID の側で、`main` の内容で動く
+apply のジョブだけを信頼している（[DES-002](../design/DES-002-control-plane.md) の 4 章）。
 
 ## 確かめる
 
@@ -129,6 +142,8 @@ uv run pytest --live tests/spec/test_tenant.py tests/spec/test_bootstrap.py
 | GitHub が「Name is already in use」と言う | 同じ名前の App が、GitHub のどこかにある。GitHub の画面で、名前を変えて作る（名前は、何でもよい） |
 | 「GitHub に、App が見つかりません」と出る | GitHub の側で、App が削除された。手順 6 を、はじめから行う。鍵は、新しいものに置き換わる |
 | インストールしたのに、手順 2 のまま | インストール先に、このリポジトリが入っていない。GitHub の Settings → Applications → 作った App → Configure で、リポジトリを足す |
+| ルールセットを取り込んだのに、「main が保護されていません」のまま | ルールセットが「Active」になっているか、対象が既定のブランチになっているかを確かめる。検査の名前は `Static checks`（`.github/workflows/ci.yaml` のジョブの名前）。古い方式のブランチ保護（Branches の画面）は、数えない |
+| apply のジョブが `AADSTS7002131` で失敗する | 変更用の ID は、`main` の `terraform.yaml` のジョブだけを信頼する。ブランチから起動していないか、ワークフローのファイル名を変えていないかを確かめる。リポジトリの名前や持ち主を変えたときは、`config/platform.yaml` を直して、種まきをやり直す |
 
 ## やり直す、設定を変える
 

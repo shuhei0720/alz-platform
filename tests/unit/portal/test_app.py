@@ -224,6 +224,16 @@ def test_administrator_creates_and_installs_the_github_app(
     assert installed.headers["location"].startswith("/admin")
     assert client.get("/api/setup").json()["state"] == "installed"
     assert client.get("/api/session").json()["platform"]["github_app"] == "installed"
+    # 3 つ目の手順。main の保護は、GitHub の画面で、リポジトリの管理者が行う。
+    assert client.get("/api/session").json()["platform"]["main_protected"] is False
+    setup = client.get("/api/setup").json()
+    assert setup["protected"] is False
+    client.get(setup["rules_url"], follow_redirects=False)
+    assert client.get("/api/setup").json()["protected"] is True
+    assert client.get("/api/session").json()["platform"]["main_protected"] is True
+    # 利用者には、知らせない。
+    sign_in(client, "sato")
+    assert client.get("/api/session").json()["platform"]["main_protected"] is None
 
 
 @pytest.mark.req("FR-PRT-26")

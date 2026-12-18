@@ -363,6 +363,8 @@ class DemoGitHub:
         """GitHub に App があるか。"""
         self.installed = False
         """App を、このリポジトリにインストールしたか。"""
+        self.protected = False
+        """`main` に、PR と検査の合格を必須にするルールがあるか。"""
         self.on_finish: Callable[[str], None] = lambda action: None
         """基盤のデプロイか削除が終わったときに呼ぶ。見本の Azure の状態を、結果に合わせる。"""
         self.clock: Callable[[], float] = time.time
@@ -462,6 +464,13 @@ class DemoGitHub:
             return self._contents(method, path.removeprefix("/contents/"), body)
         if path == "/git/ref/heads/main":
             return _json({"object": {"sha": "main"}})
+        if path == "/rules/branches/main":
+            checks = {"required_status_checks": [{"context": "Static checks"}]}
+            rules = [
+                {"type": "pull_request", "parameters": {}},
+                {"type": "required_status_checks", "parameters": checks},
+            ]
+            return _json(rules if self.protected else [])
         if path == "/git/refs" and method == "POST":
             self.branches[body["ref"].removeprefix("refs/heads/")] = dict(self.files)
             return _json({"ref": body["ref"]}, 201)
@@ -804,7 +813,7 @@ class Demo:
         self._azure.state = state
         # 初期設定がまだなら、GitHub App も鍵もない。ほかの状態では、インストールまで済んでいる。
         ready = state != "setup"
-        self.github.exists = self.github.installed = ready
+        self.github.exists = self.github.installed = self.github.protected = ready
         tags = {"app_id": str(DemoGitHub.APP_ID), "slug": DemoGitHub.SLUG}
         self._vault.key = {"key": jwk(self.github.key), "tags": tags} if ready else None
         # 覚えている読み取り結果を捨てる。捨てないと、切り替えが 1 分ほど画面に出ない。

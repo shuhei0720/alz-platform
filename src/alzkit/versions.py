@@ -30,6 +30,9 @@ USE_PREVIEW = {
     "Microsoft.Insights/diagnosticSettings": (
         "安定版（2016-09-01）は、管理グループの診断設定とカテゴリグループを扱えない"
     ),
+    "Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials": (
+        "安定版は、信頼の条件を式で書けない（main の内容で動くジョブだけ、に絞れない）"
+    ),
 }
 
 

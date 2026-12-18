@@ -9,7 +9,7 @@ import httpx
 import pytest
 import yaml
 
-from alzkit import ci, config
+from alzkit import ci, config, naming
 from alzkit.__main__ import main
 from alzkit.arm import ArmClient
 from alzkit.paths import RepoPaths
@@ -745,3 +745,20 @@ def test_portal_change_check_fails_when_it_cannot_compare(repo: RepoPaths, tmp_p
     )
 
     assert result.returncode != 0
+
+
+@pytest.mark.req("NFR-SEC-06")
+def test_identities_that_change_azure_are_used_only_by_the_apply_job(repo: RepoPaths) -> None:
+    """変更用の ID（環境 plan のほか）を使うジョブは、apply のワークフローにだけあること。
+
+    変更用の ID は、main の、このワークフローのジョブだけを信頼する（naming.oidc_main_only）。
+    ほかのワークフローに、変更用の ID を使うジョブを書いても、Azure にサインインできない。
+    """
+    for path in sorted((repo.root / ".github" / "workflows").glob("*.yaml")):
+        for name, job in yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"].items():
+            environment = job.get("environment")
+            if environment is None or environment == naming.READ_ONLY_IDENTITY:
+                continue
+            assert path.name == naming.APPLY_WORKFLOW, f"{path.name}: {name}"
+            assert environment == "${{ inputs.identity }}"
+            assert name == "apply"

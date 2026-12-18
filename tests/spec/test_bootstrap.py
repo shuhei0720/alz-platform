@@ -155,23 +155,37 @@ def test_every_stack_has_its_own_private_state_container(
 # --- CI 用の ID ---------------------------------------------------------------
 
 
-@pytest.mark.req("FR-IAM-01", "FR-IAM-05")
+@pytest.mark.req("FR-IAM-01", "FR-IAM-05", "NFR-SEC-06")
 def test_identities_trust_only_their_own_github_environment(
     arm: ArmClient, platform: Platform, stacks: list[Stack]
 ) -> None:
+    """変更用の ID は、main の内容で動く apply のジョブだけを信頼すること。
+
+    式で書いた信頼は、安定版の API では見えない。プレビュー版で、すべてを数える。
+    """
     for name in _identity_names(stacks):
         credentials = list(
             arm.list(
                 f"{naming.cicd_identity_id(platform, name)}/federatedIdentityCredentials",
-                IDENTITY_API,
+                seed.FEDERATED_CREDENTIAL_API,
             )
         )
-        # 信頼する相手は 1 つだけ。ほかのリポジトリ、ブランチ、環境からは使えない。
+        # 信頼する相手は 1 つだけ。ほかのリポジトリ、環境からは使えない。
         assert len(credentials) == 1, name
         properties = credentials[0]["properties"]
         assert properties["issuer"] == naming.GITHUB_OIDC_ISSUER
-        assert properties["subject"] == naming.oidc_subject(platform, name)
         assert properties["audiences"] == [naming.ENTRA_TOKEN_EXCHANGE_AUDIENCE]
+        if name == naming.READ_ONLY_IDENTITY:
+            # 読み取りだけの ID は、PR からも使う。
+            assert properties["subject"] == naming.oidc_subject(platform, name)
+            assert not properties.get("claimsMatchingExpression")
+        else:
+            # ブランチに置いたコードやワークフローからは、使えない。
+            assert not properties.get("subject"), name
+            assert properties["claimsMatchingExpression"] == {
+                "languageVersion": 1,
+                "value": naming.oidc_main_only(platform, name),
+            }, name
 
 
 def _created_group_ownership(hierarchies: dict[str, dict[str, Any]]) -> set[tuple[str, str]]:
@@ -486,7 +500,8 @@ def test_portal_identities_have_exactly_the_designed_roles(
 
     eventually(check)
     # ポータルの ID は、GitHub Actions からは使えない。
-    assert not list(arm.list(f"{portal.identity_id}/federatedIdentityCredentials", IDENTITY_API))
+    credentials = f"{portal.identity_id}/federatedIdentityCredentials"
+    assert not list(arm.list(credentials, seed.FEDERATED_CREDENTIAL_API))
 
 
 @pytest.mark.req("FR-IAM-04")

@@ -92,6 +92,10 @@ def test_terraform_and_python_resolve_the_same_values(
     assert from_terraform["portal"] == asdict(naming.portal(from_python))
     assert from_terraform["seed"] == config.load_seed(scratch_repo.config)
     assert from_terraform["oidc_subject_prefix"] == naming.oidc_subject_prefix(from_python)
+    assert naming.oidc_main_only(from_python, "x") == (
+        f"claims['sub'] eq '{from_terraform['oidc_subject_prefix']}x'"
+        f" and {from_terraform['oidc_main_only']}"
+    )
     assert from_terraform["state_container_prefix"] + "x" == naming.state_container("x")
     assert from_terraform["stacks"] == [
         {

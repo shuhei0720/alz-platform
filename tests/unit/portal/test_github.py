@@ -77,6 +77,53 @@ def test_setup_goes_from_nothing_to_installed(
     assert github.status(fresh=True).state == "installed"
 
 
+@pytest.mark.req("FR-PRT-26", "NFR-SEC-05")
+def test_status_tells_whether_main_is_protected(
+    github: GitHubApp, hub: demo.DemoGitHub, platform: Platform
+) -> None:
+    """main に、PR と検査の合格を必須にするルールがあるかを、GitHub に聞いて知らせること。"""
+    github.complete(demo.DemoGitHub.CODE)
+    # インストールの前は、聞けない。
+    assert github.status(fresh=True).protected is None
+    hub.installed = True
+
+    unprotected = github.status(fresh=True)
+    assert unprotected.protected is False
+    repository = f"{platform.github.owner}/{platform.github.repository}"
+    assert unprotected.rules_url == f"{demo.GITHUB_WEB}/{repository}/settings/rules"
+
+    hub.protected = True
+    assert github.status(fresh=True).protected is True
+
+
+@pytest.mark.req("NFR-SEC-05")
+@pytest.mark.parametrize(
+    "rules",
+    [
+        # PR だけ。検査なしで、マージできる。
+        [{"type": "pull_request", "parameters": {}}],
+        # 検査だけ。PR なしで、push できる。
+        [{"type": "required_status_checks", "parameters": {"required_status_checks": []}}],
+        # ほかの検査だけ。
+        [
+            {"type": "pull_request", "parameters": {}},
+            {
+                "type": "required_status_checks",
+                "parameters": {"required_status_checks": [{"context": "Screens"}]},
+            },
+        ],
+    ],
+)
+def test_half_a_protection_does_not_count(
+    github: GitHubApp, hub: demo.DemoGitHub, monkeypatch: pytest.MonkeyPatch, rules: list
+) -> None:
+    github.complete(demo.DemoGitHub.CODE)
+    hub.installed = True
+    monkeypatch.setattr(github, "request", lambda method, path, **kwargs: rules)
+
+    assert github.status(fresh=True).protected is False
+
+
 @pytest.mark.req("FR-PRT-26", "NFR-SEC-01")
 def test_app_deleted_on_github_is_noticed_and_can_be_created_again(
     github: GitHubApp, hub: demo.DemoGitHub, vault: demo.DemoVault

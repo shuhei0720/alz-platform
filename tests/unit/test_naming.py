@@ -62,6 +62,27 @@ def test_oidc_subject_contains_names_and_immutable_ids(repo: RepoPaths) -> None:
     )
 
 
+@pytest.mark.req("NFR-SEC-06")
+def test_identities_that_change_azure_accept_only_the_apply_job_on_main(repo: RepoPaths) -> None:
+    """変更用の ID の信頼は、環境名、リポジトリの ID、main の apply のワークフローがそろうこと。
+
+    どれも、完全に一致するときだけ（前方一致や、任意の文字を使わない）。任意の文字を使うと、
+    `x@refs/heads/main` のような名前のブランチで、すり抜けられる。
+    """
+    platform = _platform(repo)
+    github = platform.github
+
+    expression = naming.oidc_main_only(platform, "vending")
+
+    assert expression.split(" and ") == [
+        f"claims['sub'] eq '{naming.oidc_subject(platform, 'vending')}'",
+        f"claims['repository_id'] eq '{github.repository_id}'",
+        f"claims['job_workflow_ref'] eq '{github.owner}/{github.repository}"
+        "/.github/workflows/terraform.yaml@refs/heads/main'",
+    ]
+    assert " matches " not in expression and "*" not in expression and "?" not in expression
+
+
 def test_management_group_ids(repo: RepoPaths) -> None:
     assert naming.management_group_ids(_platform(repo)) == {"root": "alz", "canary": "alz-canary"}
     assert naming.management_group_resource_id("alz") == (

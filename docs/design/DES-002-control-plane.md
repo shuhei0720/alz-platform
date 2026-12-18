@@ -111,6 +111,21 @@ subject:  repo:<所有者>@<所有者の ID>/<リポジトリ>@<リポジトリ�
 
 subject に所有者とリポジトリの ID を含むので、名前を取り直した別のリポジトリは同じ subject を名乗れない。
 
+変更用の ID（`plan` のほかのすべて）は、さらに、`main` の内容で動く apply のジョブだけを信頼する
+（[ADR-0034](../adr/ADR-0034-apply-identities-trust-only-main.md)）。ブランチに置いたコードやワークフローからは、
+使えない。条件は、次の 3 つがすべて完全に一致すること。
+
+```text
+sub:              上の subject
+repository_id:    <リポジトリの ID>
+job_workflow_ref: <所有者>/<リポジトリ>/.github/workflows/terraform.yaml@refs/heads/main
+```
+
+| ID | 信頼する相手 | 使える場所 |
+|:--|:--|:--|
+| `plan`（読み取りだけ） | 環境 `plan` のジョブ | `main`、PR（フォークと Dependabot のものを除く） |
+| そのほか（変更用） | 環境が ID の名前と同じで、`main` の `terraform.yaml` の apply のジョブ | `main` だけ |
+
 | ID | 権限 | 範囲 | 条件 |
 |:--|:--|:--|:--|
 | plan | 閲覧者 | テナントルートの管理グループ | |
