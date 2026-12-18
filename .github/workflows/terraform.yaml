@@ -4,6 +4,8 @@
 # - apply: スタック用の ID（環境 = ID の名前）で plan を作り直し、同じ検査を通してから適用する
 # - spec:  読み取り専用の ID で、デプロイ後の Azure を直接読んで仕様を確かめる
 #
+# 払い出しのスタックだけは、PR のほかでは、ブランチの最新の内容で実行する（下の CHECKOUT_REF）。
+#
 # Azure へのサインインは OIDC。シークレットは使わない。
 name: Terraform
 
@@ -46,6 +48,10 @@ env:
   TF_INPUT: "0"
   CHECKPOINT_DISABLE: "1"
   STACK: ${{ inputs.stack }}
+  # 払い出しのスタックは、いつもブランチの最新の内容で扱う（PR では、PR の内容）。
+  # 実行が始まったあとにマージされた申請を、起動したときの古い定義で巻き戻さないため。
+  # ほかのスタックは、ワークフローを起動したコミット（空にすると、そうなる）。
+  CHECKOUT_REF: ${{ inputs.stack == 'landing-zones' && github.event_name != 'pull_request' && github.ref || '' }}
   INSTANCE: ${{ inputs.instance }}
   MODE: ${{ inputs.mode }}
   # 払い出しのスタックだけが読む（ほかのスタックには、この変数がない）。
@@ -75,6 +81,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ env.CHECKOUT_REF }}
 
       - name: Set up tools
         uses: $/.github/actions/setup
@@ -160,6 +167,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ env.CHECKOUT_REF }}
 
       - name: Set up tools
         uses: $/.github/actions/setup
@@ -228,6 +236,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ env.CHECKOUT_REF }}
 
       - name: Set up tools
         uses: $/.github/actions/setup
