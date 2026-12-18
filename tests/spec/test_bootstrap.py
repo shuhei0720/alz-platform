@@ -18,6 +18,7 @@ STORAGE_API = "2023-05-01"
 IDENTITY_API = "2023-01-31"
 MANAGEMENT_GROUP_API = "2023-04-01"
 LOCK_API = "2020-05-01"
+POLICY_EXEMPTION_API = "2022-07-01-preview"
 
 
 def _identity(arm: ArmClient, platform: Platform, name: str) -> dict[str, Any]:
@@ -55,11 +56,62 @@ def test_state_can_be_recovered_after_overwrite_or_deletion(
     assert properties["deleteRetentionPolicy"]["enabled"] is True
     assert properties["deleteRetentionPolicy"]["days"] >= 30
     assert properties["containerDeleteRetentionPolicy"]["enabled"] is True
+    assert properties["containerDeleteRetentionPolicy"]["days"] >= 30
 
-    locks = arm.list(
-        f"{control.state_storage_account_id}/providers/Microsoft.Authorization/locks", LOCK_API
+
+@pytest.mark.req("NFR-OPS-05")
+def test_state_storage_cannot_be_deleted(arm: ArmClient, platform: Platform) -> None:
+    control = naming.control_plane(platform)
+    assignment = arm.get(
+        naming.state_protection_assignment_id(platform), seed.POLICY_ASSIGNMENT_API
+    )["properties"]
+    assert assignment["enforcementMode"] == "Default"
+    assert assignment["parameters"]["storageAccountName"]["value"] == (
+        control.state_storage_account_name
     )
-    assert "CanNotDelete" in {lock["properties"]["level"] for lock in locks}
+
+    definition = arm.get(assignment["policyDefinitionId"], seed.POLICY_DEFINITION_API)["properties"]
+    assert definition["mode"] == "Indexed"
+    conditions = definition["policyRule"]["if"]["allOf"]
+    assert {"field": "type", "equals": "Microsoft.Storage/storageAccounts"} in conditions
+    assert {"field": "name", "equals": "[parameters('storageAccountName')]"} in conditions
+    then = definition["policyRule"]["then"]
+    assert then["effect"].lower() == "denyaction"
+    assert then["details"]["actionNames"] == ["delete"]
+    # リソースグループごと消す操作も拒否する。
+    assert then["details"]["cascadeBehaviors"] == {"resourceGroup": "deny"}
+
+    # 免除で、守りを外されていない。
+    exemptions = arm.list(
+        f"{control.resource_group_id}/providers/Microsoft.Authorization/policyExemptions",
+        POLICY_EXEMPTION_API,
+    )
+    protection = naming.state_protection_assignment_id(platform).lower()
+    assert [
+        exemption["id"]
+        for exemption in exemptions
+        if exemption["properties"]["policyAssignmentId"].lower() == protection
+    ] == []
+
+
+@pytest.mark.req("NFR-OPS-06")
+def test_nothing_locks_the_state_storage(arm: ArmClient, platform: Platform) -> None:
+    """ロックは、アカウントの下のコンテナーやロール割り当ての削除も止める。
+
+    スタックや ID を減らす変更を、パイプラインが apply できなくなる。
+    削除から守るのは、ポリシーで行う。
+    """
+    control = naming.control_plane(platform)
+    subscription = f"/subscriptions/{control.subscription_id}"
+    resource_group = control.resource_group_id.lower()
+
+    def reaches_the_state_storage(lock_id: str) -> bool:
+        scope = lock_id.lower().split("/providers/microsoft.authorization/locks/")[0]
+        return scope in (subscription, resource_group) or scope.startswith(f"{resource_group}/")
+
+    # サブスクリプションの中のロックが、どの階層のものもすべて返る。
+    locks = arm.list(f"{subscription}/providers/Microsoft.Authorization/locks", LOCK_API)
+    assert [lock["id"] for lock in locks if reaches_the_state_storage(lock["id"])] == []
 
 
 @pytest.mark.req("NFR-OPS-06")
