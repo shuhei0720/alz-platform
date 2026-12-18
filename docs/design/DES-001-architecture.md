@@ -67,13 +67,15 @@ flowchart TB
 | `stacks/` | Terraform のスタック。一覧は `config/stacks.yaml` |
 | `lib/` | `alz` プロバイダーが読むライブラリ。ALZ ライブラリの版の指定、階層の定義（設定から生成）、この基盤だけのポリシー |
 | `src/alzkit/` | Python のツール。設定と文書の検証、種まき、plan の検査、パイプラインの補助、実環境テスト用のクライアント |
+| `src/alzportal/` | セルフサービスポータルの API（Python）。`alzkit` を使う |
 | `tests/unit/` | Azure に接続しない単体テスト |
 | `tests/plan/` | plan の検査 |
 | `tests/spec/` | 実環境テスト |
-| `portal/` | セルフサービスポータル（フェーズ 6 で追加） |
+| `tests/e2e/` | ポータルの、画面を通したテスト |
+| `portal/` | セルフサービスポータルの画面（TypeScript、React） |
 | `samples/` | 通しの確認に使うサンプルアプリ（フェーズ 7 で追加）。基盤の一部ではない |
 | `docs/` | 文書 |
-| `.github/workflows/` | 静的検査の CI、常設部分のパイプライン、基盤のデプロイと削除のパイプライン |
+| `.github/workflows/` | 静的検査の CI、基盤のパイプライン、払い出しのパイプライン、ポータルのパイプライン |
 
 ### 単純に保つための決まり
 
@@ -128,7 +130,7 @@ state はスタックごとに分ける。あるスタックの失敗や誤操�
 | スタック | 区分 | 内容 | apply 用の ID |
 |:--|:--|:--|:--|
 | `bootstrap` | 常設部分 | スタックごとの state の置き場所、CI 用の ID とフェデレーション、ロール割り当て | bootstrap |
-| `portal` | 常設部分 | ポータル、問い合わせエージェント、定期ジョブ、メール送信 | portal |
+| `portal` | 常設部分（ポータル） | ポータル、問い合わせエージェント、定期ジョブ、メール送信。ポータルのパイプラインが扱う | portal |
 | `management-groups-canary` | 基盤（検証用） | 検証用の階層。本番と同じ構成で、サブスクリプションは置かない | bootstrap |
 | `policy-canary` | 基盤（検証用） | ALZ のポリシーを、検証用の階層に適用 | governance |
 | `management-groups` | 基盤 | 最上位の管理グループより下の階層、基盤用サブスクリプションの配置 | bootstrap |
@@ -241,31 +243,32 @@ VNet の中は、作った後は利用者が変えてよい。
 
 ## 10. ポータルとエージェント
 
+詳細は [DES-007](DES-007-portal.md) にある。ここには、基盤との関わりだけを書く。
+
 ### 10.1 申請の流れ
 
 ```mermaid
 sequenceDiagram
   actor U as 利用者
   participant P as ポータル
-  participant G as GitHub Actions
+  participant G as GitHub
   actor A as 基盤管理者
   participant Z as Azure
 
   U->>P: 申請（フォームは JSON Schema から生成）
-  P->>P: 検証して保存
-  P->>G: 合図（ワークフローの起動だけ）
-  G->>P: 申請を引き取る（OIDC）
-  G->>G: YAML に変換して PR、検査、plan
-  G->>P: 進捗を書き戻す
-  A->>G: レビュー、マージ、apply の承認
+  P->>P: CI と同じ検証をして保存
+  P->>G: 設定ファイルの変更を PR にする
+  G->>G: 検査、plan
+  A->>P: 承認（または差し戻し）
+  P->>G: PR をマージ（差し戻しは、閉じる）
   G->>Z: apply、実環境テスト
-  G->>P: 進捗を書き戻す
-  P->>U: 進捗の表示
+  P->>U: 進捗の表示（GitHub の状態から決める）
 ```
 
-- ポータルは Azure を変更する権限を持たない。申請は必ず PR になり、検査・承認・適用の経路を通る。
-- ポータルが GitHub に対してできるのは、ワークフローの起動だけ。PR を作るのは GitHub Actions 側で、
-  申請の内容は Actions がポータルの API から OIDC で引き取る。
+- ポータルは Azure を変更する権限を持たない。申請は必ず PR になり、検査・承認・適用の経路を通る
+  （[ADR-0009](../adr/ADR-0009-portal-requests-become-pull-requests.md)）。
+- PR を作るのも、承認された PR をマージするのもポータル（GitHub App）。ポータルの PR が変えられるのは `config/` だけで、
+  CI がそれを確かめる。
 - 申請者の氏名、理由、問い合わせの本文はポータルのデータベースに置く。PR には申請番号と技術的な差分だけを出す。
 
 ### 10.2 認証
@@ -273,12 +276,13 @@ sequenceDiagram
 | 経路 | 方式 |
 |:--|:--|
 | 利用者 → ポータル | Entra ID のサインイン。アプリ登録 1 つ、シークレットなし |
-| ポータル → データベース、Foundry | ポータルのマネージド ID |
+| ポータル → Azure の読み取り、データベース、Foundry | ポータルのマネージド ID |
 | エージェント → ARM MCP サーバー | Foundry のプロジェクトのマネージド ID |
-| GitHub Actions → Azure、ポータルの API | OIDC |
-| ポータル → GitHub | 合図専用の GitHub App。権限はワークフローの起動だけ。鍵は Key Vault に置き、ポータルはマネージド ID で署名を依頼する |
+| GitHub Actions → Azure | OIDC |
+| ポータル → GitHub | GitHub App。鍵は Key Vault に置き、ポータルはマネージド ID で署名を依頼する |
 
-管理者か、どのサブスクリプションの所有者かは、Azure のロール割り当てで判定する。
+基盤管理者かどうかは、アプリ登録のアプリロールで決める。どのサブスクリプションを見られるか、申請できるかは、
+Azure のロール割り当てで決める（[ADR-0031](../adr/ADR-0031-portal-on-container-apps.md)）。
 
 ### 10.3 エージェントが読める範囲
 
@@ -385,7 +389,7 @@ flowchart LR
 ```
 
 - 構成は、ポータルのマネージド ID が Azure Resource Graph で読む。追加の費用はかからない。
-- 実行状況は、GitHub から届く通知で受け取り、開いている画面へ流す。利用者が更新の操作をしなくてよい。
+- 実行状況は、画面を開いている間、ポータルが GitHub に聞きに行って更新する。利用者が更新の操作をしなくてよい。
 - 差分検知のワークフローは、食い違いのあったリソースの ID と変更の種類だけを結果として残す。
   設定値は含めない。ポータルはその結果を読む。
 - 要素とスタックの対応は、スタックが付けるタグと、種類ごとの規則（管理グループやポリシーなど、
@@ -415,7 +419,7 @@ flowchart LR
 
 ポータルは、固定費のかかる部品を使わない（NFR-CST-05、[ADR-0018](../adr/ADR-0018-cost-efficiency.md)）。
 アクセスがなければ 0 まで縮小する従量課金の部品と、無料枠で組む。
-使う部品と、利用がない間の費用は、ポータルの詳細設計（フェーズ 6）で、実際の請求を確かめて書く。
+使う部品と、利用がない間の費用は、[DES-007](DES-007-portal.md) にある。
 
 ### 10.9 IP アドレスの管理
 
