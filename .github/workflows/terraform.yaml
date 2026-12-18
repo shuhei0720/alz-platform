@@ -102,15 +102,17 @@ jobs:
         id: state
         working-directory: stacks/${{ inputs.stack }}
         run: |
-          if [ "$(uv run alzkit ci state-exists "$STACK" --instance "$INSTANCE")" = true ]; then
+          exists="$(uv run alzkit ci state-exists "$STACK" --instance "$INSTANCE")"
+          if [ "$exists" = true ]; then
             uv run alzkit ci backend "$STACK" --instance "$INSTANCE" > "$RUNNER_TEMP/backend.hcl"
-            terraform init -backend-config="$RUNNER_TEMP/backend.hcl"
-            if [ "$(terraform state list | wc -l)" -gt 0 ]; then deployed=true; else deployed=false; fi
+            init=(terraform init -backend-config="$RUNNER_TEMP/backend.hcl")
           else
             printf 'terraform {\n  backend "local" {}\n}\n' > backend_override.tf
-            terraform init
-            deployed=false
+            init=(terraform init)
           fi
+          # プロバイダーのダウンロードは、まれに通信で失敗する。Terraform は再試行しないので、時間を置いてやり直す。
+          "${init[@]}" || { sleep 30; "${init[@]}"; } || { sleep 60; "${init[@]}"; }
+          if [ "$exists" = true ] && [ "$(terraform state list | wc -l)" -gt 0 ]; then deployed=true; else deployed=false; fi
           echo "deployed=$deployed" >> "$GITHUB_OUTPUT"
 
       # この ID は state を読めるが書けない。ロックは取れないので取らない。
@@ -179,7 +181,9 @@ jobs:
         working-directory: stacks/${{ inputs.stack }}
         run: |
           uv run alzkit ci backend "$STACK" --instance "$INSTANCE" > "$RUNNER_TEMP/backend.hcl"
-          terraform init -backend-config="$RUNNER_TEMP/backend.hcl"
+          init=(terraform init -backend-config="$RUNNER_TEMP/backend.hcl")
+          # プロバイダーのダウンロードは、まれに通信で失敗する。Terraform は再試行しないので、時間を置いてやり直す。
+          "${init[@]}" || { sleep 30; "${init[@]}"; } || { sleep 60; "${init[@]}"; }
 
       # plan のジョブの後に実環境が変わっているかもしれない。ここで作り直した plan を検査し、それを適用する。
       - name: Plan
