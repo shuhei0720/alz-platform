@@ -3,6 +3,7 @@ import { useSession } from "./api";
 import { Shell } from "./components/Shell";
 import { ErrorState, Loading } from "./components/States";
 import { Admin } from "./pages/Admin";
+import { Diagram } from "./pages/Diagram";
 import { Docs } from "./pages/Docs";
 import { Home } from "./pages/Home";
 import { NotFound } from "./pages/NotFound";
@@ -36,6 +37,7 @@ export function App() {
     <Shell session={session.data}>
       <Routes>
         <Route path="/" element={<Home session={session.data} />} />
+        <Route path="/diagram" element={<Diagram session={session.data} />} />
         <Route path="/requests" element={<Requests session={session.data} />} />
         <Route path="/requests/new" element={<RequestNew session={session.data} />} />
         <Route path="/requests/new/:kind" element={<RequestNew session={session.data} />} />

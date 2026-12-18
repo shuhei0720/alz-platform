@@ -18,6 +18,7 @@ from alzkit.config import Platform
 from alzportal import demo as demo_data
 from alzportal.auth import NotSignedIn, Principal, from_sign_in, parse_principal
 from alzportal.demo import Demo
+from alzportal.diagram import Diagram
 from alzportal.directory import Directory, Subscription
 from alzportal.documents import Library
 from alzportal.forms import KINDS, Invalid
@@ -64,6 +65,7 @@ class Services:
     github: GitHubApp
     pipeline: Pipeline
     requests: Requests
+    diagram: Diagram
     static_dir: Path | None = None
     """ビルド済みの画面のファイル。なければ、API だけを返す。"""
     principal_header: Callable[[Request], str | None] = lambda request: from_sign_in(
@@ -221,6 +223,11 @@ def create_app(services: Services) -> FastAPI:
     @app.get("/api/subscriptions")
     def subscriptions(principal: Signed) -> list[dict[str, Any]]:
         return [_subscription(item) for item in services.directory.visible_to(principal)]
+
+    @app.get("/api/diagram")
+    def diagram(principal: Signed) -> dict[str, Any]:
+        """構成図。要素と、その状態と、切り口ごとの並べ方。"""
+        return services.diagram.view(principal)
 
     @app.get("/api/docs")
     def documents(principal: Signed) -> list[dict[str, Any]]:

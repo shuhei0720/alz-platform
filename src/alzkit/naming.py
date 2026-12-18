@@ -287,6 +287,8 @@ def hierarchies(platform: Platform, hierarchy: Hierarchy) -> dict[str, dict[str,
 # スポークの VNet を入れるネットワークグループ。払い出し先の管理グループごとに分ける。
 # corp はハブにつなぐ。online はつながない。組織共通の拒否ルールは、どちらにも掛ける。
 SPOKE_GROUPS = ("corp", "online")
+HUB_CONNECTED_GROUP = "corp"
+"""ハブにつなぐスポークの、払い出し先（stacks/connectivity/network-manager.tf）。"""
 
 
 def _network_region(

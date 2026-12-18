@@ -54,6 +54,15 @@ CANCELLED = "cancelled"
 SKIPPED = "skipped"
 ACTIVE = (QUEUED, RUNNING)
 
+# スタックで、いま起きていること（構成図が、要素の状態にする）。
+DEPLOYING = "deploying"
+DESTROYING = "destroying"
+DRIFTED = "drifted"
+"""設定と実環境に差分があり、まだ反映されていない。"""
+DRIFT_STEP = "Differences found"
+"""plan のジョブの中の、デプロイ済みのスタックに差分があったときだけ動くステップの名前
+（.github/workflows/terraform.yaml。テストが、一致を確かめる）。"""
+
 VERIFY = "verify"
 """削除の最後の、残っているものがないことの確認。スタックではないが、進み具合には並べる。"""
 _VERIFY_JOB = "Verify nothing is left"
@@ -67,6 +76,7 @@ _JOB = re.compile(
     r"(?P<destroy>destroy )?(?P<stack>[a-z0-9-]+)(?: \((?P<item>[^)]*)\))?(?: / (?P<phase>.+))?"
 )
 _PHASES = {"Plan": "plan", "Apply": "apply", "Live spec": "spec"}
+_VENDING_STACK = "landing-zones"
 _LAST_PHASE = "spec"
 
 
@@ -100,6 +110,16 @@ class Step:
     """GitHub での、ログのページ。"""
 
 
+@dataclass(frozen=True)
+class Activity:
+    """スタック（払い出しは 1 件ずつ）で、いま起きていること。なければ、最後の実行で起きたこと。"""
+
+    state: str
+    """`deploying`、`destroying`、`failed`、`drifted` のどれか。"""
+    run: Run
+    """どの実行の話か。"""
+
+
 class Pipeline:
     def __init__(
         self,
@@ -109,6 +129,7 @@ class Pipeline:
         *,
         on_finish: Callable[[], None] = lambda: None,
         remember: float = 3,
+        activity_remember: float = 10,
         clock: Callable[[], float] = time.time,
     ) -> None:
         self._github = github
@@ -121,12 +142,17 @@ class Pipeline:
         self._clock = clock
         # 画面は、3 秒おきに聞いてくる。何人が見ていても、GitHub に聞くのは 3 秒に 1 回。
         self._remembered = TtlCache(remember)
+        # 構成図は、開いている間、聞き続ける。GitHub に聞くのは 10 秒に 1 回。
+        self._activity_remembered = TtlCache(activity_remember)
+        self._finished_jobs: dict[int, list[dict[str, Any]]] = {}
+        """終わった実行のジョブ。もう変わらないので、聞き直さない。"""
         self._starting = threading.Lock()
         self._started: tuple[float, Run] | None = None
         """起動した直後。GitHub の一覧に出てくるまでの数秒は、これで「動いている」と答える。"""
 
     def forget(self) -> None:
         self._remembered.clear()
+        self._activity_remembered.clear()
         self._started = None
 
     # --- 読む ---------------------------------------------------------------
@@ -152,6 +178,18 @@ class Pipeline:
         key = ("steps", run.id, run.state)
         steps: list[Step] = self._remembered.get(key, lambda: self._steps(run))
         return steps
+
+    def activity(self) -> tuple[dict[tuple[str, str], Activity], bool]:
+        """スタックごとの、いまの状態と、パイプラインが、いま動いているか。
+
+        キーは（スタック、払い出しの名前）。払い出しでなければ、名前は空。
+        基盤のパイプラインと、払い出しのパイプラインの、いちばん新しい実行から決める。
+        何も起きていないスタックは、入らない。
+        """
+        found: tuple[dict[tuple[str, str], Activity], bool] = self._activity_remembered.get(
+            "activity", self._activity
+        )
+        return found
 
     # --- 起動する -----------------------------------------------------------
 
@@ -234,17 +272,63 @@ class Pipeline:
         )
         return any(_state(item) in ACTIVE for item in found["workflow_runs"])
 
+    def _jobs(self, run: Run) -> list[dict[str, Any]]:
+        if not run.id:
+            return []
+        if run.id in self._finished_jobs:
+            return self._finished_jobs[run.id]
+        params = {"per_page": "100", "filter": "latest"}
+        try:
+            found = self._github.request("GET", f"/actions/runs/{run.id}/jobs", params=params)
+        except GitHubError as error:
+            # 起動した直後は、GitHub が、まだその実行を知らないことがある。
+            if error.status != 404:
+                raise
+            return []
+        jobs: list[dict[str, Any]] = found["jobs"]
+        if run.state not in ACTIVE:
+            # 覚えておくのは、最近のものだけ。
+            for old in sorted(self._finished_jobs)[:-20]:
+                del self._finished_jobs[old]
+            self._finished_jobs[run.id] = jobs
+        return jobs
+
+    def _activity(self) -> tuple[dict[tuple[str, str], Activity], bool]:
+        found = self._github.request(
+            "GET",
+            f"/actions/workflows/{VENDING}/runs",
+            params={"branch": "main", "event": "push", "per_page": "1"},
+        )
+        # （実行、払い出しのパイプラインか）。それぞれの、いちばん新しい実行。
+        latest = [(run, False) for run in self.runs()[:1]]
+        latest += [(_run(item, ""), True) for item in found["workflow_runs"]]
+        result: dict[tuple[str, str], Activity] = {}
+        # 古いほうから見て、新しいほうで上書きする。
+        for run, vending in sorted(latest, key=lambda pair: pair[0].started):
+            destroying = run.action == DESTROY
+            targets: dict[tuple[str, str], dict[str, dict[str, Any]]] = {}
+            for job in self._jobs(run):
+                parsed = _JOB.fullmatch(job["name"])
+                phase = _PHASES.get((parsed["phase"] if parsed else "") or "", "")
+                if not parsed or not phase or bool(parsed["destroy"]) != destroying:
+                    continue
+                # 払い出しのパイプラインでは、ジョブの名前が、払い出しの名前。
+                target = (
+                    (_VENDING_STACK, parsed["stack"])
+                    if vending
+                    else (parsed["stack"], parsed["item"] or "")
+                )
+                targets.setdefault(target, {})[phase] = job
+            for target, phases in targets.items():
+                state = _activity_state(phases, destroying)
+                if state:
+                    result[target] = Activity(state, run)
+                else:
+                    result.pop(target, None)
+        return result, any(run.state in ACTIVE for run, _ in latest)
+
     def _steps(self, run: Run) -> list[Step]:
-        jobs: list[dict[str, Any]] = []
-        if run.id:
-            params = {"per_page": "100", "filter": "latest"}
-            try:
-                found = self._github.request("GET", f"/actions/runs/{run.id}/jobs", params=params)
-                jobs = found["jobs"]
-            except GitHubError as error:
-                # 起動した直後は、GitHub が、まだその実行を知らないことがある。
-                if error.status != 404:
-                    raise
+        jobs = self._jobs(run)
         destroying = run.action == DESTROY
         by_stack: dict[str, list[dict[str, Any]]] = {}
         for job in jobs:
@@ -289,6 +373,23 @@ def _state(item: dict[str, Any]) -> str:
         return RUNNING if item["status"] == "in_progress" else QUEUED
     known = {"success": SUCCEEDED, "skipped": SKIPPED, "cancelled": CANCELLED}
     return known.get(item["conclusion"], FAILED)
+
+
+def _activity_state(phases: dict[str, dict[str, Any]], destroying: bool) -> str:
+    """1 つのスタックの、段階ごとのジョブから、いま起きていることを決める。"""
+    states = {phase: _state(job) for phase, job in phases.items()}
+    if FAILED in states.values():
+        return FAILED
+    if destroying:
+        return DESTROYING if RUNNING in states.values() else ""
+    if states.get("apply") == RUNNING:
+        return DEPLOYING
+    drifted = any(
+        step["name"] == DRIFT_STEP and step.get("conclusion") == "success"
+        for step in phases.get("plan", {}).get("steps", [])
+    )
+    # 差分は、apply が終われば、なくなる。
+    return DRIFTED if drifted and states.get("apply") != SUCCEEDED else ""
 
 
 def _step(name: str, jobs: list[dict[str, Any]], active: bool) -> Step:

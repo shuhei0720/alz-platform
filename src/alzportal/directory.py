@@ -30,7 +30,8 @@ resourcecontainers
 GROUPS_QUERY = """// alzportal:management-groups
 resourcecontainers
 | where type == 'microsoft.management/managementgroups'
-| project name"""
+| project name, display_name = tostring(properties.displayName),
+          parent = tostring(properties.details.parent.name)"""
 
 # 権限の強さ。大きいほど強い。
 READER = "reader"
@@ -66,6 +67,8 @@ class Subscription:
     management_group: str
     """直上の管理グループの表示名。"""
     state: str
+    group_id: str = ""
+    """直上の管理グループの ID。"""
     level: str = ""
     """見ている人の権限。reader、contributor、owner、admin（基盤管理者）。"""
 
@@ -76,12 +79,20 @@ class Subscription:
 
 
 class Directory:
-    def __init__(self, platform: Platform, arm: ArmClient, landing_zones: LandingZones) -> None:
+    def __init__(
+        self,
+        platform: Platform,
+        arm: ArmClient,
+        landing_zones: LandingZones,
+        *,
+        remember: float = 15,
+    ) -> None:
         self._platform = platform
         self._arm = arm
         self._landing_zones = landing_zones
         self._root = naming.management_group_ids(platform)["root"]
-        self._shared = TtlCache(60)
+        # 構成図が、デプロイと削除の進み具合を追えるよう、短くしている。
+        self._shared = TtlCache(remember)
         self._levels = TtlCache(300)
 
     def forget(self) -> None:
@@ -89,14 +100,17 @@ class Directory:
         self._shared.clear()
         self._levels.clear()
 
+    def groups(self) -> list[dict[str, str]]:
+        """最上位の管理グループと、その下にある管理グループ。名前（ID）、表示名、親の名前。"""
+
+        def load() -> list[dict[str, str]]:
+            return self._arm.graph(GROUPS_QUERY, management_groups=[self._root])
+
+        return self._shared.get("groups", load)
+
     def deployed(self) -> bool:
         """基盤があるか。最上位の管理グループの下に、階層があるかで決める。"""
-
-        def load() -> bool:
-            groups = self._arm.graph(GROUPS_QUERY, management_groups=[self._root])
-            return any(group["name"] != self._root for group in groups)
-
-        return self._shared.get("deployed", load)
+        return any(group["name"] != self._root for group in self.groups())
 
     def all(self) -> list[Subscription]:
         """最上位の管理グループの下にある、すべてのサブスクリプション。"""
@@ -160,6 +174,7 @@ class Directory:
             landing_zone=landing_zone,
             management_group=(row.get("groups") or [{}])[0].get("displayName", ""),
             state=row.get("state", ""),
+            group_id=(row.get("groups") or [{}])[0].get("name", ""),
         )
 
     def _level(self, object_id: str, subscription_id: str) -> str:

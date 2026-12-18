@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -13,6 +15,7 @@ from alzkit.config import Platform
 from alzkit.paths import RepoPaths
 from alzportal import demo
 from alzportal.app import REQUEST_MARK, Services, create_app
+from alzportal.diagram import Diagram
 from alzportal.directory import Directory
 from alzportal.documents import Library
 from alzportal.forms import Forms
@@ -31,8 +34,8 @@ def platform(repo: RepoPaths) -> Platform:
 
 
 @pytest.fixture
-def azure(platform: Platform) -> demo.DemoAzure:
-    return demo.DemoAzure(platform)
+def azure(platform: Platform, repo: RepoPaths) -> demo.DemoAzure:
+    return demo.DemoAzure(platform, config.load_hierarchy(repo.config))
 
 
 @pytest.fixture
@@ -44,7 +47,20 @@ def hub(platform: Platform, repo: RepoPaths) -> demo.DemoGitHub:
 @pytest.fixture
 def directory(platform: Platform, azure: demo.DemoAzure, hub: demo.DemoGitHub) -> Directory:
     arm = ArmClient(demo.DemoCredential(), transport=azure.transport())
-    return Directory(platform, arm, hub.definitions)
+    # 覚えておく時間を 0 にする。テストが時間を進めたら、すぐに Azure（の代わり）に聞き直す。
+    return Directory(platform, arm, hub.definitions, remember=0)
+
+
+@pytest.fixture
+def later(hub: demo.DemoGitHub) -> Callable[[float], None]:
+    """見本のパイプラインの時計を、ジョブ何個分か進める。"""
+    now = [time.time()]
+    hub.clock = lambda: now[0]
+
+    def advance(jobs: float) -> None:
+        now[0] += jobs * demo.PACE
+
+    return advance
 
 
 @pytest.fixture
@@ -87,7 +103,33 @@ def pipeline(
 ) -> Pipeline:
     # 覚えておく時間を 0 にする。テストが時間を進めたら、すぐに GitHub（の代わり）に聞き直す。
     stacks = config.load_stacks(repo.config)
-    return Pipeline(github, records, stacks, on_finish=directory.forget, remember=0)
+    return Pipeline(
+        github, records, stacks, on_finish=directory.forget, remember=0, activity_remember=0
+    )
+
+
+@pytest.fixture
+def diagram(
+    repo: RepoPaths,
+    platform: Platform,
+    azure: demo.DemoAzure,
+    hub: demo.DemoGitHub,
+    directory: Directory,
+    pipeline: Pipeline,
+    github: GitHubApp,
+) -> Diagram:
+    return Diagram(
+        platform,
+        config.load_hierarchy(repo.config),
+        config.load_stacks(repo.config),
+        ArmClient(demo.DemoCredential(), transport=azure.transport()),
+        directory,
+        hub.definitions,
+        pipeline,
+        github,
+        # 覚えておく時間を 0 にする。テストが時間を進めたら、すぐに読み直す。
+        remember=0,
+    )
 
 
 @pytest.fixture
@@ -125,6 +167,7 @@ def services(
     github: GitHubApp,
     pipeline: Pipeline,
     requests: Requests,
+    diagram: Diagram,
     hub: demo.DemoGitHub,
     vault: demo.DemoVault,
     table: demo.DemoTable,
@@ -134,6 +177,7 @@ def services(
 
     def forget() -> None:
         directory.forget()
+        diagram.forget()
         github.forget()
         pipeline.forget()
         requests.forget()
@@ -145,6 +189,7 @@ def services(
         github=github,
         pipeline=pipeline,
         requests=requests,
+        diagram=diagram,
         static_dir=screens,
         principal_header=demo.principal_header,
         demo=demo.Demo(azure, hub, vault, table, forget),

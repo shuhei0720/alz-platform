@@ -139,6 +139,11 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # ポータルの構成図は、ジョブの一覧で、このステップが動いたかを読んで「差分あり」を出す。名前を変えない。
+      - name: Differences found
+        if: steps.plan.outputs.changes == 'true' && steps.state.outputs.deployed == 'true'
+        run: echo "::notice::設定と実環境に差分があります。"
+
       - name: Plan checks
         run: |
           args=(--plan-json "$RUNNER_TEMP/tfplan.json" --stack "$STACK" --instance "$INSTANCE")

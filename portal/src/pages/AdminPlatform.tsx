@@ -29,6 +29,7 @@ import { Badge } from "../components/Badge";
 import { Callout } from "../components/Callout";
 import { Confirm } from "../components/Confirm";
 import { ErrorState, Loading } from "../components/States";
+import { STACKS } from "../stacks";
 
 const ACTIONS: Record<Run["action"], string> = {
   deploy: "デプロイ",
@@ -49,19 +50,6 @@ const STATES: Record<
   failed: { label: "失敗", tone: "danger", icon: X },
   cancelled: { label: "中止", tone: "warn", icon: Ban },
   skipped: { label: "実行なし", tone: "neutral", icon: Minus },
-};
-
-// スタックの名前（config/stacks.yaml）の、画面での呼び方。ここにない名前は、そのまま出す。
-const STACKS: Record<string, string> = {
-  bootstrap: "常設部分",
-  "management-groups-canary": "検証用の階層（管理グループ）",
-  "policy-canary": "検証用の階層（ポリシー）",
-  "management-groups": "管理グループ",
-  management: "ログ基盤と通知",
-  connectivity: "ネットワーク",
-  policy: "ポリシー",
-  "landing-zones": "払い出し",
-  verify: "残っているものがないことの確認",
 };
 
 const WHEN = new Intl.DateTimeFormat("ja-JP", { dateStyle: "medium", timeStyle: "short" });

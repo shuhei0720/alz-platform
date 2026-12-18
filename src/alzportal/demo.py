@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import ipaddress
 import json
 import os
 import re
@@ -24,9 +25,10 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa, utils
 from fastapi import Request
 
-from alzkit import config, roles
-from alzkit.config import Platform, Stack
+from alzkit import config, naming, roles
+from alzkit.config import Hierarchy, Platform, Stack
 from alzportal.auth import Principal, encode_principal
+from alzportal.pipeline import DRIFT_STEP
 from alzportal.vault import jwk
 
 PERSONA_COOKIE = "demo_user"
@@ -103,6 +105,7 @@ LANDING_ZONES: dict[str, dict[str, Any]] = {
                 "role": "reader",
             }
         ],
+        "networks": {"japanwest": {"size": 24, "subnets": [{"name": "snet-batch", "size": 25}]}},
     },
     "recruit-site": {
         "display_name": "採用サイト",
@@ -117,22 +120,18 @@ LANDING_ZONES: dict[str, dict[str, Any]] = {
                 "role": "contributor",
             }
         ],
+        # online のスポークは、ハブにつながない。
+        "networks": {"japaneast": {"size": 26, "subnets": [{"name": "snet-web", "size": 27}]}},
     },
 }
 _ROLES = {"owner": roles.OWNER, "contributor": roles.CONTRIBUTOR, "reader": roles.READER}
-_GROUPS = {"corp": "Corp", "online": "Online", "sandbox": "Sandbox"}
 
 # 払い出したサブスクリプション。(ID, Azure での名前, 管理グループ)
 _LANDING_ZONE_SUBSCRIPTIONS = [
-    ("aaaaaaaa-0000-4000-8000-000000000001", "サブスクリプション 3", "Corp"),
-    ("aaaaaaaa-0000-4000-8000-000000000002", "{root}-data-lab", "Corp"),
-    ("aaaaaaaa-0000-4000-8000-000000000003", "{root}-recruit-site", "Online"),
+    ("aaaaaaaa-0000-4000-8000-000000000001", "サブスクリプション 3", "corp"),
+    ("aaaaaaaa-0000-4000-8000-000000000002", "{root}-data-lab", "corp"),
+    ("aaaaaaaa-0000-4000-8000-000000000003", "{root}-recruit-site", "online"),
 ]
-_PLATFORM_GROUPS = {
-    "management": "Management",
-    "connectivity": "Connectivity",
-    "security": "Security",
-}
 
 # だれが、どのサブスクリプションで、どのロールを持つか。
 # (人, サブスクリプション ID, ロール, 範囲の続き)
@@ -170,12 +169,19 @@ class DemoCredential:
 class DemoAzure:
     """Azure Resource Manager の代わりに答える。"""
 
-    def __init__(self, platform: Platform) -> None:
+    def __init__(self, platform: Platform, hierarchy: Hierarchy) -> None:
         self._platform = platform
+        self._groups = naming.hierarchies(platform, hierarchy)["root"]["groups"]
         self.state = "deployed"
         """いま答えている基盤の状態。`STATES` のどれか。"""
         self.applied: dict[str, dict[str, Any]] = {}
         """申請が適用された払い出し。名前から定義。権限と、新しいサブスクリプションが、これに従う。"""
+        self.changed: Callable[[], dict[str, bool]] = dict
+        """動いているデプロイか削除が、ここまでに作った（True）、消した（False）スタック。"""
+
+    def _has(self, stack: str) -> bool:
+        """このスタックが作るものが、いま Azure にあるか。"""
+        return self.changed().get(stack, self.state == "deployed")
 
     def apply(self, name: str, definition: dict[str, Any]) -> None:
         """払い出しのパイプラインが、定義を適用した。"""
@@ -188,13 +194,16 @@ class DemoAzure:
 
     def subscriptions(self) -> list[dict[str, Any]]:
         root = self._platform.root_id
-        top = {"displayName": self._platform.root_display_name, "name": root}
+        # 基盤用のサブスクリプションは、管理グループのスタックが置く。払い出したものは、
+        # 払い出しのスタックが置く。置かれるまでは、最上位の管理グループの直下にある。
+        platform = self._has("management-groups")
+        vended = platform and self._has("landing-zones")
         rows = [
             {
                 "id": subscription_id,
                 "name": f"サブスクリプション（{role}）",
                 "state": "Enabled",
-                "groups": self._chain(_PLATFORM_GROUPS.get(role, role), "Platform", top),
+                "groups": self._chain(role if platform else ""),
             }
             for role, subscription_id in self._platform.subscriptions.items()
         ]
@@ -203,7 +212,7 @@ class DemoAzure:
                 "id": subscription_id,
                 "name": name.format(root=root),
                 "state": "Enabled",
-                "groups": self._chain(group, "Landing zones", top),
+                "groups": self._chain(group if vended else ""),
             }
             for subscription_id, name, group in _LANDING_ZONE_SUBSCRIPTIONS
         ]
@@ -212,24 +221,86 @@ class DemoAzure:
                 "id": definition["subscription_id"],
                 "name": f"{root}-{name}",
                 "state": "Enabled",
-                "groups": self._chain(
-                    _GROUPS[definition["management_group"]], "Landing zones", top
-                ),
+                "groups": self._chain(definition["management_group"] if vended else ""),
             }
             for name, definition in self.applied.items()
             if name not in LANDING_ZONES
         ]
-        if self.state != "deployed":
-            # 基盤がない間、サブスクリプションは最上位の管理グループの直下にある。
-            rows = [{**row, "groups": [top]} for row in rows]
         return sorted(rows, key=lambda row: row["name"])
 
     def management_groups(self) -> list[dict[str, Any]]:
+        platform = self._platform
+        top = {"name": platform.root_id, "display_name": platform.root_display_name, "parent": ""}
+        if not self._has("management-groups"):
+            return [top]
+        groups = (
+            {
+                "name": group["id"],
+                "display_name": group["display_name"],
+                "parent": group["parent_id"],
+            }
+            for group in self._groups.values()
+        )
+        return [top, *groups]
+
+    def network(self) -> list[dict[str, Any]]:
+        """VNet、ネットワークの管理、運用ログの保存先。"""
+        names = naming.platform_resources(self._platform)
+        regions = names["network_regions"]
+        rows: list[dict[str, Any]] = []
+        spokes: dict[str, list[str]] = {region: [] for region in regions}
+        if self._has("landing-zones"):
+            # はじめからある払い出しと、申請が適用された払い出し。
+            for name, definition in sorted({**LANDING_ZONES, **self.applied}.items()):
+                found = naming.landing_zone(
+                    self._platform, name, definition, definition["subscription_id"]
+                )
+                for region, network in found["networks"].items():
+                    connected = definition["management_group"] == naming.HUB_CONNECTED_GROUP
+                    if connected:
+                        spokes[region].append(network["virtual_network_id"])
+                    # アドレスは、払い出し用のプールから、順に割り当てる。
+                    pool = ipaddress.ip_network(network["pool"]["address_prefix"])
+                    taken = sum(row["location"] == region for row in rows)
+                    block = list(pool.subnets(new_prefix=24))[taken]
+                    size = definition["networks"][region]["size"]
+                    rows.append(
+                        _vnet(
+                            network["virtual_network_id"],
+                            region,
+                            str(next(block.subnets(new_prefix=size))),
+                            [network["hub_virtual_network_id"]] if connected else [],
+                            len(definition["networks"][region].get("subnets", [])),
+                        )
+                    )
+        if self._has("connectivity"):
+            for region, found in regions.items():
+                pool = ipaddress.ip_network(found["ipam_pools"]["platform"]["address_prefix"])
+                prefix = str(next(pool.subnets(new_prefix=22)))
+                hub = found["hub_virtual_network_id"]
+                rows.append(_vnet(hub, region, prefix, spokes[region], 0))
+            rows.append(_resource(names["network_manager_id"], self._platform.primary_region.name))
+        if self._has("management"):
+            rows.append(
+                _resource(names["log_analytics_workspace_id"], self._platform.primary_region.name)
+            )
+        return rows
+
+    def dns(self) -> list[dict[str, Any]]:
+        if not self._has("connectivity"):
+            return []
+        names = naming.platform_resources(self._platform)
+        return [{"scope": names["dns_resource_group_id"].lower(), "zones": 58}]
+
+    def policy(self) -> list[dict[str, Any]]:
+        if not self._has("policy"):
+            return []
         root = self._platform.root_id
-        if self.state != "deployed":
-            return [{"name": root}]
-        children = ("platform", "management", "connectivity", "security", "landingzones", "corp")
-        return [{"name": root}, *({"name": f"{root}-{child}"} for child in children)]
+        counts = {root: 10, f"{root}-platform": 35, f"{root}-landingzones": 43, f"{root}-corp": 5}
+        return [
+            {"scope": naming.management_group_resource_id(name).lower(), "assignments": count}
+            for name, count in counts.items()
+        ]
 
     def role_assignments(self, subscription_id: str, object_id: str) -> list[dict[str, Any]]:
         scope = f"/subscriptions/{subscription_id}"
@@ -269,6 +340,13 @@ class DemoAzure:
                 return _json({"data": self.subscriptions()})
             if "alzportal:management-groups" in query:
                 return _json({"data": self.management_groups()})
+            for mark, rows in (
+                ("network", self.network),
+                ("dns", self.dns),
+                ("policy", self.policy),
+            ):
+                if f"alzportal:{mark}" in query:
+                    return _json({"data": rows()})
         assignments = _ASSIGNMENTS_PATH.match(path)
         if assignments:
             object_id = _ASSIGNED_TO.search(request.url.params.get("$filter", ""))
@@ -278,12 +356,41 @@ class DemoAzure:
                 )
         return _json({"error": {"code": "NotInDemo", "message": f"見本にない: {path}"}}, 404)
 
-    @staticmethod
-    def _chain(*groups: str | dict[str, str]) -> list[dict[str, str]]:
-        return [
-            group if isinstance(group, dict) else {"displayName": group, "name": group.lower()}
-            for group in groups
-        ]
+    def _chain(self, group: str) -> list[dict[str, str]]:
+        """サブスクリプションの上にある管理グループ。近いものから。空なら、最上位の直下。"""
+        chain = []
+        found = self._groups.get(group)
+        while found:
+            chain.append({"displayName": found["display_name"], "name": found["id"]})
+            found = next(
+                (other for other in self._groups.values() if other["id"] == found["parent_id"]),
+                None,
+            )
+        top = {"displayName": self._platform.root_display_name, "name": self._platform.root_id}
+        return [*chain, top]
+
+
+def _resource(resource_id: str, location: str) -> dict[str, Any]:
+    return {
+        "id": resource_id.lower(),
+        "name": resource_id.rsplit("/", 1)[-1],
+        "location": location,
+        "state": "Succeeded",
+        "prefixes": None,
+        "peerings": None,
+        "subnets": None,
+    }
+
+
+def _vnet(
+    resource_id: str, location: str, prefix: str, peers: list[str], subnets: int
+) -> dict[str, Any]:
+    peerings = [
+        {"properties": {"peeringState": "Connected", "remoteVirtualNetwork": {"id": peer}}}
+        for peer in peers
+    ]
+    found = _resource(resource_id, location)
+    return {**found, "prefixes": [prefix], "peerings": peerings, "subnets": subnets}
 
 
 def persona_of(request: Request) -> Persona:
@@ -408,6 +515,24 @@ class DemoGitHub:
         ]
         for run in self.runs:
             run["reported"] = True
+
+    def changed(self) -> dict[str, bool]:
+        """動いているデプロイか削除が、ここまでに作った（True）、消した（False）スタック。"""
+        now = self.clock()
+        for run in self.runs:
+            action = run["title"].split(" ")[0]
+            if run["event"] != "workflow_dispatch" or action not in ("deploy", "destroy"):
+                continue
+            if run["reported"]:
+                # 終わっていて、結果は、基盤の状態に映っている。
+                break
+            applied = (
+                re.fullmatch(r"(?:destroy )?([a-z-]+)(?: \(.*\))? / Apply", name)
+                for name, _, end in self._timeline(run)
+                if end <= now
+            )
+            return {found[1]: action == "deploy" for found in applied if found}
+        return {}
 
     def definitions(self) -> dict[str, dict[str, Any]]:
         """`main` にある、払い出しの定義。名前から。"""
@@ -564,13 +689,42 @@ class DemoGitHub:
             for path, text in pull["changed"].items():
                 name = path.rsplit("/", 1)[1].removesuffix(".yaml")
                 self.on_applied(name, config.parse_yaml(text))
+        started = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(pull["at"]))
         return [
             {
+                "id": _VENDING_RUNS + pull["number"],
+                "event": "push",
+                "display_title": pull["title"],
                 "status": "completed" if done else "in_progress",
                 "conclusion": ("failure" if self.apply_fails else "success") if done else None,
+                "run_started_at": started,
+                "created_at": started,
                 "html_url": self._page(),
             }
         ]
+
+    def _vending_jobs(self, pull: dict[str, Any]) -> list[dict[str, Any]]:
+        """払い出しの実行のジョブ。払い出しごとに、plan、apply、実環境テストの順に動く。"""
+        elapsed = (self.clock() - pull["at"]) / PACE
+        jobs = []
+        for path in pull["changed"]:
+            name = path.rsplit("/", 1)[1].removesuffix(".yaml")
+            for phase, start, end in (("Plan", 0, 1), ("Apply", 1, 4), ("Live spec", 4, 4)):
+                if elapsed < start:
+                    break
+                done = elapsed >= end
+                failed = self.apply_fails and phase == "Apply"
+                jobs.append(
+                    {
+                        "name": f"{name} / {phase}",
+                        "status": "completed" if done else "in_progress",
+                        "conclusion": ("failure" if failed else "success") if done else None,
+                        "html_url": self._page(),
+                    }
+                )
+                if done and failed:
+                    break
+        return jobs
 
     # --- 基盤のパイプライン -------------------------------------------------
 
@@ -592,18 +746,27 @@ class DemoGitHub:
             sha = request.url.params.get("head_sha")
             if sha:
                 return _json({"workflow_runs": self._vending_runs(sha)})
-            applying = any(
-                run["status"] != "completed"
-                for number in self.pulls
+            runs = [
+                run
+                for number in sorted(self.pulls, reverse=True)
                 for run in self._vending_runs(f"merge{number}")
-            )
-            status = "in_progress" if self.vending or applying else "completed"
-            return _json({"workflow_runs": [{"status": status, "conclusion": "success"}]})
+            ]
+            if self.vending:
+                # 申請によらない実行（だれかが、リポジトリで直接マージした）。
+                now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.clock()))
+                other = {"id": _VENDING_RUNS, "event": "push", "status": "in_progress"}
+                runs.insert(0, {**other, "created_at": now, "html_url": self._page()})
+            return _json({"workflow_runs": runs})
         jobs = re.fullmatch(r"/runs/(\d+)/jobs", path)
         if jobs:
-            found = [run for run in self.runs if run["id"] == int(jobs.group(1))]
+            run_id = int(jobs.group(1))
+            found = [run for run in self.runs if run["id"] == run_id]
             if found:
                 return _json({"jobs": self._jobs(found[0])})
+            if run_id == _VENDING_RUNS:
+                return _json({"jobs": []})
+            if run_id - _VENDING_RUNS in self.pulls:
+                return _json({"jobs": self._vending_jobs(self.pulls[run_id - _VENDING_RUNS])})
         return _json({"message": "Not Found"}, 404)
 
     def _page(self) -> str:
@@ -611,24 +774,35 @@ class DemoGitHub:
         return f"https://github.com/{self._repository.owner}/{self._repository.repository}/actions"
 
     def _timeline(self, run: dict[str, Any]) -> list[tuple[str, float, float]]:
-        """この実行のジョブ。(名前, 始まる時刻, 終わる時刻)。上から順に、1 つずつ動く。"""
+        """この実行のジョブ。(名前, 始まる時刻, 終わる時刻)。
+
+        スタックは、上から順に 1 つずつ動く。払い出しのスタックでは、払い出しごとのジョブが、
+        同時に動く。
+        """
         action = run["title"].split(" ")[0]
+        phases = ["Plan", "Apply", "Live spec"]
         if run["event"] == "workflow_dispatch" and action == "destroy":
-            names = ["Settings"]
-            for stack in reversed(self._removable):
-                item = f"destroy {_job_name(stack)}"
-                names += [f"{item} / Plan", f"{item} / Apply", f"{item} / Live spec"]
-            names.append("Verify nothing is left")
+            stacks = [f"destroy {stack}" for stack in reversed(self._removable)]
         else:
-            names = ["Settings"]
-            for stack in self._stacks:
-                item = _job_name(stack)
-                names += [f"{item} / Plan", f"{item} / Apply", f"{item} / Live spec"]
+            stacks = list(self._stacks)
+            if run["event"] == "schedule":
+                # 毎日の確認は、plan だけ。
+                phases = ["Plan"]
+        together = [["Settings"]]
+        for stack in stacks:
+            jobs = [stack]
+            if stack.endswith("landing-zones"):
+                jobs = [f"{stack} ({name})" for name in sorted(self.definitions())]
+            # 払い出しが 1 つもなければ、払い出しのジョブはない。
+            together += [[f"{job} / {phase}" for job in jobs] for phase in phases if jobs]
+        if stacks[0].startswith("destroy "):
+            together.append(["Verify nothing is left"])
         timeline, at = [], run["at"]
-        for name in names:
+        for names in together:
             # 削除のあとに、実環境テストはない（飛ばす）。
-            length = 0.0 if name.startswith("destroy ") and name.endswith("Live spec") else PACE
-            timeline.append((name, at, at + length))
+            skipped = names[0].startswith("destroy ") and names[0].endswith("Live spec")
+            length = 0.0 if skipped else PACE
+            timeline += [(name, at, at + length) for name in names]
             at += length
         return timeline
 
@@ -660,12 +834,15 @@ class DemoGitHub:
                 break
             done = end <= now
             conclusion = ("skipped" if start == end else "success") if done else None
+            # 毎日の確認が、1 つのスタックに、設定との差分を見つけている。
+            drifted = run["event"] == "schedule" and name == f"{DRIFTED_STACK} / Plan"
             jobs.append(
                 {
                     "name": name,
                     "status": "completed" if done else "in_progress",
                     "conclusion": conclusion,
                     "html_url": self._page(),
+                    "steps": [{"name": DRIFT_STEP, "conclusion": "success"}] if drifted else [],
                 }
             )
         return jobs
@@ -687,9 +864,10 @@ class DemoGitHub:
         return claims.get("iss") == str(self.APP_ID) and claims.get("exp", 0) > time.time()
 
 
-def _job_name(stack: str) -> str:
-    """払い出しのスタックは、払い出しごとのジョブになる。見本では、1 件だけ。"""
-    return f"{stack} (sales-portal)" if stack == "landing-zones" else stack
+_VENDING_RUNS = 2000
+"""払い出しのパイプラインの実行の番号は、これに PR の番号を足したもの。"""
+DRIFTED_STACK = "management"
+"""見本で、毎日の確認が差分を見つけているスタック。"""
 
 
 class DemoTable:
@@ -778,8 +956,9 @@ class Demo:
         self._vault = vault
         self._table = table
         self._forget = forget
-        # デプロイが終われば基盤があり、削除が終われば基盤がない。
+        # デプロイが終われば基盤があり、削除が終われば基盤がない。途中は、終わったスタックの分だけ。
         github.on_finish = lambda action: self._show("deployed" if action == "deploy" else "none")
+        azure.changed = github.changed
         github.on_applied = self._applied
         # はじめは、初期設定が済んでいる。
         self.set_state(azure.state)
