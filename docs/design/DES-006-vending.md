@@ -76,6 +76,14 @@ networks: # 省略できる
     subnets: # 省略できる
       - name: snet-app
         size: 26
+exemptions: # 省略できる。ポリシーの適用除外
+  - name: disks-without-customer-key
+    assignment: landingzones/Enforce-Encrypt-CMK0 # <管理グループ>/<割り当ての名前>
+    policies: [Deny-OsAndDataDisk-Cmk] # 省略できる。割り当ての中の一部だけにするとき
+    resource_group: rg-app # 省略できる。省略すると、サブスクリプションの全体
+    category: waiver # waiver、mitigated
+    reason: 検証用で、守るべきデータを置かない。
+    expires: 2027-06-30 # 必須。きょうから 366 日以内
 ```
 
 | 項目 | 必須 | 作った後に変えると |
@@ -90,7 +98,8 @@ networks: # 省略できる
 | `access` | ○ | ロール割り当てを足し引きする |
 | `networks.<リージョン>.size` | | **反映しない**。払い出した後に広げる方法は、まだ用意していない（12 章） |
 | `networks.<リージョン>.subnets` | | 最後に足したものを作る。途中に足す、順序を変える、大きさを変えるのは不可 |
-| `decommissioned` | | `true` で、廃止用の管理グループへ移す（6 章） |
+| `exemptions` | | 適用除外を足し引きする。期限を過ぎたものは、次の実行で消える（[DES-003](DES-003-governance.md) の 3.8） |
+| `decommissioned` | | `true` で、廃止用の管理グループへ移す（6 章）。適用除外は消す |
 | `removed` | | `true` で、この払い出しのために作ったものを消す（8 章） |
 
 設定の検査（`uv run alzkit validate`）が確かめること。
@@ -102,6 +111,8 @@ networks: # 省略できる
 - Defender for Cloud のプランで、同じプランの段階（`servers_p1` と `servers_p2`）を両方書いていないこと
 - `sandbox` に VNet がないこと、リージョンが `config/platform.yaml` にあること
 - サブネットの名前が重ならず、VNet の大きさに収まること
+- 適用除外の名前が重ならないこと、期限がきょうから 366 日以内であること、
+  対象の割り当てが、払い出し先の管理グループか、その上の管理グループのものであること
 
 ## 3. 払い出しごとの実行と state
 
@@ -260,6 +271,7 @@ VNet は、リージョンごとに 1 つ。
 | 範囲 | ロール | 用途 |
 |:--|:--|:--|
 | 最上位の管理グループ（`alz`） | 管理グループ共同作成者 | サブスクリプションを、管理グループの間で動かす |
+| 最上位の管理グループ（`alz`） | `alz-policy-exemption`（`bootstrap` スタックが作るロール） | ポリシーの割り当てとイニシアティブを読み、割り当てを適用除外の対象に指定する。操作は 3 個。割り当てや定義そのものは変えられない |
 | 接続用サブスクリプション | `alz-vending-network`（`bootstrap` スタックが作るロール） | プールからの割り当て、ネットワークグループの所属、DNS のリンク |
 | 管理用サブスクリプション | `alz-log-destination`（`bootstrap` スタックが作るロール） | アクティビティログの送り先に、運用ログのワークスペースを指定する。操作は 2 個（ワークスペースの読み取りと、送り先への指定）。ログは読めない |
 | `tfstate-landing-zones` | ストレージ BLOB データ共同作成者 | state の読み書き |
@@ -302,7 +314,8 @@ Defender for Cloud の料金は、払い出したサブスクリプションそ�
 ## 11. テスト
 
 - 実環境テストは `tests/spec/test_landing_zones.py`。払い出しごとに、置き場所、使う人、予算、リソースプロバイダー、
-  Defender for Cloud のプランと通知先、アクティビティログの送信、サービス正常性の通知、VNet のアドレス、サブネット、ハブとの接続、DNS のリンクを確かめる。パイプラインは、apply した払い出しだけを確かめる。
+  Defender for Cloud のプランと通知先、アクティビティログの送信、サービス正常性の通知、VNet のアドレス、サブネット、ハブとの接続、DNS のリンク、
+  適用除外を確かめる。パイプラインは、apply した払い出しだけを確かめる。
 - 基盤全体を削除した後は `tests/spec/test_destroyed.py` が、払い出しのために作ったものが残っていないことを確かめる。
 - vending の権限は `tests/spec/test_bootstrap.py` が確かめる。
 - 確かめることと、要件との対応は、[要件定義書の 9 章](../requirements/REQ-001-requirements.md)（自動生成）にある。

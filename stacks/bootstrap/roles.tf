@@ -44,6 +44,18 @@ locals {
         "Microsoft.Network/privateDnsZones/virtualNetworkLinks/write",
       ]
     }
+    # 払い出しの定義に書いたポリシーの適用除外を作るために、管理グループの割り当てを読み、適用除外の対象に指定する。
+    # 割り当てているイニシアティブも読む（除外するポリシーの名前を、plan で確かめる）。
+    # 割り当てや定義そのものは変えられない。適用除外を置けるのは、所有者である、払い出したサブスクリプションの中だけ。
+    # exempt/action がないと、サブスクリプションの所有者でも適用除外を作れないことを、実環境で確かめた。
+    policy_exemption = {
+      description = "ポリシーの割り当てとイニシアティブを読み、割り当てを適用除外の対象に指定する操作だけを持つ。"
+      actions = [
+        "Microsoft.Authorization/policyAssignments/exempt/action",
+        "Microsoft.Authorization/policyAssignments/read",
+        "Microsoft.Authorization/policySetDefinitions/read",
+      ]
+    }
     # アクティビティログの送り先に、運用ログのワークスペース（管理用サブスクリプション）を指定する。
     # ワークスペースの中のログは読めない。Azure の文書が、送り先に指定するための最小の組として挙げている 2 つ。
     log_destination = {
@@ -122,11 +134,12 @@ locals {
 
   # vending は、払い出したサブスクリプションを本番の階層の管理グループに置き、払い出した VNet を
   # 接続用サブスクリプションの共有リソースに結び付け、払い出したサブスクリプションのアクティビティログを
-  # 管理用サブスクリプションのワークスペースへ送る。
+  # 管理用サブスクリプションのワークスペースへ送る。定義に書いたポリシーの適用除外を作る。
   # 払い出すサブスクリプションの所有者には、作成者としてなる（新しく作るとき）か、前もって人が割り当てる
   # （既存のものを使うとき）。ここでは与えない。
   vending_assignments = [
     { scope_key = "root", scope = local.anchors["root"], role = "management_group_contributor", condition = null },
+    { scope_key = "root", scope = local.anchors["root"], role = "policy_exemption", condition = null },
     { scope_key = "connectivity", scope = "/subscriptions/${module.config.subscriptions.connectivity}", role = "vending_network", condition = null },
     { scope_key = "management", scope = "/subscriptions/${module.config.subscriptions.management}", role = "log_destination", condition = null },
   ]

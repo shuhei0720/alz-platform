@@ -15,7 +15,8 @@
 # - main へのマージ: 常設部分に apply する。基盤がデプロイ済みなら、基盤のすべてのスタックにも apply する
 #                    （足したスタックも、ここでデプロイされる）。デプロイしていなければ、基盤は plan だけ
 # - 毎日:            main へのマージと同じことをする。手で変えたものを設定どおりに戻し、ポリシーの修復と
-#                    実環境テストを実行する。差分と失敗は Issue で知らせる
+#                    実環境テストを実行する。差分と失敗は Issue で知らせる。
+#                    ポリシーの適用除外の期限も確かめ、近いものと過ぎたものを Issue で知らせる
 # - 手動 deploy:     すべてのスタックを、上から順に apply し、実環境テストを通す
 # - 手動 destroy:    基盤のスタックを、下から順に削除する。確認の入力が要る。常設部分は残す
 # - 手動 plan:       差分を表示するだけ
@@ -267,6 +268,46 @@ jobs:
         with:
           scope: landing-zone
           jobs: ${{ toJSON(needs) }}
+
+  # ポリシーの適用除外の期限を、毎日確かめる。期限まで 30 日以内のものと、過ぎたものを、Issue で知らせる。
+  # なくなれば、Issue を閉じる。払い出しの定義を読むだけで、Azure には接続しない。
+  exemptions:
+    name: Exemptions
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read # リポジトリを読む
+      issues: write # Issue を開く、書き換える、閉じる
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up tools
+        uses: $/.github/actions/setup
+
+      # 知らせるものがあると 1 で終わり、「- 」で始まる行に出す。それ以外の失敗は、このジョブの失敗にする。
+      - name: Find exemptions near or past their expiry
+        run: |
+          set +e
+          uv run alzkit policy exemptions > "$RUNNER_TEMP/found.md"
+          code=$?
+          set -e
+          cat "$RUNNER_TEMP/found.md" >> "$GITHUB_STEP_SUMMARY"
+          if grep -q '^- ' "$RUNNER_TEMP/found.md"; then
+            cp "$RUNNER_TEMP/found.md" "$RUNNER_TEMP/issue.md"
+          elif [ "$code" -ne 0 ]; then
+            exit "$code"
+          fi
+
+      - name: Report
+        uses: $/.github/actions/issue
+        with:
+          label: exemptions
+          title: 期限が近いか、期限を過ぎた適用除外があります
+          body-file: ${{ runner.temp }}/issue.md
 
   # --- 削除（下から順）。手動で destroy を選び、確認の入力が合っているときだけ --------
   #

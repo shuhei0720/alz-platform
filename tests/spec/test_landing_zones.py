@@ -16,9 +16,10 @@ from typing import Any
 import defender_checks
 import pytest
 import subscription_checks
+from conftest import exemptions_from_platform_policies
 from policy_checks import would_be_denied
 
-from alzkit import config, naming, roles
+from alzkit import config, exemptions, naming, roles
 from alzkit.arm import ArmClient, ArmError
 from alzkit.config import Platform, Stack
 from alzkit.paths import RepoPaths
@@ -388,6 +389,64 @@ def test_what_the_platform_made_passes_the_enforced_guardrails(
         if found[0].lower().startswith(made)
     ]
     assert violations == []
+
+
+@pytest.mark.req("FR-GOV-04")
+def test_exemptions_are_exactly_what_the_definition_says(
+    arm: ArmClient,
+    definition: dict,
+    subscription_id: str,
+    zone: dict[str, Any],
+    eventually: Callable[..., Any],
+) -> None:
+    """基盤のポリシーの適用除外が、定義にあって期限内のものと、過不足なく一致すること。
+
+    定義を通さずに作ったものがあれば、失敗する。期限を過ぎたものと、廃止した払い出しのものは、残らない。
+    """
+    expected = {
+        zone["exemptions"][item["name"]]["id"].lower(): {
+            "assignment": zone["exemptions"][item["name"]]["assignment_id"].lower(),
+            "policies": sorted(item.get("policies", [])),
+            "category": item["category"],
+            "reason": item["reason"],
+            # 期限の日の終わり（協定世界時）まで。
+            "expires": f"{item['expires']}T23:59:59Z",
+        }
+        for item in exemptions.active(definition, exemptions.today())
+    }
+
+    def check() -> None:
+        found = {
+            item["id"].lower(): {
+                "assignment": item["properties"]["policyAssignmentId"].lower(),
+                "policies": sorted(item["properties"].get("policyDefinitionReferenceIds", [])),
+                "category": item["properties"]["exemptionCategory"].lower(),
+                "reason": item["properties"].get("description"),
+                "expires": item["properties"].get("expiresOn"),
+            }
+            for item in exemptions_from_platform_policies(arm, subscription_id)
+        }
+        assert found == expected
+
+    eventually(check)
+
+
+@pytest.mark.req("FR-GOV-10")
+def test_people_in_the_definition_cannot_exempt_policies_themselves(
+    definition: dict, granted: Callable[[str], list[Any]]
+) -> None:
+    """使う人が、サブスクリプションより上（管理グループ）に、閲覧者のほかのロールを持たないこと。
+
+    管理グループのポリシーの適用除外を作るには、その割り当てを対象に指定する権限が、管理グループに要る。
+    サブスクリプションの所有者だけでは作れない（実環境で確かめた。docs/adr/ADR-0033）。
+    """
+    for item in definition["access"]:
+        above = [
+            found
+            for found in granted(item["principal_id"])
+            if not found.scope.lower().startswith("/subscriptions/") and found.role != roles.READER
+        ]
+        assert above == [], item["principal_id"]
 
 
 @pytest.mark.req("FR-NET-01", "FR-NET-04")

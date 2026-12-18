@@ -7,6 +7,8 @@ uv run alzkit terraform check       Terraform の静的検査（書式、構文�
 uv run alzkit lib generate          lib/ のアーキテクチャ定義を、設定から作り直す
 uv run alzkit versions check        固定しているバージョンと、最新版の差を表示する
 uv run alzkit versions update       固定しているバージョンを、最新版に書き換える
+uv run alzkit policy remediate      自動修復型のポリシーに非準拠のリソースを、修復タスクで直す
+uv run alzkit policy exemptions     期限が近いか、過ぎた適用除外を表示する
 uv run alzkit seed plan             種まきで何が変わるかを表示する（読み取りだけ）
 uv run alzkit seed apply            種まきを実行する
 uv run alzkit ci env                パイプライン用: Azure へのサインインに使う環境変数
@@ -23,7 +25,7 @@ import json
 import sys
 from pathlib import Path
 
-from alzkit import ci, config, docs, library, seed, terraform, versions
+from alzkit import ci, config, docs, exemptions, library, seed, terraform, versions
 from alzkit.paths import RepoPaths, find_repo_root
 from alzkit.problems import Problem, has_errors
 from alzkit.validate import validate_config
@@ -181,6 +183,20 @@ def _remediate(paths: RepoPaths, *, skip_evaluation: bool) -> int:
     return 1 if failed else 0
 
 
+def _exemptions(paths: RepoPaths) -> int:
+    found = exemptions.due(config.read_landing_zones(paths.config), exemptions.today())
+    for item in found:
+        print(f"- {item}")
+    if not found:
+        print(f"期限まで {exemptions.WARN_DAYS} 日以内か、期限を過ぎた適用除外は、ありません")
+        return 0
+    print(
+        "\n続けるなら、定義（config/landing-zones/<払い出し>.yaml）の expires を書き換える申請を、"
+        "やめるなら、その項目を消す申請を出してください。"
+    )
+    return 1
+
+
 def _versions(paths: RepoPaths, *, update: bool) -> int:
     found = versions.find(paths, versions.AzapiSchema(paths), versions.github_tags)
     for item in found:
@@ -247,6 +263,9 @@ def main(argv: list[str] | None = None) -> int:
         "--skip-evaluation",
         action="store_true",
         help="ポリシーの評価をやり直さずに、いまの結果を使う",
+    )
+    policy_commands.add_parser(
+        "exemptions", help="期限が近いか、過ぎた適用除外を表示する。あれば 1 を返す"
     )
 
     ci_parser = commands.add_parser("ci", help="パイプラインが使う道具")
@@ -318,6 +337,8 @@ def main(argv: list[str] | None = None) -> int:
         return _seed(paths, apply=args.seed_command == "apply")
 
     if args.command == "policy":
+        if args.policy_command == "exemptions":
+            return _exemptions(paths)
         return _remediate(paths, skip_evaluation=args.skip_evaluation)
 
     if args.command == "ci":

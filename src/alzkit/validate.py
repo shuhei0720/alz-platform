@@ -6,13 +6,14 @@
 
 from __future__ import annotations
 
+import datetime
 import ipaddress
 import re
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from alzkit import config, library, naming, schema
+from alzkit import config, exemptions, library, naming, schema
 from alzkit.paths import RepoPaths
 from alzkit.problems import Problem, has_errors
 
@@ -30,7 +31,9 @@ def is_placeholder_email(email: str) -> bool:
     )
 
 
-def validate_config(paths: RepoPaths, *, strict: bool = False) -> list[Problem]:
+def validate_config(
+    paths: RepoPaths, *, strict: bool = False, today: datetime.date | None = None
+) -> list[Problem]:
     platform_path = paths.config / "platform.yaml"
     platform_source = paths.relative(platform_path)
     if not platform_path.is_file():
@@ -68,7 +71,7 @@ def validate_config(paths: RepoPaths, *, strict: bool = False) -> list[Problem]:
     problems += _check_subscriptions(platform, platform_source)
     problems += _check_placeholders(platform, platform_source, strict=strict)
     problems += _check_hierarchy(paths, platform)
-    problems += _check_landing_zones(paths, platform)
+    problems += _check_landing_zones(paths, platform, today or exemptions.today())
     return problems
 
 
@@ -235,9 +238,64 @@ def fits(size: int, subnet_sizes: Iterable[int]) -> bool:
     return used <= 2 ** (32 - size)
 
 
-def _check_landing_zones(paths: RepoPaths, platform: Mapping[str, Any]) -> list[Problem]:
+def _check_exemptions(
+    definition: Mapping[str, Any],
+    source: str,
+    parents: Mapping[str, str | None],
+    today: datetime.date,
+) -> list[Problem]:
+    """払い出しの定義にある、ポリシーの適用除外。"""
+    problems: list[Problem] = []
+    # 払い出し先の管理グループと、その上の管理グループ。掛かるのは、ここにある割り当てだけ。
+    above = [naming.ROOT_GROUP]
+    group: str | None = definition["management_group"]
+    while group is not None:
+        above.append(group)
+        group = parents.get(group)
+
+    items = definition.get("exemptions", [])
+    names = Counter(item["name"] for item in items)
+    for name, count in names.items():
+        if count > 1:
+            problems.append(Problem(source, "/exemptions", f"名前 '{name}' が重複しています"))
+    for index, item in enumerate(items):
+        pointer = f"/exemptions/{index}"
+        if item["assignment"].split("/")[0] not in above:
+            problems.append(
+                Problem(
+                    source,
+                    f"{pointer}/assignment",
+                    "このサブスクリプションに掛からない管理グループです。"
+                    f"書けるのは {'、'.join(sorted(above))}",
+                )
+            )
+        try:
+            expires = exemptions.expires(item)
+        except ValueError:
+            problems.append(Problem(source, f"{pointer}/expires", "存在しない日付です"))
+            continue
+        if (expires - today).days > exemptions.MAX_DAYS:
+            problems.append(
+                Problem(
+                    source,
+                    f"{pointer}/expires",
+                    f"期限は、きょうから {exemptions.MAX_DAYS} 日以内にしてください"
+                    "（続けるときは、期限が近づいてから延ばす）",
+                )
+            )
+    return problems
+
+
+def _check_landing_zones(
+    paths: RepoPaths, platform: Mapping[str, Any], today: datetime.date
+) -> list[Problem]:
     """払い出しの定義（config/landing-zones/<名前>.yaml）。"""
     problems: list[Problem] = []
+    hierarchy_path = paths.config / "management-groups.yaml"
+    hierarchy = config.read_yaml(hierarchy_path) if hierarchy_path.is_file() else {}
+    parents = {
+        group.get("name"): group.get("parent") for group in hierarchy.get("management_groups", [])
+    }
     reserved = {*platform["subscriptions"].values(), platform["control_plane"]["subscription_id"]}
     owners: dict[str, str] = {}
 
@@ -289,6 +347,7 @@ def _check_landing_zones(paths: RepoPaths, platform: Mapping[str, Any]) -> list[
             owners[subscription_id] = source
 
         problems += _check_defender_plans(definition.get("defender_plans", []), source, "")
+        problems += _check_exemptions(definition, source, parents, today)
 
         grants = Counter((item["principal_id"], item["role"]) for item in definition["access"])
         for (principal_id, role), count in grants.items():

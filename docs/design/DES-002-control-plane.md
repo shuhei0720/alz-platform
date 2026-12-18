@@ -133,6 +133,7 @@ subject に所有者とリポジトリの ID を含むので、名前を取り�
 | connectivity | `alz-log-destination`（このスタックが作るロール） | 管理用のサブスクリプション | 操作は 2 個。アクティビティログの送り先に、運用ログのワークスペースを指定する。ログは読めない |
 | connectivity | ストレージ BLOB データ共同作成者 | `tfstate-connectivity` | |
 | vending | 管理グループ共同作成者 | `alz` | サブスクリプションを、管理グループの間で動かすため |
+| vending | `alz-policy-exemption`（このスタックが作るロール） | `alz` | 操作は 3 個。ポリシーの割り当てとイニシアティブを読み、割り当てを適用除外の対象に指定する（[DES-003](DES-003-governance.md) の 3.8） |
 | vending | `alz-vending-network`（このスタックが作るロール） | 接続用のサブスクリプション | 操作は 8 個。プールからの割り当て、ネットワークグループの所属、DNS のリンク（[DES-006](DES-006-vending.md) の 9 章） |
 | vending | `alz-log-destination`（このスタックが作るロール） | 管理用のサブスクリプション | 同上 |
 | vending | ストレージ BLOB データ共同作成者 | `tfstate-landing-zones` | |
@@ -253,7 +254,8 @@ flowchart LR
 | 宣言したもの（同 `resource_providers`）のほかに、リソースプロバイダーを登録しない。登録のほかの操作を呼ばない | すべて |
 | CI 用の ID に、所有者に相当するロールを与えない | `bootstrap` |
 | ロールを割り当てる権限は、必ず条件つきで与える | `bootstrap` |
-| 作るロールは、操作を 1 つずつ列挙する（ワイルドカードと権限の管理を含まない） | `bootstrap` |
+| 作るロールは、操作を 1 つずつ列挙する（ワイルドカードと権限の管理を含まない。権限の管理で入れてよいのは、ポリシーの割り当ての読み取りと、適用除外の対象への指定だけ） | `bootstrap` |
+| 作るポリシーの適用除外に、期限がある | すべて |
 | ポリシーのマネージド ID に割り当てるロールが、`config/policy-roles.yaml` にある | `policy-canary`、`policy` |
 | ロール割り当てに、割り当て先の種類を書いている | `policy-canary`、`policy` |
 | ポリシーの割り当てに、ライブラリの仮の値が残っていない | すべて |

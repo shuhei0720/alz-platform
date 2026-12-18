@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import datetime
 from collections.abc import Callable
 
 import pytest
 import yaml
 
+from alzkit import exemptions
 from alzkit.paths import RepoPaths
 from alzkit.problems import has_errors
 from alzkit.validate import fits, is_placeholder_email, validate_config
@@ -485,3 +487,93 @@ def test_landing_zone_networks_are_checked(landing_zones) -> None:
 )
 def test_subnets_are_packed_like_cidrsubnets(size: int, subnets: list[int], expected: bool) -> None:
     assert fits(size, subnets) is expected
+
+
+# --- ポリシーの適用除外 -----------------------------------------------------------
+
+EXEMPTION = {
+    "name": "disks-without-customer-key",
+    "assignment": "landingzones/Enforce-Encrypt-CMK0",
+    "policies": ["Deny-OsAndDataDisk-Cmk"],
+    "category": "waiver",
+    "reason": "検証用で、守るべきデータを置かない。",
+    "expires": "2027-03-31",
+}
+
+
+def _exemption(**changes: object) -> dict:
+    return {key: value for key, value in {**EXEMPTION, **changes}.items() if value is not None}
+
+
+def _in(days: int) -> str:
+    return (exemptions.today() + datetime.timedelta(days=days)).isoformat()
+
+
+@pytest.mark.req("FR-GOV-04")
+def test_exemption_needs_an_expiry_and_a_reason(landing_zones) -> None:
+    def found(**changes: object) -> list[str]:
+        item = _exemption(**{"expires": _in(90), **changes})
+        return landing_zones(shop__yaml=_zone(exemptions=[item]))
+
+    assert found() == []
+    assert found(policies=None) == []
+    for required in ("expires", "reason", "category", "assignment", "name"):
+        assert found(**{required: None}), required
+    assert found(category="forever")
+    assert found(reason="なんとなく")
+    assert found(assignment="Enforce-Encrypt-CMK0")
+    assert found(policies=[])
+
+
+@pytest.mark.req("FR-GOV-04")
+def test_exemption_expires_within_a_year(landing_zones) -> None:
+    def found(expires: str) -> str:
+        return "\n".join(landing_zones(shop__yaml=_zone(exemptions=[_exemption(expires=expires)])))
+
+    assert found(_in(exemptions.MAX_DAYS)) == ""
+    assert "日以内" in found(_in(exemptions.MAX_DAYS + 1))
+    # 期限を過ぎた項目は、誤りにしない（もう効いていない。毎日の検査が知らせる）。
+    assert found(_in(-1)) == ""
+    assert "存在しない日付" in found("2027-02-30")
+    assert found("2027/03/31")
+    assert found("2027-03-31T00:00:00Z")
+
+
+@pytest.mark.req("FR-GOV-04")
+def test_exemption_expiry_may_be_written_without_quotes(landing_zones) -> None:
+    """YAML に日付を引用符なしで書いても、同じ日付として読むこと。"""
+    text = yaml.safe_dump(_zone(exemptions=[_exemption(expires="EXPIRES")]), allow_unicode=True)
+    assert "EXPIRES" in text
+
+    assert landing_zones(shop__yaml=text.replace("EXPIRES", _in(90))) == []
+
+
+@pytest.mark.req("FR-GOV-04")
+def test_exemption_targets_an_assignment_that_applies_to_the_landing_zone(landing_zones) -> None:
+    def found(group: str, **zone: object) -> str:
+        item = _exemption(assignment=f"{group}/Some-Assignment", expires=_in(90))
+        return "\n".join(landing_zones(shop__yaml=_zone(exemptions=[item], **zone)))
+
+    # corp の払い出しに掛かるのは、corp、その上の landingzones、最上位の割り当て。
+    for group in ("corp", "landingzones", "root"):
+        assert found(group) == "", group
+    for group in ("online", "platform", "sandbox", "elsewhere"):
+        assert "掛からない管理グループ" in found(group), group
+    assert found("sandbox", management_group="sandbox", networks=None) == ""
+    assert "掛からない" in found("landingzones", management_group="sandbox", networks=None)
+
+
+@pytest.mark.req("FR-GOV-04")
+def test_exemption_names_are_unique_and_scopes_are_well_formed(landing_zones) -> None:
+    def found(*items: dict) -> str:
+        return "\n".join(landing_zones(shop__yaml=_zone(exemptions=list(items))))
+
+    one = _exemption(expires=_in(90))
+    assert "重複" in found(one, one)
+    assert found(one, _exemption(name="another-one", expires=_in(90))) == ""
+    assert found(_exemption(expires=_in(90), resource_group="rg-web")) == ""
+    resource = "Microsoft.Storage/storageAccounts/stweb001"
+    assert found(_exemption(expires=_in(90), resource_group="rg-web", resource=resource)) == ""
+    # リソースだけでは、場所が決まらない。
+    assert found(_exemption(expires=_in(90), resource=resource))
+    assert found(_exemption(expires=_in(90), resource_group="rg-web", resource="stweb001"))
