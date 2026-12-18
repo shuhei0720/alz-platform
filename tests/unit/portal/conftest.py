@@ -15,9 +15,11 @@ from alzportal import demo
 from alzportal.app import REQUEST_MARK, Services, create_app
 from alzportal.directory import Directory
 from alzportal.documents import Library
+from alzportal.forms import Forms
 from alzportal.github import GitHubApp
 from alzportal.pipeline import Pipeline
 from alzportal.records import Records
+from alzportal.requests import Requests
 from alzportal.vault import SigningKey
 
 PORTAL_URL = "https://portal.example.com"
@@ -34,15 +36,15 @@ def azure(platform: Platform) -> demo.DemoAzure:
 
 
 @pytest.fixture
-def directory(platform: Platform, azure: demo.DemoAzure) -> Directory:
-    arm = ArmClient(demo.DemoCredential(), transport=azure.transport())
-    return Directory(platform, arm, lambda: demo.LANDING_ZONES)
-
-
-@pytest.fixture
 def hub(platform: Platform, repo: RepoPaths) -> demo.DemoGitHub:
     """GitHub の代わり。"""
     return demo.DemoGitHub(platform, config.load_stacks(repo.config))
+
+
+@pytest.fixture
+def directory(platform: Platform, azure: demo.DemoAzure, hub: demo.DemoGitHub) -> Directory:
+    arm = ArmClient(demo.DemoCredential(), transport=azure.transport())
+    return Directory(platform, arm, hub.definitions)
 
 
 @pytest.fixture
@@ -88,6 +90,17 @@ def pipeline(
     return Pipeline(github, records, stacks, on_finish=directory.forget, remember=0)
 
 
+@pytest.fixture
+def forms(repo: RepoPaths, platform: Platform) -> Forms:
+    return Forms(repo, platform)
+
+
+@pytest.fixture
+def requests(github: GitHubApp, records: Records, forms: Forms) -> Requests:
+    # 覚えておく時間を 0 にする。テストが時間を進めたら、すぐに GitHub（の代わり）に聞き直す。
+    return Requests(github, records, forms, PORTAL_URL, remember=0)
+
+
 @pytest.fixture(scope="session")
 def library() -> Library:
     return Library(RepoPaths(Path(__file__).resolve().parents[3]))
@@ -111,6 +124,7 @@ def services(
     library: Library,
     github: GitHubApp,
     pipeline: Pipeline,
+    requests: Requests,
     hub: demo.DemoGitHub,
     vault: demo.DemoVault,
     table: demo.DemoTable,
@@ -122,6 +136,7 @@ def services(
         directory.forget()
         github.forget()
         pipeline.forget()
+        requests.forget()
 
     return Services(
         platform=platform,
@@ -129,6 +144,7 @@ def services(
         library=library,
         github=github,
         pipeline=pipeline,
+        requests=requests,
         static_dir=screens,
         principal_header=demo.principal_header,
         demo=demo.Demo(azure, hub, vault, table, forget),

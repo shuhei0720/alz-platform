@@ -465,6 +465,11 @@ h2.entry__title {
   white-space: nowrap;
 }
 
+/* 長い見出しの欄は、折り返す。 */
+.plain tbody th.plain__wrap {
+  white-space: normal;
+}
+
 /* 進み具合。実行の題、棒、スタックごとの行。 */
 .progress,
 .progress + section {

@@ -233,6 +233,262 @@ def test_platform_waits_for_the_setup(page: Page, sign_in: Any, platform_state: 
     expect(page.get_by_role("button", name="基盤をデプロイする")).to_have_count(0)
 
 
+# --- 申請 -------------------------------------------------------------------
+
+REASON = "月末のバッチ処理のために、サブネットを 1 つ足したい。"
+
+
+def _request_budget(page: Page) -> str:
+    """佐藤が、営業ポータルの予算の変更を申請する。申請の番号を返す。"""
+    page.goto("/requests/new/budget?landing_zone=sales-portal")
+    page.get_by_label("月の予算").fill("50000")
+    page.get_by_label("申請の理由").fill("利用者が増えたので、予算を上げたい。")
+    page.get_by_role("button", name="申請を出す").click()
+    expect(page.get_by_role("heading", level=1)).to_have_text("予算の変更（営業ポータル）")
+    return page.url.rsplit("/", 1)[1]
+
+
+@pytest.mark.req("FR-PRT-02", "FR-PRT-03", "FR-PRT-05", "FR-PRT-06", "FR-PRT-09")
+def test_user_requests_a_subnet_and_an_administrator_approves_it(
+    page: Page, sign_in: Any, platform_state: Any, browser_errors: list[str]
+) -> None:
+    platform_state("deployed")
+    page.goto("/")
+    main = page.get_by_role("main")
+
+    # 自分のサブスクリプションから、申請を始める。フォームには、いまの内容が入っている。
+    _cards(page).filter(has_text="営業ポータル").get_by_role("link", name="申請する").click()
+    page.get_by_role("link", name="VNet の払い出しと拡張").click()
+    expect(page.get_by_label("対象の払い出し")).to_have_value("sales-portal")
+    expect(page.get_by_label("VNet の大きさ")).to_have_value("24")
+    subnets = page.get_by_role("group", name="サブネット").get_by_role("listitem")
+    expect(subnets).to_have_count(2)
+    expect(subnets.nth(1).get_by_label("名前")).to_have_value("snet-data")
+
+    # 足りないところは、どこを直すかが、その欄と、上のまとめに出る。
+    page.get_by_role("button", name="サブネットを足す").click()
+    subnets.nth(2).get_by_label("名前").fill("snet-batch")
+    page.get_by_role("button", name="申請を出す").click()
+    summary = page.get_by_role("alert")
+    expect(summary).to_contain_text("直すところが、2 つあります")
+    expect(summary).to_contain_text(
+        "ネットワーク › japaneast › サブネット › 3 つ目 › 大きさ: 入力が要ります"
+    )
+    expect(summary).to_contain_text("申請の理由: 10〜2000 文字で書いてください")
+    expect(summary).to_be_focused()
+    expect(subnets.nth(2).get_by_label("大きさ")).to_have_attribute("aria-invalid", "true")
+    assert any("422" in error for error in browser_errors)
+    browser_errors.clear()
+
+    # 直して出すと、すぐに申請の画面になる。検査に通ると、承認を待つ。
+    subnets.nth(2).get_by_label("大きさ").fill("27")
+    page.get_by_label("申請の理由").fill(REASON)
+    page.get_by_role("button", name="申請を出す").click()
+    expect(page.get_by_role("heading", level=1)).to_have_text(
+        "VNet の払い出しと拡張（営業ポータル）"
+    )
+    expect(main.get_by_text("佐藤 花子（あなた）")).to_be_visible()
+    changes = page.get_by_role("table", name="変わるところ")
+    expect(changes.get_by_role("row").nth(1)).to_contain_text("名前: snet-batch、大きさ: 27")
+    expect(main.get_by_text(REASON)).to_be_visible()
+    expect(main.get_by_text("検査に通りました。基盤管理者が承認すると")).to_be_visible(
+        timeout=15_000
+    )
+    expect(
+        page.get_by_role("list", name="申請の進み具合").get_by_role("listitem").nth(2)
+    ).to_have_attribute("aria-current", "step")
+    # 利用者には、承認のボタンがない。
+    expect(page.get_by_role("button", name="承認する")).to_have_count(0)
+    page.get_by_role("link", name="ホーム", exact=True).click()
+    expect(page.get_by_role("heading", name="進行中の申請")).to_be_visible()
+
+    # 基盤管理者は、ホームで知り、一覧から開いて、承認する。
+    sign_in("tanaka")
+    page.goto("/")
+    expect(main.get_by_text("あなたの対応を待っている申請が、1 件あります")).to_be_visible()
+    main.get_by_role("link", name="申請の一覧").click()
+    waiting = page.get_by_role("table", name="対応を待っているもの")
+    expect(waiting.get_by_role("row").nth(1)).to_contain_text("佐藤 花子")
+    waiting.get_by_role("link", name="VNet の払い出しと拡張（営業ポータル）").click()
+    expect(page.get_by_role("list").filter(has_text="Static checks")).to_contain_text("合格")
+    page.get_by_role("button", name="承認する").click()
+    page.get_by_role("dialog", name="この申請を承認しますか").get_by_role(
+        "button", name="承認する"
+    ).click()
+    expect(main.get_by_text("Azure に適用しています")).to_be_visible()
+    expect(page.get_by_role("button", name="承認する")).to_have_count(0)
+
+    # 適用が終わると、完了になる。
+    expect(main.get_by_text("適用が終わりました")).to_be_visible(timeout=15_000)
+    sign_in("sato")
+    page.goto("/requests")
+    row = page.get_by_role("table", name="あなたの申請").get_by_role("row").nth(1)
+    expect(row).to_contain_text("完了")
+    # 次の申請のフォームには、変わった後の内容が入っている。
+    page.goto("/requests/new/network?landing_zone=sales-portal")
+    expect(page.get_by_role("group", name="サブネット").get_by_role("listitem")).to_have_count(3)
+
+
+@pytest.mark.req("FR-PRT-02", "FR-PRT-07", "FR-VND-01")
+def test_person_without_subscriptions_gets_one_through_a_request(
+    page: Page, sign_in: Any, platform_state: Any
+) -> None:
+    platform_state("deployed")
+    sign_in("yamada")
+    page.goto("/requests/new")
+    page.get_by_role("link", name="サブスクリプションの払い出し").click()
+
+    page.get_by_label("名前", exact=False).first.fill("press-site")
+    page.get_by_label("表示名").fill("広報サイト")
+    page.get_by_label("責任者").fill("yamada@example.com")
+    page.get_by_label("払い出し先").select_option("online")
+    page.get_by_label("既存のサブスクリプション").fill("aaaaaaaa-0000-4000-8000-000000000009")
+    page.get_by_label("月の予算").fill("20000")
+    page.get_by_role("button", name="使う人を足す").click()
+    person = page.get_by_role("group", name="使う人").get_by_role("listitem").first
+    person.get_by_label("オブジェクト ID").fill("44444444-4444-4444-8444-444444444444")
+    person.get_by_label("相手の種類").select_option("User")
+    person.get_by_label("ロール").select_option("owner")
+    page.get_by_label("申請の理由").fill("広報サイトを、新しく作るため。")
+    page.get_by_role("button", name="申請を出す").click()
+
+    expect(page.get_by_role("heading", level=1)).to_have_text(
+        "サブスクリプションの払い出し（広報サイト）"
+    )
+    expect(page.get_by_role("table", name="変わるところ")).to_contain_text("広報サイト")
+    expect(page.get_by_text("承認を待っています")).to_be_visible(timeout=15_000)
+    number = page.url.rsplit("/", 1)[1]
+
+    # 基盤管理者が承認して、適用が終わると、自分のサブスクリプションとして出る。
+    sign_in("tanaka")
+    approved = page.request.post(f"/api/requests/{number}/approve", headers=REQUEST_MARK)
+    assert approved.ok, approved.text()
+    sign_in("yamada")
+    page.reload()
+    expect(page.get_by_text("適用が終わりました")).to_be_visible(timeout=15_000)
+    page.get_by_role("link", name="ホーム", exact=True).click()
+    card = _cards(page).filter(has_text="広報サイト")
+    expect(card).to_contain_text("所有者")
+    expect(card).to_contain_text("Online")
+
+
+@pytest.mark.req("FR-PRT-05", "FR-PRT-06")
+def test_administrator_sends_a_request_back_with_the_reason(
+    page: Page, sign_in: Any, platform_state: Any
+) -> None:
+    platform_state("deployed")
+    number = _request_budget(page)
+
+    sign_in("tanaka")
+    page.goto(f"/requests/{number}")
+    # 検査が終わる前でも、差し戻せる。承認は、できない。
+    page.get_by_role("button", name="差し戻す").click()
+    dialog = page.get_by_role("dialog", name="この申請を差し戻しますか")
+    send_back = dialog.get_by_role("button", name="差し戻す")
+    expect(send_back).to_be_disabled()
+    dialog.get_by_role("textbox").fill("金額の根拠を、理由に書いてください。")
+    send_back.click()
+
+    expect(dialog).to_have_count(0)
+    expect(page.get_by_role("main").get_by_text("差し戻されました")).to_be_visible()
+    expect(page.get_by_role("button", name="差し戻す")).to_have_count(0)
+    # 申請した人には、理由が見える。出し直せる。
+    sign_in("sato")
+    page.goto(f"/requests/{number}")
+    expect(
+        page.get_by_role("main").get_by_text("金額の根拠を、理由に書いてください。")
+    ).to_be_visible()
+    expect(page.get_by_role("list", name="申請の進み具合")).to_have_count(0)
+    assert _request_budget(page) != number
+
+
+def test_requester_withdraws_before_the_decision(page: Page, platform_state: Any) -> None:
+    platform_state("deployed")
+    number = _request_budget(page)
+
+    page.get_by_role("button", name="取り下げる").click()
+    page.get_by_role("dialog", name="この申請を取り下げますか").get_by_role(
+        "button", name="取り下げる"
+    ).click()
+
+    expect(page.get_by_role("main").get_by_text("取り下げました")).to_be_visible()
+    expect(page.get_by_role("button", name="取り下げる")).to_have_count(0)
+    page.get_by_role("link", name="申請", exact=True).first.click()
+    row = page.get_by_role("table", name="あなたの申請").get_by_role("row").nth(1)
+    expect(row).to_contain_text(number)
+    expect(row).to_contain_text("取り下げ")
+
+
+@pytest.mark.req("FR-PRT-02")
+def test_person_asks_and_an_administrator_answers(
+    page: Page, sign_in: Any, platform_state: Any
+) -> None:
+    platform_state("deployed")
+    sign_in("yamada")
+    page.goto("/requests/new")
+    page.get_by_role("link", name="問い合わせ").click()
+    page.get_by_label("件名").fill("使い始めるには")
+    page.get_by_label("内容").fill("最初に、何を申請すればよいですか。")
+    page.get_by_role("button", name="問い合わせを送る").click()
+
+    expect(page.get_by_role("heading", level=1)).to_have_text("使い始めるには")
+    expect(page.get_by_text("まだ、答えていません。")).to_be_visible()
+    number = page.url.rsplit("/", 1)[1]
+
+    sign_in("tanaka")
+    page.goto("/requests")
+    page.get_by_role("table", name="対応を待っているもの").get_by_role(
+        "link", name="使い始めるには"
+    ).click()
+    page.get_by_role("textbox", name="答え").fill(
+        "サブスクリプションの払い出しを、申請してください。"
+    )
+    page.get_by_role("button", name="答える").click()
+    expect(page.get_by_role("main").get_by_text("田中 恵")).to_be_visible()
+
+    sign_in("yamada")
+    page.goto(f"/requests/{number}")
+    expect(page.get_by_text("サブスクリプションの払い出しを、申請してください。")).to_be_visible()
+    expect(page.get_by_role("main").get_by_text("回答済み")).to_be_visible()
+
+
+@pytest.mark.req("FR-PRT-07")
+def test_requests_are_offered_only_where_the_person_has_a_role(page: Page) -> None:
+    page.goto("/")
+
+    # 佐藤は、データ分析基盤を、読めるだけ。申請の入り口は、出ない。
+    expect(
+        _cards(page).filter(has_text="営業ポータル").get_by_role("link", name="申請する")
+    ).to_be_visible()
+    expect(
+        _cards(page).filter(has_text="データ分析基盤").get_by_role("link", name="申請する")
+    ).to_have_count(0)
+    # 行き先を書き換えても、選べるものに戻る。
+    page.goto("/requests/new/budget?landing_zone=data-lab")
+    expect(page.get_by_label("対象の払い出し")).to_have_value("sales-portal")
+    expect(page.get_by_label("対象の払い出し").get_by_role("option")).to_have_count(1)
+
+
+@pytest.mark.req("FR-PRT-11")
+def test_requests_close_while_there_is_no_platform(page: Page, platform_state: Any) -> None:
+    platform_state("none")
+
+    # 一覧は、開ける。新しく出せるのは、問い合わせだけ。
+    page.goto("/requests")
+    expect(page.get_by_text("いまは、申請を受け付けていません")).to_be_visible()
+    expect(page.get_by_role("heading", name="あなたの申請")).to_be_visible()
+    page.get_by_role("link", name="新しい申請を出す").click()
+    expect(page.get_by_text("VNet の払い出しと拡張")).to_be_visible()
+    expect(page.get_by_role("link", name="VNet の払い出しと拡張")).to_have_count(0)
+    expect(page.get_by_role("link", name="問い合わせ")).to_be_visible()
+    page.goto("/requests/new/budget?landing_zone=sales-portal")
+    expect(page.get_by_text("基盤がデプロイされていません。")).to_be_visible()
+    expect(page.get_by_role("button", name="申請を出す")).to_have_count(0)
+    page.goto("/")
+    expect(_cards(page).first).to_be_visible()
+    expect(page.get_by_role("link", name="申請する")).to_have_count(0)
+
+
 # --- 文書 -------------------------------------------------------------------
 
 
@@ -394,7 +650,21 @@ def test_narrow_screen_folds_the_menu(page: Page) -> None:
 
 @pytest.mark.req("FR-PRT-19")
 @pytest.mark.browser_context_args(**NARROW)
-@pytest.mark.parametrize("path", ["/", "/docs", "/docs/DES-007", "/docs/REQ-001", "/admin"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/",
+        "/docs",
+        "/docs/DES-007",
+        "/docs/REQ-001",
+        "/admin",
+        "/requests",
+        "/requests/new",
+        "/requests/new/network?landing_zone=sales-portal",
+        "/requests/new/exemption?landing_zone=sales-portal",
+        "/requests/new/retire?landing_zone=sales-portal",
+    ],
+)
 def test_narrow_screen_does_not_scroll_sideways(page: Page, sign_in: Any, path: str) -> None:
     sign_in("tanaka")
     page.goto(path)
@@ -501,7 +771,20 @@ def test_phone_enlarges_diagrams_to_a_readable_size(page: Page) -> None:
 
 @pytest.mark.req("FR-PRT-19")
 @pytest.mark.browser_context_args(**PHONE)
-@pytest.mark.parametrize("path", ["/", "/docs", "/docs/DES-007", "/admin"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/",
+        "/docs",
+        "/docs/DES-007",
+        "/admin",
+        "/requests",
+        "/requests/new",
+        "/requests/new/network?landing_zone=sales-portal",
+        "/requests/new/defender?landing_zone=sales-portal",
+        "/requests/new/retire?landing_zone=sales-portal",
+    ],
+)
 def test_phone_gives_fingers_room(page: Page, sign_in: Any, path: str) -> None:
     sign_in("tanaka")
     page.goto(path)
@@ -535,6 +818,49 @@ def test_phone_starts_and_follows_a_destroy(page: Page, sign_in: Any, platform_s
     expect(page.get_by_role("main").get_by_text("未デプロイ")).to_be_visible(timeout=30_000)
 
 
+@pytest.mark.req("FR-PRT-19", "FR-PRT-06")
+@pytest.mark.browser_context_args(**PHONE)
+def test_phone_sends_a_request_and_reads_its_progress(
+    page: Page, sign_in: Any, platform_state: Any
+) -> None:
+    platform_state("deployed")
+    page.goto("/requests/new/network?landing_zone=sales-portal")
+
+    # フォームは、横にはみ出さず、指で押せる。
+    page.get_by_role("button", name="サブネットを足す").tap()
+    added = page.get_by_role("group", name="サブネット").get_by_role("listitem").nth(2)
+    added.get_by_label("名前").fill("snet-batch")
+    added.get_by_label("大きさ").fill("27")
+    page.get_by_label("申請の理由").fill(REASON)
+    assert page.evaluate("document.documentElement.scrollWidth - window.innerWidth") <= 0
+    _assert_room_for_fingers(page)
+    page.get_by_role("button", name="申請を出す").tap()
+
+    # 申請の画面。進み具合と、変わるところ（札の形）が、幅に収まる。
+    expect(page.get_by_role("list", name="申請の進み具合")).to_be_visible()
+    changes = page.get_by_role("table", name="変わるところ")
+    expect(changes).to_contain_text("snet-batch")
+    assert changes.locator("thead").is_hidden()
+    assert page.evaluate("document.documentElement.scrollWidth - window.innerWidth") <= 0
+    _assert_room_for_fingers(page)
+
+    # 確かめの窓も、画面に収まる。
+    page.get_by_role("button", name="取り下げる").tap()
+    dialog = page.get_by_role("dialog")
+    box = dialog.bounding_box()
+    assert box and box["x"] >= 0 and box["x"] + box["width"] <= 390
+    _assert_room_for_fingers(page)
+    dialog.get_by_role("button", name="取り下げる").tap()
+    expect(page.get_by_role("main").get_by_text("取り下げました")).to_be_visible()
+
+    # 一覧も、札の形で読める。
+    page.goto("/requests")
+    listed = page.get_by_role("table", name="あなたの申請")
+    expect(listed).to_contain_text("取り下げ")
+    assert listed.locator("thead").is_hidden()
+    assert page.evaluate("document.documentElement.scrollWidth - window.innerWidth") <= 0
+
+
 def _assert_room_for_fingers(page: Page) -> None:
     """押すもの（ボタン、入力欄、メニューや一覧のリンク）が、指で押せる大きさか。
 
@@ -546,13 +872,18 @@ def _assert_room_for_fingers(page: Page) -> None:
             const shown = element => element.getClientRects().length > 0;
             const all = selector => [...document.querySelectorAll(selector)]
                 .filter(element => shown(element) && !element.closest(".demobar"));
+            // 入力欄と、選ぶ箱は、それを包むラベルの全体が、押せる。
             const height = element =>
-                (element.closest("label.field") ?? element).getBoundingClientRect().height;
-            const pressed = all("button, summary, input, select, nav a, li > a:only-child");
+                (element.closest("label.field, label.form__check") ?? element)
+                    .getBoundingClientRect().height;
+            // 一覧のリンクは、その行の中身が、リンクだけのもの。文の中のリンクは、数えない。
+            const listed = all("li > a:only-child").filter(element =>
+                element.parentElement.textContent.trim() === element.textContent.trim());
+            const pressed = [...all("button, summary, input, select, nav a"), ...listed];
             return [
                 pressed.filter(element => height(element) < 40)
                     .map(element => element.textContent.trim().slice(0, 20) || element.tagName),
-                all("input, select, textarea")
+                all("input:not([type=checkbox]), select, textarea")
                     .filter(element => parseFloat(getComputedStyle(element).fontSize) < 16)
                     .map(element => element.tagName),
             ];
@@ -560,7 +891,7 @@ def _assert_room_for_fingers(page: Page) -> None:
     )
 
     assert small == []
-    # 文字が 16px より小さい入力欄は、iOS が入力のときに画面を拡大してしまう。
+    # 文字が 16px より小さい入力欄は、iOS が入力のときに画面を拡大してしまう（選ぶ箱は、関係ない）。
     assert fine == []
 
 
@@ -601,7 +932,7 @@ def test_dark_setting_gives_dark_screens(page: Page) -> None:
 
 def test_every_screen_has_one_main_heading_and_a_title(page: Page, sign_in: Any) -> None:
     sign_in("tanaka")
-    for path in ("/", "/docs", "/docs/GUIDE-001", "/admin"):
+    for path in ("/", "/docs", "/docs/GUIDE-001", "/admin", "/requests", "/requests/new"):
         page.goto(path)
         expect(page.get_by_role("heading", level=1)).to_have_count(1)
         expect(page).to_have_title(re.compile("ポータル"))

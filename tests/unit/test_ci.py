@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import subprocess
 from fnmatch import fnmatchcase
 from pathlib import Path
@@ -648,3 +649,99 @@ def test_failed_requests_are_reported(repo: RepoPaths) -> None:
 
     assert set(_needs(jobs["report"])) == set(_terraform_calls(jobs)) | {"settings"}
     assert jobs["report"]["if"].startswith("always()")
+
+
+@pytest.mark.req("NFR-SEC-05")
+@pytest.mark.parametrize(
+    ("author", "actor", "triggering_actor", "change", "allowed"),
+    [
+        # 人の PR は、何を変えてもよい。
+        ("alice", "alice", "alice", "code", True),
+        # ポータルの PR は、払い出しの定義だけ。
+        ("alz-portal[bot]", "alz-portal[bot]", "alz-portal[bot]", "definition", True),
+        ("alz-portal[bot]", "alz-portal[bot]", "alz-portal[bot]", "code", False),
+        ("alz-portal[bot]", "alz-portal[bot]", "alz-portal[bot]", "moved", False),
+        # 人の PR に、ポータルがコミットを足した。ポータルが、検査をやり直した。
+        ("alice", "alz-portal[bot]", "alz-portal[bot]", "code", False),
+        ("alice", "alice", "alz-portal[bot]", "code", False),
+        # PR なしで、ブランチに対して検査を起動した。
+        ("", "alz-portal[bot]", "alz-portal[bot]", "code", False),
+        # Dependabot は、依存関係を更新する。
+        ("dependabot[bot]", "dependabot[bot]", "dependabot[bot]", "code", True),
+        ("dependabot[bot]", "alz-portal[bot]", "alz-portal[bot]", "code", False),
+    ],
+)
+def test_portal_changes_are_limited_to_landing_zone_definitions(
+    repo: RepoPaths,
+    tmp_path: Path,
+    author: str,
+    actor: str,
+    triggering_actor: str,
+    change: str,
+    allowed: bool,
+) -> None:
+    """ポータル（GitHub App）が関わった変更は、払い出しの定義のほかを変えていると、失敗すること。
+
+    検査は、リポジトリのコードを動かす前に、ワークフローに直接書いてある（変更の側から書き換えられない）。
+    """
+    steps = _workflow(repo, "ci.yaml")["jobs"]["static"]["steps"]
+    step = steps[1]
+    assert steps[0]["uses"].startswith("actions/checkout@")
+    assert steps[0]["with"]["fetch-depth"] == 0
+    assert step["name"] == "Limit what the portal may change"
+    assert step["if"] == "github.ref != 'refs/heads/main'"
+
+    _git(tmp_path, "init", "--initial-branch", "main")
+    (tmp_path / "config" / "landing-zones").mkdir(parents=True)
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "code.py").write_text("print()\n", encoding="utf-8")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-m", "main")
+    _git(tmp_path, "update-ref", "refs/remotes/origin/main", "HEAD")
+    _git(tmp_path, "switch", "-c", "change")
+    definition = tmp_path / "config" / "landing-zones" / "sales.yaml"
+    if change == "moved":
+        (tmp_path / "src" / "code.py").rename(definition)
+    else:
+        definition.write_text("name: sales\n", encoding="utf-8")
+    if change == "code":
+        (tmp_path / "src" / "code.py").write_text("print(1)\n", encoding="utf-8")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-m", "change")
+
+    result = subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        cwd=tmp_path,
+        env={
+            "PATH": os.environ["PATH"],
+            "AUTHOR": author,
+            "ACTOR": actor,
+            "TRIGGERING_ACTOR": triggering_actor,
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert (result.returncode == 0) is allowed, result.stdout + result.stderr
+    if not allowed:
+        assert "src/code.py" in result.stdout
+
+
+def test_portal_change_check_fails_when_it_cannot_compare(repo: RepoPaths, tmp_path: Path) -> None:
+    """main と比べられないときに、検査が通ってしまわないこと。"""
+    step = _workflow(repo, "ci.yaml")["jobs"]["static"]["steps"][1]
+    _git(tmp_path, "init", "--initial-branch", "change")
+    (tmp_path / "file").write_text("x\n", encoding="utf-8")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-m", "change")
+
+    result = subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        cwd=tmp_path,
+        env={"PATH": os.environ["PATH"], "AUTHOR": "", "ACTOR": "x[bot]", "TRIGGERING_ACTOR": ""},
+        capture_output=True,
+        check=False,
+    )
+
+    assert result.returncode != 0

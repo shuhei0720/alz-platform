@@ -386,3 +386,220 @@ def test_github_failure_leaves_the_rest_of_the_portal_working(
     assert failed.status_code == 502
     assert "内部のこと" not in failed.text
     assert "GitHub を操作できませんでした" in failed.json()["detail"]
+
+
+# --- 申請 -------------------------------------------------------------------
+
+REASON = "月末のバッチ処理のために、サブネットを 1 つ足したい。"
+BUDGET = {"kind": "budget", "landing_zone": "sales-portal", "value": {"budget": 50000}}
+
+
+def _checked(hub: demo.DemoGitHub) -> None:
+    """見本の GitHub の時計を進めて、検査や適用を終わらせる。"""
+    passed = hub.clock() + 5 * demo.PACE
+    hub.clock = lambda: passed
+
+
+@pytest.mark.req("FR-PRT-02", "FR-PRT-03")
+def test_request_kinds_and_forms_are_offered(client: TestClient) -> None:
+    sign_in(client, "sato")
+
+    kinds = client.get("/api/requests/kinds").json()
+    form = client.get("/api/requests/form?kind=budget&landing_zone=sales-portal").json()
+
+    assert [kind["key"] for kind in kinds][:2] == ["subscription", "network"]
+    assert kinds[0]["new"] is True
+    assert all(kind["title"] and kind["summary"] for kind in kinds)
+    assert form["value"] == {"budget": 30000}
+    assert form["schema"]["properties"]["budget"]["title"] == "月の予算"
+
+
+@pytest.mark.req("FR-PRT-07")
+def test_requests_need_a_role_on_the_subscription(client: TestClient) -> None:
+    # 佐藤は、営業ポータルの所有者。データ分析基盤は、読めるだけ。採用サイトには、権限がない。
+    sign_in(client, "sato")
+    for name, expected in (("sales-portal", 200), ("data-lab", 403), ("recruit-site", 403)):
+        form = client.get(f"/api/requests/form?kind=budget&landing_zone={name}")
+        assert form.status_code == expected, name
+        sent = client.post("/api/requests", json={**BUDGET, "landing_zone": name, "reason": REASON})
+        assert sent.status_code == expected, name
+    # サブスクリプションを持たない人も、新しい払い出しは申請できる。
+    sign_in(client, "yamada")
+    assert client.get("/api/requests/form?kind=subscription").status_code == 200
+    assert client.get("/api/requests/form?kind=budget&landing_zone=sales-portal").status_code == 403
+    # 基盤管理者は、どの払い出しについても、申請できる。
+    sign_in(client, "tanaka")
+    assert client.get("/api/requests/form?kind=budget&landing_zone=recruit-site").status_code == 200
+
+
+@pytest.mark.req("FR-PRT-04", "FR-PRT-05", "FR-PRT-06")
+def test_request_is_approved_by_an_administrator_and_applied(
+    client: TestClient, hub: demo.DemoGitHub
+) -> None:
+    # 佐藤が、山田を、営業ポータルの閲覧者に足す。
+    yamada = demo.BY_KEY["yamada"].principal.object_id
+    sign_in(client, "sato")
+    access = client.get("/api/requests/form?kind=access&landing_zone=sales-portal").json()["value"]
+    access["access"].append({"principal_id": yamada, "principal_type": "User", "role": "reader"})
+    body = {"kind": "access", "landing_zone": "sales-portal", "value": access, "reason": REASON}
+
+    sent = client.post("/api/requests", json=body)
+
+    assert sent.status_code == 200
+    number = sent.json()["id"]
+    assert sent.json()["state"] == "checking"
+    assert [item["id"] for item in client.get("/api/requests").json()] == [number]
+    # 利用者は、承認できない。自分の申請でも。
+    assert client.post(f"/api/requests/{number}/approve").status_code == 403
+    assert (
+        client.post(f"/api/requests/{number}/reject", json={"note": "やめます"}).status_code == 403
+    )
+
+    _checked(hub)
+    sign_in(client, "tanaka")
+    assert client.get(f"/api/requests/{number}").json()["state"] == "waiting"
+    approved = client.post(f"/api/requests/{number}/approve")
+    assert approved.status_code == 200
+    assert (approved.json()["state"], approved.json()["decided_by"]) == ("applying", "田中 恵")
+    # 適用が終わるまで、山田には、まだ見えない。
+    sign_in(client, "yamada")
+    assert client.get("/api/subscriptions").json() == []
+
+    _checked(hub)
+    sign_in(client, "sato")
+    assert client.get(f"/api/requests/{number}").json()["state"] == "done"
+    sign_in(client, "yamada")
+    assert [item["display_name"] for item in client.get("/api/subscriptions").json()] == [
+        "営業ポータル"
+    ]
+    # ほかの人の申請は、ないのと同じ。
+    assert client.get(f"/api/requests/{number}").status_code == 404
+    assert client.post(f"/api/requests/{number}/withdraw").status_code == 404
+    assert client.get("/api/requests").json() == []
+
+
+@pytest.mark.req("FR-PRT-03")
+def test_problems_in_a_request_come_back_with_their_place(client: TestClient) -> None:
+    sign_in(client, "sato")
+
+    refused = client.post(
+        "/api/requests", json={**BUDGET, "value": {"budget": 0}, "reason": REASON}
+    )
+    short = client.post("/api/requests", json={**BUDGET, "reason": "短い"})
+
+    assert refused.status_code == 422
+    assert refused.json() == {
+        "detail": "直すところがあります。",
+        "problems": [{"location": "/budget", "message": "小さすぎます"}],
+    }
+    assert short.json()["problems"][0]["location"] == "/reason"
+    assert client.get("/api/requests").json() == []
+
+
+def test_second_request_and_late_decisions_are_refused_with_the_reason(
+    client: TestClient, hub: demo.DemoGitHub
+) -> None:
+    sign_in(client, "sato")
+    number = client.post("/api/requests", json={**BUDGET, "reason": REASON}).json()["id"]
+
+    again = client.post("/api/requests", json={**BUDGET, "reason": REASON})
+    assert again.status_code == 409
+    assert "進行中の申請" in again.json()["detail"]
+
+    assert client.post(f"/api/requests/{number}/withdraw").json()["state"] == "withdrawn"
+    sign_in(client, "tanaka")
+    late = client.post(f"/api/requests/{number}/approve")
+    assert late.status_code == 409
+    assert "すでに決まっています" in late.json()["detail"]
+
+
+@pytest.mark.req("FR-PRT-11")
+def test_requests_close_while_there_is_no_platform(
+    client: TestClient, hub: demo.DemoGitHub
+) -> None:
+    sign_in(client, "sato")
+    number = client.post("/api/requests", json={**BUDGET, "reason": REASON}).json()["id"]
+    _checked(hub)
+    sign_in(client, "tanaka")
+    assert client.post("/api/platform/destroy", json={"confirm": "alz"}).status_code == 200
+
+    # 削除が動いている間。
+    sign_in(client, "sato")
+    busy = client.get("/api/requests/form?kind=budget&landing_zone=sales-portal")
+    assert busy.status_code == 409
+    assert "デプロイか削除が動いている間" in busy.json()["detail"]
+    sign_in(client, "tanaka")
+    assert client.post(f"/api/requests/{number}/approve").status_code == 409
+
+    # 基盤がない間。過去の申請は読める。問い合わせは出せる。
+    _finish(hub)
+    client.get("/api/platform/pipeline")
+    sign_in(client, "sato")
+    closed = client.post("/api/requests", json={**BUDGET, "reason": REASON})
+    assert closed.status_code == 409
+    assert "基盤がデプロイされていない間" in closed.json()["detail"]
+    assert client.get("/api/requests/form?kind=subscription").status_code == 409
+    assert [item["id"] for item in client.get("/api/requests").json()] == [number]
+    asked = client.post(
+        "/api/requests",
+        json={
+            "kind": "inquiry",
+            "subject": "基盤はいつ戻りますか",
+            "reason": "作業の予定を教えてください。",
+        },
+    )
+    assert asked.status_code == 200
+    assert asked.json()["state"] == "open"
+    # 差し戻しは、基盤がなくてもできる。
+    sign_in(client, "tanaka")
+    rejected = client.post(f"/api/requests/{number}/reject", json={"note": "基盤を作り直します。"})
+    assert rejected.json()["state"] == "rejected"
+
+
+@pytest.mark.req("FR-PRT-11", "FR-PRT-26")
+def test_requests_wait_for_the_setup(client: TestClient) -> None:
+    sign_in(client, "tanaka")
+    client.post("/api/demo/state", json={"state": "setup"})
+
+    refused = client.post("/api/requests", json={**BUDGET, "reason": REASON})
+
+    assert refused.status_code == 409
+    assert "初期設定" in refused.json()["detail"]
+    assert client.get("/api/requests").json() == []
+
+
+@pytest.mark.req("FR-PRT-02")
+def test_inquiry_is_answered_by_an_administrator(client: TestClient) -> None:
+    sign_in(client, "yamada")
+    asked = client.post(
+        "/api/requests",
+        json={
+            "kind": "inquiry",
+            "subject": "使い始めるには",
+            "reason": "最初に何を申請すればよいですか。",
+        },
+    ).json()
+
+    assert (
+        client.post(f"/api/requests/{asked['id']}/answer", json={"note": "自分で"}).status_code
+        == 403
+    )
+    sign_in(client, "tanaka")
+    answer = {"note": "サブスクリプションの払い出しを、申請してください。"}
+    answered = client.post(f"/api/requests/{asked['id']}/answer", json=answer)
+
+    assert (answered.json()["state"], answered.json()["note"]) == ("answered", answer["note"])
+    sign_in(client, "yamada")
+    assert client.get(f"/api/requests/{asked['id']}").json()["note"] == answer["note"]
+
+
+def test_requests_tell_whose_they_are_without_the_identifier(client: TestClient) -> None:
+    sign_in(client, "sato")
+    sent = client.post("/api/requests", json={**BUDGET, "reason": REASON}).json()
+
+    assert sent["mine"] is True
+    assert "who_id" not in sent
+    sign_in(client, "tanaka")
+    (listed,) = client.get("/api/requests").json()
+    assert (listed["mine"], listed["who"]) == (False, "佐藤 花子")
+    assert "who_id" not in listed

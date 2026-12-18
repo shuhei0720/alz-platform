@@ -125,7 +125,7 @@
     },
     "decommissioned": {
       "title": "廃止",
-      "description": "true にすると、廃止用の管理グループへ移す。リソースは消さない。",
+      "description": "使い終えたサブスクリプションを、廃止用の管理グループへ移す。リソースは消さない。新しいリソースは作れなくなる。",
       "type": "boolean",
       "default": false
     },

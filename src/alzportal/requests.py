@@ -1,0 +1,487 @@
+"""申請。利用者の申請を、払い出しの定義の変更として PR にし、基盤管理者の承認でマージする。
+
+- 申請者の名前と理由は、ポータルの記録にだけ置く。GitHub へは、番号と差分だけを出す（FR-PRT-08）
+- 進み具合は、保存しない。表示のたびに、PR、検査、払い出しのパイプラインの状態から決める。
+  もう変わらない結果（完了、GitHub の側で閉じられた）だけは、記録に書いておく
+- 承認は、PR のマージ。差し戻しと取り下げは、PR を閉じる。ポータルは、Azure を変えない（FR-PRT-04）
+- 問い合わせは、PR にしない。記録に置き、基盤管理者が答える
+
+フォームと、定義の読み書きは、forms.py にある。
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import logging
+import re
+import secrets
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any
+
+from alzkit import config
+from alzportal import forms
+from alzportal.auth import Principal
+from alzportal.cache import TtlCache
+from alzportal.forms import KINDS, Change, Forms, Invalid, Kind
+from alzportal.github import GitHubApp, GitHubError
+from alzportal.records import REQUEST, Records
+
+log = logging.getLogger("alzportal")
+
+VENDING = "vending.yaml"
+INQUIRY = "inquiry"
+_INQUIRY_TITLE = "問い合わせ"
+_KINDS = {kind.key: kind for kind in KINDS}
+
+# 申請の状態。
+CHECKING = "checking"
+"""PR の検査が動いている。"""
+CHECK_FAILED = "check_failed"
+"""PR の検査が失敗した。承認できない。"""
+WAITING = "waiting"
+"""検査に通った。基盤管理者の承認を待っている。"""
+APPLYING = "applying"
+"""承認された。払い出しのパイプラインが、適用している。"""
+DONE = "done"
+APPLY_FAILED = "apply_failed"
+REJECTED = "rejected"
+WITHDRAWN = "withdrawn"
+NOT_SENT = "not_sent"
+"""GitHub に出せなかった。出し直す。"""
+OPEN = "open"
+"""問い合わせ。答えを待っている。"""
+ANSWERED = "answered"
+
+APPROVED = "approved"
+_ID = re.compile(r"\d{6}-[0-9a-f]{4}")
+_PASSED = ("success", "skipped", "neutral")
+
+
+class Refused(Exception):
+    """いまは受け付けられない。理由（画面に出す文）を持つ。"""
+
+
+@dataclass(frozen=True)
+class Check:
+    name: str
+    state: str
+    """`running`、`passed`、`failed`。"""
+    url: str
+
+
+@dataclass(frozen=True)
+class Request:
+    id: str
+    kind: str
+    title: str
+    """申請の種類の呼び名。"""
+    landing_zone: str
+    display_name: str
+    """払い出しの表示名。問い合わせでは、件名。"""
+    at: str
+    who: str
+    who_id: str
+    reason: str
+    state: str
+    note: str = ""
+    """差し戻しの理由。問い合わせでは、答え。"""
+    decided_by: str = ""
+    decided_at: str = ""
+    url: str = ""
+    """GitHub の、PR か、失敗した実行のページ。"""
+    changes: list[Change] = field(default_factory=list)
+    checks: list[Check] = field(default_factory=list)
+
+
+class Requests:
+    def __init__(
+        self,
+        github: GitHubApp,
+        records: Records,
+        forms: Forms,
+        portal_url: str,
+        *,
+        remember: float = 10,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        self._github = github
+        self._records = records
+        self._forms = forms
+        self._portal_url = portal_url
+        self._clock = clock
+        # 進み具合は、GitHub に聞いて決める。何人が見ていても、同じ申請を聞くのは 10 秒に 1 回。
+        self._remembered = TtlCache(remember)
+
+    def forget(self) -> None:
+        self._remembered.clear()
+
+    # --- フォーム -----------------------------------------------------------
+
+    def form(self, kind_key: str, landing_zone: str = "") -> dict[str, Any]:
+        """申請のフォームのスキーマと、はじめに入れておく値（いまの定義）。"""
+        kind = _kind(kind_key)
+        current = {} if kind.new else self._existing(landing_zone)[0]
+        value = {name: current[name] for name in kind.fields if name in current}
+        return {"schema": self._forms.schema(kind), "value": value}
+
+    # --- 出す ---------------------------------------------------------------
+
+    def submit(
+        self, who: Principal, kind_key: str, landing_zone: str, value: Any, reason: str
+    ) -> Request:
+        """申請を、記録して、PR にする。"""
+        kind = _kind(kind_key)
+        # 直すところは、フォームの分と、理由の分を、まとめて知らせる。
+        problems = []
+        try:
+            value = self._forms.accepted(kind, value)
+        except Invalid as invalid:
+            problems = invalid.problems
+        if not 10 <= len(reason.strip()) <= 2000:
+            problems.append({"location": "/reason", "message": "10〜2000 文字で書いてください"})
+        if problems:
+            raise Invalid(problems)
+
+        if kind.new:
+            name = value.pop("name")
+            current: dict[str, Any] | None = None
+            sha = None
+            if self._current(name)[0] is not None:
+                message = "同じ名前の払い出しが、すでにあります"
+                raise Invalid([{"location": "/name", "message": message}])
+        else:
+            name = landing_zone
+            current, sha = self._existing(name)
+        if any(
+            row["LandingZone"] == name and not row.get("Decision") and row["Kind"] != INQUIRY
+            for row in self._records.rows(REQUEST)
+        ):
+            raise Refused(
+                "この払い出しには、進行中の申請があります。終わってから、出してください。"
+            )
+
+        definition = self._forms.merged(kind, current or {}, value)
+        if definition == current:
+            raise Invalid([{"location": "", "message": "いまの内容と、変わるところがありません"}])
+        problems = self._forms.problems(name, definition)
+        if problems:
+            raise Invalid(problems)
+
+        row = self._record(who, kind.key, name, reason.strip(), current, definition)
+        number = row["RowKey"]
+        try:
+            pull = self._send(number, kind, name, definition, sha)
+        except GitHubError:
+            # 記録は残す（出せなかったことが、一覧でわかる）。次の申請は、止めない。
+            self._records.merge(REQUEST, number, {"Decision": NOT_SENT})
+            self._tidy(number, close=False)
+            raise
+        self._records.merge(REQUEST, number, {"Pull": pull})
+        return self._describe({**row, "Pull": pull}, detail=True)
+
+    def ask(self, who: Principal, subject: str, body: str) -> Request:
+        """問い合わせ。PR にしない。"""
+        problems = []
+        if not 3 <= len(subject.strip()) <= 100:
+            problems.append({"location": "/subject", "message": "3〜100 文字で書いてください"})
+        if not 10 <= len(body.strip()) <= 2000:
+            problems.append({"location": "/body", "message": "10〜2000 文字で書いてください"})
+        if problems:
+            raise Invalid(problems)
+        row = self._record(who, INQUIRY, "", body.strip(), None, None, subject.strip())
+        return self._describe(row, detail=True)
+
+    def _record(
+        self,
+        who: Principal,
+        kind: str,
+        name: str,
+        reason: str,
+        before: dict[str, Any] | None,
+        after: dict[str, Any] | None,
+        subject: str = "",
+    ) -> dict[str, Any]:
+        now = datetime.fromtimestamp(self._clock(), UTC)
+        row = {
+            "At": now.isoformat(timespec="seconds"),
+            "Who": who.name,
+            "WhoId": who.object_id,
+            "Kind": kind,
+            "LandingZone": name,
+            "Subject": subject,
+            "Reason": reason,
+            "Before": json.dumps(before, ensure_ascii=False),
+            "After": json.dumps(after, ensure_ascii=False),
+            "Pull": 0,
+            "Decision": "",
+        }
+        # 番号は、日付と、当てずっぽうの 4 文字。重なったら、振り直す。
+        for _ in range(5):
+            key = f"{now:%y%m%d}-{secrets.token_hex(2)}"
+            if self._records.add(REQUEST, key, row):
+                return {**row, "RowKey": key}
+        raise Refused("申請の番号を決められませんでした。もう一度、出してください。")
+
+    def _send(
+        self, number: str, kind: Kind, name: str, definition: dict[str, Any], sha: str | None
+    ) -> int:
+        """ブランチ、コミット、PR を作る。PR の番号を返す。"""
+        branch = _branch(number)
+        base = self._github.request("GET", "/git/ref/heads/main")["object"]["sha"]
+        self._github.request("POST", "/git/refs", json={"ref": f"refs/heads/{branch}", "sha": base})
+        title = f"申請 {number}: {kind.title}（{name}）"
+        content = base64.b64encode(self._forms.render(definition).encode()).decode()
+        self._github.request(
+            "PUT",
+            f"/contents/{forms.path(name)}",
+            # 版（sha）は、いまあるファイルを書き換えるときだけ要る。
+            json={"message": title, "content": content, "branch": branch}
+            | ({"sha": sha} if sha else {}),
+        )
+        body = (
+            f"ポータルの申請 `{number}` です。\n\n"
+            f"- 種類: {kind.title}\n"
+            f"- 対象: `{forms.path(name)}`\n\n"
+            "申請者と理由は、ポータルの記録にあります（リポジトリには出しません）。\n"
+            f"承認と差し戻しは、ポータルで行います: {self._portal_url}/requests/{number}\n"
+        )
+        pull = self._github.request(
+            "POST", "/pulls", json={"title": title, "head": branch, "base": "main", "body": body}
+        )
+        return int(pull["number"])
+
+    # --- 読む ---------------------------------------------------------------
+
+    def all(self, who: Principal) -> list[Request]:
+        """この人が見られる申請。新しい順。基盤管理者は、全員の分。"""
+        rows = [
+            row for row in self._records.rows(REQUEST) if who.admin or row["WhoId"] == who.object_id
+        ]
+        rows.sort(key=lambda row: row["At"], reverse=True)
+        return [self._describe(row) for row in rows]
+
+    def get(self, who: Principal, number: str) -> Request | None:
+        """申請 1 件。この人が見られないものは、ないのと同じ。"""
+        row = self._row(number)
+        if row is None or not (who.admin or row["WhoId"] == who.object_id):
+            return None
+        return self._describe(row, detail=True)
+
+    def _row(self, number: str) -> dict[str, Any] | None:
+        return self._records.get(REQUEST, number) if _ID.fullmatch(number) else None
+
+    def _describe(self, row: dict[str, Any], *, detail: bool = False) -> Request:
+        kind = row["Kind"]
+        state, checks, url = self._progress(row)
+        before, after = json.loads(row["Before"]), json.loads(row["After"])
+        changes = []
+        if detail and kind != INQUIRY:
+            changes = self._forms.changes(_KINDS[kind], before, after)
+        return Request(
+            id=row["RowKey"],
+            kind=kind,
+            title=_INQUIRY_TITLE if kind == INQUIRY else _KINDS[kind].title,
+            landing_zone=row["LandingZone"],
+            display_name=row["Subject"] or (after or {}).get("display_name", ""),
+            at=row["At"],
+            who=row["Who"],
+            who_id=row["WhoId"],
+            reason=row["Reason"],
+            state=state,
+            note=row.get("Note", ""),
+            decided_by=row.get("DecidedBy", ""),
+            decided_at=row.get("DecidedAt", ""),
+            url=url,
+            changes=changes,
+            checks=checks if detail else [],
+        )
+
+    # --- 進み具合 -----------------------------------------------------------
+
+    def _progress(self, row: dict[str, Any]) -> tuple[str, list[Check], str]:
+        """(状態, 検査, GitHub のページ)。"""
+        if row["Kind"] == INQUIRY:
+            return (ANSWERED if row.get("Note") else OPEN), [], ""
+        decision = row.get("Decision", "")
+        url = row.get("Url", "")
+        if decision in (REJECTED, WITHDRAWN, NOT_SENT):
+            return decision, [], url
+        if row.get("Result") == DONE:
+            return DONE, [], url
+        if not row.get("Pull"):
+            # 記録を書いてから、PR ができるまでの間。
+            return CHECKING, [], ""
+        found: tuple[str, list[Check], str] = self._remembered.get(
+            row["RowKey"], lambda: self._ask_github(row)
+        )
+        return found
+
+    def _ask_github(self, row: dict[str, Any]) -> tuple[str, list[Check], str]:
+        number = row["RowKey"]
+        pull = self._github.request("GET", f"/pulls/{row['Pull']}")
+        url = pull["html_url"]
+        if pull.get("merged"):
+            runs = self._github.request(
+                "GET",
+                f"/actions/workflows/{VENDING}/runs",
+                params={"head_sha": pull["merge_commit_sha"], "event": "push"},
+            )["workflow_runs"]
+            if not runs or runs[0]["status"] != "completed":
+                return APPLYING, [], url
+            if runs[0]["conclusion"] != "success":
+                return APPLY_FAILED, [], runs[0]["html_url"]
+            # もう変わらない。次からは、GitHub に聞かない。
+            self._records.merge(REQUEST, number, {"Result": DONE, "Url": url})
+            return DONE, [], url
+        if pull["state"] == "closed":
+            # GitHub の側で、閉じられた。差し戻しとして記録する（次からは、GitHub に聞かない）。
+            fields = {"Decision": REJECTED, "Note": "GitHub の側で、PR が閉じられました。"}
+            self._records.merge(REQUEST, number, {**fields, "Url": url})
+            row.update(fields)
+            return REJECTED, [], url
+        runs = self._github.request(
+            "GET", f"/commits/{pull['head']['sha']}/check-runs", params={"per_page": "100"}
+        )["check_runs"]
+        checks = [Check(run["name"], _check_state(run), run["html_url"]) for run in runs]
+        if any(check.state == "failed" for check in checks):
+            return CHECK_FAILED, checks, url
+        if not checks or any(check.state == "running" for check in checks):
+            return CHECKING, checks, url
+        return WAITING, checks, url
+
+    # --- 決める -------------------------------------------------------------
+
+    def approve(self, who: Principal, number: str) -> Request:
+        """承認する。PR をマージする。適用は、払い出しのパイプラインが行う。"""
+        row = self._undecided(number)
+        self._remembered.clear()
+        if self._progress(row)[0] != WAITING:
+            raise Refused("検査に通った申請だけ、承認できます。")
+        pull = self._github.request("GET", f"/pulls/{row['Pull']}")
+        # 先に、だれが承認したかを記録する。記録を残せないなら、マージしない。
+        self._decide(who, number, APPROVED)
+        try:
+            self._github.request(
+                "PUT",
+                f"/pulls/{row['Pull']}/merge",
+                json={
+                    "merge_method": "squash",
+                    "sha": pull["head"]["sha"],
+                    "commit_title": f"{pull['title']} (#{row['Pull']})",
+                    "commit_message": f"ポータルの申請 {number}。",
+                },
+            )
+        except GitHubError as error:
+            self._records.merge(REQUEST, number, {"Decision": "", "DecidedBy": "", "DecidedAt": ""})
+            if error.status in (405, 409, 422):
+                raise Refused(
+                    "PR をマージできませんでした。ほかの変更と重なっている可能性があります。"
+                    "差し戻して、出し直してもらってください。"
+                ) from None
+            raise
+        self._tidy(number, close=False)
+        return self._after(who, number)
+
+    def reject(self, who: Principal, number: str, note: str) -> Request:
+        """差し戻す。理由を記録して、PR を閉じる。"""
+        if not 5 <= len(note.strip()) <= 1000:
+            raise Invalid([{"location": "/note", "message": "5〜1000 文字で書いてください"}])
+        self._undecided(number)
+        self._decide(who, number, REJECTED, note.strip())
+        self._tidy(number)
+        return self._after(who, number)
+
+    def withdraw(self, who: Principal, number: str) -> Request:
+        """申請した人が、取り下げる。"""
+        row = self._undecided(number)
+        if row["WhoId"] != who.object_id:
+            raise Refused("取り下げられるのは、申請した人だけです。")
+        self._decide(who, number, WITHDRAWN)
+        self._tidy(number)
+        return self._after(who, number)
+
+    def answer(self, who: Principal, number: str, note: str) -> Request:
+        """問い合わせに答える。"""
+        if not 5 <= len(note.strip()) <= 2000:
+            raise Invalid([{"location": "/note", "message": "5〜2000 文字で書いてください"}])
+        row = self._row(number)
+        if row is None or row["Kind"] != INQUIRY:
+            raise Refused("問い合わせが、見つかりません。")
+        self._decide(who, number, ANSWERED, note.strip())
+        return self._after(who, number)
+
+    def _undecided(self, number: str) -> dict[str, Any]:
+        """まだ決まっていない申請。"""
+        row = self._row(number)
+        if row is None or row["Kind"] == INQUIRY:
+            raise Refused("申請が、見つかりません。")
+        if row.get("Decision"):
+            raise Refused("この申請は、すでに決まっています。読み込み直してください。")
+        return row
+
+    def _decide(self, who: Principal, number: str, decision: str, note: str = "") -> None:
+        now = datetime.fromtimestamp(self._clock(), UTC).isoformat(timespec="seconds")
+        fields = {"Decision": decision, "DecidedBy": who.name, "DecidedAt": now}
+        self._records.merge(REQUEST, number, {**fields, **({"Note": note} if note else {})})
+
+    def _tidy(self, number: str, *, close: bool = True) -> None:
+        """PR を閉じて、ブランチを消す。記録は済んでいるので、失敗しても、決めたことは残る。"""
+        row = self._row(number) or {}
+        try:
+            if close and row.get("Pull"):
+                pull = self._github.request(
+                    "PATCH", f"/pulls/{row['Pull']}", json={"state": "closed"}
+                )
+                self._records.merge(REQUEST, number, {"Url": pull["html_url"]})
+            self._github.request("DELETE", f"/git/refs/heads/{_branch(number)}")
+        except GitHubError as error:
+            log.warning("申請 %s の PR かブランチを片付けられない: %s", number, error)
+
+    def _after(self, who: Principal, number: str) -> Request:
+        self._remembered.clear()
+        found = self.get(who, number)
+        assert found is not None
+        return found
+
+    # --- いまの定義 ---------------------------------------------------------
+
+    def _existing(self, name: str) -> tuple[dict[str, Any], str]:
+        definition, sha = self._current(name)
+        if definition is None or sha is None:
+            raise Refused("この払い出しの定義が、見つかりません。")
+        return definition, sha
+
+    def _current(self, name: str) -> tuple[dict[str, Any] | None, str | None]:
+        """`main` にある、いまの定義と、そのファイルの版。なければ (None, None)。"""
+        if not re.fullmatch(config.LANDING_ZONE_NAME, name):
+            return None, None
+        try:
+            found = self._github.request(
+                "GET", f"/contents/{forms.path(name)}", params={"ref": "main"}
+            )
+        except GitHubError as error:
+            if error.status == 404:
+                return None, None
+            raise
+        text = base64.b64decode(found["content"]).decode("utf-8")
+        return config.parse_yaml(text), found["sha"]
+
+
+def _kind(key: str) -> Kind:
+    if key not in _KINDS:
+        raise Refused("申請の種類が、見つかりません。")
+    return _KINDS[key]
+
+
+def _branch(number: str) -> str:
+    return f"request/{number}"
+
+
+def _check_state(run: dict[str, Any]) -> str:
+    if run["status"] != "completed":
+        return "running"
+    return "passed" if run["conclusion"] in _PASSED else "failed"

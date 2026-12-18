@@ -1,0 +1,76 @@
+// 確かめの窓。押す前に、何が起きるかを読んでもらう。
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { ApiError } from "../api";
+
+export function Confirm({
+  title,
+  children,
+  submit,
+  busyLabel = "送っています",
+  danger = false,
+  ready = true,
+  onSubmit,
+  onClose,
+}: {
+  title: string;
+  children: ReactNode;
+  /** 進めるボタンの文言。 */
+  submit: string;
+  busyLabel?: string;
+  danger?: boolean;
+  /** 進めてよいか（確かめの入力が合っているか、など）。 */
+  ready?: boolean;
+  /** 進める。失敗したら、理由を窓の中に出す。うまくいったら、呼んだ側が窓を閉じる。 */
+  onSubmit: () => Promise<void>;
+  onClose: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => dialog.current?.showModal(), []);
+
+  const start = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await onSubmit();
+    } catch (failure) {
+      const problems = failure instanceof ApiError ? failure.problems : [];
+      setError(
+        problems.map((problem) => problem.message).join(" / ") ||
+          (failure instanceof Error ? failure.message : "できませんでした。"),
+      );
+      setBusy(false);
+    }
+  };
+
+  return (
+    <dialog ref={dialog} className="dialog" aria-labelledby="confirm-title" onClose={onClose}>
+      <form onSubmit={start}>
+        <h3 className="dialog__title" id="confirm-title">
+          {title}
+        </h3>
+        <div className="dialog__body">{children}</div>
+        {error && (
+          <p role="alert" className="dialog__error">
+            {error}
+          </p>
+        )}
+        <p className="dialog__actions">
+          <button
+            type="submit"
+            className={danger ? "button button--danger" : "button"}
+            disabled={busy || !ready}
+          >
+            {busy ? busyLabel : submit}
+          </button>
+          <button type="button" className="button button--ghost" onClick={onClose}>
+            やめる
+          </button>
+        </p>
+      </form>
+    </dialog>
+  );
+}

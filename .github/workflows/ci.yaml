@@ -27,6 +27,35 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # 下の検査が、main との差分を見る
+
+      # ポータル（GitHub App）が関わった変更は、払い出しの定義（config/landing-zones/）だけに限る。
+      # ポータルが乗っ取られても、コードや権限の定義を main に入れられないようにする
+      # （docs/adr/ADR-0009-portal-requests-become-pull-requests.md）。
+      # 変更の側から書き換えられないように、リポジトリのコードを動かす前に、ここに直接書く。
+      # Dependabot のほかの App は、ポータルと同じに扱う。
+      - name: Limit what the portal may change
+        if: github.ref != 'refs/heads/main'
+        env:
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          ACTOR: ${{ github.actor }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+        run: |
+          apps=()
+          for who in "$AUTHOR" "$ACTOR" "$TRIGGERING_ACTOR"; do
+            case "$who" in
+              'dependabot[bot]') ;;
+              *'[bot]') apps+=("$who") ;;
+            esac
+          done
+          if [ "${#apps[@]}" -eq 0 ]; then exit 0; fi
+          changed="$(git diff --name-only --no-renames origin/main...HEAD)"
+          outside="$(grep -v '^config/landing-zones/' <<< "$changed" || true)"
+          if [ -n "$outside" ]; then
+            echo "::error::${apps[0]} が、払い出しの定義（config/landing-zones/）のほかを変えています。"
+            echo "$outside"
+            exit 1
+          fi
 
       - name: Set up tools
         uses: $/.github/actions/setup

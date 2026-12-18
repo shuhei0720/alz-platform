@@ -14,7 +14,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
   isActive,
@@ -27,6 +27,7 @@ import {
 } from "../api";
 import { Badge } from "../components/Badge";
 import { Callout } from "../components/Callout";
+import { Confirm } from "../components/Confirm";
 import { ErrorState, Loading } from "../components/States";
 
 const ACTIONS: Record<Run["action"], string> = {
@@ -333,85 +334,22 @@ function History({ runs }: { runs: Run[] }) {
 
 // --- 確かめてから、起動する ------------------------------------------------
 
-function Confirm({
-  title,
-  children,
-  submit,
-  danger = false,
-  ready = true,
-  path,
-  body,
-  onClose,
-  onStarted,
-}: {
-  title: string;
-  children: ReactNode;
-  submit: string;
-  danger?: boolean;
-  ready?: boolean;
-  path: string;
-  body: Record<string, string>;
-  onClose: () => void;
-  onStarted: () => void;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-
-  useEffect(() => dialog.current?.showModal(), []);
-
-  const start = async (event: FormEvent) => {
-    event.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      await post<Run>(path, body);
-      onStarted();
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "始められませんでした。");
-      setBusy(false);
-    }
-  };
-
-  return (
-    <dialog ref={dialog} className="dialog" aria-labelledby="confirm-title" onClose={onClose}>
-      <form onSubmit={start}>
-        <h3 className="dialog__title" id="confirm-title">
-          {title}
-        </h3>
-        <div className="dialog__body">{children}</div>
-        {error && (
-          <p role="alert" className="dialog__error">
-            {error}
-          </p>
-        )}
-        <p className="dialog__actions">
-          <button
-            type="submit"
-            className={danger ? "button button--danger" : "button"}
-            disabled={busy || !ready}
-          >
-            {busy ? "始めています" : submit}
-          </button>
-          <button type="button" className="button button--ghost" onClick={onClose}>
-            やめる
-          </button>
-        </p>
-      </form>
-    </dialog>
-  );
-}
-
 type DialogProps = { onClose: () => void; onStarted: () => void };
 
-function DeployDialog({ deployed, ...rest }: DialogProps & { deployed: boolean }) {
+/** パイプラインを起動する。起動できたら、呼んだ側が窓を閉じる。 */
+async function start(path: string, body: Record<string, string>, onStarted: () => void) {
+  await post<Run>(path, body);
+  onStarted();
+}
+
+function DeployDialog({ deployed, onClose, onStarted }: DialogProps & { deployed: boolean }) {
   return (
     <Confirm
       title="基盤をデプロイしますか"
       submit="デプロイを始める"
-      path="/api/platform/deploy"
-      body={{}}
-      {...rest}
+      busyLabel="始めています"
+      onSubmit={() => start("/api/platform/deploy", {}, onStarted)}
+      onClose={onClose}
     >
       <p>
         管理グループの階層、ログ基盤、共有ネットワーク、ポリシー、払い出しを、上から順に適用します。30
@@ -427,17 +365,17 @@ function DeployDialog({ deployed, ...rest }: DialogProps & { deployed: boolean }
   );
 }
 
-function DestroyDialog({ rootId, ...rest }: DialogProps & { rootId: string }) {
+function DestroyDialog({ rootId, onClose, onStarted }: DialogProps & { rootId: string }) {
   const [typed, setTyped] = useState("");
   return (
     <Confirm
       title="基盤を削除しますか"
       submit="削除を始める"
+      busyLabel="始めています"
       danger
       ready={typed === rootId}
-      path="/api/platform/destroy"
-      body={{ confirm: typed }}
-      {...rest}
+      onSubmit={() => start("/api/platform/destroy", { confirm: typed }, onStarted)}
+      onClose={onClose}
     >
       <p>
         基盤が作ったものを、下から順に削除します。管理グループの階層、ポリシー、共有ネットワーク、ログ基盤、払い出しで作った
