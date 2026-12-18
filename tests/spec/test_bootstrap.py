@@ -14,8 +14,8 @@ from alzkit import naming, roles, seed
 from alzkit.arm import ArmClient
 from alzkit.config import Platform, Stack
 
-STORAGE_API = "2023-05-01"
-IDENTITY_API = "2023-01-31"
+STORAGE_API = "2026-09-01"
+IDENTITY_API = "2024-11-30"
 MANAGEMENT_GROUP_API = "2023-04-01"
 LOCK_API = "2020-05-01"
 POLICY_EXEMPTION_API = "2022-07-01-preview"

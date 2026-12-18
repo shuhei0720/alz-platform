@@ -139,6 +139,29 @@ def test_graph_pages_with_skip_token_and_scopes() -> None:
     assert "subscriptions" not in bodies[0]
 
 
+def test_query_posts_read_actions_and_follows_pages() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if "$skiptoken" in request.url.params:
+            return httpx.Response(200, json={"value": [{"n": 2}]})
+        next_link = "https://management.azure.com/x/queryResults?api-version=1&$skiptoken=t"
+        return httpx.Response(200, json={"value": [{"n": 1}], "@odata.nextLink": next_link})
+
+    client = _client(handler)
+
+    rows = list(client.query("/x/queryResults", "2019-10-01", **{"$filter": "a eq 'b'"}))
+
+    assert rows == [{"n": 1}, {"n": 2}]
+    assert [request.method for request in seen] == ["POST", "POST"]
+    assert dict(seen[0].url.params) == {"api-version": "2019-10-01", "$filter": "a eq 'b'"}
+    # 読み取り用のクライアントは、変更する操作を送らない。
+    with pytest.raises(ValueError, match="commit"):
+        list(client.query("/x/commit", "2026-03-01", {}))
+    assert len(seen) == 2
+
+
 def test_token_is_reused_until_close_to_expiry() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={})

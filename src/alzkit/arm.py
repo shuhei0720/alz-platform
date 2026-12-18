@@ -97,6 +97,28 @@ class ArmClient:
                 return
             response = self._request("GET", next_link)
 
+    def query(
+        self, path: str, api_version: str, body: dict[str, Any] | None = None, **params: str
+    ) -> Iterator[dict[str, Any]]:
+        """POST で問い合わせる一覧（準拠状況など）を、次ページをたどりながら 1 件ずつ返す。
+
+        何も変更しない操作（名前が list か query で始まるもの）だけを受け付ける。
+        """
+        action = path.rsplit("/", 1)[-1]
+        if not action.startswith(("list", "query")):
+            raise ValueError(f"読み取りの操作ではありません: {action}")
+        response = self._request(
+            "POST", path, params={"api-version": api_version, **params}, json=body
+        )
+        while True:
+            page = response.json()
+            yield from page.get("value", [])
+            next_link = page.get("nextLink") or page.get("@odata.nextLink")
+            if not next_link:
+                return
+            # 次ページのリンクは、問い合わせの条件を含んでいる。パラメーターを足すと、条件が消える。
+            response = self._request("POST", next_link, json=body)
+
     def graph(
         self,
         query: str,

@@ -126,7 +126,7 @@ locals {
 resource "azapi_resource" "definition" {
   for_each = local.definitions
 
-  type      = "Microsoft.Authorization/policyDefinitions@2023-04-01"
+  type      = "Microsoft.Authorization/policyDefinitions@2026-07-01"
   parent_id = "${local.group_id_prefix}${each.value.group_id}"
   name      = each.value.content.name
 
@@ -145,7 +145,7 @@ resource "azapi_resource" "definition" {
 resource "azapi_resource" "set_definition" {
   for_each = local.set_definitions
 
-  type      = "Microsoft.Authorization/policySetDefinitions@2023-04-01"
+  type      = "Microsoft.Authorization/policySetDefinitions@2026-07-01"
   parent_id = "${local.group_id_prefix}${each.value.group_id}"
   name      = each.value.content.name
 
@@ -166,7 +166,7 @@ resource "azapi_resource" "set_definition" {
 resource "azapi_resource" "assignment" {
   for_each = local.assignments
 
-  type      = "Microsoft.Authorization/policyAssignments@2024-04-01"
+  type      = "Microsoft.Authorization/policyAssignments@2026-07-01"
   parent_id = "${local.group_id_prefix}${each.value.group_id}"
   name      = each.value.name
   location  = local.location

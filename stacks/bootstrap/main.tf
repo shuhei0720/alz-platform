@@ -35,7 +35,7 @@ locals {
 resource "azapi_resource" "state_container" {
   for_each = local.stacks
 
-  type      = "Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01"
+  type      = "Microsoft.Storage/storageAccounts/blobServices/containers@2026-09-01"
   parent_id = local.state_containers_parent
   name      = "${module.config.state_container_prefix}${each.key}"
 
@@ -51,7 +51,7 @@ resource "azapi_resource" "state_container" {
 resource "azapi_resource" "identity" {
   for_each = local.identities
 
-  type      = "Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31"
+  type      = "Microsoft.ManagedIdentity/userAssignedIdentities@2024-11-30"
   parent_id = local.control.resource_group_id
   name      = "id-${module.config.root_id}-cicd-${each.key}"
   location  = local.control.location
@@ -66,7 +66,7 @@ resource "azapi_resource" "identity" {
 resource "azapi_resource" "federated_credential" {
   for_each = local.identities
 
-  type      = "Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials@2023-01-31"
+  type      = "Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials@2024-11-30"
   parent_id = azapi_resource.identity[each.key].id
   name      = "github"
 
@@ -82,7 +82,7 @@ resource "azapi_resource" "federated_credential" {
 data "azapi_resource" "seed_identity" {
   for_each = local.seed_identities
 
-  type        = "Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31"
+  type        = "Microsoft.ManagedIdentity/userAssignedIdentities@2024-11-30"
   resource_id = "${local.control.cicd_identity_id_prefix}${each.key}"
 
   response_export_values = ["properties.principalId"]

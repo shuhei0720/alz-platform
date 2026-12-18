@@ -27,9 +27,13 @@ on:
         type: boolean
         default: false
       remediate:
-        description: true のとき、apply のあとに、ポリシーの修復タスクを実行する（本番の階層のポリシーのスタック用）
+        description: true のとき、apply のあとに、ポリシーの修復タスクを実行する（本番の階層のポリシーのスタック用）。定期実行では毎回
         type: boolean
         default: false
+    outputs:
+      changed:
+        description: デプロイ済みのスタックに、設定と実環境の差分があったとき true
+        value: ${{ jobs.plan.outputs.changes == 'true' && jobs.plan.outputs.deployed == 'true' }}
 
 permissions: {}
 
@@ -126,8 +130,10 @@ jobs:
   apply:
     name: Apply
     needs: plan
+    # 定期実行では、差分がなくても修復のために動かす（空の plan の apply は何もしない）。
     if: >-
-      inputs.mode != 'plan' && needs.plan.outputs.changes == 'true' &&
+      inputs.mode != 'plan' &&
+      (needs.plan.outputs.changes == 'true' || (inputs.remediate && github.event_name == 'schedule')) &&
       (!inputs.only_if_deployed || needs.plan.outputs.deployed == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 180

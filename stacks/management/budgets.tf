@@ -14,7 +14,7 @@ locals {
 resource "azapi_resource" "budget" {
   for_each = module.config.budgets
 
-  type      = "Microsoft.Consumption/budgets@2023-11-01"
+  type      = "Microsoft.Consumption/budgets@2026-06-01"
   parent_id = "/subscriptions/${module.config.subscriptions[each.key]}"
   name      = basename(local.resources.budget_ids[each.key])
 

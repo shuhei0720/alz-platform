@@ -1,0 +1,58 @@
+# 固定しているバージョンに新しい版が出ていないかを、週 1 回確かめる（NFR-OPS-04）。
+# 対象は、Dependabot が見ないもの（Azure の API、ALZ ライブラリ、Terraform、uv、TFLint）。
+# 差があれば Issue を 1 件開き、なくなれば閉じる。Azure には接続しない。
+name: Updates
+
+on:
+  schedule:
+    - cron: "17 0 * * 1" # 月曜 09:17（日本時間）
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  # 古い実行は取り消す。読むだけなので、途中で止めてよい。
+  group: updates
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  versions:
+    name: Versions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read # リポジトリを読む
+      issues: write # Issue を開く、書き換える、閉じる
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up tools
+        uses: $/.github/actions/setup
+
+      # 差があると 1 で終わり、差を「- 」で始まる行に出す。それ以外の失敗は、このジョブの失敗にする。
+      - name: Compare with the latest versions
+        run: |
+          set +e
+          uv run alzkit versions check > "$RUNNER_TEMP/found.md"
+          code=$?
+          set -e
+          cat "$RUNNER_TEMP/found.md" >> "$GITHUB_STEP_SUMMARY"
+          if grep -q '^- ' "$RUNNER_TEMP/found.md"; then
+            cp "$RUNNER_TEMP/found.md" "$RUNNER_TEMP/issue.md"
+          elif [ "$code" -ne 0 ]; then
+            exit "$code"
+          fi
+
+      - name: Report
+        uses: $/.github/actions/issue
+        with:
+          label: updates
+          title: 新しいバージョンがあります
+          body-file: ${{ runner.temp }}/issue.md

@@ -13,7 +13,7 @@ from alzkit import config, naming
 from alzkit.arm import ArmClient, TokenCredential
 from alzkit.config import Platform
 
-IDENTITY_API = "2023-01-31"
+IDENTITY_API = "2024-11-30"
 STATE_KEY = "terraform.tfstate"
 STORAGE_SCOPE = "https://storage.azure.com/.default"
 STORAGE_API_VERSION = "2023-11-03"
@@ -111,12 +111,12 @@ def landing_zone_mode(
     """基盤のパイプラインが、今回の実行で何をするか。
 
     - PR: plan
-    - main へのマージ: デプロイ済みのスタックにだけ apply
+    - main へのマージと、毎日の定期実行: デプロイ済みのスタックにだけ apply
     - 手動: plan、deploy（すべて apply）、destroy（すべて削除）
 
     apply と削除は main からだけ。削除は、最上位の管理グループ ID の入力が合っているときだけ。
     """
-    if event == "push":
+    if event in ("push", "schedule"):
         mode, only_if_deployed = "apply", True
     elif event == "workflow_dispatch" and action == "deploy":
         mode, only_if_deployed = "apply", False

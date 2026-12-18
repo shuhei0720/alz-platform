@@ -17,15 +17,15 @@ from alzkit.paths import RepoPaths
 
 PATHS = RepoPaths(Path(__file__).resolve().parents[2])
 
-RESOURCE_GROUP_API = "2021-04-01"
-WORKSPACE_API = "2025-02-01"
-TABLE_API = "2023-09-01"
-IDENTITY_API = "2023-01-31"
-RULE_API = "2023-03-11"
+RESOURCE_GROUP_API = "2025-04-01"
+WORKSPACE_API = "2026-03-01"
+TABLE_API = "2026-03-01"
+IDENTITY_API = "2024-11-30"
+RULE_API = "2024-03-11"
 ACTION_GROUP_API = "2023-01-01"
-ALERT_API = "2023-12-01"
-BUDGET_API = "2023-11-01"
-GROUP_DIAGNOSTIC_API = "2020-01-01-preview"
+ALERT_API = "2026-03-01"
+BUDGET_API = "2026-06-01"
+GROUP_DIAGNOSTIC_API = "2021-05-01-preview"
 
 # 切り替え項目が有効なときだけ作るデータ収集ルール。
 RULE_TOGGLES = {"changetracking": "change_tracking", "defendersql": "defender_paid_plans"}

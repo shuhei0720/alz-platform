@@ -52,7 +52,7 @@ resource "azapi_resource_action" "provider" {
 # --- ログの保存先 ---------------------------------------------------------------
 
 resource "azapi_resource" "logs_group" {
-  type      = "Microsoft.Resources/resourceGroups@2024-03-01"
+  type      = "Microsoft.Resources/resourceGroups@2025-04-01"
   parent_id = local.subscription_id
   name      = local.resources.logs_resource_group_name
   location  = local.location
@@ -62,7 +62,7 @@ resource "azapi_resource" "logs_group" {
 }
 
 resource "azapi_resource" "workspace" {
-  type      = "Microsoft.OperationalInsights/workspaces@2025-02-01"
+  type      = "Microsoft.OperationalInsights/workspaces@2026-03-01"
   parent_id = azapi_resource.logs_group.id
   name      = local.resources.log_analytics_workspace_name
   location  = local.location
@@ -114,7 +114,7 @@ locals {
 resource "azapi_update_resource" "long_term_table" {
   for_each = local.logging.long_term_retention
 
-  type      = "Microsoft.OperationalInsights/workspaces/tables@2023-09-01"
+  type      = "Microsoft.OperationalInsights/workspaces/tables@2026-03-01"
   parent_id = azapi_resource.workspace.id
   name      = each.key
 
@@ -129,7 +129,7 @@ resource "azapi_update_resource" "long_term_table" {
 
 # Azure Monitor エージェントが、ログを送るときに使う ID。ポリシーが仮想マシンに割り当てる。
 resource "azapi_resource" "monitor_agent_identity" {
-  type      = "Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31"
+  type      = "Microsoft.ManagedIdentity/userAssignedIdentities@2024-11-30"
   parent_id = azapi_resource.logs_group.id
   name      = local.resources.monitor_agent_identity_name
   location  = local.location
@@ -290,7 +290,7 @@ resource "azapi_resource" "solution" {
 resource "azapi_resource" "data_collection_rule" {
   for_each = local.data_collection_rules
 
-  type      = "Microsoft.Insights/dataCollectionRules@2023-03-11"
+  type      = "Microsoft.Insights/dataCollectionRules@2024-03-11"
   parent_id = azapi_resource.logs_group.id
   name      = basename(local.resources.data_collection_rule_ids[each.key])
   location  = local.location

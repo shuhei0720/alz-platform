@@ -6,11 +6,15 @@
 1. 基盤の階層の下にあるサブスクリプションで、ポリシーの評価をやり直す
 2. 自動修復型のポリシーに非準拠のリソースを、サブスクリプションと割り当てごとに数える
 3. その組ごとに修復タスクを作り、終わるまで待つ
+
+数えるのは、1 の評価が書いた記録だけ。割り当てを外したり、効果を無効に変えたりしても、
+前の記録は 1 日ほど残る。その記録に修復タスクを作ると、失敗する。
 """
 
 from __future__ import annotations
 
 import hashlib
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -28,9 +32,7 @@ NON_COMPLIANT = (
     "complianceState eq 'NonCompliant' and "
     "(policyDefinitionAction eq 'deployifnotexists' or policyDefinitionAction eq 'modify')"
 )
-BY_ASSIGNMENT = (
-    "groupby((policyAssignmentId, policyDefinitionReferenceId), aggregate($count as resources))"
-)
+COLUMNS = "policyAssignmentId, policyDefinitionReferenceId, timestamp"
 SUCCEEDED = "succeeded"
 FINISHED = {SUCCEEDED, "failed", "canceled"}
 
@@ -84,25 +86,27 @@ def evaluate(arm: ArmWriter, subscription_ids: list[str]) -> None:
         list(pool.map(run, subscription_ids))
 
 
-def targets(arm: ArmWriter, subscription_ids: list[str]) -> list[Target]:
-    """自動修復型のポリシーに非準拠のリソースがある組。"""
+def targets(
+    arm: ArmWriter, subscription_ids: list[str], since: datetime | None = None
+) -> list[Target]:
+    """自動修復型のポリシーに非準拠のリソースがある組。`since` より前の記録は数えない。"""
+    # 時刻は ISO 8601 の UTC なので、文字列のまま比べられる。
+    oldest = since.strftime("%Y-%m-%dT%H:%M:%S") if since else ""
     found = []
     for subscription_id in subscription_ids:
-        page = arm.post(
+        rows = arm.query(
             f"/subscriptions/{subscription_id}/{INSIGHTS}/policyStates/latest/queryResults",
             STATES_API,
-            **{"$filter": NON_COMPLIANT, "$apply": BY_ASSIGNMENT},
+            **{"$filter": NON_COMPLIANT, "$select": COLUMNS},
         )
-        if page.get("@odata.nextLink"):
-            raise RuntimeError(f"{subscription_id}: 非準拠の組が多すぎて、1 回で読めません")
+        counts = Counter(
+            (row["policyAssignmentId"], row.get("policyDefinitionReferenceId") or "")
+            for row in rows
+            if row["timestamp"] >= oldest
+        )
         found += [
-            Target(
-                subscription_id=subscription_id,
-                assignment_id=row["policyAssignmentId"],
-                reference_id=row.get("policyDefinitionReferenceId") or "",
-                resources=row["resources"],
-            )
-            for row in page.get("value", [])
+            Target(subscription_id, assignment_id, reference_id, resources)
+            for (assignment_id, reference_id), resources in sorted(counts.items())
         ]
     return found
 
@@ -144,6 +148,8 @@ def remediate(arm: ArmWriter, platform: Platform, found: list[Target]) -> list[R
 
 def run(arm: ArmWriter, platform: Platform, *, skip_evaluation: bool = False) -> list[Result]:
     subscription_ids = subscriptions(arm, platform)
+    since = None
     if not skip_evaluation:
+        since = datetime.now(UTC)
         evaluate(arm, subscription_ids)
-    return remediate(arm, platform, targets(arm, subscription_ids))
+    return remediate(arm, platform, targets(arm, subscription_ids, since))
