@@ -2,6 +2,8 @@
 
 locals {
   role = {
+    contributor                   = "b24988ac-6180-42a0-ab88-20f7382dd24c"
+    cost_management_contributor   = "434105ed-43f6-45c7-a02f-909b2ba83430"
     resource_policy_contributor   = "36243c78-bf99-498c-9df9-86d9f8d28608"
     rbac_administrator            = "f58310d9-a9f6-439a-9e8d-f62e7b41a168"
     storage_blob_data_contributor = "ba92f5b4-2d11-453d-a403-e96b0029c9fe"
@@ -38,10 +40,27 @@ locals {
     ]
   ])
 
+  # management は、管理用とセキュリティ用のサブスクリプションにリソースを作る。
+  # ロールの割り当てはできない（共同作成者には、その権限がない）。
+  # 予算は基盤用サブスクリプションのすべてに置くので、残りの 2 つには、予算を扱えるロールだけを与える。
+  management_assignments = [
+    for name, subscription_id in module.config.subscriptions : {
+      scope_key = name
+      scope     = "/subscriptions/${subscription_id}"
+      role      = contains(["management", "security"], name) ? "contributor" : "cost_management_contributor"
+      condition = null
+    }
+  ]
+
   assignments = merge(
     {
       for item in local.governance_assignments :
       "governance/${item.scope_key}/${item.role}" => merge(item, { identity = "governance" })
+    },
+    {
+      for item in local.management_assignments :
+      "management/${item.scope_key}/${item.role}" => merge(item, { identity = "management" })
+      if contains(local.identities, "management")
     },
     # 各 ID は、自分が apply するスタックの state だけを書ける。
     # 種まきが作った ID（bootstrap）は、ストレージアカウント全体に同じロールを持つので、ここでは与えない。

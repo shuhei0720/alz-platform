@@ -40,6 +40,15 @@ regions:
 # プロファイルの既定値を全体で上書きする項目だけを書く。
 toggle_overrides: {}
 
+# 月ごとの予算。単位は請求の通貨（この環境では円）。
+# 実際の費用か、月末の見込みが予算を超えると、contacts.platform_alerts に通知する。
+# 課金は止まらない。profile を production にするときは、金額を見直す。
+budgets:
+  management: 3000
+  connectivity: 5000
+  identity: 1000
+  security: 1000
+
 contacts:
   security:
     - shuhei@testcojp596.onmicrosoft.com

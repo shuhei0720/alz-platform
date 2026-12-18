@@ -74,7 +74,32 @@ locals {
 # スタックの一覧（config/stacks.yaml）。
 locals {
   stacks_path = "${var.config_dir}/stacks.yaml"
-  stacks      = fileexists(local.stacks_path) ? yamldecode(file(local.stacks_path)).stacks : []
+  # ファイルがなければ、スタックはない。
+  stacks_raw = try(yamldecode(file(local.stacks_path)).stacks, [])
+  stacks = [
+    for stack in local.stacks_raw : {
+      name           = stack.name
+      identity       = stack.identity
+      layer          = stack.layer
+      resource_types = stack.resource_types
+      # このスタックが、デプロイ先のサブスクリプションに登録するリソースプロバイダー。
+      resource_providers = try(stack.resource_providers, [])
+    }
+  ]
+}
+
+# ログの保存先の設定（config/logging.yaml）。
+locals {
+  logging_path = "${var.config_dir}/logging.yaml"
+  logging_raw  = try(yamldecode(file(local.logging_path)), null)
+  logging = local.logging_raw == null ? null : {
+    retention_days          = local.logging_raw.workspace.retention_days
+    daily_cap_gb            = local.logging_raw.workspace.daily_cap_gb
+    daily_cap_alert_percent = local.logging_raw.workspace.daily_cap_alert_percent
+    # 通知するしきい値（GB）。
+    daily_cap_alert_gb  = local.logging_raw.workspace.daily_cap_gb * local.logging_raw.workspace.daily_cap_alert_percent / 100
+    long_term_retention = local.logging_raw.long_term_retention
+  }
 }
 
 # 管理グループの階層（config/management-groups.yaml）。
@@ -147,6 +172,16 @@ locals {
     data_collection_rule_ids = {
       for name in ["vminsights", "changetracking", "defendersql"] :
       name => "${local.logs_resource_group_id}/providers/Microsoft.Insights/dataCollectionRules/dcr-${local.root_id}-${name}-${local.primary_short}"
+    }
+    # 基盤管理者への通知先と、ログの取り込み量の通知
+    platform_action_group_name = "ag-${local.root_id}-platform"
+    platform_action_group_id   = "${local.logs_resource_group_id}/providers/Microsoft.Insights/actionGroups/ag-${local.root_id}-platform"
+    log_cap_alert_name         = "alert-${local.root_id}-log-daily-cap"
+    log_cap_alert_id           = "${local.logs_resource_group_id}/providers/Microsoft.Insights/scheduledQueryRules/alert-${local.root_id}-log-daily-cap"
+    # 基盤用サブスクリプションの予算
+    budget_ids = {
+      for name, subscription_id in local.platform.subscriptions :
+      name => "/subscriptions/${subscription_id}/providers/Microsoft.Consumption/budgets/budget-${local.root_id}-${name}"
     }
     # Private DNS ゾーン（接続用サブスクリプション）
     dns_resource_group_name = local.dns_resource_group

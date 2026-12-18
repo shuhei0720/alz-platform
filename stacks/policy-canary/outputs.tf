@@ -8,7 +8,7 @@ output "excluded_assignments" {
   value       = module.policy.excluded_assignments
 }
 
-output "role_assignments_on_resources" {
-  description = "対象が特定のリソースやリソースグループのロール割り当て。対象ができてから割り当てる。"
-  value       = module.policy.role_assignments_on_resources
+output "role_assignments_waiting" {
+  description = "対象のリソースがまだないので、割り当てていないロール割り当て。"
+  value       = module.policy.role_assignments_waiting
 }

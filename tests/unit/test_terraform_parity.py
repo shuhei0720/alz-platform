@@ -99,6 +99,7 @@ def test_terraform_and_python_resolve_the_same_values(
         "tenant_id",
         "profile",
         "subscriptions",
+        "budgets",
         "contacts",
         "tags",
     ):
@@ -111,9 +112,18 @@ def test_terraform_and_python_resolve_the_same_values(
     assert from_terraform["management_group_ids"] == naming.management_group_ids(from_python)
     assert from_terraform["state_container_prefix"] + "x" == naming.state_container("x")
     assert from_terraform["stacks"] == [
-        {**asdict(stack), "resource_types": list(stack.resource_types)}
+        {
+            **asdict(stack),
+            "resource_types": list(stack.resource_types),
+            "resource_providers": list(stack.resource_providers),
+        }
         for stack in config.load_stacks(scratch_repo.config)
     ]
+    logging = config.load_logging(scratch_repo.config)
+    assert from_terraform["logging"] == {
+        **asdict(logging),
+        "daily_cap_alert_gb": logging.daily_cap_alert_gb,
+    }
     hierarchy = config.load_hierarchy(scratch_repo.config)
     assert from_terraform["hierarchies"] == naming.hierarchies(from_python, hierarchy)
     assert from_terraform["platform_resources"] == naming.platform_resources(from_python)

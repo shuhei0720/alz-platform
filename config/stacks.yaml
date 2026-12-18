@@ -5,6 +5,8 @@
 #                 landing-zone  = 基盤（まとめてデプロイ・削除する）
 # resource_types: このスタックが作成・変更・削除してよいリソースの種類。
 #                 plan にこれ以外の種類があれば、plan の検査が失敗する
+# resource_providers: このスタックが、デプロイ先のサブスクリプションに登録するリソースプロバイダー。
+#                 plan にこれ以外の登録があれば、plan の検査が失敗する
 #
 # bootstrap スタックが、ここにあるスタックの state の置き場所と ID を作る。
 # スタックを足すときは、ここに足し、stacks/<名前>/ を作り、
@@ -29,7 +31,30 @@ stacks:
       - Microsoft.Management/managementGroups
       - Microsoft.Management/managementGroups/subscriptions
 
+  # 運用ログの保存先、仮想マシンの監視に使うデータ収集ルール、基盤管理者への通知、予算。
+  # ポリシーより先に置く。ポリシーは、ここで作るリソースを参照し、削除から守る。
+  - name: management
+    identity: management
+    layer: landing-zone
+    resource_providers:
+      - Microsoft.AlertsManagement
+      - Microsoft.Insights
+      - Microsoft.ManagedIdentity
+      - Microsoft.OperationalInsights
+      - Microsoft.OperationsManagement
+    resource_types:
+      - Microsoft.Consumption/budgets
+      - Microsoft.Insights/actionGroups
+      - Microsoft.Insights/dataCollectionRules
+      - Microsoft.Insights/scheduledQueryRules
+      - Microsoft.ManagedIdentity/userAssignedIdentities
+      - Microsoft.OperationalInsights/workspaces
+      - Microsoft.OperationalInsights/workspaces/tables
+      - Microsoft.OperationsManagement/solutions
+      - Microsoft.Resources/resourceGroups
+
   # ポリシー。検証用の階層に先に適用し、そのあと本番の階層に適用する。
+  # 参照先のリソース（ログの保存先など）を作るスタックより後に置く。削除は、ポリシーが先になる。
   - name: policy-canary
     identity: governance
     layer: landing-zone

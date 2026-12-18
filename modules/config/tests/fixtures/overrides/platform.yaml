@@ -34,6 +34,12 @@ toggle_overrides:
   bastion: true
   sentinel: true
 
+budgets:
+  management: 1000
+  connectivity: 1000
+  identity: 1000
+  security: 1000
+
 contacts:
   security:
     - security@example.invalid

@@ -1,0 +1,170 @@
+"""management スタックの仕様。運用ログの保存先、仮想マシンの監視の準備、通知、予算。
+
+uv run pytest tests/spec/test_management.py --live
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from alzkit import config, naming
+from alzkit.arm import ArmClient
+from alzkit.config import Platform
+from alzkit.paths import RepoPaths
+
+PATHS = RepoPaths(Path(__file__).resolve().parents[2])
+
+RESOURCE_GROUP_API = "2021-04-01"
+WORKSPACE_API = "2025-02-01"
+TABLE_API = "2023-09-01"
+IDENTITY_API = "2023-01-31"
+RULE_API = "2023-03-11"
+ACTION_GROUP_API = "2023-01-01"
+ALERT_API = "2023-12-01"
+BUDGET_API = "2023-11-01"
+
+# 切り替え項目が有効なときだけ作るデータ収集ルール。
+RULE_TOGGLES = {"changetracking": "change_tracking", "defendersql": "defender_paid_plans"}
+
+
+@pytest.fixture(scope="module")
+def resources(platform: Platform) -> dict[str, Any]:
+    return naming.platform_resources(platform)
+
+
+@pytest.fixture(scope="module")
+def logging() -> config.Logging:
+    return config.load_logging(PATHS.config)
+
+
+@pytest.fixture(scope="module")
+def workspace(arm: ArmClient, resources: dict[str, Any]) -> dict[str, Any]:
+    return arm.get(resources["log_analytics_workspace_id"], WORKSPACE_API)
+
+
+@pytest.mark.req("FR-MGT-01", "NFR-CST-04")
+def test_workspace_sits_in_the_management_subscription_and_bills_by_usage(
+    platform: Platform, workspace: dict[str, Any], logging: config.Logging
+) -> None:
+    management = f"/subscriptions/{platform.subscriptions['management']}/"
+    assert workspace["id"].lower().startswith(management.lower())
+    assert workspace["location"] == platform.primary_region.name
+
+    properties = workspace["properties"]
+    # 使った分だけ払う。予約の割引（コミットメント）は、使わなくても費用がかかる。
+    assert properties["sku"]["name"].lower() == "pergb2018"
+    assert properties["retentionInDays"] == logging.retention_days
+
+
+@pytest.mark.req("NFR-SEC-04")
+def test_workspace_accepts_only_entra_id(workspace: dict[str, Any]) -> None:
+    features = workspace["properties"]["features"]
+    assert features["disableLocalAuth"] is True
+    # 利用者は、自分が読めるリソースのログだけを検索できる。
+    assert features["enableLogAccessUsingOnlyResourcePermissions"] is True
+
+
+@pytest.mark.req("FR-MGT-07")
+def test_daily_ingestion_is_capped(workspace: dict[str, Any], logging: config.Logging) -> None:
+    capping = workspace["properties"]["workspaceCapping"]
+    assert capping["dailyQuotaGb"] == pytest.approx(logging.daily_cap_gb)
+
+
+@pytest.mark.req("FR-MGT-07")
+def test_platform_admins_are_told_when_ingestion_nears_the_cap(
+    arm: ArmClient, platform: Platform, resources: dict[str, Any], logging: config.Logging
+) -> None:
+    alert = arm.get(resources["log_cap_alert_id"], ALERT_API)["properties"]
+    assert alert["enabled"] is True
+    assert [scope.lower() for scope in alert["scopes"]] == [
+        resources["log_analytics_workspace_id"].lower()
+    ]
+    criterion = alert["criteria"]["allOf"][0]
+    assert criterion["operator"] == "GreaterThan"
+    assert criterion["threshold"] == pytest.approx(logging.daily_cap_alert_gb)
+    assert logging.daily_cap_alert_gb < logging.daily_cap_gb
+
+    action_groups = [value.lower() for value in alert["actions"]["actionGroups"]]
+    assert action_groups == [resources["platform_action_group_id"].lower()]
+    group = arm.get(resources["platform_action_group_id"], ACTION_GROUP_API)["properties"]
+    assert group["enabled"] is True
+    assert sorted(receiver["emailAddress"] for receiver in group["emailReceivers"]) == sorted(
+        platform.contacts["platform_alerts"]
+    )
+
+
+@pytest.mark.req("FR-MGT-02")
+def test_audit_tables_are_kept_for_the_long_term(
+    arm: ArmClient, resources: dict[str, Any], logging: config.Logging
+) -> None:
+    assert logging.long_term_retention, "長期保管するテーブルが 1 つもない"
+    for table, days in logging.long_term_retention.items():
+        properties = arm.get(
+            f"{resources['log_analytics_workspace_id']}/tables/{table}", TABLE_API
+        )["properties"]
+        assert properties["totalRetentionInDays"] == days, table
+
+
+@pytest.mark.req("FR-MGT-05")
+def test_monitor_agent_identity_is_ready(arm: ArmClient, resources: dict[str, Any]) -> None:
+    identity = arm.get(resources["monitor_agent_identity_id"], IDENTITY_API)
+    assert identity["properties"]["principalId"]
+
+
+@pytest.mark.req("FR-MGT-05", "NFR-CST-01")
+def test_data_collection_rules_follow_the_profile(
+    arm: ArmClient, platform: Platform, resources: dict[str, Any]
+) -> None:
+    workspace_id = resources["log_analytics_workspace_id"].lower()
+    for name, rule_id in resources["data_collection_rule_ids"].items():
+        toggle = RULE_TOGGLES.get(name)
+        rule = arm.get_or_none(rule_id, RULE_API)
+        if toggle is not None and not platform.is_enabled(toggle):
+            assert rule is None, f"{name}: {toggle} が無効なのに、ルールがある"
+            continue
+        assert rule is not None, name
+        destinations = rule["properties"]["destinations"]["logAnalytics"]
+        assert [item["workspaceResourceId"].lower() for item in destinations] == [workspace_id]
+
+
+@pytest.mark.req("NFR-CST-06")
+def test_platform_subscriptions_have_budgets_that_notify(
+    arm: ArmClient, platform: Platform, resources: dict[str, Any]
+) -> None:
+    contacts = sorted(platform.contacts["platform_alerts"])
+    for name, budget_id in resources["budget_ids"].items():
+        budget = arm.get(budget_id, BUDGET_API)["properties"]
+        assert budget["amount"] == platform.budgets[name], name
+        assert budget["timeGrain"] == "Monthly", name
+
+        notifications = [item for item in budget["notifications"].values() if item["enabled"]]
+        for item in notifications:
+            assert sorted(item["contactEmails"]) == contacts, name
+        kinds = {(item["thresholdType"], int(item["threshold"])) for item in notifications}
+        # 超過の見込みと、実際の超過の両方を通知する。
+        assert ("Forecasted", 100) in kinds, name
+        assert ("Actual", 100) in kinds, name
+
+
+@pytest.mark.req("FR-GOV-06")
+def test_resources_carry_the_common_tags(
+    arm: ArmClient, platform: Platform, resources: dict[str, Any]
+) -> None:
+    group = arm.get(resources["logs_resource_group_id"], RESOURCE_GROUP_API)
+    assert platform.tags.items() <= group.get("tags", {}).items()
+
+    found = list(arm.list(f"{resources['logs_resource_group_id']}/resources", RESOURCE_GROUP_API))
+    assert found, "リソースグループが空"
+    untagged = [
+        item["id"] for item in found if not platform.tags.items() <= item.get("tags", {}).items()
+    ]
+    assert untagged == []
+
+
+@pytest.mark.req("NFR-CST-01")
+def test_replication_follows_the_profile(platform: Platform, workspace: dict[str, Any]) -> None:
+    replication = workspace["properties"].get("replication") or {}
+    assert bool(replication.get("enabled")) is platform.is_enabled("log_replication")

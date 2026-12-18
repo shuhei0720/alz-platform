@@ -175,6 +175,8 @@ def platform_resources(platform: Platform) -> dict[str, Any]:
     network_group = f"rg-{root}-network-{short}"
     workspace = f"law-{root}-{short}"
     agent_identity = f"id-{root}-ama-{short}"
+    action_group = f"ag-{root}-platform"
+    log_cap_alert = f"alert-{root}-log-daily-cap"
     return {
         "logs_resource_group_name": logs_group,
         "logs_resource_group_id": logs_group_id,
@@ -193,6 +195,21 @@ def platform_resources(platform: Platform) -> dict[str, Any]:
                 f"dataCollectionRules/dcr-{root}-{name}-{short}"
             )
             for name in ("vminsights", "changetracking", "defendersql")
+        },
+        "platform_action_group_name": action_group,
+        "platform_action_group_id": (
+            f"{logs_group_id}/providers/Microsoft.Insights/actionGroups/{action_group}"
+        ),
+        "log_cap_alert_name": log_cap_alert,
+        "log_cap_alert_id": (
+            f"{logs_group_id}/providers/Microsoft.Insights/scheduledQueryRules/{log_cap_alert}"
+        ),
+        "budget_ids": {
+            name: (
+                f"/subscriptions/{subscription_id}/providers/Microsoft.Consumption/"
+                f"budgets/budget-{root}-{name}"
+            )
+            for name, subscription_id in platform.subscriptions.items()
         },
         "dns_resource_group_name": dns_group,
         "dns_resource_group_id": f"{connectivity}/resourceGroups/{dns_group}",

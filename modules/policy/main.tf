@@ -84,17 +84,31 @@ locals {
     if !contains(local.excluded_assignments, item.policy_assignment_name)
   }
 
-  # 対象が管理グループのものは、ここで割り当てる。
+  # 対象が管理グループのもの。
   role_assignments_on_groups = {
     for key, item in local.role_assignments : key => item
     if startswith(lower(item.scope), lower(local.group_id_prefix))
   }
-  # 対象が特定のリソースやリソースグループのもの（ログの保存先、Private DNS ゾーンなど）は、
-  # 対象ができてから割り当てる。ここでは作らず、一覧を出力する。
+  # 対象が特定のリソースのもの（ログの保存先、Private DNS ゾーンなど）。
   role_assignments_on_resources = {
     for key, item in local.role_assignments : key => item
     if !startswith(lower(item.scope), lower(local.group_id_prefix))
   }
+  # そのうち、ここで割り当てるもの。対象のリソースが、このスタックより先にできているものに限る
+  # （settings.tf の resource_groups_ready）。検証用の階層にはサブスクリプションがなく、
+  # 修復が動かないので、割り当てない。
+  role_assignments_on_ready_resources = {
+    for key, item in local.role_assignments_on_resources : key => item
+    if var.hierarchy == "root" && anytrue([
+      for group_id in local.resource_groups_ready : startswith(lower(item.scope), "${lower(group_id)}/")
+    ])
+  }
+  # 残り。対象を作るスタックができたら、resource_groups_ready に足す。
+  role_assignments_waiting = {
+    for key, item in local.role_assignments_on_resources : key => item
+    if !contains(keys(local.role_assignments_on_ready_resources), key)
+  }
+  role_assignments_to_create = merge(local.role_assignments_on_groups, local.role_assignments_on_ready_resources)
 
   # ロール割り当ての名前（GUID）を決めるための名前空間。変えると、割り当てが作り直しになる。
   role_assignment_namespace = "5b0d2c0a-7c0e-4b53-9a50-5e1f2f0c8d37"
@@ -188,7 +202,7 @@ resource "azapi_resource" "assignment" {
 }
 
 resource "azapi_resource" "role_assignment" {
-  for_each = local.role_assignments_on_groups
+  for_each = local.role_assignments_to_create
 
   type      = "Microsoft.Authorization/roleAssignments@2022-04-01"
   parent_id = each.value.scope

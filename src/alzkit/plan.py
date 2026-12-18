@@ -38,6 +38,12 @@ PROTECTED_TYPES = frozenset(
 )
 
 
+# リソースを作らずに、操作（POST）だけを行うリソース。
+ACTION_RESOURCE = "azapi_resource_action"
+SUBSCRIPTION_TYPE = "Microsoft.Resources/subscriptions"
+_REGISTRATION = re.compile(r"providers/([A-Za-z.]+)/register")
+
+
 @dataclass(frozen=True)
 class Change:
     address: str
@@ -65,6 +71,19 @@ class Change:
         for state in (self.before, self.after):
             if state and isinstance(state.get("type"), str) and "@" in state["type"]:
                 return state["type"].split("@", 1)[0]
+        return None
+
+    @property
+    def registers_provider(self) -> str | None:
+        """リソースプロバイダーを登録する操作なら、その名前空間。"""
+        state = self.after or {}
+        if (
+            self.terraform_type == ACTION_RESOURCE
+            and self.arm_type == SUBSCRIPTION_TYPE
+            and str(state.get("method", "POST")).upper() == "POST"
+            and (found := _REGISTRATION.fullmatch(str(state.get("action", ""))))
+        ):
+            return found.group(1)
         return None
 
     @property
@@ -126,15 +145,23 @@ def unexpected_destroys(
 
 
 def outside_declared_types(
-    changes: list[Change], declared: frozenset[str] | set[str] | tuple[str, ...]
+    changes: list[Change],
+    declared: frozenset[str] | set[str] | tuple[str, ...],
+    resource_providers: frozenset[str] | set[str] | tuple[str, ...] = (),
 ) -> list[Change]:
-    """スタックが宣言していない種類のリソースへの変更。azapi 以外のリソースも含める。"""
-    allowed = {value.lower() for value in declared}
-    return [
-        change
-        for change in changes
-        if change.changes_something and (change.arm_type or "").lower() not in allowed
-    ]
+    """スタックが宣言していない種類のリソースへの変更。azapi 以外のリソースも含める。
+
+    操作だけを行うリソース（azapi_resource_action）は、宣言したリソースプロバイダーの登録だけを通す。
+    """
+    types = {value.lower() for value in declared}
+    providers = {value.lower() for value in resource_providers}
+
+    def is_declared(change: Change) -> bool:
+        if change.terraform_type == ACTION_RESOURCE:
+            return (change.registers_provider or "").lower() in providers
+        return (change.arm_type or "").lower() in types
+
+    return [change for change in changes if change.changes_something and not is_declared(change)]
 
 
 # --- ロール割り当て ---------------------------------------------------------
