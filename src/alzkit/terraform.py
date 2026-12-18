@@ -45,7 +45,16 @@ def plan_steps(paths: RepoPaths, *, tflint: bool) -> list[Step]:
 
 
 def _run(command: list[str], directory: Path) -> int:
-    env = {**os.environ, "TF_IN_AUTOMATION": "1", "CHECKPOINT_DISABLE": "1"}
+    # プロバイダーは 1 回だけダウンロードして、スタックの間で使い回す（速く、通信の失敗にも強い）。
+    default = Path.home() / ".terraform.d" / "plugin-cache"
+    cache = Path(os.environ.get("TF_PLUGIN_CACHE_DIR") or default)
+    cache.mkdir(parents=True, exist_ok=True)
+    env = {
+        **os.environ,
+        "TF_IN_AUTOMATION": "1",
+        "CHECKPOINT_DISABLE": "1",
+        "TF_PLUGIN_CACHE_DIR": cache.as_posix(),
+    }
     return subprocess.run(command, cwd=directory, env=env, check=False).returncode
 
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -96,3 +97,15 @@ def test_missing_tflint_is_an_error_only_in_ci(
 
     monkeypatch.setenv("CI", "true")
     assert terraform.check(RepoPaths(tmp_path), runner, which=only_terraform) == 1
+
+
+def test_steps_share_one_download_of_the_providers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """スタックごとにプロバイダーをダウンロードしない（通信が 1 回失敗するだけで検査が落ちる）。"""
+    cache = tmp_path / "providers"
+    monkeypatch.setenv("TF_PLUGIN_CACHE_DIR", cache.as_posix())
+    script = "import os, sys; sys.exit(not os.path.isdir(os.environ['TF_PLUGIN_CACHE_DIR']))"
+
+    assert terraform._run([sys.executable, "-c", script], tmp_path) == 0
+    assert cache.is_dir()
