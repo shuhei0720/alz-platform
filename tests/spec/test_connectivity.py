@@ -216,10 +216,16 @@ def test_management_ports_are_denied_from_the_internet_on_every_spoke(
 def test_private_dns_zones_are_in_one_place(arm: ArmClient, resources: dict[str, Any]) -> None:
     """Private Link 用のゾーンは 1 組だけ。DNS 用のリソースグループにあり、ほかの種類のものはない。
 
+    ゾーンのほかにあってよいのは、払い出した VNet へのリンクだけ（払い出しのスタックが作る）。
     ポリシーが登録先にするゾーンがすべてあることは、ポリシーの仕様（test_policy.py）で確かめる。
     """
     group = resources["dns_resource_group_id"]
-    found = list(arm.list(f"{group}/resources", RESOURCES_API))
+    links = "microsoft.network/privatednszones/virtualnetworklinks"
+    found = [
+        item
+        for item in arm.list(f"{group}/resources", RESOURCES_API)
+        if item["type"].lower() != links
+    ]
     assert {item["type"].lower() for item in found} == {"microsoft.network/privatednszones"}
     zones = list(arm.list(f"{group}/providers/Microsoft.Network/privateDnsZones", DNS_ZONE_API))
     assert len(zones) == len(found)
