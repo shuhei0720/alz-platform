@@ -1,74 +1,98 @@
-/* 色、文字、余白の決まり。画面の部品は、ここの値だけを使う。 */
+/* 色、文字、余白の決まり。画面の部品は、ここの値だけを使う。
+   見た目は、2000 年代の個人ブログ。方眼紙の上に生成りの紙、藍の帯、朱の印、点線の区切り。 */
 :root {
   color-scheme: light dark;
 
-  --bg: #f5f6f8;
-  --surface: #ffffff;
-  --surface-2: #eef1f5;
-  --border: #dde2ea;
-  --border-strong: #c3cad6;
-  --text: #18202e;
-  --text-2: #566175;
-  --text-3: #7c8799;
+  /* 紙の外（方眼紙）と、紙 */
+  --bg: #e9e3d2;
+  --bg-line: rgb(110 90 50 / 9%);
+  --paper: #fffdf6;
+  --paper-2: #f5efdf;
+  --shadow: rgb(70 55 25 / 16%);
 
-  --accent: #1f5fd1;
-  --accent-hover: #184fb3;
-  --accent-contrast: #ffffff;
-  --accent-soft: #e7efff;
+  /* 区切り。細い点線と、少し濃い線 */
+  --rule: #cdc2a8;
+  --rule-strong: #a3957a;
 
-  --ok: #17794a;
-  --ok-soft: #e2f4e9;
-  --warn: #8a5a00;
-  --warn-soft: #fff1cc;
-  --danger: #b93227;
-  --danger-soft: #fde7e4;
-  --info: #1f5fd1;
-  --info-soft: #e7efff;
-  --neutral: #566175;
-  --neutral-soft: #e9edf2;
+  /* 文字 */
+  --ink: #33291f;
+  --ink-2: #5d5142;
+  --ink-3: #776a57;
 
-  --shadow-1: 0 1px 2px rgb(16 24 40 / 6%), 0 1px 3px rgb(16 24 40 / 8%);
-  --shadow-2: 0 8px 24px rgb(16 24 40 / 12%);
+  /* 題字の帯 */
+  --banner: #2f4a66;
+  --banner-line: rgb(255 255 255 / 5%);
+  --banner-ink: #fffdf6;
+  --banner-ink-2: #cfdbe8;
+
+  /* リンク。読んだものは色を変える */
+  --link: #1d5591;
+  --link-visited: #6a4690;
+  --mark: #fff0a8;
+
+  /* 朱。見出しの印、日付の札、いまいる場所 */
+  --accent: #a53b2a;
+  --accent-contrast: #fffdf6;
+
+  --ok: #2c6b3f;
+  --ok-soft: #e4f1e2;
+  --warn: #7d5400;
+  --warn-soft: #fbeec4;
+  --danger: #a12d22;
+  --danger-soft: #f9e2dc;
+  --info: #1d5591;
+  --info-soft: #e2ecf6;
+  --neutral: #5d5142;
+  --neutral-soft: #ece5d3;
 
   --font:
-    system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Yu Gothic UI", "Noto Sans JP",
-    sans-serif;
+    "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic UI", "Meiryo", "Noto Sans JP",
+    system-ui, sans-serif;
+  --serif:
+    "Hiragino Mincho ProN", "Yu Mincho", "YuMincho", "Noto Serif JP", "Noto Serif CJK JP",
+    "IPAexMincho", "IPAMincho", serif;
   --mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", "Menlo", "Consolas", monospace;
 
-  --radius: 10px;
-  --radius-sm: 6px;
-  --sidebar: 264px;
-  --content: 1080px;
+  --site: 1100px;
+  --side: 250px;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0e131d;
-    --surface: #161c29;
-    --surface-2: #1d2535;
-    --border: #283246;
-    --border-strong: #3a4760;
-    --text: #e8edf5;
-    --text-2: #a3aec2;
-    --text-3: #7f8ba1;
+    --bg: #14120e;
+    --bg-line: rgb(255 240 200 / 4%);
+    --paper: #1e1b16;
+    --paper-2: #27231c;
+    --shadow: rgb(0 0 0 / 55%);
 
-    --accent: #82aaff;
-    --accent-hover: #a3c0ff;
-    --accent-contrast: #0b1220;
-    --accent-soft: #1b2a4a;
+    --rule: #3d372c;
+    --rule-strong: #5f5545;
 
-    --ok: #5fd39a;
-    --ok-soft: #13301f;
-    --warn: #f0c060;
-    --warn-soft: #372a0b;
-    --danger: #ff8a7d;
-    --danger-soft: #3b1714;
-    --info: #82aaff;
-    --info-soft: #1b2a4a;
-    --neutral: #a3aec2;
-    --neutral-soft: #222b3b;
+    --ink: #ebe4d4;
+    --ink-2: #b8ad98;
+    --ink-3: #978c79;
 
-    --shadow-1: 0 1px 2px rgb(0 0 0 / 40%);
-    --shadow-2: 0 8px 24px rgb(0 0 0 / 50%);
+    --banner: #1c2c3d;
+    --banner-line: rgb(255 255 255 / 3%);
+    --banner-ink: #f1eadb;
+    --banner-ink-2: #a9bccf;
+
+    --link: #8fbaea;
+    --link-visited: #bda0dc;
+    --mark: #5a4a10;
+
+    --accent: #e27a66;
+    --accent-contrast: #1e1b16;
+
+    --ok: #7fcf96;
+    --ok-soft: #1c2e20;
+    --warn: #e9c46a;
+    --warn-soft: #33290f;
+    --danger: #f2978a;
+    --danger-soft: #3a1b17;
+    --info: #8fbaea;
+    --info-soft: #1a2a3c;
+    --neutral: #b8ad98;
+    --neutral-soft: #2b261e;
   }
 }

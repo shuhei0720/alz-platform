@@ -1,23 +1,32 @@
-// 全体の枠。左のメニュー、見ている人、見本のデータの帯。
-import { BookOpen, FlaskConical, House, LogOut, type LucideIcon, Menu, X } from "lucide-react";
+// 全体の枠。上から、題字の帯、メニュー、記事とサイドバー、奥付。昔のブログの並び。
+import { CircleCheck, CircleDashed, FlaskConical, Menu, Search, X } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
-import { Link, NavLink, useLocation } from "react-router";
-import { type Demo, post, type Session } from "../api";
+import { Link, NavLink, useLocation, useNavigate } from "react-router";
+import { type Demo, post, type Session, useDocuments } from "../api";
+import { KINDS } from "../kinds";
+import { Badge } from "./Badge";
+import { Module, SearchText, SideSlot } from "./Frame";
 
-type Item = { to: string; label: string; icon: LucideIcon; end?: boolean };
-
-const ITEMS: Item[] = [
-  { to: "/", label: "ホーム", icon: House, end: true },
-  { to: "/docs", label: "文書", icon: BookOpen },
+const ITEMS = [
+  { to: "/", label: "ホーム", end: true },
+  { to: "/docs", label: "文書" },
 ];
 
 export function Shell({ session, children }: { session: Session; children: ReactNode }) {
   const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
   const location = useLocation();
+  const navigate = useNavigate();
 
   // 画面を移ったら、たたんだメニューを閉じる。
   // biome-ignore lint/correctness/useExhaustiveDependencies: 場所が変わったときにだけ閉じる
   useEffect(() => setOpen(false), [location.pathname]);
+
+  // 探した結果は、文書の一覧の場所に出す。そこから文書を開いたり、ほかへ移ったりしたら、探すのを終える。
+  useEffect(() => {
+    if (location.pathname !== "/docs" || location.hash) setText("");
+  }, [location.pathname, location.hash]);
 
   useEffect(() => {
     if (!open) return;
@@ -26,113 +35,168 @@ export function Shell({ session, children }: { session: Session; children: React
     return () => window.removeEventListener("keydown", close);
   }, [open]);
 
+  const search = (value: string) => {
+    setText(value);
+    if (location.pathname !== "/docs" || location.hash) navigate("/docs");
+  };
+
   return (
     <>
       <a className="skip-link" href="#content">
         本文へ移動
       </a>
-      <div className="shell">
-        <header className="topbar">
-          <Brand name={session.platform.name} />
+      {session.demo && <DemoBar demo={session.demo} />}
+      <div className="site">
+        <header className="banner">
+          <Link to="/" className="banner__title">
+            <span className="banner__mark" aria-hidden="true">
+              <svg viewBox="0 0 32 32" width="20" height="20" role="presentation">
+                <path d="M6 23.5 16 7l10 16.5h-5.2L16 15.4l-4.8 8.1z" fill="currentColor" />
+              </svg>
+            </span>
+            セルフサービスポータル
+          </Link>
+          <p className="banner__sub">{session.platform.name} ── Azure を使う人のための窓口</p>
           <button
             type="button"
-            className="button button--icon"
-            aria-label="メニューを開く"
+            className="banner__menu"
+            aria-label={open ? "メニューを閉じる" : "メニューを開く"}
             aria-expanded={open}
-            aria-controls="sidebar"
-            onClick={() => setOpen(true)}
+            aria-controls="menu"
+            onClick={() => setOpen(!open)}
           >
-            <Menu size={20} aria-hidden="true" />
+            {open ? <X size={20} aria-hidden="true" /> : <Menu size={20} aria-hidden="true" />}
           </button>
         </header>
 
-        {open && (
-          <button
-            type="button"
-            className="scrim"
-            aria-label="メニューを閉じる"
-            onClick={() => setOpen(false)}
-          />
-        )}
-
-        <aside id="sidebar" className="sidebar" data-open={open}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "start" }}>
-            <Brand name={session.platform.name} />
-            {open && (
-              <button
-                type="button"
-                className="button button--ghost button--icon"
-                aria-label="メニューを閉じる"
-                onClick={() => setOpen(false)}
-              >
-                <X size={18} aria-hidden="true" />
-              </button>
-            )}
-          </div>
-          <nav className="nav" aria-label="メニュー">
-            {ITEMS.map(({ to, label, icon: Icon, end }) => (
-              <NavLink key={to} to={to} end={end} className="nav__link">
-                <Icon size={18} aria-hidden="true" />
+        <nav id="menu" className="gnav" aria-label="メニュー" data-open={open}>
+          <div className="gnav__links">
+            {ITEMS.map(({ to, label, end }) => (
+              <NavLink key={to} to={to} end={end} className="gnav__link">
                 {label}
               </NavLink>
             ))}
-          </nav>
-          <div className="sidebar__foot">
-            <Who session={session} />
           </div>
-        </aside>
+          <search className="gnav__search">
+            <label className="field">
+              <Search className="field__icon" size={15} aria-hidden="true" />
+              <span className="visually-hidden">文書を探す</span>
+              <input
+                type="search"
+                placeholder="文書を探す"
+                value={text}
+                onChange={(event) => search(event.target.value)}
+              />
+            </label>
+          </search>
+        </nav>
 
-        <div className="main">
-          {session.demo && <DemoBar demo={session.demo} />}
+        <div className="columns">
           <main id="content" tabIndex={-1}>
-            {children}
+            <SideSlot value={slot}>
+              <SearchText value={text}>{children}</SearchText>
+            </SideSlot>
           </main>
+          <aside className="side" aria-label="サイドバー">
+            <Profile session={session} />
+            <Platform platform={session.platform} />
+            <Categories />
+            <div ref={setSlot} className="side__slot" />
+          </aside>
         </div>
+
+        <footer className="footer">
+          <span>
+            このポータルと基盤のソース:{" "}
+            <a
+              href={`https://github.com/${session.platform.repository}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {session.platform.repository}
+            </a>
+          </span>
+          <button
+            type="button"
+            className="button button--ghost"
+            onClick={() => window.scrollTo({ top: 0 })}
+          >
+            ▲ ページの先頭へ
+          </button>
+        </footer>
       </div>
     </>
   );
 }
 
-function Brand({ name }: { name: string }) {
+function Profile({ session }: { session: Session }) {
+  const { user, demo } = session;
   return (
-    <Link to="/" className="brand">
-      <span className="brand__mark" aria-hidden="true">
-        <svg viewBox="0 0 32 32" width="20" height="20" role="presentation">
-          <path d="M6 23.5 16 7l10 16.5h-5.2L16 15.4l-4.8 8.1z" fill="currentColor" />
-        </svg>
-      </span>
-      <span className="brand__name">
-        セルフサービスポータル
-        <span className="brand__sub">{name}</span>
-      </span>
-    </Link>
+    <Module title="プロフィール">
+      <div className="profile">
+        <span className="profile__picture" aria-hidden="true">
+          {user.name.slice(0, 1)}
+        </span>
+        <div className="profile__text">
+          <p className="profile__name" title={user.email}>
+            {user.name}
+          </p>
+          <p className="profile__role">{user.admin ? "基盤管理者" : "利用者"}</p>
+        </div>
+      </div>
+      {!demo && (
+        <p className="module__more">
+          <a href="/.auth/logout">サインアウト</a>
+        </p>
+      )}
+    </Module>
   );
 }
 
-function Who({ session }: { session: Session }) {
-  const { user, demo } = session;
+function Platform({ platform }: { platform: Session["platform"] }) {
   return (
-    <div className="who">
-      <span className="who__avatar" aria-hidden="true">
-        {user.name.slice(0, 1)}
-      </span>
-      <span className="who__text">
-        <span className="who__name" title={user.email}>
-          {user.name}
-        </span>
-        <span className="who__role">{user.admin ? "基盤管理者" : "利用者"}</span>
-      </span>
-      {!demo && (
-        <a
-          className="button button--ghost button--icon"
-          href="/.auth/logout"
-          aria-label="サインアウト"
-          title="サインアウト"
-        >
-          <LogOut size={17} aria-hidden="true" />
-        </a>
-      )}
-    </div>
+    <Module title="基盤の状態">
+      <dl className="kv">
+        <dt>名前</dt>
+        <dd>{platform.name}</dd>
+        <dt>構成</dt>
+        <dd className="mono">{platform.profile}</dd>
+        <dt>状態</dt>
+        <dd>
+          {platform.deployed ? (
+            <Badge tone="ok" icon={CircleCheck}>
+              デプロイ済み
+            </Badge>
+          ) : (
+            <Badge tone="warn" icon={CircleDashed}>
+              未デプロイ
+            </Badge>
+          )}
+        </dd>
+      </dl>
+    </Module>
+  );
+}
+
+/** 文書の種類と、その数。押すと、文書の一覧の、その種類のところへ移る。 */
+function Categories() {
+  const documents = useDocuments();
+  if (!documents.data) return null;
+  const counted = KINDS.map((item) => ({
+    ...item,
+    count: documents.data.filter((document) => document.kind === item.kind).length,
+  })).filter((item) => item.count > 0);
+  if (counted.length === 0) return null;
+  return (
+    <Module title="カテゴリー" nav>
+      <ul className="module__list">
+        {counted.map(({ kind, label, count }) => (
+          <li key={kind}>
+            <Link to={`/docs#${kind}`}>{label}</Link> ({count})
+          </li>
+        ))}
+      </ul>
+    </Module>
   );
 }
 
@@ -150,38 +214,40 @@ function DemoBar({ demo }: { demo: Demo }) {
 
   return (
     <div className="demobar" role="note">
-      <span className="demobar__title">
-        <FlaskConical size={15} aria-hidden="true" />
-        見本のデータで表示しています
-      </span>
-      <label>
-        役
-        <select
-          aria-label="役"
-          value={demo.persona}
-          onChange={(event) => choosePersona(event.target.value)}
-        >
-          {demo.personas.map((persona) => (
-            <option key={persona.key} value={persona.key}>
-              {persona.name}（{persona.label}）
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        基盤
-        <select
-          aria-label="基盤"
-          value={demo.state}
-          onChange={(event) => chooseState(event.target.value)}
-        >
-          {demo.states.map((state) => (
-            <option key={state.key} value={state.key}>
-              {state.label}
-            </option>
-          ))}
-        </select>
-      </label>
+      <div className="demobar__inner">
+        <span className="demobar__title">
+          <FlaskConical size={15} aria-hidden="true" />
+          見本のデータで表示しています
+        </span>
+        <label>
+          役
+          <select
+            aria-label="役"
+            value={demo.persona}
+            onChange={(event) => choosePersona(event.target.value)}
+          >
+            {demo.personas.map((persona) => (
+              <option key={persona.key} value={persona.key}>
+                {persona.name}（{persona.label}）
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          基盤
+          <select
+            aria-label="基盤"
+            value={demo.state}
+            onChange={(event) => chooseState(event.target.value)}
+          >
+            {demo.states.map((state) => (
+              <option key={state.key} value={state.key}>
+                {state.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
     </div>
   );
 }

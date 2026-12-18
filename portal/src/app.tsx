@@ -11,15 +11,19 @@ export function App() {
 
   if (session.isPending) {
     return (
-      <div className="page">
-        <Loading label="ポータルを読み込んでいます" />
+      <div className="site">
+        <div className="columns">
+          <Loading label="ポータルを読み込んでいます" />
+        </div>
       </div>
     );
   }
   if (session.isError) {
     return (
-      <div className="page">
-        <ErrorState error={session.error} onRetry={() => session.refetch()} />
+      <div className="site">
+        <div className="columns">
+          <ErrorState error={session.error} onRetry={() => session.refetch()} />
+        </div>
       </div>
     );
   }

@@ -1,18 +1,31 @@
-import { ArrowUpRight, BookOpen, Building2, Layers } from "lucide-react";
+import { ArrowUpRight, Building2, Layers } from "lucide-react";
 import { Link } from "react-router";
 import { type Session, type Subscription, useDocuments, useSubscriptions } from "../api";
 import { Badge, LevelBadge } from "../components/Badge";
 import { Callout } from "../components/Callout";
+import { Module, Side } from "../components/Frame";
 import { Empty, ErrorState, Loading } from "../components/States";
+
+const TODAY = new Intl.DateTimeFormat("ja-JP", { dateStyle: "full" });
 
 export function Home({ session }: { session: Session }) {
   const { user, platform } = session;
+  const now = new Date();
   return (
-    <div className="page">
-      <header className="page__head">
-        <div>
-          <h1 className="page__title">{user.name} さん、こんにちは</h1>
-          <p className="page__lead">
+    <>
+      <Side>
+        <RecentDocuments />
+      </Side>
+
+      <header className="entry">
+        <p className="entry__stamp">
+          <time className="entry__date" dateTime={now.toISOString().slice(0, 10)}>
+            {TODAY.format(now)}
+          </time>
+        </p>
+        <h1 className="entry__title">{user.name} さん、こんにちは</h1>
+        <div className="entry__body">
+          <p>
             {platform.name} の利用者向けの窓口です。自分のサブスクリプションの状態を確かめ、
             基盤の決まりと使い方を調べられます。
           </p>
@@ -21,30 +34,20 @@ export function Home({ session }: { session: Session }) {
 
       {!platform.deployed && <NotDeployed admin={user.admin} />}
 
-      <section className="section" aria-labelledby="subscriptions-title">
-        <div className="section__head">
-          <h2 className="section__title" id="subscriptions-title">
-            {user.admin ? "すべてのサブスクリプション" : "あなたのサブスクリプション"}
-          </h2>
-          <p className="section__note">
-            {user.admin
-              ? "最上位の管理グループの下にあるものを表示しています"
-              : "Azure のロールを持っているものを表示しています"}
-          </p>
+      <section className="entry" aria-labelledby="subscriptions-title">
+        <h2 className="entry__title" id="subscriptions-title">
+          {user.admin ? "すべてのサブスクリプション" : "あなたのサブスクリプション"}
+        </h2>
+        <p className="entry__note">
+          {user.admin
+            ? "最上位の管理グループの下にあるものを表示しています"
+            : "Azure のロールを持っているものを表示しています"}
+        </p>
+        <div className="entry__body">
+          <Subscriptions admin={user.admin} />
         </div>
-        <Subscriptions admin={user.admin} />
       </section>
-
-      <section className="section" aria-labelledby="docs-title">
-        <div className="section__head">
-          <h2 className="section__title" id="docs-title">
-            文書
-          </h2>
-          <Link to="/docs">すべての文書を見る</Link>
-        </div>
-        <RecentDocuments />
-      </section>
-    </div>
+    </>
   );
 }
 
@@ -84,7 +87,7 @@ function Subscriptions({ admin }: { admin: boolean }) {
     );
   }
   return (
-    <ul className="grid" style={{ listStyle: "none", margin: 0, padding: 0 }}>
+    <ul className="grid">
       {subscriptions.data.map((subscription) => (
         <li key={subscription.id}>
           <SubscriptionCard subscription={subscription} />
@@ -104,9 +107,7 @@ function SubscriptionCard({ subscription }: { subscription: Subscription }) {
   const kind = KINDS[subscription.kind];
   return (
     <article className="card" aria-label={subscription.display_name}>
-      <div
-        style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "start" }}
-      >
+      <div className="card__head">
         <div style={{ minWidth: 0 }}>
           <h3 className="card__title">{subscription.display_name}</h3>
           <p className="card__meta">{subscription.management_group || "管理グループなし"}</p>
@@ -134,36 +135,29 @@ function SubscriptionCard({ subscription }: { subscription: Subscription }) {
   );
 }
 
-/** 利用者ガイドを先に、なければ更新の新しい順に、いくつか見せる。 */
+/** サイドバーの「最近の文書」。利用者ガイドを先に、あとは更新の新しい順に、いくつか見せる。 */
 function RecentDocuments() {
   const documents = useDocuments();
-  if (documents.isPending) return <Loading label="文書を読み込んでいます" rows={1} />;
-  if (documents.isError) {
-    return <ErrorState error={documents.error} onRetry={() => documents.refetch()} />;
-  }
+  if (!documents.data) return null;
   const guides = documents.data.filter((document) => document.kind === "guide");
   const others = documents.data
     .filter((document) => document.kind !== "guide" && document.kind !== "decision")
     .sort((a, b) => b.updated.localeCompare(a.updated));
   const shown = [...guides, ...others].slice(0, 6);
-  if (shown.length === 0) return <Empty title="文書がありません" />;
+  if (shown.length === 0) return null;
   return (
-    <div className="card" style={{ padding: 8 }}>
-      <ul className="linklist">
+    <Module title="最近の文書" nav>
+      <ul className="module__list">
         {shown.map((document) => (
           <li key={document.id}>
-            <Link to={`/docs/${document.id}`}>
-              <BookOpen
-                size={16}
-                aria-hidden="true"
-                style={{ color: "var(--text-3)", flex: "none" }}
-              />
-              <span>{document.title}</span>
-              <span className="linklist__meta">{document.updated}</span>
-            </Link>
+            <Link to={`/docs/${document.id}`}>{document.title}</Link>
+            <span className="module__meta">{document.updated}</span>
           </li>
         ))}
       </ul>
-    </div>
+      <p className="module__more">
+        <Link to="/docs">すべての文書を見る</Link>
+      </p>
+    </Module>
   );
 }

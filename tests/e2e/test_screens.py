@@ -179,6 +179,28 @@ def test_search_finds_documents_by_their_text(page: Page) -> None:
 # --- 行き先がないとき -------------------------------------------------------
 
 
+@pytest.mark.req("FR-PRT-10")
+def test_sidebar_and_article_foot_lead_to_other_documents(page: Page) -> None:
+    page.goto("/")
+
+    # サイドバーのカテゴリーから、その種類の一覧へ。
+    page.get_by_role("navigation", name="カテゴリー").get_by_role(
+        "link", name="設計", exact=True
+    ).click()
+    design = page.get_by_role("region", name="設計", exact=True)
+    expect(design).to_be_in_viewport()
+    design.get_by_role("link", name=re.compile("DES-002")).click()
+    expect(page.get_by_role("article")).to_contain_text("DES-002")
+
+    # 記事の末尾から、同じ種類の前後の文書へ。
+    around = page.get_by_role("navigation", name="前後の文書")
+    expect(around.get_by_role("link")).to_have_count(3)
+    around.get_by_role("link").last.click()
+    expect(page.get_by_role("article")).to_contain_text("DES-003")
+    page.get_by_role("navigation", name="前後の文書").get_by_role("link", name="一覧").click()
+    expect(page).to_have_url(re.compile(r"/docs#design$"))
+
+
 def test_unknown_address_leads_back_home(page: Page) -> None:
     page.goto("/nowhere")
     expect(page.get_by_text("ページが見つかりません")).to_be_visible()
