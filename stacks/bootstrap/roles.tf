@@ -57,6 +57,12 @@ locals {
     [{ scope_key = "root", scope = local.anchors["root"], role = "monitoring_contributor", condition = null }],
   )
 
+  # connectivity は、接続用サブスクリプションにリソースを作る。
+  # ネットワークの管理（AVNM）の範囲は本番の階層の全体。管理グループへのリソースプロバイダーの登録は、種まきが行う。
+  connectivity_assignments = [
+    { scope_key = "connectivity", scope = "/subscriptions/${module.config.subscriptions.connectivity}", role = "contributor", condition = null },
+  ]
+
   assignments = merge(
     {
       for item in local.governance_assignments :
@@ -66,6 +72,11 @@ locals {
       for item in local.management_assignments :
       "management/${item.scope_key}/${item.role}" => merge(item, { identity = "management" })
       if contains(local.identities, "management")
+    },
+    {
+      for item in local.connectivity_assignments :
+      "connectivity/${item.scope_key}/${item.role}" => merge(item, { identity = "connectivity" })
+      if contains(local.identities, "connectivity")
     },
     # 各 ID は、自分が apply するスタックの state だけを書ける。
     # 種まきが作った ID（bootstrap）は、ストレージアカウント全体に同じロールを持つので、ここでは与えない。

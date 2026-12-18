@@ -45,15 +45,28 @@ def _ci(paths: RepoPaths, args: argparse.Namespace) -> int:
         return 0
 
     if args.ci_command == "landing-zone-mode":
+
+        def deployed() -> bool:
+            """基盤がデプロイ済みか。最初にデプロイするスタックで見る。"""
+            from alzkit.credential import default_credential
+
+            stacks = config.load_stacks(paths.config)
+            first = next(stack.name for stack in stacks if stack.layer == "landing-zone")
+            return ci.deployed(platform, default_credential(platform.tenant_id), first)
+
         try:
-            decided = ci.landing_zone_mode(
-                platform, event=args.event, ref=args.ref, action=args.action, confirm=args.confirm
+            mode = ci.landing_zone_mode(
+                platform,
+                event=args.event,
+                ref=args.ref,
+                action=args.action,
+                confirm=args.confirm,
+                deployed=deployed,
             )
         except ci.Refused as error:
             print(f"::error::{error}", file=sys.stderr)
             return 1
-        for key, value in decided.items():
-            print(f"{key}={value}")
+        print(f"mode={mode}")
         return 0
 
     from alzkit.arm import ArmClient

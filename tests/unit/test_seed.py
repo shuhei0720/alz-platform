@@ -34,8 +34,8 @@ def test_plan_reads_only_and_lists_everything_to_create(
     assert fake_arm.writes == []
     assert fake_arm.resources == {}
     actions = {change.action for change in result.changes}
-    assert actions == {seed.CREATE, seed.UPDATE, seed.PENDING}
-    assert len(result.pending) == len(result.changes)
+    assert actions == {seed.CREATE, seed.UPDATE, seed.PENDING, seed.ALWAYS}
+    assert len(result.pending) == len(result.changes) - len(seed.GROUP_PROVIDERS)
     # ID がまだないので、ロール割り当ては中身を決められない。
     pending = [change for change in result.changes if change.action == seed.PENDING]
     assert len(pending) == len(seed.role_assignments(platform))
@@ -44,14 +44,20 @@ def test_plan_reads_only_and_lists_everything_to_create(
 @pytest.mark.req("FR-IAM-06")
 def test_apply_is_idempotent(platform: config.Platform, arm_writer: ArmWriter, fake_arm) -> None:
     first = seed.run(platform, arm_writer, apply=True)
-    assert len(first.pending) == len(first.changes)
+    assert len(first.pending) == len(first.changes) - len(seed.GROUP_PROVIDERS)
     assert set(first.client_ids) == {"plan", "bootstrap"}
 
     writes_after_first = len(fake_arm.writes)
     second = seed.run(platform, arm_writer, apply=True)
 
     assert second.pending == []
-    assert len(fake_arm.writes) == writes_after_first
+    # 2 回目に送るのは、状態を読めない登録（管理グループへのリソースプロバイダーの登録）だけ。
+    again = fake_arm.writes[writes_after_first:]
+    assert [request.url.path for request in again] == [
+        f"/providers/Microsoft.Management/managementGroups/{platform.root_id}"
+        f"/providers/{namespace}/register"
+        for namespace in seed.GROUP_PROVIDERS
+    ]
     assert second.client_ids == first.client_ids
 
 
@@ -210,7 +216,8 @@ def test_platform_subscriptions_already_inside_the_hierarchy_are_left_alone(
     result = seed.run(platform, arm_writer, apply=True)
 
     assert result.pending == []
-    assert len(fake_arm.writes) == writes
+    # 送るのは、状態を読めない登録だけ。サブスクリプションは動かさない。
+    assert all(request.url.path.endswith("/register") for request in fake_arm.writes[writes:])
 
 
 def test_anchor_management_groups_sit_directly_under_the_tenant_root(

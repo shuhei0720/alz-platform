@@ -6,7 +6,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
-from policy_checks import PolicySpec, comparable, list_assigned
+from policy_checks import DEFINITION_API, PolicySpec, comparable, list_assigned
 
 from alzkit import naming
 from alzkit.arm import ArmClient
@@ -16,6 +16,7 @@ ROLE_ASSIGNMENT_API = "2022-04-01"
 DIAGNOSTIC_API = "2021-05-01-preview"
 CONTACT_API = "2023-12-01-preview"
 PRICING_API = "2024-01-01"
+DNS_ZONE_API = "2024-06-01"
 # Defender for Cloud のプランのうち、料金がかからないもの。はじめから有効になっている。
 FREE_PLANS = {"Discovery", "FoundationalCspm"}
 # ログの保存先へ送る設定を、修復で作る割り当て（最上位の管理グループにある）。
@@ -171,3 +172,34 @@ def test_platform_resources_pass_the_enforced_guardrails(
         if row["assignment"].lower() in enforced
     )
     assert violations == []
+
+
+@pytest.mark.req("FR-NET-09")
+def test_dns_policy_registers_into_zones_that_exist(
+    arm: ArmClient, platform: Platform, hierarchies: dict[str, dict[str, Any]]
+) -> None:
+    """Private Endpoint のレコードを登録するポリシーの登録先と、実際にあるゾーンが、一致すること。
+
+    ゾーンが足りないと、修復（レコードの登録）が失敗する。ALZ ライブラリを更新してゾーンが増えたら、
+    ここで気づく。
+    """
+    assigned = {item.key: item for item in list_assigned(arm, hierarchies["root"])}
+    dns = assigned[("corp", "Deploy-Private-DNS-Zones")]
+    parameters = arm.get(dns.properties["policyDefinitionId"], DEFINITION_API)["properties"][
+        "parameters"
+    ]
+    region = dns.parameter("dnsZoneRegion")
+    code = parameters["dnzZoneRegionShortNames"]["defaultValue"][region]
+    targeted = {
+        name.replace("{regionName}", region).replace("{regionCode}", code)
+        for name in parameters["dnsZoneNames"]["defaultValue"].values()
+        if name  # 名前が空の項目は、ゾーンを使わないサービス
+    }
+
+    group = naming.platform_resources(platform)["dns_resource_group_id"]
+    existing = {
+        zone["name"]
+        for zone in arm.list(f"{group}/providers/Microsoft.Network/privateDnsZones", DNS_ZONE_API)
+    }
+    assert sorted(targeted - existing) == []
+    assert sorted(existing - targeted) == []

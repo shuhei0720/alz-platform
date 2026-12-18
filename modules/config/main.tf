@@ -118,6 +118,7 @@ locals {
   logs_resource_group_id = "${local.management_subscription}/resourceGroups/${local.logs_resource_group}"
   dns_resource_group     = "rg-${local.root_id}-dns-${local.primary_short}"
   network_resource_group = "rg-${local.root_id}-network-${local.primary_short}"
+  network_manager_id     = "${local.connectivity_subscription}/resourceGroups/${local.network_resource_group}/providers/Microsoft.Network/networkManagers/avnm-${local.root_id}"
 
   platform_resources = {
     # ログ基盤（管理用サブスクリプション）
@@ -145,6 +146,36 @@ locals {
     # Private DNS ゾーン（接続用サブスクリプション）
     dns_resource_group_name = local.dns_resource_group
     dns_resource_group_id   = "${local.connectivity_subscription}/resourceGroups/${local.dns_resource_group}"
+    # ネットワークの管理（AVNM）と、アドレスのプール。接続用サブスクリプションに置く
+    network_manager_id = local.network_manager_id
+    ipam_root_pool_id  = "${local.network_manager_id}/ipamPools/ipam-${local.root_id}"
+    # リージョンごとのネットワークのリソース
+    network_regions = {
+      for name, region in local.regions : name => {
+        resource_group_id      = "${local.connectivity_subscription}/resourceGroups/rg-${local.root_id}-network-${region.short_name}"
+        hub_virtual_network_id = "${local.connectivity_subscription}/resourceGroups/rg-${local.root_id}-network-${region.short_name}/providers/Microsoft.Network/virtualNetworks/vnet-${local.root_id}-hub-${region.short_name}"
+        # リージョンの範囲のうち、先頭の 16 分の 1 を基盤用（ハブなど）、後ろ半分を払い出し用にする。
+        ipam_pools = {
+          region = {
+            id             = "${local.network_manager_id}/ipamPools/ipam-${local.root_id}-${region.short_name}"
+            address_prefix = region.address_space
+          }
+          platform = {
+            id             = "${local.network_manager_id}/ipamPools/ipam-${local.root_id}-${region.short_name}-platform"
+            address_prefix = cidrsubnet(region.address_space, 4, 0)
+          }
+          landingzones = {
+            id             = "${local.network_manager_id}/ipamPools/ipam-${local.root_id}-${region.short_name}-landingzones"
+            address_prefix = cidrsubnet(region.address_space, 1, 1)
+          }
+        }
+        # スポークの VNet を入れるネットワークグループ。corp はハブにつなぐ。online はつながない。
+        network_group_ids = {
+          for group in ["corp", "online"] :
+          group => "${local.network_manager_id}/networkGroups/ng-${local.root_id}-${group}-${region.short_name}"
+        }
+      }
+    }
     # DDoS ネットワーク保護プラン（ddos_protection が network のときだけ作る）
     ddos_protection_plan_id = "${local.connectivity_subscription}/resourceGroups/${local.network_resource_group}/providers/Microsoft.Network/ddosProtectionPlans/ddos-${local.root_id}-${local.primary_short}"
     # ポリシーが、各サブスクリプションに作るリソースグループ

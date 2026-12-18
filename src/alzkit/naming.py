@@ -6,10 +6,11 @@ Terraform の modules/config と同じ規則（tests/unit/test_terraform_parity.
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 from dataclasses import dataclass
 from typing import Any
 
-from alzkit.config import Hierarchy, Platform
+from alzkit.config import Hierarchy, Platform, Region
 
 GITHUB_OIDC_ISSUER = "https://token.actions.githubusercontent.com"
 ENTRA_TOKEN_EXCHANGE_AUDIENCE = "api://AzureADTokenExchange"
@@ -160,6 +161,46 @@ def hierarchies(platform: Platform, hierarchy: Hierarchy) -> dict[str, dict[str,
     return result
 
 
+# スポークの VNet を入れるネットワークグループ。払い出し先の管理グループごとに分ける。
+# corp はハブにつなぐ。online はつながない。組織共通の拒否ルールは、どちらにも掛ける。
+SPOKE_GROUPS = ("corp", "online")
+
+
+def _network_region(
+    root: str, connectivity: str, network_manager_id: str, region: Region
+) -> dict[str, Any]:
+    """リージョンごとのネットワークのリソース。"""
+    short = region.short_name
+    group_id = f"{connectivity}/resourceGroups/rg-{root}-network-{short}"
+    space = ipaddress.IPv4Network(region.address_space)
+    # リージョンの範囲のうち、先頭の 16 分の 1 を基盤用（ハブなど）、後ろ半分を払い出し用にする。
+    prefixes = {
+        "region": space,
+        "platform": next(space.subnets(prefixlen_diff=4)),
+        "landingzones": list(space.subnets(prefixlen_diff=1))[1],
+    }
+    return {
+        "resource_group_id": group_id,
+        "hub_virtual_network_id": (
+            f"{group_id}/providers/Microsoft.Network/virtualNetworks/vnet-{root}-hub-{short}"
+        ),
+        "ipam_pools": {
+            purpose: {
+                "id": (
+                    f"{network_manager_id}/ipamPools/ipam-{root}-{short}"
+                    + ("" if purpose == "region" else f"-{purpose}")
+                ),
+                "address_prefix": str(prefix),
+            }
+            for purpose, prefix in prefixes.items()
+        },
+        "network_group_ids": {
+            name: f"{network_manager_id}/networkGroups/ng-{root}-{name}-{short}"
+            for name in SPOKE_GROUPS
+        },
+    }
+
+
 def platform_resources(platform: Platform) -> dict[str, Any]:
     """基盤のリソースの名前と ID。作るスタックと、それを参照するスタックが、同じ値を使う。
 
@@ -173,6 +214,10 @@ def platform_resources(platform: Platform) -> dict[str, Any]:
     logs_group_id = f"{management}/resourceGroups/{logs_group}"
     dns_group = f"rg-{root}-dns-{short}"
     network_group = f"rg-{root}-network-{short}"
+    network_manager_id = (
+        f"{connectivity}/resourceGroups/{network_group}/providers/"
+        f"Microsoft.Network/networkManagers/avnm-{root}"
+    )
     workspace = f"law-{root}-{short}"
     agent_identity = f"id-{root}-ama-{short}"
     action_group = f"ag-{root}-platform"
@@ -213,6 +258,12 @@ def platform_resources(platform: Platform) -> dict[str, Any]:
         },
         "dns_resource_group_name": dns_group,
         "dns_resource_group_id": f"{connectivity}/resourceGroups/{dns_group}",
+        "network_manager_id": network_manager_id,
+        "ipam_root_pool_id": f"{network_manager_id}/ipamPools/ipam-{root}",
+        "network_regions": {
+            region.name: _network_region(root, connectivity, network_manager_id, region)
+            for region in platform.regions.values()
+        },
         "ddos_protection_plan_id": (
             f"{connectivity}/resourceGroups/{network_group}/providers/Microsoft.Network/"
             f"ddosProtectionPlans/ddos-{root}-{short}"

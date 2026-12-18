@@ -278,6 +278,34 @@ def test_management_identity_has_exactly_the_designed_roles(
     eventually(check)
 
 
+@pytest.mark.req("FR-IAM-03", "NFR-OPS-06")
+def test_connectivity_identity_has_exactly_the_designed_roles(
+    arm: ArmClient,
+    platform: Platform,
+    stacks: list[Stack],
+    granted: Callable[[str], list[Any]],
+    eventually: Callable[..., Any],
+) -> None:
+    control = naming.control_plane(platform)
+    principal_id = _identity(arm, platform, "connectivity")["properties"]["principalId"]
+    containers = [
+        f"{control.state_storage_account_id}/blobServices/default/containers/"
+        f"{naming.state_container(stack.name)}"
+        for stack in stacks
+        if stack.identity == "connectivity"
+    ]
+    # 接続用サブスクリプションにリソースを作る。ロールの割り当てはできない。
+    expected = {
+        (f"/subscriptions/{platform.subscriptions['connectivity']}".lower(), roles.CONTRIBUTOR),
+        *((scope.lower(), roles.STORAGE_BLOB_DATA_CONTRIBUTOR) for scope in containers),
+    }
+
+    def check() -> None:
+        assert {item.key for item in granted(principal_id)} == expected
+
+    eventually(check)
+
+
 @pytest.mark.req("FR-IAM-04")
 def test_role_delegation_is_limited_by_condition(
     arm: ArmClient,

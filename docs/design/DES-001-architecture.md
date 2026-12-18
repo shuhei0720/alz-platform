@@ -95,7 +95,7 @@ flowchart TB
 <!-- generated:toggles:start -->
 | 項目 | キー | free | production | 説明 |
 |:--|:--|:--|:--|:--|
-| Azure Firewall | `firewall` | 無効 | 有効 | ハブに Azure Firewall を置く。無効のリージョンには Corp の払い出しをしない。 |
+| Azure Firewall | `firewall` | 無効 | 有効 | ハブに Azure Firewall を置く。無効のときは、corp のスポークはインターネットへの出口を持たない。 |
 | Azure Firewall の SKU | `firewall_sku` | Standard | Premium | firewall が有効なときに使う SKU。 |
 | Azure Bastion | `bastion` | 無効 | 有効 | ハブに Azure Bastion を置く。 |
 | Azure Bastion の SKU | `bastion_sku` | Standard | Premium | bastion が有効なときに使う SKU。Developer はピアリング先に届かないため選べない。 |
@@ -130,9 +130,7 @@ state はスタックごとに分ける。あるスタックの失敗や誤操�
 | `portal` | 常設部分 | ポータル、問い合わせエージェント、定期ジョブ、メール送信 | portal |
 | `management-groups` | 基盤 | 最上位の管理グループより下の階層（本番、検証用）、基盤用サブスクリプションの配置 | bootstrap |
 | `management` | 基盤 | 運用ログ用のワークスペース、データ収集ルール、Azure Monitor エージェント用の ID、基盤管理者への通知、予算、管理グループの診断設定 | management |
-| `connectivity-global` | 基盤 | AVNM（IPAM プール、接続・ルーティング・セキュリティ管理の構成）、Private DNS ゾーン | connectivity |
-| `connectivity-<リージョン>` | 基盤 | ハブ VNet、Azure Firewall、Bastion、ゲートウェイ、DNS Private Resolver | connectivity |
-| `firewall-rules-<リージョン>` | 基盤 | ファイアウォールのルール。変更が多いので state を分ける | connectivity |
+| `connectivity` | 基盤 | AVNM（IPAM プール、接続とセキュリティ管理の構成）、ハブ VNet、Private DNS ゾーン。`production` では、Azure Firewall、Bastion、ゲートウェイ、DNS Private Resolver も置く（`free` の完成後） | connectivity |
 | `policy-canary` | 基盤 | ALZ のポリシーを、検証用の階層に適用 | governance |
 | `policy` | 基盤 | 同じポリシーを、本番の階層に適用。修復用の ID へのロール割り当て。修復タスクの実行（Defender for Cloud の設定も、ここで入る） | governance |
 | `landing-zones` | 基盤 | 払い出し。1 件につき state 1 つ | vending |
@@ -160,7 +158,7 @@ plan にそれ以外があれば、検査が失敗する。詳細は [DES-002](D
 | portal | `portal` の apply | 常設部分用サブスクリプションの、ポータル用リソースグループでのリソース管理 |
 | governance | `policy-canary`・`policy` の apply | ポリシーの定義と割り当て、ポリシーのマネージド ID へのロール割り当て（割り当て先とロールを条件で制限）。管理グループは作れない |
 | management | `management` の apply | 管理用・セキュリティ用サブスクリプションでのリソース管理、基盤用サブスクリプションの予算、管理グループの診断設定 |
-| connectivity | 接続系スタックの apply | 接続用サブスクリプションでのリソース管理 |
+| connectivity | `connectivity` の apply | 接続用サブスクリプションでのリソース管理 |
 | vending | `landing-zones` の apply | サブスクリプションの作成、払い出したサブスクリプションの初期構成 |
 
 - どの ID もシークレットを持たず、GitHub Actions の OIDC で認証する。
@@ -179,19 +177,20 @@ plan にそれ以外があれば、検査が失敗する。詳細は [DES-002](D
 | 項目 | 方式 |
 |:--|:--|
 | 構成 | リージョンごとにハブ VNet を置くハブ・スポーク。Azure Virtual WAN は使わない |
-| アドレス管理 | AVNM の IPAM。プールはルート、リージョン、用途の階層。スポークはサイズ指定で自動割り当て |
-| ハブとスポークの接続 | AVNM の接続構成。スポークはポリシーでネットワークグループに所属させる |
-| ルート | AVNM のルーティング構成。スポークの既定ルートをファイアウォールへ向ける。ファイアウォールの IP は実行時に読む |
-| GatewaySubnet のルート | IPAM の割り当て結果を読み、スポークごとの正確なプレフィックスで作る。払い出しの後に接続系スタックを続けて適用する |
+| アドレス管理 | AVNM の IPAM。プールはルート、リージョン、用途の階層。設定に書くのはリージョンごとの範囲だけで、VNet はサイズ指定で自動割り当て |
+| ハブとスポークの接続 | AVNM の接続構成。払い出しが、スポークをネットワークグループに入れる |
+| ルート | ファイアウォールがあるとき、AVNM のルーティング構成で、スポークの既定ルートをファイアウォールへ向ける。ファイアウォールの IP は実行時に読む |
+| GatewaySubnet のルート | IPAM の割り当て結果を読み、スポークごとの正確なプレフィックスで作る。払い出しの後に `connectivity` スタックを続けて適用する |
 | 組織共通の拒否 | AVNM のセキュリティ管理ルール |
 | ファイアウォール | ゾーン冗長、管理 NIC、DNS プロキシ。ポリシーはリージョンごと。払い出しごとのルールは IP グループを参照 |
-| 名前解決 | スポークの DNS はファイアウォールの DNS プロキシ。Private Link 用のゾーンは 1 組を全ハブにリンクし、インターネットへのフォールバックを有効にする |
+| 名前解決 | Private Link 用のゾーンは 1 組。ファイアウォールがあれば、ゾーンをハブにリンクし、スポークの DNS をファイアウォールの DNS プロキシに向ける。なければ、ゾーンをスポークにリンクする。リンクでは、インターネットへのフォールバックを有効にする |
 | スポークの境界 | 基盤が VNet 本体、DNS、接続、ルート、管理ルールを持つ。サブネットは基盤管理か利用者管理かを払い出しごとに選ぶ |
 | フローログ | VNet フローログ |
 
 東日本では Azure Firewall の新規デプロイが止まっている。`free` はファイアウォールを置かないので、影響しない。
 `production` を使うときは、リージョンごとの指定を足すか、作れるリージョンを主にする
-（[ADR-0004](../adr/ADR-0004-yaml-and-profiles.md)）。ファイアウォールのない構成には `corp` の払い出しをしない。
+（[ADR-0004](../adr/ADR-0004-yaml-and-profiles.md)）。ファイアウォールのない構成では、`corp` のスポークは
+インターネットへの出口を持たない閉じたネットワークになる。詳細は [DES-005](DES-005-network.md)。
 
 ## 7. 管理、監視、セキュリティ
 
@@ -428,7 +427,7 @@ flowchart LR
 | 静的検査 | 書式、構文、lint、設定と文書の検証、ワークフローの検査 | PR、`main` への push |
 | 単体テスト | `tests/unit`（pytest） | 同上 |
 | plan と検査 | plan を作り、`tests/plan`（pytest）で検査する。保護対象の削除・作り直しを止める | PR |
-| apply | デプロイ済みのスタックに適用する（環境に承認者を設定していれば承認の後）。ポリシーは検証用の階層が先 | `main` へのマージ後 |
+| apply | 基盤がデプロイ済みなら、すべてのスタックに適用する（環境に承認者を設定していれば承認の後）。新しく足したスタックも、ここでデプロイされる。デプロイしていなければ、plan だけ。ポリシーは検証用の階層が先 | `main` へのマージ後 |
 | 実環境テスト | `tests/spec`（pytest）。Azure Resource Manager を直接読む | apply の後、日次 |
 | 差分検知 | スタックごとに plan を作る。差分があれば、apply で設定どおりに戻し、Issue で知らせる | 日次 |
 | 修復 | 自動修復型のポリシーの非準拠を、修復タスクで直す | `policy` の apply の後、日次 |

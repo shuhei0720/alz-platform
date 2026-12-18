@@ -34,9 +34,11 @@ regions:
   japaneast:
     role: primary
     short_name: jpe
+    address_space: 10.10.0.0/16
   japanwest:
     role: secondary
     short_name: jpw
+    address_space: 10.20.0.0/16
 
 # 月ごとの予算。単位は請求の通貨（この環境では円）。
 # 実際の費用か、月末の見込みが予算を超えると、contacts.platform_alerts に通知する。

@@ -71,7 +71,7 @@ output "excluded_policy_assignments" {
 }
 
 output "regions" {
-  description = "リージョンごとの役割と短縮名。"
+  description = "リージョンごとの役割、短縮名、アドレスの範囲。"
   value       = local.regions
 }
 

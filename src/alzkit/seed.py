@@ -41,6 +41,9 @@ POLICY_ASSIGNMENT_API = "2026-07-01"
 IDENTITIES = ("plan", "bootstrap")
 # 常設部分のサブスクリプションで、種まきが作るリソースに必要なリソースプロバイダー。
 PROVIDERS = ("Microsoft.Storage", "Microsoft.ManagedIdentity")
+# 本番の階層の最上位の管理グループに登録するリソースプロバイダー。
+# ネットワークの管理（AVNM）が、管理グループを範囲にするのに要る。
+GROUP_PROVIDERS = ("Microsoft.Network",)
 STATE_RETENTION_DAYS = 30
 SEED_FILE = "seed.yaml"
 SEED_FILE_HEADER = (
@@ -52,12 +55,14 @@ CREATE = "create"
 UPDATE = "update"
 NONE = "none"
 PENDING = "pending"
+ALWAYS = "always"
 
 SYMBOLS = {
     CREATE: "+ 作成    ",
     UPDATE: "~ 変更    ",
     NONE: "= 変更なし",
     PENDING: "+ 作成    ",
+    ALWAYS: "> 毎回実行",
 }
 
 
@@ -99,7 +104,7 @@ class Result:
 
     @property
     def pending(self) -> list[Change]:
-        return [change for change in self.changes if change.action != NONE]
+        return [change for change in self.changes if change.action not in (NONE, ALWAYS)]
 
 
 # --- あるべき姿 -------------------------------------------------------------
@@ -435,6 +440,17 @@ class Seeder:
         if self._apply:
             self._arm.register_provider(subscription_id, namespace)
 
+    def group_provider(self, group_id: str, namespace: str) -> None:
+        """管理グループへの、リソースプロバイダーの登録。
+
+        登録の状態を読む方法がないので、apply のたびに頼む。何度頼んでも、結果は同じ。
+        """
+        path = f"{naming.management_group_resource_id(group_id)}/providers/{namespace}"
+        title = f"管理グループ {group_id} への、リソースプロバイダー {namespace} の登録"
+        self.result.changes.append(Change(ALWAYS, title, path))
+        if self._apply:
+            self._arm.post(f"{path}/register", MANAGEMENT_GROUP_API)
+
     def ensure(self, resource: Resource) -> dict[str, Any] | None:
         """リソースをあるべき姿にする。今の状態（plan で、まだなければ None）を返す。"""
         current = self._arm.get_or_none(resource.path, resource.api_version)
@@ -503,6 +519,8 @@ def run(platform: Platform, arm: ArmWriter, *, apply: bool) -> Result:
     for group in management_groups(platform):
         seeder.ensure(group)
     seeder.ensure(hierarchy_settings(platform))
+    for namespace in GROUP_PROVIDERS:
+        seeder.group_provider(naming.management_group_ids(platform)["root"], namespace)
 
     inside = seeder.inside(platform)
     for subscription_id in platform.subscriptions.values():

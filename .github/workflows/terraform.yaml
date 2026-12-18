@@ -22,10 +22,6 @@ on:
         description: plan（差分を表示するだけ）、apply、destroy のどれか
         type: string
         default: plan
-      only_if_deployed:
-        description: true のとき、すでにデプロイ済み（state にリソースがある）のスタックだけを変更する
-        type: boolean
-        default: false
       remediate:
         description: true のとき、apply のあとに、ポリシーの修復タスクを実行する（本番の階層のポリシーのスタック用）。定期実行では毎回
         type: boolean
@@ -133,8 +129,7 @@ jobs:
     # 定期実行では、差分がなくても修復のために動かす（空の plan の apply は何もしない）。
     if: >-
       inputs.mode != 'plan' &&
-      (needs.plan.outputs.changes == 'true' || (inputs.remediate && github.event_name == 'schedule')) &&
-      (!inputs.only_if_deployed || needs.plan.outputs.deployed == 'true')
+      (needs.plan.outputs.changes == 'true' || (inputs.remediate && github.event_name == 'schedule'))
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     environment: ${{ inputs.identity }}

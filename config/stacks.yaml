@@ -54,6 +54,25 @@ stacks:
       - Microsoft.OperationsManagement/solutions
       - Microsoft.Resources/resourceGroups
 
+  # ネットワークの土台。ネットワークの管理（AVNM）、アドレスのプール、ハブ VNet、Private DNS ゾーン。
+  # ポリシーより先に置く。ポリシーは、ここで作るゾーンを対象に、修復用の ID へロールを割り当てる。
+  - name: connectivity
+    identity: connectivity
+    layer: landing-zone
+    resource_providers:
+      - Microsoft.Network
+    resource_types:
+      - Microsoft.Network/networkManagers
+      - Microsoft.Network/networkManagers/connectivityConfigurations
+      - Microsoft.Network/networkManagers/ipamPools
+      - Microsoft.Network/networkManagers/networkGroups
+      - Microsoft.Network/networkManagers/securityAdminConfigurations
+      - Microsoft.Network/networkManagers/securityAdminConfigurations/ruleCollections
+      - Microsoft.Network/networkManagers/securityAdminConfigurations/ruleCollections/rules
+      - Microsoft.Network/privateDnsZones
+      - Microsoft.Network/virtualNetworks
+      - Microsoft.Resources/resourceGroups
+
   # ポリシー。検証用の階層に先に適用し、そのあと本番の階層に適用する。
   # 参照先のリソース（ログの保存先など）を作るスタックより後に置く。削除は、ポリシーが先になる。
   - name: policy-canary

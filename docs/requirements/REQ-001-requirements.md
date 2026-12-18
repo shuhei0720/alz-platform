@@ -75,17 +75,17 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-NET-01 | リージョンごとにハブ VNet を置くハブ・スポーク構成にする。各リージョンは、もう一方のリージョンのハブに依存しない |
 | FR-NET-02 | VNet のアドレスは Azure Virtual Network Manager（AVNM）の IPAM プールから割り当てる。プールはルート、リージョン、用途の階層にし、リージョン単位で集約できるようにする |
 | FR-NET-03 | IPAM プール以外からアドレスを取った VNet を、ポリシーで拒否する |
-| FR-NET-04 | ハブとスポークの接続は AVNM の接続構成で行う。スポークの所属はポリシーで動的に決める |
+| FR-NET-04 | ハブとスポークの接続は AVNM の接続構成で行う。払い出しが、作った VNet を、払い出し先（`corp`、`online`）のネットワークグループに入れる |
 | FR-NET-05 | スポークの既定ルートを、AVNM のルーティング構成でファイアウォールへ向ける |
 | FR-NET-06 | ゲートウェイを置くときは、GatewaySubnet に、スポークごとの正確なプレフィックスでファイアウォール向けのルートを置く |
 | FR-NET-07 | 組織共通の拒否ルール（インターネットからの管理ポートなど）を、AVNM のセキュリティ管理ルールで強制する |
 | FR-NET-08 | Azure Firewall はゾーン冗長にし、管理 NIC と DNS プロキシを有効にする。ポリシーはリージョンごとに持ち、同じ定義から生成する |
-| FR-NET-09 | Private Link 用の Private DNS ゾーンは 1 組だけ作り、全ハブにリンクする。リンクではインターネットへのフォールバックを有効にする |
-| FR-NET-10 | スポークの DNS は、ファイアウォールの DNS プロキシに向ける |
+| FR-NET-09 | Private Link 用の Private DNS ゾーンは 1 組だけ作る。ゾーンの一覧は、ポリシーが Private Endpoint のレコードを登録する先と同じにする。名前解決をする VNet（ファイアウォールがあればハブ、なければスポーク）にリンクし、リンクではインターネットへのフォールバックを有効にする |
+| FR-NET-10 | ファイアウォールがあるリージョンでは、スポークの DNS をファイアウォールの DNS プロキシに向ける。ないリージョンでは、Azure の既定の DNS を使う |
 | FR-NET-11 | DNS Private Resolver は、オンプレミスとの名前解決と、Foundry Agent Service を閉域で使う払い出しのために置く |
 | FR-NET-12 | Azure Firewall、Bastion、DNS Private Resolver、ExpressRoute ゲートウェイ、VPN ゲートウェイは、切り替え項目で有効・無効を切り替えられる |
 | FR-NET-13 | VNet フローログを取得する |
-| FR-NET-14 | ファイアウォールのないリージョンには、`corp` の払い出しをしない |
+| FR-NET-14 | ファイアウォールのないリージョンの `corp` のスポークは、インターネットへの出口を持たない閉じたネットワークにする。申請の画面で、そのことを示す |
 
 ### 4.4 管理と監視
 
@@ -315,12 +315,12 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 テストのない要件は、対応するフェーズで実環境テストを先に書いて追加する。
 
 <!-- generated:traceability:start -->
-テストが対応している要件: 42 / 131
+テストが対応している要件: 48 / 131
 
 | 要件 | テスト |
 |:--|:--|
 | FR-CICD-02 | `tests/unit/test_ci.py::test_landing_zone_mode` |
-| FR-CICD-03 | `tests/unit/test_ci.py::test_landing_zone_mode` |
+| FR-CICD-03 | `tests/unit/test_ci.py::test_deployed_means_the_state_holds_resources`, `tests/unit/test_ci.py::test_landing_zone_mode` |
 | FR-CICD-05 | `tests/unit/test_ci.py::test_landing_zone_mode`, `tests/unit/test_ci.py::test_scheduled_runs_report_every_stack` |
 | FR-CICD-06 | `tests/unit/test_ci.py::test_control_plane_workflow_never_destroys`, `tests/unit/test_ci.py::test_landing_zone_mode`, `tests/unit/test_ci.py::test_landing_zone_mode_refuses_unsafe_requests`, `tests/unit/test_ci.py::test_landing_zone_workflow_follows_the_stack_list` |
 | FR-CICD-09 | `tests/spec/test_destroyed.py::test_no_budget_is_left`, `tests/spec/test_destroyed.py::test_no_management_group_is_left_under_the_top`, `tests/spec/test_destroyed.py::test_no_platform_resource_group_is_left`, `tests/spec/test_destroyed.py::test_no_policy_is_left_on_the_top_group`, `tests/spec/test_destroyed.py::test_platform_subscriptions_return_to_the_top_group` |
@@ -336,7 +336,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-GOV-09 | `tests/unit/test_config.py::test_repository_hierarchy_follows_the_alz_architecture` |
 | FR-IAM-01 | `tests/spec/test_bootstrap.py::test_identities_trust_only_their_own_github_environment`, `tests/unit/test_ci.py::test_sign_in_environment_uses_oidc_and_carries_no_secret`, `tests/unit/test_seed.py::test_identities_trust_only_their_own_github_environment` |
 | FR-IAM-02 | `tests/spec/test_bootstrap.py::test_plan_identity_cannot_change_anything`, `tests/unit/test_seed.py::test_plan_identity_can_only_read` |
-| FR-IAM-03 | `tests/spec/test_bootstrap.py::test_governance_identity_has_exactly_the_designed_roles`, `tests/spec/test_bootstrap.py::test_management_identity_has_exactly_the_designed_roles`, `tests/unit/test_ci.py::test_landing_zone_workflow_follows_the_stack_list` |
+| FR-IAM-03 | `tests/spec/test_bootstrap.py::test_connectivity_identity_has_exactly_the_designed_roles`, `tests/spec/test_bootstrap.py::test_governance_identity_has_exactly_the_designed_roles`, `tests/spec/test_bootstrap.py::test_management_identity_has_exactly_the_designed_roles`, `tests/unit/test_ci.py::test_landing_zone_workflow_follows_the_stack_list` |
 | FR-IAM-04 | `tests/plan/test_resource_types.py::test_stack_touches_only_the_resource_types_it_declares`, `tests/plan/test_role_assignments.py::test_cicd_identities_do_not_get_owner_like_roles`, `tests/plan/test_role_assignments.py::test_policy_identities_get_only_allowed_roles`, `tests/plan/test_role_assignments.py::test_policy_roles_go_only_to_service_principals`, `tests/plan/test_role_assignments.py::test_role_delegation_is_always_conditional`, `tests/spec/policy_checks.py::test_remediation_identities_hold_only_allowed_roles`, `tests/spec/test_bootstrap.py::test_anchor_management_groups_sit_under_the_tenant_root`, `tests/spec/test_bootstrap.py::test_control_plane_subscription_stays_outside_the_hierarchy`, `tests/spec/test_bootstrap.py::test_role_delegation_is_limited_by_condition`, `tests/spec/test_bootstrap.py::test_seeded_identities_have_exactly_the_designed_roles`, `tests/spec/test_management_groups.py::test_only_the_bootstrap_identity_owns_the_groups_it_created`, `tests/unit/test_plan.py::test_changes_outside_the_declared_resource_types_are_reported`, `tests/unit/test_plan.py::test_only_declared_resource_providers_can_be_registered`, `tests/unit/test_plan.py::test_principal_type_must_be_spelled_out`, `tests/unit/test_plan.py::test_role_assignment_rules`, `tests/unit/test_plan.py::test_role_assignments_are_read_from_the_plan`, `tests/unit/test_seed.py::test_bootstrap_identity_holds_only_the_documented_roles` |
 | FR-IAM-05 | `tests/spec/test_bootstrap.py::test_identities_trust_only_their_own_github_environment`, `tests/unit/test_ci.py::test_landing_zone_mode_refuses_unsafe_requests`, `tests/unit/test_seed.py::test_identities_trust_only_their_own_github_environment` |
 | FR-IAM-06 | `tests/spec/test_bootstrap.py::test_seeded_identities_have_exactly_the_designed_roles`, `tests/unit/test_seed.py::test_apply_is_idempotent`, `tests/unit/test_seed.py::test_plan_reads_only_and_lists_everything_to_create` |
@@ -347,15 +347,21 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-MGT-05 | `tests/spec/test_management.py::test_data_collection_rules_follow_the_profile`, `tests/spec/test_management.py::test_monitor_agent_identity_is_ready` |
 | FR-MGT-06 | `tests/spec/test_policy.py::test_platform_subscriptions_send_the_activity_log_to_the_workspace` |
 | FR-MGT-07 | `tests/spec/test_management.py::test_daily_ingestion_is_capped`, `tests/spec/test_management.py::test_platform_admins_are_told_when_ingestion_nears_the_cap`, `tests/unit/test_config.py::test_repository_logging_alerts_before_the_daily_cap_is_reached` |
+| FR-NET-01 | `tests/spec/test_connectivity.py::test_corp_spokes_connect_only_to_the_hub_of_their_region`, `tests/spec/test_connectivity.py::test_every_region_has_a_hub_with_an_address_from_the_platform_pool` |
+| FR-NET-02 | `tests/spec/test_connectivity.py::test_address_pools_form_three_levels`, `tests/spec/test_connectivity.py::test_every_region_has_a_hub_with_an_address_from_the_platform_pool`, `tests/unit/test_naming.py::test_network_resources_are_named_by_convention`, `tests/unit/test_validate.py::test_region_address_spaces_are_private_large_enough_and_distinct` |
+| FR-NET-04 | `tests/spec/test_connectivity.py::test_corp_spokes_connect_only_to_the_hub_of_their_region`, `tests/spec/test_connectivity.py::test_network_manager_covers_the_whole_hierarchy` |
+| FR-NET-07 | `tests/spec/test_connectivity.py::test_management_ports_are_denied_from_the_internet_on_every_spoke`, `tests/spec/test_connectivity.py::test_network_manager_covers_the_whole_hierarchy` |
+| FR-NET-09 | `tests/spec/test_connectivity.py::test_private_dns_zones_are_in_one_place`, `tests/spec/test_policy.py::test_dns_policy_registers_into_zones_that_exist` |
+| FR-NET-12 | `tests/spec/test_connectivity.py::test_parts_that_are_switched_off_do_not_exist` |
 | FR-SEC-02 | `tests/spec/test_policy.py::test_platform_subscriptions_have_the_security_contact` |
-| NFR-CST-01 | `tests/spec/policy_checks.py::test_costly_assignments_follow_the_profile`, `tests/spec/policy_checks.py::test_defender_paid_plans_follow_the_profile`, `tests/spec/test_management.py::test_data_collection_rules_follow_the_profile`, `tests/spec/test_management.py::test_replication_follows_the_profile`, `tests/spec/test_policy.py::test_platform_subscriptions_run_no_paid_defender_plans`, `tests/unit/test_config.py::test_costly_policies_are_assigned_only_when_their_toggle_is_on` |
+| NFR-CST-01 | `tests/spec/policy_checks.py::test_costly_assignments_follow_the_profile`, `tests/spec/policy_checks.py::test_defender_paid_plans_follow_the_profile`, `tests/spec/test_connectivity.py::test_parts_that_are_switched_off_do_not_exist`, `tests/spec/test_management.py::test_data_collection_rules_follow_the_profile`, `tests/spec/test_management.py::test_replication_follows_the_profile`, `tests/spec/test_policy.py::test_platform_subscriptions_run_no_paid_defender_plans`, `tests/unit/test_config.py::test_costly_policies_are_assigned_only_when_their_toggle_is_on` |
 | NFR-CST-04 | `tests/spec/test_management.py::test_workspace_sits_in_the_management_subscription_and_bills_by_usage` |
 | NFR-CST-06 | `tests/spec/test_management.py::test_platform_subscriptions_have_budgets_that_notify`, `tests/unit/test_config.py::test_every_platform_subscription_has_a_budget` |
 | NFR-MNT-03 | `tests/unit/test_validate.py::test_repository_config_passes_strict` |
 | NFR-OPS-03 | `tests/plan/test_destroy_guard.py::test_protected_resources_are_not_destroyed` |
 | NFR-OPS-04 | `tests/unit/test_versions.py` |
 | NFR-OPS-05 | `tests/spec/test_bootstrap.py::test_state_can_be_recovered_after_overwrite_or_deletion`, `tests/spec/test_bootstrap.py::test_state_storage_cannot_be_deleted`, `tests/unit/test_seed.py::test_state_storage_accepts_only_entra_id_and_keeps_history`, `tests/unit/test_seed.py::test_state_storage_is_protected_from_deletion_by_policy` |
-| NFR-OPS-06 | `tests/spec/test_bootstrap.py::test_every_stack_has_its_own_private_state_container`, `tests/spec/test_bootstrap.py::test_governance_identity_has_exactly_the_designed_roles`, `tests/spec/test_bootstrap.py::test_management_identity_has_exactly_the_designed_roles`, `tests/spec/test_bootstrap.py::test_nothing_locks_the_state_storage` |
+| NFR-OPS-06 | `tests/spec/test_bootstrap.py::test_connectivity_identity_has_exactly_the_designed_roles`, `tests/spec/test_bootstrap.py::test_every_stack_has_its_own_private_state_container`, `tests/spec/test_bootstrap.py::test_governance_identity_has_exactly_the_designed_roles`, `tests/spec/test_bootstrap.py::test_management_identity_has_exactly_the_designed_roles`, `tests/spec/test_bootstrap.py::test_nothing_locks_the_state_storage` |
 | NFR-OPS-08 | `tests/unit/test_ci.py::test_scheduled_runs_report_every_stack` |
 | NFR-SEC-01 | `tests/unit/test_ci.py::test_sign_in_environment_uses_oidc_and_carries_no_secret` |
 | NFR-SEC-04 | `tests/plan/test_resource_types.py::test_stack_touches_only_the_resource_types_it_declares`, `tests/spec/test_bootstrap.py::test_state_storage_accepts_only_entra_id_over_tls`, `tests/spec/test_management.py::test_workspace_accepts_only_entra_id`, `tests/unit/test_seed.py::test_state_storage_accepts_only_entra_id_and_keeps_history` |

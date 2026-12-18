@@ -166,7 +166,7 @@
     "region": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["role", "short_name"],
+      "required": ["role", "short_name", "address_space"],
       "properties": {
         "role": {
           "title": "役割",
@@ -177,6 +177,12 @@
           "description": "リソース名に使う短い名前（例: jpe）。",
           "type": "string",
           "pattern": "^[a-z]{3,4}$"
+        },
+        "address_space": {
+          "title": "アドレス空間",
+          "description": "このリージョンの VNet に割り当てるプライベートアドレスの範囲（CIDR、/8〜/20）。リージョンどうしで重ならないようにする。先頭の 16 分の 1 を基盤用、後ろ半分を払い出し用のプールにする。",
+          "type": "string",
+          "pattern": "^[0-9]{1,3}(\\.[0-9]{1,3}){3}/[0-9]{1,2}$"
         }
       }
     }

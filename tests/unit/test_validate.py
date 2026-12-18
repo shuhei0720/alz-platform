@@ -88,6 +88,23 @@ def test_region_short_names_are_unique(scratch_repo: RepoPaths, edit_platform) -
     assert any("short_name 'jpe' が重複" in message for message in _messages(scratch_repo))
 
 
+@pytest.mark.req("FR-NET-02")
+@pytest.mark.parametrize(
+    ("address_space", "expected"),
+    [
+        ("10.10.128.0/17", "japaneast の範囲と重なっています"),
+        ("20.0.0.0/16", "プライベートアドレスの /8〜/20"),
+        ("10.20.0.0/24", "プライベートアドレスの /8〜/20"),
+        ("10.20.0.1/16", "CIDR として読めません"),
+    ],
+)
+def test_region_address_spaces_are_private_large_enough_and_distinct(
+    scratch_repo: RepoPaths, edit_platform, address_space: str, expected: str
+) -> None:
+    edit_platform(lambda data: data["regions"]["japanwest"].update(address_space=address_space))
+    assert any(expected in message for message in _messages(scratch_repo))
+
+
 def test_subscription_ids_are_distinct(scratch_repo: RepoPaths, edit_platform) -> None:
     def duplicate(data: dict) -> None:
         _fill_real_values(data)

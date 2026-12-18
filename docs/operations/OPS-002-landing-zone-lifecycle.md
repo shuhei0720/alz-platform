@@ -7,7 +7,7 @@ updated: 2026-12-18
 
 # 基盤のデプロイと削除の手順
 
-基盤（管理グループ、ログ基盤、ポリシーなど）をまとめてデプロイ・削除する手順。常設部分（state、CI 用の ID、
+基盤（管理グループ、ログ基盤、ネットワーク、ポリシー）をまとめてデプロイ・削除する手順。常設部分（state、CI 用の ID、
 最上位の管理グループ）は対象外で、削除しても残る。設計は [DES-003](../design/DES-003-governance.md) の 4 章にある。
 
 ## 前提
@@ -22,7 +22,7 @@ updated: 2026-12-18
 
 1. GitHub の Actions →「Landing zone」→ Run workflow を開く。
 2. ブランチは `main`、`action` は `deploy` を選んで実行する。
-3. スタックが上から順に適用される（管理グループ → ログ基盤 → ポリシー）。スタックごとに、plan、plan の検査、
+3. スタックが上から順に適用される（管理グループ → ログ基盤 → ネットワーク → ポリシー）。スタックごとに、plan、plan の検査、
    apply、実環境テストが動く。GitHub の環境に承認者を設定している場合は、apply の前に承認で止まる。
 
 コマンドで起動する場合。
@@ -38,14 +38,15 @@ gh workflow run landing-zone.yaml --ref main -f action=deploy
 設定やコードの変更は、PR を出して `main` にマージする。
 
 - PR では、すべてのスタックの plan と検査が動く。差分はジョブの要約に出る。
-- マージすると、**デプロイ済みのスタックにだけ** apply される。基盤をデプロイしていない間は、何も変わらない。
+- マージすると、**基盤がデプロイ済みのときだけ** apply される。新しく足したスタックも、このときデプロイされる。
+  基盤をデプロイしていない間は、何も変わらない。
 
 ## 削除する
 
 1. GitHub の Actions →「Landing zone」→ Run workflow を開く。
 2. ブランチは `main`、`action` は `destroy`、`confirm` に最上位の管理グループ ID
    （`config/platform.yaml` の `root_id`）を入力して実行する。
-3. スタックが下から順に削除される（ポリシー → ログ基盤 → 管理グループ）。最後に、残っているものがないことと、
+3. スタックが下から順に削除される（ポリシー → ネットワーク → ログ基盤 → 管理グループ）。最後に、残っているものがないことと、
    常設部分が無事なことを確かめる。
 
 ```bash
@@ -96,7 +97,7 @@ az rest --method put \
 
 ```bash
 uv run pytest --live tests/spec/test_management_groups.py tests/spec/test_management.py \
-  tests/spec/test_policy_canary.py tests/spec/test_policy.py
+  tests/spec/test_connectivity.py tests/spec/test_policy_canary.py tests/spec/test_policy.py
 ```
 
 削除後。
