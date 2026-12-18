@@ -55,6 +55,7 @@ pythonpath = ["tests/spec"]
 markers = [
   "after_destroy: 基盤を削除した後の状態を確かめる実環境テスト（--after-destroy を付けたときだけ実行する）",
   "deployed: デプロイしたポータルを確かめる画面のテスト（--base-url を付けたときだけ実行する）",
+  "preflight: デプロイの事前検証で拒否を確かめる実環境テスト（--preflight を付けたときだけ実行する。デプロイできる権限が要る）",
   "req(*ids): 対応する要件 ID（docs/requirements の ID）",
 ]
 
