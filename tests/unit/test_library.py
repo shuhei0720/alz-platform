@@ -115,16 +115,48 @@ def test_platform_resources_without_the_common_tag_are_audited(repo: RepoPaths) 
     assert len(archetype["policy_assignments"]) == 2
 
 
-def test_local_archetypes_and_assignments_are_consistent(repo: RepoPaths) -> None:
-    """lib/ のアーキタイプと lib/ の割り当てに、過不足がないこと。"""
-    listed: set[str] = set()
+def test_local_archetypes_list_what_lib_holds(repo: RepoPaths) -> None:
+    """lib/ のアーキタイプと、lib/ の割り当て・定義に、過不足がないこと。"""
+    listed: dict[str, set[str]] = {"policy_assignment": set(), "policy_definition": set()}
     for path in (repo.lib / "archetype_definitions").glob("*.alz_archetype_definition.json"):
         archetype = json.loads(path.read_text(encoding="utf-8"))
         assert path.name == f"{archetype['name']}.alz_archetype_definition.json"
-        listed |= set(archetype["policy_assignments"])
-    present = {
-        path.name.removesuffix(".alz_policy_assignment.json")
-        for path in (repo.lib / "policy_assignments").glob("*.alz_policy_assignment.json")
-    }
+        for kind in listed:
+            listed[kind] |= set(archetype[f"{kind}s"])
 
-    assert listed == present
+    for kind, names in listed.items():
+        suffix = f".alz_{kind}.json"
+        files = (repo.lib / f"{kind}s").glob(f"*{suffix}")
+        present = {path.name.removesuffix(suffix) for path in files}
+        assert names == present, kind
+        for name in names:
+            content = json.loads((repo.lib / f"{kind}s" / f"{name}{suffix}").read_text("utf-8"))
+            assert content["name"] == name
+
+
+@pytest.mark.req("FR-NET-03")
+def test_landing_zone_networks_must_take_addresses_from_the_pools(repo: RepoPaths) -> None:
+    """利用者の VNet に、基盤の IPAM プール以外からアドレスを取らせないこと。
+
+    定義は最上位に置き、landingzones（corp と online の親）に、拒否で割り当てる。
+    """
+    name = "Deny-VNet-Without-Ipam"
+    lib = repo.lib
+    hierarchy = config.load_hierarchy(repo.config)
+
+    def archetype(key: str) -> dict:
+        path = lib / "archetype_definitions" / f"{key}.alz_archetype_definition.json"
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    assert name in archetype("root_custom")["policy_definitions"]
+    assert "root_custom" in hierarchy.root_archetypes
+    assert name in archetype("landing_zones_custom")["policy_assignments"]
+    assert "landing_zones_custom" in hierarchy.group("landingzones").archetypes
+    assert {hierarchy.group(group).parent for group in ("corp", "online")} == {"landingzones"}
+
+    assignment = json.loads(
+        (lib / "policy_assignments" / f"{name}.alz_policy_assignment.json").read_text("utf-8")
+    )["properties"]
+    assert assignment["policyDefinitionId"].endswith(f"/policyDefinitions/{name}")
+    assert assignment["enforcementMode"] == "Default"
+    assert assignment["parameters"]["effect"]["value"] == "Deny"

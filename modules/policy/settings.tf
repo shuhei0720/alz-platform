@@ -61,8 +61,17 @@ locals {
 
   # 割り当てのパラメーターのうち、「既定値」では渡せないもの。
   policy_assignments_to_modify = {
-    (local.hierarchy.groups["platform"].id)     = local.network_guardrail
-    (local.hierarchy.groups["landingzones"].id) = local.network_guardrail
+    (local.hierarchy.groups["platform"].id) = local.network_guardrail
+    (local.hierarchy.groups["landingzones"].id) = {
+      policy_assignments = merge(local.network_guardrail.policy_assignments, {
+        # 利用者の VNet がアドレスを取ってよい IPAM プールを持つ Network Manager
+        "Deny-VNet-Without-Ipam" = {
+          parameters = {
+            networkManagerId = jsonencode({ value = local.resources.network_manager_id })
+          }
+        }
+      })
+    }
     (local.hierarchy.top_id) = {
       policy_assignments = {
         # 監査ログの送り先（この基盤だけの割り当てなので、ライブラリの「既定値」では渡らない）

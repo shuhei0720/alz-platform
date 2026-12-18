@@ -119,9 +119,12 @@ flowchart LR
 |:--|:--|:--|:--|
 | `platform_custom` | `platform` | `Audit-Tag-DeployedBy`、`Audit-Tag-DeployedBy-Rg` | 基盤のサブスクリプションで、共通タグ `deployed_by` のないリソースとリソースグループを検出する。Terraform で管理していないものを見つける |
 | `root_custom` | 最上位 | `Deploy-Diag-LogsAudit` | リソースの診断ログのうち、監査の種類だけをログの保存先へ送る（3.4） |
+| `landing_zones_custom` | `landingzones` | `Deny-VNet-Without-Ipam` | 利用者の VNet に、基盤の IPAM プール以外からアドレスを取らせない（[DES-005](DES-005-network.md) 2 章） |
 
-タグの定義は ALZ ライブラリのもの（`Audit-Tags-Mandatory`、`Audit-Tags-Mandatory-Rg`）を使う。
-利用者のサブスクリプションには割り当てない（利用者のリソースは、この基盤の Terraform の管理の外にある）。
+- タグの定義は ALZ ライブラリのもの（`Audit-Tags-Mandatory`、`Audit-Tags-Mandatory-Rg`）を使う。
+  利用者のサブスクリプションには割り当てない（利用者のリソースは、この基盤の Terraform の管理の外にある）。
+- `Deny-VNet-Without-Ipam` の定義は、この基盤だけのもの（`lib/policy_definitions/`）。ALZ ライブラリの定義と同じく、
+  最上位の管理グループに置く（`root_custom`）。
 診断ログの定義は、Azure の組み込みのイニシアティブ（監査の種類だけを送るもの）を使う。
 
 ### 3.3 基盤の値の渡し方

@@ -162,6 +162,26 @@ def test_query_posts_read_actions_and_follows_pages() -> None:
     assert len(seen) == 2
 
 
+def test_check_asks_without_changing_anything() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"contentEvaluationResult": {"policyEvaluations": []}})
+
+    client = _client(handler)
+
+    result = client.check("/x/checkPolicyRestrictions", "2024-10-01", {"resourceDetails": {}})
+
+    assert result == {"contentEvaluationResult": {"policyEvaluations": []}}
+    assert [(request.method, request.url.path) for request in seen] == [
+        ("POST", "/x/checkPolicyRestrictions")
+    ]
+    with pytest.raises(ValueError, match="delete"):
+        client.check("/x/delete", "2024-10-01", {})
+    assert len(seen) == 1
+
+
 def test_token_is_reused_until_close_to_expiry() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={})

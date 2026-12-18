@@ -317,7 +317,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 テストのない要件は、対応するフェーズで実環境テストを先に書いて追加する。
 
 <!-- generated:traceability:start -->
-テストが対応している要件: 57 / 133
+テストが対応している要件: 58 / 133
 
 | 要件 | テスト |
 |:--|:--|
@@ -353,6 +353,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-MGT-07 | `tests/spec/test_management.py::test_daily_ingestion_is_capped`, `tests/spec/test_management.py::test_platform_admins_are_told_when_ingestion_nears_the_cap`, `tests/unit/test_config.py::test_repository_logging_alerts_before_the_daily_cap_is_reached` |
 | FR-NET-01 | `tests/spec/test_connectivity.py::test_corp_spokes_connect_only_to_the_hub_of_their_region`, `tests/spec/test_connectivity.py::test_every_region_has_a_hub_with_an_address_from_the_platform_pool`, `tests/spec/test_landing_zones.py::test_only_corp_networks_are_connected_to_the_hub` |
 | FR-NET-02 | `tests/spec/test_connectivity.py::test_address_pools_form_three_levels`, `tests/spec/test_connectivity.py::test_every_region_has_a_hub_with_an_address_from_the_platform_pool`, `tests/spec/test_landing_zones.py::test_networks_take_their_address_from_the_landing_zone_pool`, `tests/unit/test_naming.py::test_network_resources_are_named_by_convention`, `tests/unit/test_validate.py::test_region_address_spaces_are_private_large_enough_and_distinct` |
+| FR-NET-03 | `tests/spec/policy_checks.py::test_landing_zone_networks_must_use_the_address_pools`, `tests/spec/test_landing_zones.py::test_networks_outside_the_pool_are_denied`, `tests/unit/test_library.py::test_landing_zone_networks_must_take_addresses_from_the_pools` |
 | FR-NET-04 | `tests/spec/test_connectivity.py::test_corp_spokes_connect_only_to_the_hub_of_their_region`, `tests/spec/test_connectivity.py::test_network_manager_covers_the_whole_hierarchy`, `tests/spec/test_landing_zones.py::test_only_corp_networks_are_connected_to_the_hub` |
 | FR-NET-07 | `tests/spec/test_connectivity.py::test_management_ports_are_denied_from_the_internet_on_every_spoke`, `tests/spec/test_connectivity.py::test_network_manager_covers_the_whole_hierarchy` |
 | FR-NET-09 | `tests/spec/test_connectivity.py::test_private_dns_zones_are_in_one_place`, `tests/spec/test_landing_zones.py::test_corp_networks_resolve_private_link_names`, `tests/spec/test_policy.py::test_dns_policy_registers_into_zones_that_exist` |

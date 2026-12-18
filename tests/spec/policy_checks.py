@@ -30,7 +30,12 @@ EXPECTED: Mapping[str, tuple[str, ...]] = {
         "Deploy-SvcHealth-BuiltIn",
     ),
     "platform": ("Audit-Tag-DeployedBy", "Audit-Tag-DeployedBy-Rg", "DenyAction-DeleteUAMIAMA"),
-    "landingzones": ("Deny-IP-forwarding", "Deny-Subnet-Without-Nsg", "Deploy-AzSqlDb-Auditing"),
+    "landingzones": (
+        "Deny-IP-forwarding",
+        "Deny-Subnet-Without-Nsg",
+        "Deny-VNet-Without-Ipam",
+        "Deploy-AzSqlDb-Auditing",
+    ),
     "corp": ("Deny-Public-Endpoints", "Deploy-Private-DNS-Zones"),
     "sandbox": ("Enforce-ALZ-Sandbox",),
     "decommissioned": ("Enforce-ALZ-Decomm",),
@@ -203,6 +208,18 @@ class PolicySpec:
             == (resources["service_health_resource_group_name"])
         )
 
+    @pytest.mark.req("FR-NET-03")
+    def test_landing_zone_networks_must_use_the_address_pools(
+        self, platform: Platform, assigned: dict[tuple[str, str], Assigned]
+    ) -> None:
+        """利用者の VNet に、基盤の IPAM プール以外からアドレスを取らせないこと。"""
+        item = assigned[("landingzones", "Deny-VNet-Without-Ipam")]
+        manager = naming.platform_resources(platform)["network_manager_id"]
+
+        assert item.parameter("networkManagerId") == manager
+        assert item.parameter("effect") == "Deny"
+        assert item.properties["enforcementMode"] == "Default"
+
     @pytest.mark.req("FR-GOV-06")
     def test_untagged_platform_resources_are_audited(
         self, platform: Platform, assigned: dict[tuple[str, str], Assigned]
@@ -222,7 +239,7 @@ class PolicySpec:
         """独自の定義は最上位の管理グループに置き、割り当ては自分の階層の定義だけを使うこと。"""
         top = hierarchy["top_resource_id"]
         definitions = "/providers/Microsoft.Authorization/"
-        for name in ("Audit-Tags-Mandatory", "Audit-Tags-Mandatory-Rg"):
+        for name in ("Audit-Tags-Mandatory", "Audit-Tags-Mandatory-Rg", "Deny-VNet-Without-Ipam"):
             assert arm.get(f"{top}{definitions}policyDefinitions/{name}", DEFINITION_API)
 
         elsewhere = [

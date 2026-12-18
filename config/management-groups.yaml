@@ -40,7 +40,8 @@ management_groups:
 
   - name: landingzones
     display_name: Landing zones
-    archetypes: [landing_zones]
+    # landing_zones_custom は、この基盤だけの割り当て（lib/archetype_definitions/）
+    archetypes: [landing_zones, landing_zones_custom]
   - name: corp
     display_name: Corp
     parent: landingzones
