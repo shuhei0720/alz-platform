@@ -44,8 +44,8 @@ resource "azapi_resource_action" "activity_log" {
   }
 
   # このスタックの ID へのロールの割り当て（bootstrap スタック）は、効くまでに数分かかることがある。
-  # 同じ送り先で別の名前の設定を消した直後は、古い内容を覚えているリージョンに当たると
-  # 「送り先がすでに使われている」と断られる。やり直すと、覚えていないリージョンに当たって通る。
+  # 同じ送り先で別の名前の設定を消した直後は、まだその設定が見えている窓口に当たると
+  # 「送り先がすでに使われている」と断られる。やり直すと、別の窓口に当たって通る。
   retry = {
     error_message_regex = distinct(concat(
       var.retry_errors, ["AuthorizationFailed", "Data sinks can't be reused"]
