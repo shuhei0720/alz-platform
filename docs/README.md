@@ -22,22 +22,24 @@
 | ADR-0012 | [AI ワークロードは既存の管理グループ階層に載せる](adr/ADR-0012-ai-workloads.md) | 承認済み | 2026-12-17 |
 | ADR-0013 | [文書はリポジトリで管理し、ポータルで見せる](adr/ADR-0013-documentation.md) | 承認済み | 2026-12-17 |
 | ADR-0014 | [常設部分を基盤の外に置き、基盤は作って消せるようにする](adr/ADR-0014-control-plane-outside-landing-zone.md) | 作成中 | 2026-12-17 |
-| ADR-0015 | [基盤の費用を、利用者の費用に比例して配賦する](adr/ADR-0015-platform-cost-allocation.md) | 作成中 | 2026-12-17 |
+| ADR-0015 | [基盤の費用を、利用者の費用に比例して配賦する](adr/ADR-0015-platform-cost-allocation.md) | 作成中 | 2026-12-18 |
 | ADR-0016 | [Defender for Cloud は無料の基本機能を全体で使い、適用除外は申請と PR で管理する](adr/ADR-0016-defender-for-cloud.md) | 作成中 | 2026-12-17 |
 | ADR-0017 | [費用と準拠のダッシュボード、定期通知は、ポータルが Azure から読んで作る](adr/ADR-0017-dashboards-and-notifications.md) | 作成中 | 2026-12-17 |
-| ADR-0018 | [同じ要件を満たせるなら安い方式を選ぶ](adr/ADR-0018-cost-efficiency.md) | 作成中 | 2026-12-17 |
+| ADR-0018 | [同じ要件を満たせるなら安い方式を選ぶ](adr/ADR-0018-cost-efficiency.md) | 作成中 | 2026-12-18 |
 | ADR-0019 | [模擬利用者とサンプルアプリで、申請から利用までを通しで確認する](adr/ADR-0019-mock-users-and-sample-apps.md) | 作成中 | 2026-12-17 |
 | ADR-0020 | [構成図は、実環境と実行状況から毎回描く](adr/ADR-0020-live-architecture-diagram.md) | 作成中 | 2026-12-17 |
 | ADR-0021 | [管理グループの階層は bootstrap の ID で作り、governance はポリシーだけを扱う](adr/ADR-0021-hierarchy-is-built-by-bootstrap.md) | 作成中 | 2026-12-18 |
 | ADR-0022 | [state 用ストレージは、削除ロックではなくポリシーで削除から守る](adr/ADR-0022-state-storage-protected-by-policy.md) | 作成中 | 2026-12-18 |
 | ADR-0023 | [リソースプロバイダーは、スタックが宣言して登録する](adr/ADR-0023-resource-providers-declared-per-stack.md) | 作成中 | 2026-12-18 |
 | ADR-0024 | [ポリシーは、基盤のリソースの後にデプロイし、先に削除する](adr/ADR-0024-policy-after-platform-resources.md) | 作成中 | 2026-12-18 |
+| ADR-0025 | [1 つのリポジトリが 1 つの基盤に対応する。ほかの環境へは、フォークしてデプロイする](adr/ADR-0025-one-repository-per-platform.md) | 作成中 | 2026-12-18 |
 | DES-001 | [基本設計書（全体方式）](design/DES-001-architecture.md) | 作成中 | 2026-12-18 |
 | DES-002 | [詳細設計書（常設部分の土台）](design/DES-002-control-plane.md) | 作成中 | 2026-12-18 |
 | DES-003 | [詳細設計書（管理グループとポリシー）](design/DES-003-governance.md) | 作成中 | 2026-12-18 |
 | DES-004 | [詳細設計書（ログ基盤、通知、予算）](design/DES-004-management.md) | 作成中 | 2026-12-18 |
 | OPS-001 | [初期構築の手順（種まき）](operations/OPS-001-initial-setup.md) | 作成中 | 2026-12-18 |
 | OPS-002 | [基盤のデプロイと削除の手順](operations/OPS-002-landing-zone-lifecycle.md) | 作成中 | 2026-12-18 |
+| OPS-003 | [運用設計](operations/OPS-003-operations.md) | 作成中 | 2026-12-18 |
 | REQ-001 | [要件定義書](requirements/REQ-001-requirements.md) | 作成中 | 2026-12-18 |
 <!-- generated:index:end -->
 
