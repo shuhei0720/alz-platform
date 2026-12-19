@@ -29,6 +29,7 @@ from alzportal.documents import Library
 from alzportal.entra_logs import EntraLogs
 from alzportal.forms import Forms
 from alzportal.github import GitHubApp
+from alzportal.ledger import Ledger
 from alzportal.mail import Mail
 from alzportal.notices import Notices
 from alzportal.pipeline import Pipeline
@@ -310,6 +311,7 @@ def tools(
     github: GitHubApp,
     pipeline: Pipeline,
     records: Records,
+    ledger: Ledger,
 ) -> Tools:
     return Tools(
         repo,
@@ -325,6 +327,26 @@ def tools(
         github=github,
         pipeline=pipeline,
         records=records,
+        ledger=ledger,
+    )
+
+
+@pytest.fixture
+def ledger(
+    platform: Platform,
+    directory: Directory,
+    addresses: Addresses,
+    requests: Requests,
+    posture: Posture,
+) -> Ledger:
+    return Ledger(
+        platform,
+        directory,
+        addresses.allocations,
+        requests.approved,
+        directory.graph,
+        posture.platform_exemptions,
+        posture.policy_titles,
     )
 
 
@@ -383,6 +405,7 @@ def services(
     prices: Prices,
     entra_logs: EntraLogs,
     teams: Teams,
+    ledger: Ledger,
     graph: demo.DemoGraph,
     hub: demo.DemoGitHub,
     vault: demo.DemoVault,
@@ -415,6 +438,7 @@ def services(
         prices=prices,
         entra_logs=entra_logs,
         teams=teams,
+        ledger=ledger,
         static_dir=screens,
         principal_header=demo.principal_header,
         demo=demo.Demo(azure, hub, vault, table, forget, notices, graph=graph),

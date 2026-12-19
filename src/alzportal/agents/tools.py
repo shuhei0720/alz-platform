@@ -1,8 +1,8 @@
 """エージェントが呼ぶ、ポータルの関数（ツール）。
 
-ポータルの画面に出ている情報（申請と進み具合、お知らせ、払い出しの定義、IP アドレスの割り当て、
-基盤の設定、費用、セキュリティ、準拠、推奨事項、文書）を、画面を作る関数をそのまま使って返す
-（FR-AGT-14）。質問した人の権限で読む（FR-AGT-04、05）。利用者は、自分が見られるサブスクリプションと、
+ポータルの画面に出ている情報（申請と進み具合、お知らせ、払い出しの定義、台帳、
+IP アドレスの割り当て、基盤の設定、費用、セキュリティ、準拠、推奨事項、文書）を、
+画面を作る関数をそのまま使って返す（FR-AGT-14）。質問した人の権限で読む（FR-AGT-04、05）。利用者は、自分が見られるサブスクリプションと、
 自分の申請だけを読める。ログの検索、パイプラインの実行、操作の記録、基盤の設定、基盤全体の推奨事項は、基盤管理者だけ。
 エージェントの定義にも、基盤管理者の調査にしか入れていないが、ここでも確かめる（指示文やツールの組に
 頼らない）。どれも読むだけで、推奨の構成を相談の記録に残すほかは、何も変えない。
@@ -30,6 +30,7 @@ from alzportal.directory import Directory, Subscription
 from alzportal.documents import Library
 from alzportal.forms import KINDS
 from alzportal.github import INSTALLED, GitHubApp, GitHubError
+from alzportal.ledger import Ledger
 from alzportal.notices import Notices
 from alzportal.pipeline import Pipeline
 from alzportal.posture import Posture
@@ -71,6 +72,9 @@ NOT_VISIBLE = (
     "ほかのチームのものは読めません"
 )
 NO_POSTURE = {"score": None, "high": 0, "noncompliant": 0, "advisor": 0}
+LEDGERS = ("subscriptions", "dns", "exemptions")
+HISTORY = 5
+"""台帳のサブスクリプションごとに返す、承認された申請の数（新しい分）。"""
 
 
 @dataclass(frozen=True)
@@ -104,6 +108,7 @@ class Tools:
         github: GitHubApp,
         pipeline: Pipeline,
         records: Records,
+        ledger: Ledger,
     ) -> None:
         self._platform = platform
         self._arm = arm
@@ -117,6 +122,7 @@ class Tools:
         self._github = github
         self._pipeline = pipeline
         self._records = records
+        self._ledger = ledger
         profile = config.read_yaml(repo.config / "profiles" / f"{platform.profile}.yaml")
         self._profile_description = str(profile.get("description", ""))
         self._workspace_id = naming.platform_resources(platform)["log_analytics_workspace_id"]
@@ -195,6 +201,22 @@ class Tools:
                     subscription,
                 ),
                 (
+                    "ledger",
+                    "台帳。subscriptions はサブスクリプション（所有者、コストセンター、"
+                    "管理グループ、状態、VNet とアドレス、最近の申請）。dns は Private DNS ゾーン"
+                    "（カスタムのもの、サービスが作ったもの、共有のもの。リンク先）と、"
+                    "カスタムのゾーンの名前の決まり。exemptions はポリシーの適用除外"
+                    "（払い出しのものと基盤全体のもの。範囲、理由、期限、状態）。"
+                    "質問した人が見られる分だけ。",
+                    {
+                        "view": {
+                            "type": "string",
+                            "enum": list(LEDGERS),
+                            "description": "どの台帳か",
+                        }
+                    },
+                ),
+                (
                     "notices",
                     "お知らせ。見られるサブスクリプションの、リスクの高い推奨事項と非準拠（定期通知が集めたもの）。",
                     {},
@@ -265,6 +287,7 @@ class Tools:
             "subscription_posture": self._subscription_posture,
             "subscription_costs": self._subscription_costs,
             "landing_zone_definition": self._landing_zone_definition,
+            "ledger": self._read_ledger,
             "notices": self._notices_of,
             "ip_addresses": self._ip_addresses,
             "cost_allocation": self._cost_allocation,
@@ -469,6 +492,23 @@ class Tools:
             "file": f"config/landing-zones/{found.landing_zone}.yaml",
             "definition": definition,
         }
+
+    def _read_ledger(self, asker: Asker, view: str) -> Any:
+        # 台帳の画面と同じ（/api/ledger/<view>）。基盤がない間も、定義から読めるものを返す。
+        if view == "dns":
+            # ゾーンは 70 を超える（共有のものだけで）。リンクは VNet の名前だけにして、短くする。
+            found = self._ledger.dns(asker.principal)
+            return {**found, "zones": [_zone(row) for row in found["zones"]]}
+        if view == "exemptions":
+            return self._ledger.exemptions(asker.principal)
+        if view != "subscriptions":
+            raise _Refused(f"ない台帳です: {view}（{'、'.join(LEDGERS)} のどれか）")
+        rows = self._ledger.subscriptions(asker.principal)
+        # 変更の履歴は、承認の古い順。長くなるので、新しい分だけにする。
+        return [
+            {**row, "requests": row["requests"][-HISTORY:], "requests_total": len(row["requests"])}
+            for row in rows
+        ]
 
     def _notices_of(self, asker: Asker) -> dict[str, Any]:
         self._deployed()
@@ -679,6 +719,22 @@ def _proposal(regions: list[str]) -> dict[str, Any]:
             "items": text,
             "description": "決まっていないこと、確かめること",
         },
+    }
+
+
+def _zone(row: dict[str, Any]) -> dict[str, Any]:
+    """DNS の台帳の 1 行を、エージェント向けに短くする（ID と、空の項目を省く）。"""
+    owner = {"landing_zone": row["landing_zone"], "display_name": row["display_name"]}
+    return {
+        "name": row["name"],
+        "category": row["category"],
+        "status": row["status"],
+        **(owner if row["landing_zone"] else {}),
+        "can_request": row["can_request"],
+        "records": row["records"],
+        "linked_networks": [link["network"] for link in row["links"]],
+        **({"other_links": row["other_links"]} if row["other_links"] else {}),
+        **({"missing_hubs": row["missing_hubs"]} if row["missing_hubs"] else {}),
     }
 
 
