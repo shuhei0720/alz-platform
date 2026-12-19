@@ -193,11 +193,18 @@ def effective_toggles(profile: Mapping[str, Any], settings: Mapping[str, Any]) -
     return {**profile["toggles"], **settings.get("toggles", {})}
 
 
-def load(config_dir: Path) -> Platform:
-    """`config_dir` の設定を読む。検証は `alzkit.validate` が行う。"""
+def load(config_dir: Path, profile: str | None = None) -> Platform:
+    """`config_dir` の設定を読む。検証は `alzkit.validate` が行う。
+
+    `profile` を渡すと、基盤の設定で選んだプロファイルと、変えた切り替え項目によらず、
+    そのプロファイルのままで読む（見本と、テストの前提をそろえるとき）。
+    """
     platform = read_yaml(config_dir / PLATFORM_FILE) | read_yaml(config_dir / SETTINGS_FILE)
-    profile = read_yaml(config_dir / "profiles" / f"{platform['profile']}.yaml")
-    return resolve(platform, profile)
+    if profile is not None:
+        platform = {key: value for key, value in platform.items() if key != "toggles"}
+        platform["profile"] = profile
+    chosen = read_yaml(config_dir / "profiles" / f"{platform['profile']}.yaml")
+    return resolve(platform, chosen)
 
 
 LANDING_ZONE_NAME = r"^[a-z][a-z0-9-]{1,28}[a-z0-9]$"
