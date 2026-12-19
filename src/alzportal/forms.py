@@ -129,6 +129,15 @@ KINDS = [
         append=True,
     ),
     Kind(
+        "dns",
+        "Private DNS ゾーンの作成",
+        "社内だけで使う名前（例: shop.internal）の Private DNS ゾーンを作る。ゾーンは基盤が持ち、"
+        "すべてのハブと、この払い出しの VNet にリンクする。作られたあとは、レコードを自由に"
+        "登録できる。ゾーンを消すときは、基盤管理者に相談する。",
+        ("private_dns_zones",),
+        append=True,
+    ),
+    Kind(
         "retire",
         "サブスクリプションの廃止",
         "使い終えたサブスクリプションを、廃止用の場所へ移す。リソースは消えない。",
@@ -305,6 +314,21 @@ class Forms:
             properties["purchases"]["description"] = (
                 "新しく買う予約。いままでに買ったものは、ここには出ず、変えられない。"
                 "出す前に「概算を出す」で、金額を確かめられる。"
+            )
+        if "private_dns_zones" in properties and kind.append:
+            zones = properties["private_dns_zones"]
+            suffixes = self._platform.custom_dns_suffixes
+            zones["title"] = "作るゾーン"
+            zones["description"] = (
+                (
+                    f"新しく作るゾーンの名前。名前は、{'、'.join(suffixes)} のどれかの下にする"
+                    f"（例: shop.{suffixes[0]}）。"
+                    if suffixes
+                    else "この基盤では、カスタムのゾーンを作れません"
+                    "（名前の末尾が決まっていません）。"
+                )
+                + "ほかの払い出しのゾーンや、基盤の共有のゾーンと重なる名前（同じ名前と、"
+                "一方が他方の下にある名前）は使えない。いまあるゾーンは、ここには出ず、変えられない。"
             )
         if kind.new:
             name = (

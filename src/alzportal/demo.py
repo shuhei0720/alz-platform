@@ -95,6 +95,7 @@ LANDING_ZONES: dict[str, dict[str, Any]] = {
             # チーム（demo_teams.TEAMS）のメンバーに、共同作成者のロールが付く。
             {"team": "sales-portal", "role": "contributor"},
         ],
+        "private_dns_zones": ["sales-portal.internal"],
         "networks": {
             "japaneast": {
                 "size": 24,
@@ -181,6 +182,13 @@ LANDING_ZONES: dict[str, dict[str, Any]] = {
 }
 _ROLES = {"owner": roles.OWNER, "contributor": roles.CONTRIBUTOR, "reader": roles.READER}
 
+# サービスが、スポークに作った Private DNS ゾーン。
+# (払い出し, リソースグループ, ゾーン, ハブへのリンクの数)
+_SERVICE_ZONES = [
+    ("data-lab", "rg-data-lab-db", "lab-db.private.postgres.database.azure.com", 2),
+    ("recruit-site", "mc_rg-recruit-aks", "3f9a1c2e.privatelink.japaneast.azmk8s.io", 1),
+]
+
 # 払い出したサブスクリプション。(ID, Azure での名前, 管理グループ)
 _LANDING_ZONE_SUBSCRIPTIONS = [
     ("aaaaaaaa-0000-4000-8000-000000000001", "サブスクリプション 3", "corp"),
@@ -238,8 +246,12 @@ ENTRA_LOGS = {
 class DemoAzure:
     """Azure Resource Manager の代わりに答える。"""
 
-    def __init__(self, platform: Platform, hierarchy: Hierarchy) -> None:
+    def __init__(
+        self, platform: Platform, hierarchy: Hierarchy, shared_zones: Iterable[str] = ()
+    ) -> None:
         self._platform = platform
+        self._shared_zones = list(shared_zones)
+        """基盤の共有の Private DNS ゾーンの名前（alzkit.dns の shared_zone_names）。"""
         self._groups = naming.hierarchies(platform, hierarchy)["root"]["groups"]
         self.state = "deployed"
         """いま答えている基盤の状態。`STATES` のどれか。"""
@@ -393,6 +405,86 @@ class DemoAzure:
         names = naming.platform_resources(self._platform)
         return [{"scope": names["dns_resource_group_id"].lower(), "zones": 58}]
 
+    def dns_zones(self) -> list[dict[str, Any]]:
+        """Private DNS ゾーン（台帳）。共有、カスタム、サービスが作ったもの。"""
+        return [
+            {
+                "id": zone_id,
+                "name": zone_id.rsplit("/", 1)[-1],
+                "subscription_id": zone_id.split("/")[2],
+                "landing_zone": owner,
+                "record_sets": records,
+            }
+            for zone_id, owner, records, _ in self._private_zones()
+        ]
+
+    def dns_links(self) -> list[dict[str, Any]]:
+        """Private DNS ゾーンのリンク。"""
+        return [
+            {"zone": zone_id, "name": name, "network": network.lower()}
+            for zone_id, _, _, links in self._private_zones()
+            for name, network in links
+        ]
+
+    def _private_zones(self) -> list[tuple[str, str, int, list[tuple[str, str]]]]:
+        """(ゾーンの ID, 払い出し, レコードセットの数, (リンクの名前, VNet の ID) の一覧)。"""
+        resources = naming.platform_resources(self._platform)
+        hubs = [found["hub_virtual_network_id"] for found in resources["network_regions"].values()]
+        definitions = {**LANDING_ZONES, **self.applied}
+        spokes = {
+            name: naming.landing_zone(
+                self._platform, name, definition, definition["subscription_id"]
+            )
+            for name, definition in definitions.items()
+        }
+        zones: list[tuple[str, str, int, list[tuple[str, str]]]] = []
+        if self._has("connectivity"):
+            # ファイアウォールのない基盤では、corp のスポークが、共有のゾーンに直接リンクする。
+            corp = [
+                (network["dns_link_name"], network["virtual_network_id"])
+                for name, found in spokes.items()
+                if definitions[name]["management_group"] == "corp" and self._has("landing-zones")
+                for network in found["networks"].values()
+            ]
+            group = resources["dns_resource_group_id"]
+            for zone in self._shared_zones:
+                records = 3 if zone == "privatelink.blob.core.windows.net" else 1
+                zones.append(
+                    (
+                        f"{group}/providers/microsoft.network/privatednszones/{zone}".lower(),
+                        "",
+                        records,
+                        corp,
+                    )
+                )
+        if not self._has("landing-zones"):
+            return zones
+        group = resources["custom_dns_resource_group_id"]
+        for name, definition in sorted(definitions.items()):
+            for zone in definition.get("private_dns_zones", []):
+                links = [(f"hub-{hub.rsplit('-', 1)[-1]}", hub) for hub in hubs] + [
+                    (network["dns_link_name"], network["virtual_network_id"])
+                    for network in spokes[name]["networks"].values()
+                ]
+                zones.append(
+                    (
+                        f"{group}/providers/microsoft.network/privatednszones/{zone}".lower(),
+                        name,
+                        5,
+                        links,
+                    )
+                )
+        # サービスが作ったゾーン。ハブへのリンクは、ポリシーが足す（採用サイトは、まだ片方だけ）。
+        for name, group_name, zone, linked in _SERVICE_ZONES:
+            subscription = definitions[name]["subscription_id"]
+            links = [(hub.rsplit("/", 1)[-1], hub) for hub in hubs[:linked]] + [
+                (network["dns_link_name"], network["virtual_network_id"])
+                for network in spokes[name]["networks"].values()
+            ]
+            group_id = f"/subscriptions/{subscription}/resourcegroups/{group_name}"
+            zones.append((_zone_id(group_id, zone), "", 2, links))
+        return zones
+
     def policy(self) -> list[dict[str, Any]]:
         if not self._has("policy"):
             return []
@@ -472,6 +564,8 @@ class DemoAzure:
                 ("network", self.network),
                 ("dns", self.dns),
                 ("policy", self.policy),
+                ("private-dns-zones", self.dns_zones),
+                ("private-dns-links", self.dns_links),
             ):
                 if f"alzportal:{mark}" in query:
                     return _json({"data": rows()})
@@ -536,6 +630,10 @@ class DemoAzure:
             )
         top = {"displayName": self._platform.root_display_name, "name": self._platform.root_id}
         return [*chain, top]
+
+
+def _zone_id(group_id: str, zone: str) -> str:
+    return f"{group_id}/providers/microsoft.network/privatednszones/{zone}".lower()
 
 
 def _resource(resource_id: str, location: str) -> dict[str, Any]:

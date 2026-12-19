@@ -159,6 +159,7 @@ def test_request_replaces_only_its_own_fields(forms: Forms) -> None:
         "budget",
         "access",
         "networks",
+        "private_dns_zones",
         "exemptions",
         "purchases",
     ]
@@ -172,8 +173,11 @@ def test_definition_passes_the_same_checks_as_ci(forms: Forms, repo: RepoPaths) 
     assert forms.problems(NETWORK, "sales-portal", SALES) == []
 
     too_small = {"japaneast": {"size": 28, "subnets": [{"name": "snet-app", "size": 26}]}}
-    # 適用除外は、移した先に掛からない割り当てを指すので、外しておく。
-    sandbox = {key: value for key, value in SALES.items() if key != "exemptions"}
+    # 適用除外（移した先に掛からない割り当てを指す）と、カスタムの DNS ゾーン（sandbox には
+    # 作れない）は、外しておく。
+    sandbox = {
+        key: value for key, value in SALES.items() if key not in ("exemptions", "private_dns_zones")
+    }
     sandbox["management_group"] = "sandbox"
     existing = config.read_yaml(repo.config / "landing-zones" / "sales-portal.yaml")
     taken = {**demo.LANDING_ZONES["data-lab"], "subscription_id": existing["subscription_id"]}

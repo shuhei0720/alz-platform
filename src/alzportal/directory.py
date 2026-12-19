@@ -112,6 +112,12 @@ class Directory:
         """払い出しの定義（`main` の config/landing-zones/）。キーは払い出しの名前。"""
         return self._landing_zones()
 
+    def graph(self, query: str) -> list[dict[str, Any]]:
+        """最上位の管理グループの下を、Resource Graph で検索する。結果は、少しの間覚えておく。"""
+        return self._shared.get(
+            query, lambda: self._arm.graph(query, management_groups=[self._root])
+        )
+
     def deployed(self) -> bool:
         """基盤があるか。最上位の管理グループの下に、階層があるかで決める。"""
         return any(group["name"] != self._root for group in self.groups())

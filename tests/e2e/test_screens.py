@@ -2638,3 +2638,105 @@ def test_phone_reads_the_ledger_as_cards(page: Page, sign_in: Any) -> None:
     expect(ledger.get_by_role("link", name="チーム sales-portal")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth - window.innerWidth") <= 0
     _assert_room_for_fingers(page)
+
+
+# --- 台帳: Private DNS ゾーン ------------------------------------------------
+
+SALES_ZONE = "sales-portal.internal"
+AKS_ZONE = "3f9a1c2e.privatelink.japaneast.azmk8s.io"
+POSTGRES_ZONE = "lab-db.private.postgres.database.azure.com"
+
+
+def _zones(page: Page) -> Any:
+    return page.get_by_role("table", name="Private DNS ゾーンの台帳")
+
+
+@pytest.mark.req("FR-PRT-31")
+def test_administrator_reads_every_private_dns_zone(page: Page, sign_in: Any) -> None:
+    sign_in("tanaka")
+    page.goto("/ledger")
+    page.get_by_role("navigation", name="台帳の種類").get_by_role(
+        "link", name="Private DNS ゾーン"
+    ).click()
+    expect(page).to_have_url(re.compile(r"/ledger/dns$"))
+
+    zones = _zones(page)
+    for name in (SALES_ZONE, AKS_ZONE, POSTGRES_ZONE, "privatelink.blob.core.windows.net"):
+        expect(zones.get_by_role("button", name=name, exact=True)).to_be_visible()
+    # サービスが作ったゾーンのうち、ハブへのリンクが足りないもの。
+    aks = zones.get_by_role("row").filter(has=page.get_by_role("button", name=AKS_ZONE))
+    expect(aks).to_contain_text("サービスが作ったもの")
+    expect(aks).to_contain_text("足りない: japanwest")
+
+    # 区分で絞る。
+    page.get_by_role("combobox", name="区分").select_option(label="申請で作ったもの")
+    expect(zones.get_by_role("button", name=AKS_ZONE)).to_have_count(0)
+    row = zones.get_by_role("button", name=SALES_ZONE, exact=True)
+    row.click()
+    expect(row).to_have_attribute("aria-expanded", "true")
+    expect(zones.get_by_text("4 件（SOA を除く）")).to_be_visible()
+    expect(zones.get_by_text("vnet-alz-hub-jpw（japanwest のハブ）")).to_be_visible()
+    expect(zones.get_by_text("vnet-sales-portal-jpe", exact=True)).to_be_visible()
+
+
+@pytest.mark.req("FR-PRT-31", "FR-PRT-18")
+def test_person_sees_the_shared_zones_and_their_own(page: Page, sign_in: Any) -> None:
+    sign_in("suzuki")
+    page.goto("/ledger/dns")
+
+    zones = _zones(page)
+    expect(zones.get_by_role("button", name=AKS_ZONE)).to_be_visible()
+    expect(zones.get_by_role("button", name=SALES_ZONE)).to_have_count(0)
+    # 共有のゾーンは見える。ほかの払い出しの VNet は、名前を出さずに数だけ。
+    zones.get_by_role("button", name="privatelink.blob.core.windows.net").click()
+    expect(zones.get_by_text("ほかの払い出しの VNet 2 件")).to_be_visible()
+    expect(zones.get_by_text("vnet-sales-portal-jpe")).to_have_count(0)
+
+
+@pytest.mark.req("FR-PRT-31", "FR-NET-17", "FR-PRT-02")
+def test_person_requests_a_private_dns_zone_from_the_ledger(
+    page: Page, sign_in: Any, platform_state: Any, browser_errors: list[str]
+) -> None:
+    platform_state("deployed")
+    sign_in("sato")
+    page.goto("/ledger/dns")
+    zones = _zones(page)
+    zones.get_by_role("button", name=SALES_ZONE, exact=True).click()
+    zones.get_by_role("link", name="この払い出しにゾーンを足す").click()
+
+    expect(page).to_have_url(re.compile(r"/requests/new/dns\?landing_zone=sales-portal$"))
+    expect(page.get_by_label("対象の払い出し")).to_have_value("sales-portal")
+    now = page.get_by_role("region", name="いまあるゾーン")
+    expect(now).to_contain_text(SALES_ZONE)
+
+    # ほかの払い出しのゾーンと重なる名前は、出せない。
+    page.get_by_role("button", name="作るゾーンを足す").click()
+    page.get_by_label("作るゾーン 1", exact=True).fill(f"api.{SALES_ZONE}")
+    page.get_by_label("申請の理由").fill("注文の API を、社内の名前で呼べるようにしたい。")
+    page.get_by_role("button", name="申請を出す").click()
+    expect(page.get_by_role("alert")).to_contain_text(f"ゾーン {SALES_ZONE} と重なります")
+    assert any("422" in error for error in browser_errors)
+    browser_errors.clear()
+
+    page.get_by_label("作るゾーン 1", exact=True).fill("orders.internal")
+    page.get_by_role("button", name="申請を出す").click()
+    expect(page.get_by_role("heading", level=1)).to_have_text(
+        "Private DNS ゾーンの作成（営業ポータル）"
+    )
+    changes = page.get_by_role("table", name="変わるところ")
+    expect(changes).to_contain_text("orders.internal")
+
+
+@pytest.mark.req("FR-PRT-31", "FR-PRT-19")
+@pytest.mark.browser_context_args(**PHONE)
+def test_phone_reads_the_dns_ledger_as_cards(page: Page, sign_in: Any) -> None:
+    sign_in("tanaka")
+    page.goto("/ledger/dns")
+
+    zones = _zones(page)
+    expect(zones).to_be_visible()
+    assert zones.locator("thead").is_hidden()
+    zones.get_by_role("button", name=SALES_ZONE, exact=True).tap()
+    expect(zones.get_by_role("link", name="Azure ポータルで開く")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth - window.innerWidth") <= 0
+    _assert_room_for_fingers(page)

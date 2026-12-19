@@ -349,12 +349,36 @@ function Filling({
   };
 
   const purchase = kind.key === "purchase";
+  const zones = (form.existing?.private_dns_zones ?? []) as string[];
   return (
     <form className="form" onSubmit={submit} noValidate>
-      {!kind.new && !purchase && (
+      {!kind.new && !form.existing && (
         <p className="form__help">
           いまの内容が、入っています。変えたいところだけを、書き換えてください。
         </p>
+      )}
+      {kind.key === "dns" && (
+        <section aria-labelledby="zones-now">
+          <h2 className="form__legend" id="zones-now">
+            いまあるゾーン
+          </h2>
+          {zones.length === 0 ? (
+            <p className="form__help">まだありません。</p>
+          ) : (
+            <ul className="ledger__list">
+              {zones.map((zone) => (
+                <li key={zone} className="mono">
+                  {zone}
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="form__help">
+            ほかの払い出しのゾーンと名前が重ならないかは、<Link to="/ledger/dns">台帳</Link>
+            で確かめられます。作られたゾーンのレコードは、Azure ポータルか Azure CLI
+            で、自分で登録します。
+          </p>
+        </section>
       )}
       {purchase && (
         <>
@@ -363,7 +387,7 @@ function Filling({
               予約は、取り消せない取引です。期間のあいだ使わなくなっても、払い続けます。買ったものは、変えることも消すこともできません。
             </p>
           </Callout>
-          <Bought existing={form.existing?.purchases ?? []} />
+          <Bought existing={(form.existing?.purchases ?? []) as Record<string, unknown>[]} />
           <SkuLists landingZone={landingZone} value={value} />
         </>
       )}

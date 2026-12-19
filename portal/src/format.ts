@@ -66,3 +66,11 @@ export function dateName(value: string) {
   if (Number.isNaN(date.getTime())) return "";
   return new Intl.DateTimeFormat("ja-JP", { dateStyle: "medium" }).format(date);
 }
+
+/** CSV の 1 つの欄。区切りや引用符、改行を含むものは、引用符で囲む。表計算ソフトが式として読まないよう、
+ * 式の頭の文字（=、+、-、@）で始まるものには、頭に ' を付ける。 */
+export function csvCell(value: string | number) {
+  let text = String(value);
+  if (/^[=+\-@]/.test(text)) text = `'${text}`;
+  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+}

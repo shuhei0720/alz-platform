@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from alzkit import config, naming
+from alzkit import config, dns, naming
 from alzkit.arm import ArmClient
 from alzkit.config import Platform
 from alzkit.graph import GraphClient
@@ -51,7 +51,11 @@ def platform(repo: RepoPaths) -> Platform:
 
 @pytest.fixture
 def azure(platform: Platform, repo: RepoPaths) -> demo.DemoAzure:
-    return demo.DemoAzure(platform, config.load_hierarchy(repo.config))
+    return demo.DemoAzure(
+        platform,
+        config.load_hierarchy(repo.config),
+        dns.shared_zone_names(repo.config, platform.primary_region.name),
+    )
 
 
 @pytest.fixture
@@ -271,6 +275,7 @@ def requests(
         unknown=teams.unknown,
         accounts=Accounts(GraphClient(demo.DemoCredential(), transport=graph.transport())),
         enroll=teams.enroll,
+        landing_zones=directory.definitions,
         remember=0,
     )
 

@@ -129,6 +129,7 @@ def create_app(services: Services) -> FastAPI:
         services.directory,
         services.addresses.allocations,
         services.requests.approved,
+        services.directory.graph,
     )
 
     @app.middleware("http")
@@ -432,6 +433,11 @@ def create_app(services: Services) -> FastAPI:
     def subscription_ledger(principal: Signed) -> list[dict[str, Any]]:
         """サブスクリプションの台帳（FR-PRT-30）。見られるものだけ。基盤管理者には、作成待ちも。"""
         return ledger.subscriptions(principal)
+
+    @app.get("/api/ledger/dns")
+    def dns_ledger(principal: Signed) -> dict[str, Any]:
+        """Private DNS ゾーンの台帳（FR-PRT-31）。共有のゾーンと、見られる払い出しのゾーン。"""
+        return ledger.dns(principal)
 
     @app.get("/api/addresses")
     def addresses(principal: Signed) -> dict[str, Any]:
