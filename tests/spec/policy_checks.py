@@ -31,6 +31,7 @@ EXPECTED: Mapping[str, tuple[str, ...]] = {
     "platform": ("Audit-Tag-DeployedBy", "Audit-Tag-DeployedBy-Rg", "DenyAction-DeleteUAMIAMA"),
     "landingzones": (
         "Deny-IP-forwarding",
+        "Deny-Spoke-Dns-Zones",
         "Deny-Subnet-Without-Nsg",
         "Deny-VNet-Without-Ipam",
         "Deploy-AzSqlDb-Auditing",
@@ -42,6 +43,10 @@ EXPECTED: Mapping[str, tuple[str, ...]] = {
 # 修復用の ID のロールが、基盤のリソース（Private DNS ゾーン）だけを対象にするもの。
 # 検証用の階層では、リソースを対象にしたロールを割り当てない（修復が動かないため）。
 ROLES_ONLY_ON_RESOURCES = {"Deploy-Private-DNS-Zones"}
+# Private DNS ゾーンをハブにリンクする割り当て（modules/policy/hub-links.tf）の、
+# 修復用の ID のロール。ゾーンの読み書きは landingzones に、VNet へのリンクはハブの VNet に。
+PRIVATE_DNS_ZONE_CONTRIBUTOR = "b12aa53e-6015-4669-85d0-8515ebb3ae7f"
+NETWORK_CONTRIBUTOR = "4d97b98b-1d4f-4787-a291-c67834d212e7"
 # AI サービス向けのガードレール。利用者のサブスクリプションと、基盤の両方に掛ける。
 AI_GUARDRAILS = ("Enforce-GR-CogServ0", "Enforce-GR-MachLearn0", "Enforce-GR-OpenAI0")
 
@@ -285,6 +290,67 @@ class PolicySpec:
         assert item.parameter("effect") == "Deny"
         assert item.properties["enforcementMode"] == "Default"
 
+    @pytest.mark.req("FR-NET-15", "FR-NET-16")
+    def test_spoke_private_dns_zones_are_limited_and_linked_to_every_hub(
+        self,
+        arm: ArmClient,
+        platform: Platform,
+        hierarchy: dict[str, Any],
+        assigned: dict[tuple[str, str], Assigned],
+        eventually: Callable[..., Any],
+    ) -> None:
+        """利用者の Private DNS ゾーンを、サービスが作るものだけにし、すべてのハブにリンクすること。
+
+        リンクの割り当ては、ハブ（リージョン）ごとに 1 つ。修復用の ID は、landingzones で
+        ゾーンを読み書きでき、そのハブの VNet にだけリンクできる。検証用の階層では、
+        ハブの VNet のロールを割り当てない（修復が動かないため）。
+        """
+        deny = assigned[("landingzones", "Deny-Spoke-Dns-Zones")]
+        assert deny.parameter("effect") == "Deny"
+        assert deny.properties["enforcementMode"] == "Default"
+
+        networks = naming.platform_resources(platform)["network_regions"]
+        expected = {
+            f"Deploy-Hub-Dns-Link-{region.short_name}": networks[region.name][
+                "hub_virtual_network_id"
+            ]
+            for region in platform.regions.values()
+        }
+        links = {
+            name: item
+            for (group, name), item in assigned.items()
+            if group == "landingzones" and name.startswith("Deploy-Hub-Dns-Link-")
+        }
+        assert {name: item.parameter("hubVirtualNetworkId") for name, item in links.items()} == (
+            expected
+        )
+        assert [name for name, item in links.items() if item.principal_id is None] == []
+        assert [
+            name for name, item in links.items() if item.properties["enforcementMode"] != "Default"
+        ] == []
+
+        group = hierarchy["groups"]["landingzones"]["resource_id"].lower()
+
+        def check() -> None:
+            for name, item in links.items():
+                rows = arm.graph(
+                    "authorizationresources"
+                    " | where type =~ 'microsoft.authorization/roleassignments'"
+                    f" | where properties.principalId =~ '{item.principal_id}'"
+                    " | project scope = tostring(properties.scope),"
+                    " role = tostring(properties.roleDefinitionId)",
+                    management_groups=[platform.tenant_id],
+                )
+                held = {
+                    (row["scope"].lower(), row["role"].rsplit("/", 1)[-1].lower()) for row in rows
+                }
+                wanted = {(group, PRIVATE_DNS_ZONE_CONTRIBUTOR)}
+                if self.hierarchy_key == "root":
+                    wanted.add((expected[name].lower(), NETWORK_CONTRIBUTOR))
+                assert held == wanted, name
+
+        eventually(check)
+
     @pytest.mark.req("FR-GOV-06")
     def test_untagged_platform_resources_are_audited(
         self, platform: Platform, assigned: dict[tuple[str, str], Assigned]
@@ -304,7 +370,13 @@ class PolicySpec:
         """独自の定義は最上位の管理グループに置き、割り当ては自分の階層の定義だけを使うこと。"""
         top = hierarchy["top_resource_id"]
         definitions = "/providers/Microsoft.Authorization/"
-        for name in ("Audit-Tags-Mandatory", "Audit-Tags-Mandatory-Rg", "Deny-VNet-Without-Ipam"):
+        for name in (
+            "Audit-Tags-Mandatory",
+            "Audit-Tags-Mandatory-Rg",
+            "Deny-Spoke-Private-DNS-Zones",
+            "Deny-VNet-Without-Ipam",
+            "Deploy-Private-DNS-Zone-Hub-Link",
+        ):
             assert arm.get(f"{top}{definitions}policyDefinitions/{name}", DEFINITION_API)
 
         elsewhere = [

@@ -184,7 +184,7 @@ az rest --method post \
   --body '{"regions": ["japaneast", "japanwest"], "deploymentTypes": ["Connectivity", "SecurityAdmin"]}'
 ```
 
-## 6. Private Link 用の DNS ゾーン
+## 6. Private DNS ゾーン
 
 Private Endpoint の名前解決に使うゾーン（`privatelink.*`）を、1 組だけ作る（70 個）。
 
@@ -206,6 +206,28 @@ Private Endpoint の名前解決に使うゾーン（`privatelink.*`）を、1 �
 
 どちらのリンクでも、インターネットへのフォールバックを有効にする
 （[ADR-0006](../adr/ADR-0006-dns-internet-fallback.md)）。`free` のハブには、ゾーンをリンクしない（名前解決をする部品がない）。
+
+### 6.1 利用者のサブスクリプションの Private DNS ゾーン
+
+利用者のサブスクリプション（`landingzones` の下）には、サービスがクラスターやサーバーごとに作るゾーンだけを置ける
+（FR-NET-15。[ADR-0039](../adr/ADR-0039-private-dns-zones-in-landing-zones.md)）。ポリシー `Deny-Spoke-Dns-Zones` が、ほかを拒否する。
+
+| サービス | 置けるゾーンの名前 | 拒否する名前の例 |
+|:--|:--|:--|
+| AKS のプライベートクラスター | `<名前>.privatelink.<リージョン>.azmk8s.io`、`<名前>.private.<リージョン>.azmk8s.io` | `privatelink.japaneast.azmk8s.io`、`hcp.japaneast.azmk8s.io` |
+| PostgreSQL のフレキシブルサーバー | `<サーバー>.private.postgres.database.azure.com` | `private.postgres.database.azure.com`、`<サーバー>.postgres.database.azure.com` |
+| MySQL のフレキシブルサーバー | `<サーバー>.private.mysql.database.azure.com` | `private.mysql.database.azure.com` |
+
+- AKS は、`--private-dns-zone` を省くと（system）、クラスターごとのゾーンを、ノードのリソースグループに作る。
+- PostgreSQL と MySQL は、Azure ポータルと CLI で VNet 統合を選ぶと、サーバーごとのゾーンを作る。
+  Terraform や Bicep で作るときは、上の形の名前にする。
+- 利用者のサブスクリプションにあるゾーンは、ポリシー `Deploy-Hub-Dns-Link-<短縮名>` が、そのリージョンのハブの VNet に
+  リンクする（FR-NET-16）。ハブごとに 1 つの割り当て。リンクの名前は、ハブの VNet の名前。
+  インターネットへのフォールバックを有効にする。ゾーンを作ってから数分で付く。前からあるゾーンは、毎日の修復で付く。
+- `free` のハブには、名前解決をする部品がないので、リンクしても引けるようにはならない。`production` と同じ形にしておく
+  （費用はかからない）。
+- 同じ名前のゾーンは、1 つの VNet に 2 つリンクできない。サーバーの名前で先にゾーンを作っておくと、後から作られた
+  サーバーのゾーンは、ハブにリンクできない（修復が失敗し、非準拠として見える）。
 
 ## 7. プロファイルによる違い
 

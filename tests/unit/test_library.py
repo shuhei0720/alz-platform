@@ -162,6 +162,119 @@ def test_landing_zone_networks_must_take_addresses_from_the_pools(repo: RepoPath
     assert assignment["parameters"]["effect"]["value"] == "Deny"
 
 
+def _lib(repo: RepoPaths, kind: str, name: str) -> dict:
+    return json.loads((repo.lib / f"{kind}s" / f"{name}.alz_{kind}.json").read_text("utf-8"))
+
+
+def _like(value: str, pattern: str) -> bool:
+    """Azure Policy の like。* は 1 つまで。大文字と小文字は区別しない。"""
+    assert pattern.count("*") <= 1, pattern
+    regex = ".*".join(re.escape(part) for part in pattern.split("*"))
+    return re.fullmatch(regex, value, re.IGNORECASE) is not None
+
+
+def _matches(condition: dict, name: str) -> bool:
+    """ポリシーの条件を、リソースの名前だけで評価する（type は Private DNS ゾーンとする）。"""
+    if "allOf" in condition:
+        return all(_matches(item, name) for item in condition["allOf"])
+    if "anyOf" in condition:
+        return any(_matches(item, name) for item in condition["anyOf"])
+    if "not" in condition:
+        return not _matches(condition["not"], name)
+    value = {"type": "Microsoft.Network/privateDnsZones", "name": name}[condition["field"]]
+    if "equals" in condition:
+        return value.lower() == condition["equals"].lower()
+    if "like" in condition:
+        return _like(value, condition["like"])
+    if "notLike" in condition:
+        return not _like(value, condition["notLike"])
+    if "contains" in condition:
+        return condition["contains"].lower() in value.lower()
+    raise AssertionError(condition)
+
+
+@pytest.mark.req("FR-NET-15")
+def test_spoke_private_dns_zones_are_only_those_services_make(repo: RepoPaths) -> None:
+    """利用者のサブスクリプションには、サービスがクラスターやサーバーごとに作るゾーンしか置けないこと。
+
+    サービスの名前の前に、クラスターやサーバーの名前が付いたものだけを許す。ハブにリンクされるので、
+    サービス全体の名前を持つゾーン（ほかの人のサーバーの名前まで引けてしまうもの）は許さない。
+    """
+    name = "Deny-Spoke-Private-DNS-Zones"
+    hierarchy = config.load_hierarchy(repo.config)
+    assert name in _lib(repo, "archetype_definition", "root_custom")["policy_definitions"]
+    landing_zones = _lib(repo, "archetype_definition", "landing_zones_custom")
+    assert "Deny-Spoke-Dns-Zones" in landing_zones["policy_assignments"]
+    assert "landing_zones_custom" in hierarchy.group("landingzones").archetypes
+    assignment = _lib(repo, "policy_assignment", "Deny-Spoke-Dns-Zones")["properties"]
+    assert assignment["policyDefinitionId"].endswith(f"/policyDefinitions/{name}")
+    assert assignment["enforcementMode"] == "Default"
+    assert assignment["parameters"]["effect"]["value"] == "Deny"
+
+    rule = _lib(repo, "policy_definition", name)["properties"]["policyRule"]
+    denied = {
+        zone: _matches(rule["if"], zone)
+        for zone in [
+            # サービスが作るもの
+            "6c1f0d1e-9b8a-4f7e-8f53-2d7e1c0b9a11.privatelink.japaneast.azmk8s.io",
+            "sales.private.japaneast.azmk8s.io",
+            "sales-db.private.postgres.database.azure.com",
+            "sales-db.private.mysql.database.azure.com",
+            # それ以外
+            "contoso.internal",
+            "privatelink.blob.core.windows.net",
+            "privatelink.japaneast.azmk8s.io",
+            "private.japaneast.azmk8s.io",
+            "hcp.japaneast.azmk8s.io",
+            "private.postgres.database.azure.com",
+            "sales-db.postgres.database.azure.com",
+            "privatelink.postgres.database.azure.com",
+        ]
+    }
+    allowed = [zone for zone, deny in denied.items() if not deny]
+    assert allowed == [
+        "6c1f0d1e-9b8a-4f7e-8f53-2d7e1c0b9a11.privatelink.japaneast.azmk8s.io",
+        "sales.private.japaneast.azmk8s.io",
+        "sales-db.private.postgres.database.azure.com",
+        "sales-db.private.mysql.database.azure.com",
+    ]
+    # 大文字で書いても、すり抜けない。
+    assert _matches(rule["if"], "PrivateLink.Japaneast.Azmk8s.io")
+
+
+@pytest.mark.req("FR-NET-16")
+def test_spoke_private_dns_zones_are_linked_to_every_hub(repo: RepoPaths) -> None:
+    """利用者のサブスクリプションのゾーンを、ハブごとの割り当てで、すべてのハブにリンクすること。
+
+    割り当ては、ハブの数が設定で変わるので、modules/policy（hub-links.tf）が作る。
+    修復用の ID のロールは、ポリシーの ID に割り当ててよいもの（config/policy-roles.yaml）に
+    入っていること。
+    """
+    name = "Deploy-Private-DNS-Zone-Hub-Link"
+    assert name in _lib(repo, "archetype_definition", "root_custom")["policy_definitions"]
+    properties = _lib(repo, "policy_definition", name)["properties"]
+    details = properties["policyRule"]["then"]["details"]
+    assert properties["parameters"]["effect"]["defaultValue"] == "DeployIfNotExists"
+    assert details["type"] == "Microsoft.Network/privateDnsZones/virtualNetworkLinks"
+    assert details["existenceCondition"] == {
+        "field": "Microsoft.Network/privateDnsZones/virtualNetworkLinks/virtualNetwork.id",
+        "equals": "[parameters('hubVirtualNetworkId')]",
+    }
+    allowed = set(config.load_policy_roles(repo.config))
+    roles = {role.rsplit("/", 1)[-1] for role in details["roleDefinitionIds"]}
+    assert roles <= allowed
+    link = details["deployment"]["properties"]["template"]["resources"][0]
+    assert link["properties"]["registrationEnabled"] is False
+    # ゾーンにない名前は、インターネットの DNS に問い合わせる（ADR-0006）。
+    assert link["properties"]["resolutionPolicy"] == "NxDomainRedirect"
+
+    hub_links = (repo.root / "modules" / "policy" / "hub-links.tf").read_text(encoding="utf-8")
+    assert f"policyDefinitions/{name}" in hub_links
+    assert 'local.hierarchy.groups["landingzones"].id' in hub_links
+    for role in roles:
+        assert role in hub_links
+
+
 def _count_scope_problems(condition: object, outer: str | None = None) -> list[str]:
     """`count.where` の中の `count` が、外側の配列の外を数えていないか。
 

@@ -5,7 +5,9 @@
     "Deploy-Diag-LogsAudit"
   ],
   "policy_definitions": [
-    "Deny-VNet-Without-Ipam"
+    "Deny-Spoke-Private-DNS-Zones",
+    "Deny-VNet-Without-Ipam",
+    "Deploy-Private-DNS-Zone-Hub-Link"
   ],
   "policy_set_definitions": [],
   "role_definitions": []

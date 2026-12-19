@@ -93,6 +93,8 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-NET-12 | Azure Firewall、Bastion、DNS Private Resolver、ExpressRoute ゲートウェイ、VPN ゲートウェイは、切り替え項目で有効・無効を切り替えられる |
 | FR-NET-13 | VNet フローログを取得する |
 | FR-NET-14 | ファイアウォールのないリージョンの `corp` のスポークは、インターネットへの出口を持たない閉じたネットワークにする。申請の画面で、そのことを示す |
+| FR-NET-15 | 利用者のサブスクリプションでは、サービスがクラスターやサーバーごとに作る Private DNS ゾーン（AKS、PostgreSQL、MySQL）以外を、ポリシーで拒否する。サービス全体の名前のゾーンも拒否する |
+| FR-NET-16 | 利用者のサブスクリプションにある Private DNS ゾーンを、ポリシーで、すべてのハブの VNet に自動でリンクする |
 
 ### 4.4 管理と監視
 
@@ -369,7 +371,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 テストのない要件は、対応するフェーズで実環境テストを先に書いて追加する。
 
 <!-- generated:traceability:start -->
-テストが対応している要件: 123 / 161
+テストが対応している要件: 125 / 163
 
 | 要件 | テスト |
 |:--|:--|
@@ -434,6 +436,8 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-NET-09 | `tests/spec/test_connectivity.py::test_private_dns_zones_are_in_one_place`, `tests/spec/test_landing_zones.py::test_corp_networks_resolve_private_link_names`, `tests/spec/test_policy.py::test_dns_policy_registers_into_zones_that_exist` |
 | FR-NET-10 | `tests/spec/test_landing_zones.py::test_corp_networks_resolve_private_link_names` |
 | FR-NET-12 | `tests/spec/test_connectivity.py::test_parts_that_are_switched_off_do_not_exist` |
+| FR-NET-15 | `tests/spec/policy_checks.py::test_spoke_private_dns_zones_are_limited_and_linked_to_every_hub`, `tests/spec/test_landing_zones.py::test_only_service_made_private_dns_zones_are_allowed`, `tests/unit/test_library.py::test_spoke_private_dns_zones_are_only_those_services_make` |
+| FR-NET-16 | `tests/spec/policy_checks.py::test_spoke_private_dns_zones_are_limited_and_linked_to_every_hub`, `tests/unit/test_library.py::test_spoke_private_dns_zones_are_linked_to_every_hub` |
 | FR-PRT-01 | `tests/e2e/test_deployed.py::test_signed_in_identity_sees_the_subscriptions_it_can_read`, `tests/spec/test_portal.py::test_portal_is_reachable_from_the_internet_over_https_only`, `tests/spec/test_portal.py::test_requests_without_sign_in_never_reach_the_app`, `tests/spec/test_portal.py::test_sign_in_is_required_and_uses_no_secret`, `tests/unit/portal/test_app.py::test_identity_header_is_ignored_unless_it_came_through_sign_in`, `tests/unit/portal/test_app.py::test_session_describes_the_person_and_the_platform`, `tests/unit/portal/test_app.py::test_without_sign_in_nothing_is_answered`, `tests/unit/portal/test_auth.py`, `tests/unit/test_seed.py::test_sign_in_registration_has_no_secret_and_trusts_only_the_portal_address`, `tests/unit/test_seed.py::test_the_person_who_seeds_becomes_the_first_admin_and_no_app_can` |
 | FR-PRT-02 | `tests/e2e/test_screens.py::test_person_asks_and_an_administrator_answers`, `tests/e2e/test_screens.py::test_person_changes_the_owner_from_the_ledger`, `tests/e2e/test_screens.py::test_person_without_subscriptions_gets_one_through_a_request`, `tests/e2e/test_screens.py::test_user_requests_a_subnet_and_an_administrator_approves_it`, `tests/unit/portal/test_app.py::test_inquiry_is_answered_by_an_administrator`, `tests/unit/portal/test_app.py::test_request_kinds_and_forms_are_offered`, `tests/unit/portal/test_requests.py::test_inquiry_is_kept_in_the_portal_and_answered_by_an_administrator`, `tests/unit/portal/test_requests.py::test_retirement_is_requested_and_taken_back_with_one_switch` |
 | FR-PRT-03 | `tests/e2e/test_screens.py::test_network_request_tells_how_large_a_network_can_be`, `tests/e2e/test_screens.py::test_user_requests_a_subnet_and_an_administrator_approves_it`, `tests/unit/portal/test_app.py::test_problems_in_a_request_come_back_with_their_place`, `tests/unit/portal/test_app.py::test_request_kinds_and_forms_are_offered`, `tests/unit/portal/test_forms.py::test_definition_passes_the_same_checks_as_ci`, `tests/unit/portal/test_forms.py::test_form_is_the_part_of_the_schema_the_request_may_change`, `tests/unit/portal/test_forms.py::test_networks_are_offered_for_the_regions_of_the_platform`, `tests/unit/portal/test_forms.py::test_new_subscription_asks_for_a_name_and_an_existing_subscription_without_billing`, `tests/unit/portal/test_forms.py::test_one_of_two_ways_is_asked_for_in_words`, `tests/unit/portal/test_requests.py::test_form_starts_from_the_definition_on_main` |
