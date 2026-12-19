@@ -700,3 +700,8 @@ def service_health_contacts(
 def landing_zone_subscription_name(platform: Platform, name: str) -> str:
     """新しく作るサブスクリプションの名前。"""
     return f"{platform.root_id}-{name}"
+
+
+def purchase_name(platform: Platform, landing_zone: str, name: str) -> str:
+    """予約の購入の名前。Azure の予約の注文の別名（reservationOrderAliases）と、表示名になる。"""
+    return f"{platform.root_id}-{landing_zone}-{name}"

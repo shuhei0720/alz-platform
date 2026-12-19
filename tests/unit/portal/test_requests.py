@@ -697,13 +697,14 @@ def test_settings_change_only_what_the_form_offers(
 ) -> None:
     before = config.parse_yaml(hub.files[SETTINGS_FILE])
     form = requests.form("settings")
-    offered = ["regions", "budgets", "contacts", "notifications", "agents", "tags"]
+    offered = ["regions", "budgets", "contacts", "notifications", "agents", "purchases", "tags"]
     assert list(form["value"]) == offered
     assert list(form["schema"]["properties"]) == offered
     wanted = {
         **form["value"],
         "budgets": {**before["budgets"], "management": 4000},
         "agents": {**before["agents"], "window_yen": 200},
+        "purchases": {**before["purchases"], "limit": 500000},
         "tags": {**before["tags"], "cost_center": "it-001"},
     }
 
@@ -720,6 +721,7 @@ def test_settings_change_only_what_the_form_offers(
         "contacts",
         "notifications",
         "agents",
+        "purchases",
         "tags",
         "profile",
     ]
@@ -728,6 +730,7 @@ def test_settings_change_only_what_the_form_offers(
     assert [(change.label, change.before, change.after) for change in found.changes] == [
         ("月ごとの予算 › 管理用", "3000", "4000"),
         ("エージェントの利用の上限 › 短い枠で使える量（円）", "100", "200"),
+        ("予約の購入の上限 › 上限（請求の通貨）", "300000", "500000"),
         ("共通タグ › cost_center", "", "it-001"),
     ]
     # 基盤の設定は、ファイルが 1 つ。進行中の申請がある間は、次を出せない。

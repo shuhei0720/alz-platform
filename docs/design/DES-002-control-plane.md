@@ -149,11 +149,14 @@ job_workflow_ref: <所有者>/<リポジトリ>/.github/workflows/terraform.yaml
 | connectivity | ストレージ BLOB データ共同作成者 | `tfstate-connectivity` | |
 | vending | 管理グループ共同作成者 | `alz` | サブスクリプションを、管理グループの間で動かすため |
 | vending | `alz-policy-exemption`（このスタックが作るロール） | `alz` | 操作は 3 個。ポリシーの割り当てとイニシアティブを読み、割り当てを適用除外の対象に指定する（[DES-003](DES-003-governance.md) の 3.8） |
-| vending | `alz-vending-network`（このスタックが作るロール） | 接続用のサブスクリプション | 操作は 8 個。プールからの割り当て、ネットワークグループの所属、DNS のリンク（[DES-006](DES-006-vending.md) の 9 章） |
+| vending | `alz-vending-network`（このスタックが作るロール） | 接続用のサブスクリプション | 操作は 8 個。プールからの割り当て、ネットワークグループの所属、DNS のリンク（[DES-006](DES-006-vending.md) の 10 章） |
 | vending | `alz-log-destination`（このスタックが作るロール） | 管理用のサブスクリプション | 同上 |
 | vending | `alz-agent-projects`（種まきが作るロール） | エージェントの置き場所（Foundry のリソース） | 操作は 7 個。払い出しごとのエージェントのプロジェクトと、ARM MCP サーバーへの接続を作る・消す。モデルを呼ぶ操作も、ロールを割り当てる操作もない。プロジェクトの ID に、払い出したサブスクリプションの閲覧者を付けるのは、所有者の権限で行う（[ADR-0036](../adr/ADR-0036-agents-on-foundry-projects.md)） |
 | vending | ストレージ BLOB データ共同作成者 | `tfstate-landing-zones` | |
 | vending | 所有者 | 払い出したサブスクリプション | このスタックは与えない。新しく作ったものは作成者として得る。既存のものは、人が割り当てる |
+| vending | 閲覧者 | 購入用の ID（`id-alz-cicd-purchasing`） | 購入のあるサブスクリプションに、この ID のロールを付けるため、オブジェクト ID を読む |
+| purchasing | 予約の購入者 | 購入のある払い出しのサブスクリプション | このスタックは与えない。払い出しのスタックが、購入のあるサブスクリプションにだけ直接付ける（上の階層から受け継いだロールでは、Azure が買わせない。[ADR-0037](../adr/ADR-0037-reservation-purchases.md)） |
+| purchasing | ストレージ BLOB データ共同作成者 | `tfstate-purchases` | |
 | portal | Container Apps 共同作成者 | ポータルのリソースグループ | Container App と、そのサインインの設定を作る・変える |
 | portal | Container Apps ジョブ共同作成者 | ポータルのリソースグループ | 定期通知のジョブを作る・変える |
 | portal | Communication and Email Service Owner | ポータルのリソースグループ | 定期通知をメールでも送る設定のとき、メールの送信元と送信の窓口（Communication Services）を作る・変える・消す |

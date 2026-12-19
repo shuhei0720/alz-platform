@@ -271,7 +271,58 @@ VNet は、リージョンごとに 1 つ。
 - VNet にリソースが残っていると、削除は失敗する。利用者のリソースを先に片付ける。
 - ふつうは、取り消しではなく廃止（6 章）を使う。取り消すのは、サブスクリプションを別の用途に回すとき。
 
-## 9. 権限
+## 9. 予約の購入
+
+払い出しの定義の `purchases` に書いた予約（リザーブドインスタンス）を、承認（マージ）の後に買う
+（[ADR-0037](../adr/ADR-0037-reservation-purchases.md)）。
+
+```yaml
+purchases:
+  - name: web-vm                 # 項目の名前。予約の注文の名前は alz-<払い出し>-<項目>
+    resource_type: VirtualMachines
+    sku: Standard_D2s_v5         # 予約のカタログにある名前
+    location: japaneast          # 基盤のリージョンだけ。リージョンのない種類では書かない
+    quantity: 2                  # 単位は種類による（台数、仮想コア数、CU 数、PTU 数など）
+    term: P1Y                    # P1M（プロビジョニング済みスループットだけ）、P1Y、P3Y
+    billing: monthly             # monthly（月払い）か upfront（前払い）
+    reason: Web の VM を 1 年は動かし続けるため。
+  - name: chat-ptu
+    resource_type: OpenAIPTU
+    sku: openai_provisioned_managed_global
+    location: japaneast
+    quantity: 15
+    term: P1M
+    billing: upfront
+    reason: 問い合わせの窓口のモデルを、来月の繁忙期だけ確保するため。
+```
+
+| 種類 | `resource_type` | リージョン |
+|:--|:--|:--|
+| 仮想マシン、App Service、SQL Database、PostgreSQL、MySQL、Redis、マネージドディスク、専用ホスト | `VirtualMachines`、`AppService`、`SqlDatabases`、`PostgreSql`、`MySql`、`RedisCache`、`ManagedDisk`、`DedicatedHost` | 書く |
+| Microsoft Fabric の容量、Foundry のモデルのプロビジョニング済みスループット | `FabricCapacity`、`OpenAIPTU` | 書く |
+| Synapse の専用 SQL プール、Data Factory、Blob Storage、Azure Files、Azure NetApp Files | `SqlDataWarehouse`、`DataFactory`、`BlockBlob`、`AzureFiles`、`NetAppStorage` | 書く |
+| Cosmos DB、Azure Databricks、Data Explorer、Defender for Cloud の事前購入 | `CosmosDb`、`Databricks`、`AzureDataExplorer`、`MDC` | 書かない |
+
+| 項目 | 内容 |
+|:--|:--|
+| 買うスタック | `purchases`。購入のある払い出しごとに 1 回ずつ、払い出しのスタックの後に動く。state も払い出しごと |
+| 買う ID | `purchasing`。払い出しのスタックが、購入のあるサブスクリプションにだけ、予約の購入者のロールを直接付ける |
+| 請求先と、効く範囲 | その払い出しのサブスクリプションだけ。自動更新はしない |
+| 仮想マシン | 同じシリーズの別のサイズにも効かせる（インスタンスサイズの柔軟性。Azure の既定と同じ） |
+| 変更と削除 | できない。plan の検査が断る。買い足すときは、新しい項目を足す。返品と交換は、基盤管理者が Azure portal で行う |
+| 上限 | 新しく買う分の合計を、基盤の設定の `purchases.limit` と比べる。PR の plan では小売価格からの概算、apply の直前の plan では Azure の見積もり。超えれば、買わずに止まる |
+| 概算 | 予約のカタログの項目にある料金メーターの、請求の通貨での小売価格 × 数。カタログにない SKU と、その SKU で選べない期間と支払い方法は、PR の plan で断る |
+| 基盤の削除 | `purchases` スタックは削除しない（`config/stacks.yaml` の `kept`）。state も残す |
+
+- 新しいサブスクリプションを作る申請では、PR の plan の時点ではサブスクリプションがないので、購入は plan に出ない。
+  マージの後、払い出しのスタックがサブスクリプションを作り、ロールを付けてから、購入のスタックが、見積もりで上限を確かめて買う。
+- 見積もりの金額は、期間の全体の総額（月払いでも、12 か月分や 36 か月分の合計）。
+- 上限を超えて止まった購入は、定義に残ったまま、毎日の実行で失敗し続ける。基盤管理者は、上限を変えるか、
+  まだ買っていない項目を定義から消す（買っていない項目は、state にないので、消せる）。
+- SQL Database のカタログは、古い版（2019-04-01）の API でしか読めず、`Microsoft.Sql` の登録が要る。払い出しのスタックが、どの払い出しにも登録する。
+- 節約プランと、Sentinel の事前購入は、まだ扱わない（[要件定義書](../requirements/REQ-001-requirements.md) の 7 章と 8 章）。
+
+## 10. 権限
 
 払い出し用の ID（vending）が持つ権限。`bootstrap` スタックが与える（所有者だけは別）。
 
@@ -282,6 +333,7 @@ VNet は、リージョンごとに 1 つ。
 | 接続用サブスクリプション | `alz-vending-network`（`bootstrap` スタックが作るロール） | プールからの割り当て、ネットワークグループの所属、DNS のリンク |
 | 管理用サブスクリプション | `alz-log-destination`（`bootstrap` スタックが作るロール） | アクティビティログの送り先に、運用ログのワークスペースを指定する。操作は 2 個（ワークスペースの読み取りと、送り先への指定）。ログは読めない |
 | `tfstate-landing-zones` | ストレージ BLOB データ共同作成者 | state の読み書き |
+| 購入用の ID（`id-alz-cicd-purchasing`） | 閲覧者 | 購入のあるサブスクリプションに、予約の購入者のロールを付けるため、ID のオブジェクト ID を読む |
 | 払い出したサブスクリプション | 所有者 | 初期構成のすべて。新しく作ったものは作成者として得る。既存のものは、人が割り当てる |
 
 `alz-vending-network` の操作は、次の 8 個。この 8 個で、作成、変更、削除が通ることを、実環境で確かめた。
@@ -302,7 +354,7 @@ Microsoft.Network/privateDnsZones/virtualNetworkLinks/delete
 - vending は、基盤用と常設部分のサブスクリプションには、接続用の上のロールのほかに権限を持たない。実環境テストが確かめる。
 - 残る危険は [DES-002](DES-002-control-plane.md) の 4 章にある。
 
-## 10. 費用
+## 11. 費用
 
 払い出しそのものにかかる費用（2026 年 12 月の定価。実際の請求で確かめる）。
 
@@ -318,13 +370,15 @@ Microsoft.Network/privateDnsZones/virtualNetworkLinks/delete
 AVNM の料金は、基盤の費用として、利用額に比例して配分する（[ADR-0015](../adr/ADR-0015-platform-cost-allocation.md)）。
 Defender for Cloud の料金は、払い出したサブスクリプションそのものに掛かるので、配分はしない。
 
-## 11. テスト
+## 12. テスト
 
 - 実環境テストは `tests/spec/test_landing_zones.py`。払い出しごとに、置き場所、使う人、予算、リソースプロバイダー、
   Defender for Cloud のプランと通知先、アクティビティログの送信、サービス正常性の通知、VNet のアドレス、サブネット、ハブとの接続、DNS のリンク、
   適用除外を確かめる。パイプラインは、apply した払い出しだけを確かめる。
 - 基盤全体を削除した後は `tests/spec/test_destroyed.py` が、払い出しのために作ったものが残っていないことを確かめる。
 - vending の権限は `tests/spec/test_bootstrap.py` が確かめる。
+- 予約を買う ID の権限（購入のあるサブスクリプションの予約の購入者と、自分の state だけ）は `tests/spec/test_purchases.py` が、
+  購入の項目の変更と削除の拒否と、金額の上限は `tests/plan/test_purchases.py` が確かめる。
 - 確かめることと、要件との対応は、[要件定義書の 9 章](../requirements/REQ-001-requirements.md)（自動生成）にある。
 
 実環境で、払い出し用の ID と同じ権限のサービスプリンシパルを使って確かめたこと（2026-12-18）。
@@ -339,7 +393,7 @@ Defender for Cloud の料金は、払い出したサブスクリプションそ�
 | 定義を消して apply（作ったものの削除、最上位の管理グループへ戻る） | ○ |
 | 新しいサブスクリプションの作成 | ×（上限のため、確かめられていない） |
 
-## 12. これから決めること
+## 13. これから決めること
 
 | 項目 | 時期 |
 |:--|:--|

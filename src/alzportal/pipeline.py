@@ -343,7 +343,7 @@ class Pipeline:
                 )
         if destroying:
             # 常設部分は削除しない。下から順に削除し、最後に、残っているものがないことを確かめる。
-            names = [s.name for s in reversed(self._stacks) if s.layer == "landing-zone"] + [VERIFY]
+            names = [s.name for s in reversed(self._stacks) if s.removable] + [VERIFY]
         else:
             names = [stack.name for stack in self._stacks]
         active = run.state in ACTIVE

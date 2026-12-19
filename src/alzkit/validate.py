@@ -404,6 +404,28 @@ def _check_exemptions(
     return problems
 
 
+def _check_purchases(
+    definition: Mapping[str, Any], source: str, platform: Mapping[str, Any]
+) -> list[Problem]:
+    """払い出しの定義にある、予約の購入。金額の上限は、plan の検査が確かめる（tests/plan）。"""
+    problems: list[Problem] = []
+    items = definition.get("purchases", [])
+    names = Counter(item["name"] for item in items)
+    for name, count in names.items():
+        if count > 1:
+            problems.append(Problem(source, "/purchases", f"名前 '{name}' が重複しています"))
+    for index, item in enumerate(items):
+        if "location" in item and item["location"] not in platform["regions"]:
+            problems.append(
+                Problem(
+                    source,
+                    f"/purchases/{index}/location",
+                    "config/settings.yaml の regions にないリージョンです",
+                )
+            )
+    return problems
+
+
 def _check_landing_zones(paths: RepoPaths, platform: Mapping[str, Any]) -> list[Problem]:
     """払い出しの定義（config/landing-zones/<名前>.yaml）。"""
     problems: list[Problem] = []
@@ -464,6 +486,7 @@ def _check_landing_zones(paths: RepoPaths, platform: Mapping[str, Any]) -> list[
 
         problems += _check_defender_plans(definition.get("defender_plans", []), source, "")
         problems += _check_exemptions(definition, source, parents)
+        problems += _check_purchases(definition, source, platform)
 
         grants = Counter((item["principal_id"], item["role"]) for item in definition["access"])
         for (principal_id, role), count in grants.items():

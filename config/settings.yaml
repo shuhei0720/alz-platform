@@ -35,6 +35,9 @@ agents:
   window_hours: 5
   window_yen: 100
   weekly_yen: 500
+purchases:
+  currency: JPY
+  limit: 300000
 tags:
   deployed_by: terraform
 profile: free

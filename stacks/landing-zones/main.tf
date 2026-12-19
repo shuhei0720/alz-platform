@@ -42,6 +42,8 @@ locals {
     owner       = "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
     contributor = "b24988ac-6180-42a0-ab88-20f7382dd24c"
     reader      = "acdd72a7-3385-48ef-bd42-f606fba81ae7"
+    # 予約の購入者。購入用の ID に付ける（purchases.tf）。
+    reservation_purchaser = "f7b75c60-3036-4b75-91c3-6b41c27c1689"
   }
   access = {
     for item in try(local.definition.access, []) : "${item.principal_id}/${item.role}" => item
