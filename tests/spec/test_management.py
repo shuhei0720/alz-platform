@@ -25,8 +25,6 @@ WORKSPACE_API = "2026-03-01"
 TABLE_API = "2026-03-01"
 IDENTITY_API = "2024-11-30"
 RULE_API = "2024-03-11"
-ACTION_GROUP_API = "2023-01-01"
-ALERT_API = "2026-03-01"
 BUDGET_API = "2026-06-01"
 GROUP_DIAGNOSTIC_API = "2021-05-01-preview"
 
@@ -61,6 +59,8 @@ def test_workspace_sits_in_the_management_subscription_and_bills_by_usage(
     # 使った分だけ払う。予約の割引（コミットメント）は、使わなくても費用がかかる。
     assert properties["sku"]["name"].lower() == "pergb2018"
     assert properties["retentionInDays"] == logging.retention_days
+    # 1 日あたりの取り込み上限は設けない。上限に達すると、その日の残りのログが失われる。
+    assert properties["workspaceCapping"]["dailyQuotaGb"] == -1
 
 
 @pytest.mark.req("NFR-SEC-04")
@@ -69,35 +69,6 @@ def test_workspace_accepts_only_entra_id(workspace: dict[str, Any]) -> None:
     assert features["disableLocalAuth"] is True
     # 利用者は、自分が読めるリソースのログだけを検索できる。
     assert features["enableLogAccessUsingOnlyResourcePermissions"] is True
-
-
-@pytest.mark.req("FR-MGT-07")
-def test_daily_ingestion_is_capped(workspace: dict[str, Any], logging: config.Logging) -> None:
-    capping = workspace["properties"]["workspaceCapping"]
-    assert capping["dailyQuotaGb"] == pytest.approx(logging.daily_cap_gb)
-
-
-@pytest.mark.req("FR-MGT-07")
-def test_platform_admins_are_told_when_ingestion_nears_the_cap(
-    arm: ArmClient, platform: Platform, resources: dict[str, Any], logging: config.Logging
-) -> None:
-    alert = arm.get(resources["log_cap_alert_id"], ALERT_API)["properties"]
-    assert alert["enabled"] is True
-    assert [scope.lower() for scope in alert["scopes"]] == [
-        resources["log_analytics_workspace_id"].lower()
-    ]
-    criterion = alert["criteria"]["allOf"][0]
-    assert criterion["operator"] == "GreaterThan"
-    assert criterion["threshold"] == pytest.approx(logging.daily_cap_alert_gb)
-    assert logging.daily_cap_alert_gb < logging.daily_cap_gb
-
-    action_groups = [value.lower() for value in alert["actions"]["actionGroups"]]
-    assert action_groups == [resources["platform_action_group_id"].lower()]
-    group = arm.get(resources["platform_action_group_id"], ACTION_GROUP_API)["properties"]
-    assert group["enabled"] is True
-    assert sorted(receiver["emailAddress"] for receiver in group["emailReceivers"]) == sorted(
-        platform.contacts["platform_alerts"]
-    )
 
 
 @pytest.mark.req("FR-MGT-02")

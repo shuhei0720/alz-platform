@@ -1,8 +1,8 @@
 # 運用ログの保存先と、基盤管理者への通知。管理用サブスクリプションに置く。
 #
-# - ログの保存先（Log Analytics ワークスペース）と、取り込み量の歯止め
+# - ログの保存先（Log Analytics ワークスペース）
 # - 仮想マシンの監視に使うデータ収集ルールと、Azure Monitor エージェント用の ID
-# - 基盤管理者への通知先と、基盤用サブスクリプションの予算
+# - 基盤用サブスクリプションの予算（通知先は config/settings.yaml の contacts.platform_alerts）
 # - 管理用とセキュリティ用のサブスクリプションの、Defender for Cloud の設定（subscription-settings.tf）
 #
 # 名前と ID は modules/config が命名規則から組み立てる。ポリシーのスタックは、同じ値を
@@ -18,7 +18,6 @@ locals {
   stack_name = "management"
   stack      = one([for stack in module.config.stacks : stack if stack.name == local.stack_name])
 
-  root_id   = module.config.root_id
   location  = module.config.primary_region
   tags      = module.config.tags
   toggles   = module.config.toggles
@@ -75,8 +74,9 @@ resource "azapi_resource" "workspace" {
         sku = { name = "PerGB2018" }
         # 分析用の保持。これを過ぎた分は消える。長期保管するテーブルは下で個別に延ばす。
         retentionInDays = local.logging.retention_days
-        # 1 日あたりの取り込み上限。異常時の歯止め。
-        workspaceCapping = { dailyQuotaGb = local.logging.daily_cap_gb }
+        # 1 日あたりの取り込み上限は設けない（-1）。上限に達すると、その日の残りのログが失われ、
+        # 監査と調査に要るログも欠ける。費用の歯止めは、管理用サブスクリプションの予算の通知。
+        workspaceCapping = { dailyQuotaGb = -1 }
         features = {
           # キーでの取り込みと検索を止め、Entra ID の認証だけを通す。
           disableLocalAuth = true

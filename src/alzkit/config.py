@@ -243,15 +243,8 @@ class Logging:
     """運用ログ用のワークスペースの設定（config/logging.yaml）。"""
 
     retention_days: int
-    daily_cap_gb: float
-    daily_cap_alert_percent: int
     long_term_retention: Mapping[str, int]
     """テーブル名から、合計の保持期間（日）への対応。"""
-
-    @property
-    def daily_cap_alert_gb(self) -> float:
-        """通知するしきい値（GB）。Terraform の modules/config と同じ計算。"""
-        return self.daily_cap_gb * self.daily_cap_alert_percent / 100
 
 
 def load_logging(config_dir: Path) -> Logging:
@@ -259,8 +252,6 @@ def load_logging(config_dir: Path) -> Logging:
     workspace = data["workspace"]
     return Logging(
         retention_days=workspace["retention_days"],
-        daily_cap_gb=workspace["daily_cap_gb"],
-        daily_cap_alert_percent=workspace["daily_cap_alert_percent"],
         long_term_retention=dict(data["long_term_retention"]),
     )
 
