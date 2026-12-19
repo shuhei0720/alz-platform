@@ -3,7 +3,7 @@
 #
 # モデルは、評価（tests/agents/）に合格したもののうち、いちばん安いものを使う。
 # 版は固定し、自動で替わるのは、その版の廃止の日だけ。
-# 週 1 回、新しい版、廃止の予定、単価を確かめ、更新の PR か Issue を作る（uv run alzkit versions check）。
+# 週 1 回、新しい版、後継のモデル、廃止の予定、単価を確かめ、Issue を作る（uv run alzkit models check）。
 # 替えたときは、ポータルのパイプラインが、配る前に評価する。落ちたら配らない。
 #
 # 単価は、Global Standard の小売価格（2026 年 12 月、100 万トークンあたりの円）。
@@ -13,11 +13,11 @@ models:
   - name: gpt-6-luna
     version: "2026-09-22"
     capacity: 100
-    price: { input: 15.9095, cached_input: 1.5909, cache_write: 19.8869, output: 79.5475 }
+    price: { input: 15.9095, cached_input: 1.59095, cache_write: 19.886875, output: 79.5475 }
   - name: gpt-6.1-terra
     version: "2026-10-26"
     capacity: 100
-    price: { input: 159.095, cached_input: 7.9547, cache_write: 198.8687, output: 795.475 }
+    price: { input: 159.095, cached_input: 7.95475, cache_write: 198.86875, output: 795.475 }
   - name: gpt-6.1-sol
     version: "2026-09-29"
     capacity: 100

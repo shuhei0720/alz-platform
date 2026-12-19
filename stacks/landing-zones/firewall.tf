@@ -21,9 +21,16 @@ locals {
   firewall_rules = try(local.definition.firewall_rules, [])
   ruled_networks = length(local.firewall_rules) > 0 ? local.firewall_networks : {}
 
+  # ファイアウォールのプライベート IP。ファイアウォールは読まず、ハブの範囲から、接続のスタックと同じ式で出す
+  # （ファイアウォールを足す変更の plan では、まだファイアウォールがない。ハブの VNet は、どのプロファイルにもある）。
+  # 接続のスタックが、作ったファイアウォールの IP がこれと同じことを確かめる。
+  firewall_subnet = module.config.hub_network.subnet_layout.AzureFirewallSubnet
   firewall_ip = {
-    for region, found in data.azapi_resource.firewall :
-    region => found.output.properties.ipConfigurations[0].properties.privateIPAddress
+    for region, hub in data.azapi_resource.hub :
+    region => cidrhost(
+      cidrsubnet(hub.output.properties.addressSpace.addressPrefixes[0], local.firewall_subnet.newbits, local.firewall_subnet.index),
+      module.config.hub_network.firewall_host,
+    )
   }
   network_prefix = {
     for region in keys(local.networks) : region => azapi_resource.network[region].output.properties.addressSpace.addressPrefixes[0]
@@ -33,12 +40,12 @@ locals {
   retry_policy_busy = ["FirewallPolicyUpdateNotAllowed", "FirewallPolicyRuleCollectionGroupUpdateNotAllowed", "AnotherOperationInProgress"]
 }
 
-data "azapi_resource" "firewall" {
+data "azapi_resource" "hub" {
   for_each = local.firewall_networks
 
-  type                   = "Microsoft.Network/azureFirewalls@2026-03-01"
-  resource_id            = local.resources.network_regions[each.key].firewall_id
-  response_export_values = ["properties.ipConfigurations"]
+  type                   = "Microsoft.Network/virtualNetworks@2026-03-01"
+  resource_id            = local.resources.network_regions[each.key].hub_virtual_network_id
+  response_export_values = ["properties.addressSpace.addressPrefixes"]
 }
 
 # --- 経路表 -----------------------------------------------------------------------

@@ -288,7 +288,7 @@ VNet ごとに、VNet フローログ（`fl-vnet-<払い出し>-<短縮名>`）�
 | もの | 対象 | 内容 |
 |:--|:--|:--|
 | 経路表 `rt-<払い出し>-<短縮名>` | `corp`、`online` の VNet | 払い出しのサブネットに付ける。ガードレールが、経路表のないサブネットの作成を拒否するため（[DES-005](DES-005-network.md) 8.1）。BGP の経路は伝えない。`corp` では、AVNM のルーティング構成が、既定の経路（`0.0.0.0/0` → ファイアウォール）を書き足す |
-| DNS サーバー | `corp` の VNet | そのリージョンのファイアウォールの DNS プロキシ（プライベート IP）。ファイアウォールがないときは空（Azure の既定）。いつも基盤が書く |
+| DNS サーバー | `corp` の VNet | そのリージョンのファイアウォールの DNS プロキシ（プライベート IP。ハブの範囲から出す。[DES-005](DES-005-network.md) 8.2）。ファイアウォールがないときは空（Azure の既定）。いつも基盤が書く |
 | GatewaySubnet の経路 `<払い出し>-<短縮名>` | `corp` の VNet（ゲートウェイがあるとき） | 接続のスタックの経路表 `rt-<root_id>-gateway-<短縮名>` に、VNet の範囲そのもの（IPAM が割り当てた範囲）→ ファイアウォールの経路を足す。オンプレミスからの通信も、ファイアウォールを通す |
 | IP グループ `ipg-<払い出し>-<短縮名>` | ルールを書いた `corp` の払い出し | 接続用サブスクリプションの、そのリージョンのネットワークのリソースグループに作る。中身は VNet の範囲。タグ `landing_zone` |
 | ルールのまとまり `rcg-lz-<払い出し>` | 同上 | そのリージョンのファイアウォールのポリシーに作る（優先度 20000）。outbound のルールの送信元と、inbound のルールの宛先は、IP グループ |
@@ -397,7 +397,7 @@ purchases:
 実環境で確かめた。最後の 1 つは、カスタムの Private DNS ゾーンを、ハブの VNet にリンクするためのもの。
 
 ```text
-Microsoft.Network/azureFirewalls/read
+Microsoft.Network/virtualNetworks/read
 Microsoft.Network/firewallPolicies/read
 Microsoft.Network/firewallPolicies/ruleCollectionGroups/read
 Microsoft.Network/firewallPolicies/ruleCollectionGroups/write

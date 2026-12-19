@@ -7,6 +7,7 @@ uv run alzkit terraform check       Terraform の静的検査（書式、構文�
 uv run alzkit lib generate          lib/ のアーキテクチャ定義を、設定から作り直す
 uv run alzkit versions check        固定しているバージョンと、最新版の差を表示する
 uv run alzkit versions update       固定しているバージョンを、最新版に書き換える
+uv run alzkit models check          エージェントのモデルの新しい版、廃止の予定、単価の違いを表示する
 uv run alzkit policy remediate      自動修復型のポリシーに非準拠のリソースを、修復タスクで直す
 uv run alzkit policy exemptions     期限が近いか、過ぎた適用除外を表示する
 uv run alzkit amba cleanup          AMBA のポリシーが作ったアラートを消す（基盤の削除のとき）
@@ -234,6 +235,33 @@ def _versions(paths: RepoPaths, *, update: bool) -> int:
     return 1
 
 
+def _models(paths: RepoPaths) -> int:
+    from alzkit import models, naming
+    from alzkit.arm import ArmClient
+    from alzkit.credential import default_credential
+
+    platform = config.load(paths.config)
+    location = naming.control_plane(platform).location
+    with ArmClient(default_credential(platform.tenant_id)) as arm:
+        catalog = models.offered(arm, platform.control_plane_subscription_id, location)
+    found = models.check(
+        config.load_agents(paths.config).models,
+        catalog,
+        models.retail_prices(location),
+        exemptions.today(),
+    )
+    for item in found:
+        print(f"- {item.model}: {item.text}")
+    if not found:
+        print("エージェントのモデルの版と単価は、いまのままでよいです")
+        return 0
+    print(
+        f"\n知らせること: {len(found)} 件（替えるときは config/agents.yaml を書き換える。"
+        "ポータルのパイプラインが、配る前に評価する）"
+    )
+    return 1
+
+
 def _report(problems: list[Problem], ok_message: str) -> int:
     for problem in problems:
         print(problem, file=sys.stderr)
@@ -270,6 +298,12 @@ def main(argv: list[str] | None = None) -> int:
     versions_commands = versions_parser.add_subparsers(dest="versions_command", required=True)
     versions_commands.add_parser("check", help="最新版との差を表示する。差があれば 1 を返す")
     versions_commands.add_parser("update", help="最新版に書き換える")
+
+    models_parser = commands.add_parser("models", help="エージェントのモデル")
+    models_commands = models_parser.add_subparsers(dest="models_command", required=True)
+    models_commands.add_parser(
+        "check", help="新しい版、後継、廃止の予定、単価の違いを表示する。あれば 1 を返す"
+    )
 
     seed_parser = commands.add_parser("seed", help="パイプラインの土台を人の権限で作る")
     seed_commands = seed_parser.add_subparsers(dest="seed_command", required=True)
@@ -360,6 +394,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "versions":
         return _versions(paths, update=args.versions_command == "update")
+
+    if args.command == "models":
+        return _models(paths)
 
     if args.command == "seed":
         return _seed(paths, apply=args.seed_command == "apply")
