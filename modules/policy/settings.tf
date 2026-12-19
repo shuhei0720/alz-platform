@@ -61,11 +61,24 @@ locals {
     }
   }
 
+  # ストレージのガードレールのうち、クラシックの Defender for Storage を、ストレージごとに有効にするもの
+  # （Dine-Storage-Threat-Protection。Azure では非推奨）を止める。Defender for Cloud のプランは、
+  # 基盤が Terraform でサブスクリプションごとに決める（ADR-0041、FR-SEC-02）。
+  storage_guardrail = {
+    "Enforce-GR-Storage0" = {
+      parameters = {
+        storageThreatProtection = jsonencode({ value = "Disabled" })
+      }
+    }
+  }
+
   # 割り当てのパラメーターのうち、「既定値」では渡せないもの。
   policy_assignments_to_modify = {
-    (local.hierarchy.groups["platform"].id) = local.network_guardrail
+    (local.hierarchy.groups["platform"].id) = {
+      policy_assignments = merge(local.network_guardrail.policy_assignments, local.storage_guardrail)
+    }
     (local.hierarchy.groups["landingzones"].id) = {
-      policy_assignments = merge(local.network_guardrail.policy_assignments, {
+      policy_assignments = merge(local.network_guardrail.policy_assignments, local.storage_guardrail, {
         # 利用者の VNet がアドレスを取ってよい IPAM プールを持つ Network Manager
         "Deny-VNet-Without-Ipam" = {
           parameters = {

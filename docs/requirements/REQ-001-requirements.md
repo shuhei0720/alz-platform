@@ -339,7 +339,6 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | 西日本での Azure Firewall のデプロイ可否とゾーンの挙動 | 4 |
 | AVNM が管理するルートテーブルが、タグやポリシーと衝突しないか | 4 |
 | Private DNS のポリシーを、リージョン別（西日本の Backup 用ゾーン）に当て分ける方法 | 4 |
-| フローログ用のストレージと、ストレージのガードレールの両立 | 4 |
 | OpenAI 向けガードレール（外向き通信の制限）と、MCP ツールの呼び出しの両立 | 6 |
 | Container Apps の環境管理料金がかかる条件 | 6 |
 | Azure Policy の API で作った適用除外が、Defender for Cloud の推奨事項とスコアに反映されるか | 6 |
@@ -370,6 +369,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | アプリの権限で、ユーザーを作れるか | `User.Create` で作れる（はじめのサインインでパスワードを変えさせられる）。同じサインインの名前は 400、弱いパスワードと、テナントにないドメインも 400 で断られる。作った人の変更と削除は 403。作った直後は、サインインの名前で探しても見つからず、グループに足すと 1 秒ほどでは 400、10 秒ほどで通る（2026-12-19、実環境） |
 | ゲストを招待できるか | 検証用テナントでは、`User.Invite.All`、ゲストの招待元のロール、グローバル管理者のどれでも、403（Guest invitations not allowed for your company）で断られる。招待の設定を緩めても変わらない（2026-12-19、実環境。設定は戻した） |
 | エージェント ID のブループリントの作成を、利用者に禁止できるか | テナントの既定の利用者の権限（`authorizationPolicy` の `allowedToCreateAgentIdentityBlueprints`）で禁止できる。この項目は Microsoft Graph の beta にしかない（2026-12-19、実環境） |
+| フローログ用のストレージと、ストレージのガードレールの両立 | Network Watcher は、ファイアウォールの例外「信頼済みの Azure サービス」のないストレージを書き込み先に指定させない（`StorageCannotBeReached`）。ガードレールはこの例外を拒否するので、ログの保存先のリソースグループだけ、その 1 本を適用除外にする。公開アクセスを無効、共有キーを禁止のままで、書き込み先に指定できる（2026-12-19、実環境。[ADR-0041](../adr/ADR-0041-flow-logs.md)） |
 
 ## 9. テストとの対応
 
@@ -377,7 +377,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 テストのない要件は、対応するフェーズで実環境テストを先に書いて追加する。
 
 <!-- generated:traceability:start -->
-テストが対応している要件: 134 / 169
+テストが対応している要件: 135 / 169
 
 | 要件 | テスト |
 |:--|:--|
@@ -415,7 +415,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-GOV-07 | `tests/spec/policy_checks.py::test_remediation_identities_hold_only_allowed_roles`, `tests/spec/test_policy.py::test_remediation_identities_can_use_the_log_workspace`, `tests/unit/test_remediate.py::test_a_failed_task_is_reported`, `tests/unit/test_remediate.py::test_non_compliant_resources_get_a_remediation_task_per_policy`, `tests/unit/test_remediate.py::test_nothing_is_created_when_everything_is_compliant` |
 | FR-GOV-08 | `tests/spec/policy_checks.py::test_ai_guardrails_cover_platform_and_landing_zones` |
 | FR-GOV-09 | `tests/unit/test_config.py::test_repository_hierarchy_follows_the_alz_architecture` |
-| FR-GOV-10 | `tests/spec/policy_checks.py::test_network_guardrails_need_only_what_the_platform_has`, `tests/spec/policy_checks.py::test_service_guardrails_follow_the_profile`, `tests/spec/test_landing_zones.py::test_people_in_the_definition_cannot_exempt_policies_themselves`, `tests/spec/test_landing_zones.py::test_what_the_platform_made_passes_the_enforced_guardrails`, `tests/spec/test_policy.py::test_platform_resources_pass_the_enforced_guardrails` |
+| FR-GOV-10 | `tests/spec/policy_checks.py::test_network_guardrails_need_only_what_the_platform_has`, `tests/spec/policy_checks.py::test_service_guardrails_follow_the_profile`, `tests/spec/test_landing_zones.py::test_people_in_the_definition_cannot_exempt_policies_themselves`, `tests/spec/test_landing_zones.py::test_what_the_platform_made_passes_the_enforced_guardrails`, `tests/spec/test_policy.py::test_platform_resources_pass_the_enforced_guardrails`, `tests/spec/test_policy.py::test_platform_subscriptions_carry_only_the_designed_exemptions` |
 | FR-IAM-01 | `tests/spec/test_bootstrap.py::test_identities_trust_only_their_own_github_environment`, `tests/unit/test_ci.py::test_sign_in_environment_uses_oidc_and_carries_no_secret`, `tests/unit/test_seed.py::test_identities_trust_only_their_own_github_environment` |
 | FR-IAM-02 | `tests/spec/test_bootstrap.py::test_plan_identity_cannot_change_anything`, `tests/unit/test_seed.py::test_plan_identity_can_only_read` |
 | FR-IAM-03 | `tests/spec/test_bootstrap.py::test_connectivity_identity_has_exactly_the_designed_roles`, `tests/spec/test_bootstrap.py::test_directory_identity_has_exactly_the_designed_roles`, `tests/spec/test_bootstrap.py::test_governance_identity_has_exactly_the_designed_roles`, `tests/spec/test_bootstrap.py::test_management_identity_has_exactly_the_designed_roles`, `tests/spec/test_bootstrap.py::test_portal_identities_have_exactly_the_designed_roles`, `tests/spec/test_bootstrap.py::test_vending_identity_has_exactly_the_designed_roles`, `tests/spec/test_connectivity.py::test_vending_identity_manages_only_the_custom_dns_zones`, `tests/unit/test_ci.py::test_landing_zone_workflow_follows_the_stack_list`, `tests/unit/test_ci.py::test_portal_workflow_deploys_what_the_screen_tests_checked`, `tests/unit/test_ci.py::test_request_pipeline_runs_only_the_landing_zone_stacks` |
@@ -444,6 +444,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-NET-09 | `tests/spec/test_connectivity.py::test_private_dns_zones_are_in_one_place`, `tests/spec/test_landing_zones.py::test_corp_networks_resolve_private_link_names`, `tests/spec/test_policy.py::test_dns_policy_registers_into_zones_that_exist`, `tests/unit/test_dns.py::test_shared_zones_take_the_primary_region` |
 | FR-NET-10 | `tests/spec/test_landing_zones.py::test_corp_networks_go_through_the_firewall_when_there_is_one`, `tests/spec/test_landing_zones.py::test_corp_networks_resolve_private_link_names` |
 | FR-NET-12 | `tests/spec/test_connectivity.py::test_parts_that_are_switched_off_do_not_exist` |
+| FR-NET-13 | `tests/spec/test_policy.py::test_platform_subscriptions_carry_only_the_designed_exemptions` |
 | FR-NET-15 | `tests/spec/policy_checks.py::test_spoke_private_dns_zones_are_limited_and_linked_to_every_hub`, `tests/spec/test_landing_zones.py::test_only_service_made_private_dns_zones_are_allowed`, `tests/unit/test_library.py::test_spoke_private_dns_zones_are_only_those_services_make` |
 | FR-NET-16 | `tests/spec/policy_checks.py::test_spoke_private_dns_zones_are_limited_and_linked_to_every_hub`, `tests/unit/test_library.py::test_spoke_private_dns_zones_are_linked_to_every_hub` |
 | FR-NET-17 | `tests/e2e/test_screens.py::test_person_requests_a_private_dns_zone_from_the_ledger`, `tests/plan/test_role_assignments.py::test_connectivity_delegates_only_the_custom_dns_roles`, `tests/plan/test_role_assignments.py::test_custom_dns_zones_grant_only_record_roles`, `tests/spec/test_connectivity.py::test_custom_dns_zones_belong_to_landing_zones`, `tests/spec/test_connectivity.py::test_vending_identity_manages_only_the_custom_dns_zones`, `tests/spec/test_landing_zones.py::test_custom_dns_zones_are_linked_and_shared_with_the_people`, `tests/unit/portal/test_dns.py::test_dns_form_adds_and_shows_the_zones_there_are`, `tests/unit/portal/test_dns.py::test_dns_zone_cannot_take_a_name_another_request_asks_for`, `tests/unit/portal/test_dns.py::test_dns_zone_is_added_after_the_zones_there_are`, `tests/unit/portal/test_dns.py::test_dns_zone_names_follow_the_rules`, `tests/unit/test_dns.py::test_custom_zone_problems_name_the_reason`, `tests/unit/test_dns.py::test_names_overlap_when_one_sits_under_the_other`, `tests/unit/test_validate.py::test_custom_dns_suffixes_do_not_overlap_the_shared_zones`, `tests/unit/test_validate.py::test_custom_dns_zones_need_suffixes`, `tests/unit/test_validate.py::test_custom_dns_zones_sit_under_the_suffixes_and_do_not_overlap` |

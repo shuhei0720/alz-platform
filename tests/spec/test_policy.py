@@ -7,6 +7,7 @@ from typing import Any
 
 import defender_checks
 import pytest
+from conftest import exemptions_from_platform_policies
 from policy_checks import (
     DEFINITION_API,
     PolicySpec,
@@ -108,6 +109,57 @@ def test_platform_resources_pass_the_enforced_guardrails(
     """
     subscriptions = list(platform.subscriptions.values())
     assert would_be_denied(arm, hierarchies["root"], subscriptions) == []
+
+
+@pytest.mark.req("FR-GOV-10", "FR-NET-13")
+def test_platform_subscriptions_carry_only_the_designed_exemptions(
+    arm: ArmClient, platform: Platform, hierarchies: dict[str, dict[str, Any]]
+) -> None:
+    """基盤用のサブスクリプションの中にある、基盤のポリシーの適用除外が、設計どおりであること。
+
+    ログの保存先のストレージの、信頼済みの Azure サービスの例外（ADR-0041）と、ファイアウォールが
+    あるときの、ハブのサブネットの経路表。どちらも、そのポリシー 1 本だけを外す。
+    """
+    resources = naming.platform_resources(platform)
+    platform_group = naming.management_group_resource_id(
+        hierarchies["root"]["groups"]["platform"]["id"]
+    )
+
+    def designed(scope: str, name: str, assignment: str, policy: str) -> tuple[str, ...]:
+        return (
+            f"{scope}/providers/Microsoft.Authorization/policyExemptions/{name}".lower(),
+            f"{platform_group}/providers/Microsoft.Authorization/policyAssignments/{assignment}".lower(),
+            policy,
+        )
+
+    expected = {
+        designed(
+            resources["logs_resource_group_id"],
+            "log-storage-trusted-services",
+            "Enforce-GR-Storage0",
+            "Deny-Storage-NetworkAclsBypass",
+        )
+    }
+    if platform.toggles["firewall"]:
+        expected |= {
+            designed(
+                network["resource_group_id"],
+                "hub-subnets-without-route-table",
+                "Enforce-GR-Network0",
+                "Deny-Subnet-Without-Udr",
+            )
+            for network in resources["network_regions"].values()
+        }
+    found = {
+        (
+            item["id"].lower(),
+            item["properties"]["policyAssignmentId"].lower(),
+            *item["properties"].get("policyDefinitionReferenceIds", []),
+        )
+        for subscription_id in platform.subscriptions.values()
+        for item in exemptions_from_platform_policies(arm, subscription_id)
+    }
+    assert found == expected
 
 
 @pytest.mark.req("FR-NET-09")
