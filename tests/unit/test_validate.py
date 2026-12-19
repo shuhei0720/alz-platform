@@ -658,6 +658,158 @@ def test_landing_zone_access_has_no_duplicates(landing_zones) -> None:
     assert any("重複" in message for message in landing_zones(**{"shop__yaml": twice}))
 
 
+@pytest.mark.req("FR-VND-03", "FR-IAM-07")
+def test_landing_zone_access_can_name_a_defined_team(
+    landing_zones, scratch_repo: RepoPaths
+) -> None:
+    """チームは、チームのグループに割り当てる。定義のないチームと、重複は誤り。"""
+    teams = scratch_repo.config / config.TEAMS_DIR
+    teams.mkdir(exist_ok=True)
+    (teams / "sales-portal.yaml").write_text(
+        yaml.safe_dump(TEAM, allow_unicode=True), encoding="utf-8"
+    )
+    team = {"team": "sales-portal", "role": "contributor"}
+    assert landing_zones(**{"shop__yaml": _zone(access=[team])}) == []
+
+    found = landing_zones(**{"shop__yaml": _zone(access=[team | {"team": "nobody"}])})
+    assert any("config/teams/nobody.yaml" in message for message in found)
+    assert any("重複" in m for m in landing_zones(**{"shop__yaml": _zone(access=[team, team])}))
+    # チームと、オブジェクト ID の両方は書けない。
+    both = team | LANDING_ZONE["access"][0]
+    assert landing_zones(**{"shop__yaml": _zone(access=[both])})
+
+
+# --- チームの定義 -----------------------------------------------------------------
+
+TEAM = {
+    "display_name": "営業ポータルの開発チーム",
+    "admins": ["sato@contoso.example"],
+    "applications": [
+        {
+            "name": "web",
+            "display_name": "営業ポータル",
+            "web_redirect_uris": ["https://sales.contoso.example/.auth/login/aad/callback"],
+            "federated_credentials": [
+                {
+                    "name": "github-production",
+                    "github": {"repository": "contoso/sales", "environment": "production"},
+                },
+                {
+                    "name": "app",
+                    "managed_identity": "12345678-1234-1234-1234-123456789012",
+                },
+            ],
+        }
+    ],
+}
+
+
+@pytest.fixture
+def teams(scratch_repo: RepoPaths) -> Callable[..., list[str]]:
+    """作業用リポジトリのチームの定義を、渡したものだけにして検査する。"""
+
+    def check(**files: dict) -> list[str]:
+        directory = scratch_repo.config / config.TEAMS_DIR
+        directory.mkdir(exist_ok=True)
+        for path in directory.glob("*"):
+            path.unlink()
+        # 払い出しの定義は、チームを指定していないものだけにする。
+        for path in (scratch_repo.config / "landing-zones").glob("*"):
+            path.unlink()
+        for name, content in files.items():
+            (directory / name.replace("__", ".")).write_text(
+                yaml.safe_dump(content, allow_unicode=True), encoding="utf-8"
+            )
+        return [message for message in _messages(scratch_repo) if "teams/" in message]
+
+    return check
+
+
+def _application(**changes: object) -> dict:
+    return {**TEAM["applications"][0], **changes}
+
+
+@pytest.mark.req("FR-IAM-07", "FR-IAM-08")
+def test_team_definition_passes(teams) -> None:
+    assert teams(**{"sales-portal__yaml": TEAM}) == []
+    assert teams() == []
+
+
+@pytest.mark.req("FR-IAM-07")
+@pytest.mark.parametrize("name", ["Sales__yaml", "ab__yaml", "a_b__yaml", "a" * 21 + "__yaml"])
+def test_team_file_name_is_the_name(teams, name: str) -> None:
+    assert any("ファイル名" in message for message in teams(**{name: TEAM}))
+
+
+@pytest.mark.req("FR-IAM-07", "FR-IAM-08")
+@pytest.mark.parametrize(
+    "team",
+    [
+        {**TEAM, "admins": []},
+        {**TEAM, "admins": ["not-an-address"]},
+        {**TEAM, "members": ["someone@contoso.example"]},
+        {**TEAM, "applications": [_application(web_redirect_uris=["http://insecure.example"])]},
+        {**TEAM, "applications": [_application(federated_credentials=[{"name": "none"}])]},
+        {
+            **TEAM,
+            "applications": [
+                _application(
+                    federated_credentials=[
+                        {
+                            "name": "both",
+                            "github": {"repository": "a/b", "environment": "e"},
+                            "managed_identity": "12345678-1234-1234-1234-123456789012",
+                        }
+                    ]
+                )
+            ],
+        },
+        # ID は、所有者とリポジトリの両方を書く。
+        {
+            **TEAM,
+            "applications": [
+                _application(
+                    federated_credentials=[
+                        {
+                            "name": "half",
+                            "github": {"repository": "a/b", "environment": "e", "owner_id": 1},
+                        }
+                    ]
+                )
+            ],
+        },
+    ],
+)
+def test_team_definition_follows_the_schema(teams, team: dict) -> None:
+    """メンバーは定義に書かない（ポータルで足し引きする）。
+
+    シークレットの代わりの資格情報は、1 つの相手だけを信頼する。
+    """
+    assert teams(**{"shop__yaml": team})
+
+
+@pytest.mark.req("FR-IAM-08")
+def test_team_application_and_credential_names_are_unique(teams) -> None:
+    twice = {**TEAM, "applications": TEAM["applications"] * 2}
+    assert any("アプリの名前 web" in m for m in teams(**{"shop__yaml": twice}))
+
+    (github, _) = TEAM["applications"][0]["federated_credentials"]
+    same_name = _application(
+        federated_credentials=[
+            github,
+            {**github, "github": {"repository": "a/b", "environment": "e"}},
+        ]
+    )
+    assert any(
+        "資格情報の名前" in m
+        for m in teams(**{"shop__yaml": {**TEAM, "applications": [same_name]}})
+    )
+    same_subject = _application(federated_credentials=[github, {**github, "name": "again"}])
+    assert any(
+        "同じ相手" in m for m in teams(**{"shop__yaml": {**TEAM, "applications": [same_subject]}})
+    )
+
+
 @pytest.mark.req("FR-VND-04")
 def test_landing_zone_networks_are_checked(landing_zones) -> None:
     def found(**changes: object) -> str:

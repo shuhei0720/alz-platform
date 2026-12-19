@@ -2,7 +2,7 @@
 id: ADR-0002
 title: Terraform のプロバイダーは azapi だけを使う
 status: approved
-updated: 2026-12-17
+updated: 2026-12-19
 ---
 
 # ADR-0002: Terraform のプロバイダーは azapi だけを使う
@@ -16,6 +16,8 @@ Azure のリソースを Terraform で作る方法には、`azurerm`、`azapi`�
 
 - リソースの作成と読み取りは `azapi` だけで行う。
 - 例外は `alz` プロバイダー。ALZ のポリシーライブラリを読むデータソースとしてだけ使う。リソースは作らせない。
+- もう 1 つの例外は `msgraph` プロバイダー（Microsoft 製）。Entra ID のオブジェクト（チームのグループ、アプリの登録）を
+  作り、読むためだけに使う（[ADR-0038](ADR-0038-teams-in-entra.md)）。Azure のリソースには使わない。
 - AVM などの外部モジュールは使わない。
 
 ## 理由
@@ -27,4 +29,6 @@ Azure のリソースを Terraform で作る方法には、`azurerm`、`azapi`�
 ## 受け入れること
 
 - API のバージョンと本文の形を自分で管理する。バージョンは定期的に見直す。
-- `azapi` で作れないもの（Entra ID のアプリ登録など、Microsoft Graph のリソース）は Terraform の外で扱う。
+- `azapi` で作れないもの（Entra ID のオブジェクト）は、`msgraph` で作る。`msgraph` は `azapi` と同じく API をそのまま書くので、
+  本文の形と再試行の条件は、同じ考え方で扱う。種まきが作るもの（ポータルのサインイン用のアプリの登録）は、
+  Terraform の外で Microsoft Graph を呼んで作る。

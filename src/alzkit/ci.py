@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 import subprocess
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +15,7 @@ import httpx
 
 from alzkit import config, naming
 from alzkit.arm import ArmClient, TokenCredential
-from alzkit.config import Platform
+from alzkit.config import Platform, Stack
 
 IDENTITY_API = "2024-11-30"
 STATE_KEY = "terraform.tfstate"
@@ -139,6 +139,16 @@ def deployed(
 LANDING_ZONES_STACK = "landing-zones"
 
 
+def platform_marker(stacks: Sequence[Stack]) -> str:
+    """基盤がデプロイ済みかを見るスタック。払い出しの直前にデプロイし、基盤の削除で消えるもの。
+
+    基盤を削除しても残すスタック（kept）は飛ばす。残っていても、基盤があるとは限らない。
+    """
+    names = [stack.name for stack in stacks]
+    before = stacks[: names.index(LANDING_ZONES_STACK)]
+    return [stack for stack in before if not stack.kept][-1].name
+
+
 def landing_zones(
     platform: Platform,
     credential: TokenCredential,
@@ -168,20 +178,39 @@ def landing_zones(
     return sorted(names)
 
 
-def changed_landing_zones(root: Path, base: str) -> set[str]:
-    """`base` から今のコミットまでに、定義を足した、変えた、消した払い出しの名前。
-
-    払い出しのパイプラインは、申請で変わった払い出しだけを扱う。ほかの払い出しには触れない。
-    """
+def _changed(root: Path, base: str, directory: str) -> set[str]:
+    """`base` から今のコミットまでに、`directory` の中で、足した、変えた、消した定義の名前。"""
     listing = subprocess.run(
-        # 名前を変えた定義は、消した払い出しと足した払い出しの両方として数える。
-        ["git", "diff", "--name-only", "--no-renames", base, "HEAD", "--", "config/landing-zones"],
+        # 名前を変えた定義は、消した定義と足した定義の両方として数える。
+        ["git", "diff", "--name-only", "--no-renames", base, "HEAD", "--", directory],
         cwd=root,
         check=True,
         capture_output=True,
         text=True,
     ).stdout
     return {Path(line).stem for line in listing.splitlines() if line.endswith(".yaml")}
+
+
+def changed_landing_zones(root: Path, base: str) -> set[str]:
+    """`base` から今のコミットまでに、定義を足した、変えた、消した払い出しの名前。
+
+    払い出しのパイプラインは、申請で変わった払い出しだけを扱う。ほかの払い出しには触れない。
+    """
+    return _changed(root, base, "config/landing-zones")
+
+
+def changed_teams(root: Path, base: str) -> set[str]:
+    """`base` から今のコミットまでに、定義を足した、変えた、消したチームの名前。"""
+    return _changed(root, base, "config/teams")
+
+
+def runs_teams(changed_landing_zones: set[str], changed_teams: set[str]) -> bool:
+    """払い出しのパイプラインが、チームのスタック（entra）を動かすか。
+
+    チームの定義が変わったときだけ。どの定義も変わっていない実行（ワークフローだけの変更）は、
+    払い出しと同じく、すべてを扱う。
+    """
+    return bool(changed_teams) or not changed_landing_zones
 
 
 def select_landing_zones(names: Iterable[str], changed: set[str]) -> list[str]:

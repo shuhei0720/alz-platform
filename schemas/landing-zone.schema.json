@@ -65,21 +65,25 @@
     },
     "access": {
       "title": "使う人",
-      "description": "サブスクリプションにロールを割り当てる相手。",
+      "description": "サブスクリプションにロールを割り当てる相手。チーム（config/teams/）か、Entra ID のオブジェクト ID で書く。",
       "type": "array",
       "minItems": 1,
       "items": {
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "principal_id",
-          "principal_type",
           "role"
         ],
         "properties": {
+          "team": {
+            "title": "チーム",
+            "description": "チームの名前（config/teams/<名前>.yaml）。チームのメンバーに、ロールが付く。オブジェクト ID とは、どちらか一方を書く。",
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,18}[a-z0-9]$"
+          },
           "principal_id": {
             "title": "オブジェクト ID",
-            "description": "Entra ID のグループ、ユーザー、またはサービスプリンシパルのオブジェクト ID。",
+            "description": "Entra ID のグループ、ユーザー、またはサービスプリンシパルのオブジェクト ID。チームとは、どちらか一方を書く。",
             "$ref": "#/$defs/guid"
           },
           "principal_type": {
@@ -99,7 +103,20 @@
               "reader"
             ]
           }
-        }
+        },
+        "oneOf": [
+          {
+            "required": [
+              "team"
+            ]
+          },
+          {
+            "required": [
+              "principal_id",
+              "principal_type"
+            ]
+          }
+        ]
       }
     },
     "networks": {

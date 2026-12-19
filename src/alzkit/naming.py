@@ -705,3 +705,39 @@ def landing_zone_subscription_name(platform: Platform, name: str) -> str:
 def purchase_name(platform: Platform, landing_zone: str, name: str) -> str:
     """予約の購入の名前。Azure の予約の注文の別名（reservationOrderAliases）と、表示名になる。"""
     return f"{platform.root_id}-{landing_zone}-{name}"
+
+
+def team_group_name(platform: Platform, team: str) -> str:
+    """チームの Entra ID のセキュリティグループの名前。
+
+    表示名、メールの別名、一意の名前（uniqueName）に使う。
+    """
+    return f"{platform.root_id}-team-{team}"
+
+
+def application_unique_name(platform: Platform, team: str, name: str) -> str:
+    """チームのアプリの登録の、一意の名前（uniqueName）。Entra ID で、アプリを指すのに使う。"""
+    return f"{platform.root_id}-app-{team}-{name}"
+
+
+def application_credential(platform: Platform, credential: Mapping[str, Any]) -> dict[str, str]:
+    """チームのアプリの、フェデレーション資格情報の発行元と subject（stacks/entra と同じ決め方）。
+
+    GitHub Actions は、環境で動くジョブに `repo:<所有者>/<リポジトリ>:environment:<環境>` の
+    トークンを出す。2026-07-15 以降に作ったリポジトリは、所有者とリポジトリの ID を含む形になる
+    （定義に ID を書く）。マネージド ID は、テナントの発行元と、ID のオブジェクト ID。
+    """
+    if "github" in credential:
+        github = credential["github"]
+        owner, repository = github["repository"].split("/", 1)
+        if "owner_id" in github:
+            owner = f"{owner}@{github['owner_id']}"
+            repository = f"{repository}@{github['repository_id']}"
+        return {
+            "issuer": GITHUB_OIDC_ISSUER,
+            "subject": f"repo:{owner}/{repository}:environment:{github['environment']}",
+        }
+    return {
+        "issuer": f"https://login.microsoftonline.com/{platform.tenant_id}/v2.0",
+        "subject": credential["managed_identity"],
+    }

@@ -120,6 +120,21 @@ stacks:
       - Microsoft.PolicyInsights
     resource_types: *policy_resource_types
 
+  # チームとアプリの登録（Entra ID）。config/teams/ の定義から、チームのセキュリティグループと、
+  # アプリの登録を作る（docs/design/DES-008-teams.md）。Azure のリソースではないので、種類は Microsoft.Graph/ と書く。
+  # 払い出しのスタックより前に置く。払い出しは、チームのグループにロールを割り当てる。
+  # グループを消すと、メンバーとロールの割り当てが失われるので、基盤を削除しても、このスタックは削除しない。
+  - name: entra
+    identity: directory
+    layer: landing-zone
+    kept: true
+    resource_types:
+      - Microsoft.Graph/applications
+      - Microsoft.Graph/applications/federatedIdentityCredentials
+      - Microsoft.Graph/directory/deletedItems
+      - Microsoft.Graph/groups
+      - Microsoft.Graph/servicePrincipals
+
   # 払い出し。config/landing-zones/ のファイルごとに 1 回ずつ実行する（state も 1 つずつ）。
   # ポリシーより後に置く。払い出したサブスクリプションには、作った時点からポリシーが掛かる。
   - name: landing-zones

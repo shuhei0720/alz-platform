@@ -20,9 +20,12 @@ from typing import Any
 from alzkit import roles
 from alzkit.config import read_yaml
 
-# 削除・作り直しを既定で禁止する ARM のリソース種類。
+# 削除・作り直しを既定で禁止するリソースの種類（ARM と Microsoft Graph）。
+# チームのグループは消すとメンバーが失われ、アプリの登録は作り直すとアプリケーション ID が変わる。
 PROTECTED_TYPES = frozenset(
     {
+        "Microsoft.Graph/applications",
+        "Microsoft.Graph/groups",
         "Microsoft.KeyVault/vaults",
         "Microsoft.ManagedIdentity/userAssignedIdentities",
         "Microsoft.Management/managementGroups",
@@ -38,8 +41,41 @@ PROTECTED_TYPES = frozenset(
 )
 
 
+# Microsoft Graph のオブジェクトを作る、変える、操作するリソース（msgraph プロバイダー）。
+GRAPH_RESOURCES = frozenset(
+    {"msgraph_resource", "msgraph_update_resource", "msgraph_resource_action"}
+)
+_GRAPH_KEY = re.compile(r"\([^)]*\)")
+_GUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+
+
+def graph_type(url: str) -> str:
+    """Graph の URL の種類。
+
+    ID、キー、型の指定（microsoft.graph.<型>）は除く。
+    例: groups/<ID> → Microsoft.Graph/groups、
+    applications(uniqueName='x')/federatedIdentityCredentials
+    → Microsoft.Graph/applications/federatedIdentityCredentials、
+    directory/deletedItems/microsoft.graph.application → Microsoft.Graph/directory/deletedItems。
+    """
+    path = url.split("?", 1)[0].strip("/")
+    segments = [_GRAPH_KEY.sub("", segment) for segment in path.split("/")]
+    return "Microsoft.Graph/" + "/".join(
+        s for s in segments if s and not _GUID.fullmatch(s) and not s.startswith("microsoft.graph.")
+    )
+
+
 # リソースを作らずに、操作（POST）だけを行うリソース。
 ACTION_RESOURCE = "azapi_resource_action"
+# state から外れても、Azure や Entra の側では何も消えないリソース（操作と、既存のものの更新）。
+STATE_ONLY_RESOURCES = frozenset(
+    {
+        ACTION_RESOURCE,
+        "azapi_update_resource",
+        "msgraph_resource_action",
+        "msgraph_update_resource",
+    }
+)
 SUBSCRIPTION_TYPE = "Microsoft.Resources/subscriptions"
 _REGISTRATION = re.compile(r"providers/([A-Za-z.]+)/register")
 
@@ -67,10 +103,19 @@ class Change:
 
     @property
     def arm_type(self) -> str | None:
-        """azapi のリソースなら ARM の種類（API バージョンを除く）。"""
+        """リソースの種類。azapi のリソースなら ARM の種類（API バージョンを除く）。
+
+        Microsoft Graph のリソース（msgraph）なら、URL から ID とキーを除いたものに
+        Microsoft.Graph/ を付ける（例: Microsoft.Graph/applications/federatedIdentityCredentials）。
+        """
         for state in (self.before, self.after):
             if state and isinstance(state.get("type"), str) and "@" in state["type"]:
                 return state["type"].split("@", 1)[0]
+        if self.terraform_type in GRAPH_RESOURCES:
+            for state in (self.before, self.after):
+                for key in ("url", "resource_url"):  # 操作のリソースは resource_url
+                    if state and isinstance(state.get(key), str):
+                        return graph_type(state[key])
         return None
 
     @property
@@ -147,7 +192,7 @@ def unexpected_destroys(
     """保護対象の削除・作り直しのうち、有効な許可がないもの。
 
     `landing_zone` は、払い出しのスタックの plan なら、その払い出しの名前。
-    操作だけを行うリソース（azapi_resource_action）は、state から外れても何も消えないので対象外。
+    操作と更新だけのリソース（`STATE_ONLY_RESOURCES`）は、state から外れても何も消えないので対象外。
     """
     allowed = {
         entry.address
@@ -158,7 +203,7 @@ def unexpected_destroys(
         change
         for change in changes
         if change.destroys
-        and change.terraform_type != ACTION_RESOURCE
+        and change.terraform_type not in STATE_ONLY_RESOURCES
         and change.arm_type in PROTECTED_TYPES
         and change.address not in allowed
     ]

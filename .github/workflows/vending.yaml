@@ -1,7 +1,8 @@
 # 払い出しのパイプライン。利用者の申請（config/landing-zones/ の定義を足す、変える、消す）を、
-# その 1 件だけ適用する。
+# その 1 件だけ適用する。チームの申請（config/teams/ の定義）も、ここで適用する。
 #
-# - PR:              定義が変わった払い出しの plan と、plan の検査
+# - PR:              定義が変わった払い出しの plan と、plan の検査。チームの定義が変わったら、
+#                    チームのスタック（entra）の plan も
 # - main へのマージ: 基盤がデプロイ済みなら、定義が変わった払い出しに apply し、実環境テストを通す。
 #                    取り消した払い出し（removed: true）は、作ったものを消す。
 #                    基盤をデプロイしていなければ、plan だけ
@@ -18,6 +19,7 @@ on:
   pull_request:
     paths: &paths
       - config/landing-zones/**
+      - config/teams/**
       - .github/workflows/vending.yaml
   push:
     branches:
@@ -53,6 +55,7 @@ jobs:
       mode: ${{ steps.mode.outputs.mode }}
       landing_zones: ${{ steps.landing-zones.outputs.landing_zones }}
       purchases: ${{ steps.landing-zones.outputs.purchases }}
+      teams: ${{ steps.landing-zones.outputs.teams }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -75,18 +78,35 @@ jobs:
           REF: ${{ github.ref }}
         run: uv run alzkit ci vending-mode --event "$EVENT" --ref "$REF" >> "$GITHUB_OUTPUT"
 
-      # 定義が変わった払い出しの名前（JSON の配列）。PR は取り込み先との差分、マージは前のコミットとの差分。
+      # 定義が変わった払い出しの名前（JSON の配列）と、チームの定義が変わったか。
+      # PR は取り込み先との差分、マージは前のコミットとの差分。
       - name: List changed landing zones
         id: landing-zones
         env:
           BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
         run: uv run alzkit ci landing-zones --changed-from "$BASE" >> "$GITHUB_OUTPUT"
 
+  # チームとアプリの登録（Entra ID）。チームの定義が変わったときだけ。払い出しより前に動く
+  # （払い出しは、チームのグループにロールを割り当てる。同じ申請で足したチームも、割り当てられる）。
+  entra:
+    name: entra
+    needs: settings
+    if: needs.settings.outputs.teams == 'true'
+    uses: $/.github/workflows/terraform.yaml
+    permissions:
+      contents: read # リポジトリを読む
+      id-token: write # Azure へ OIDC でサインインする
+    with:
+      stack: entra
+      identity: directory
+      mode: ${{ needs.settings.outputs.mode }}
+
   # 払い出しごとに 1 回ずつ。1 件の失敗で、ほかを止めない。
   landing-zones:
     name: ${{ matrix.name }}
-    needs: settings
-    if: needs.settings.outputs.landing_zones != '[]'
+    needs: [settings, entra]
+    # チームの定義が変わっていなければ、entra は動かない（skipped）。それでも進む。
+    if: ${{ !cancelled() && !failure() && needs.settings.outputs.landing_zones != '[]' }}
     strategy:
       fail-fast: false
       matrix:
@@ -106,7 +126,8 @@ jobs:
   purchases:
     name: purchases (${{ matrix.name }})
     needs: [settings, landing-zones]
-    if: needs.settings.outputs.purchases != '[]'
+    # 前の entra が動かなかった（skipped）ときも進む。GitHub は、既定では、それより前のジョブも見る。
+    if: ${{ !cancelled() && !failure() && needs.settings.outputs.purchases != '[]' }}
     strategy:
       fail-fast: false
       matrix:
@@ -124,7 +145,7 @@ jobs:
   # マージの結果を、Issue で知らせる。正常なら、開いている Issue を閉じる。
   report:
     name: Report
-    needs: [settings, landing-zones, purchases]
+    needs: [settings, entra, landing-zones, purchases]
     if: always() && github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 5

@@ -81,12 +81,17 @@ def test_subscription_sits_in_its_management_group(
     eventually(check)
 
 
-@pytest.mark.req("FR-VND-03")
+@pytest.mark.req("FR-VND-03", "FR-IAM-07")
 def test_people_in_the_definition_hold_their_roles(
-    arm: ArmClient, definition: dict, subscription_id: str, eventually: Callable[..., Any]
+    arm: ArmClient,
+    definition: dict,
+    subscription_id: str,
+    access_principals: Callable[[dict], list[tuple[str, str]]],
+    eventually: Callable[..., Any],
 ) -> None:
+    """定義の access の人とチーム（チームのグループ）が、サブスクリプションにロールを持つこと。"""
     scope = f"/subscriptions/{subscription_id}"
-    expected = {(item["principal_id"], ROLES[item["role"]]) for item in definition["access"]}
+    expected = {(principal_id, ROLES[role]) for principal_id, role in access_principals(definition)}
 
     def check() -> None:
         found = arm.list(
@@ -488,20 +493,22 @@ def test_exemptions_are_exactly_what_the_definition_says(
 
 @pytest.mark.req("FR-GOV-10")
 def test_people_in_the_definition_cannot_exempt_policies_themselves(
-    definition: dict, granted: Callable[[str], list[Any]]
+    definition: dict,
+    granted: Callable[[str], list[Any]],
+    access_principals: Callable[[dict], list[tuple[str, str]]],
 ) -> None:
     """使う人が、サブスクリプションより上（管理グループ）に、閲覧者のほかのロールを持たないこと。
 
     管理グループのポリシーの適用除外を作るには、その割り当てを対象に指定する権限が、管理グループに要る。
     サブスクリプションの所有者だけでは作れない（実環境で確かめた。docs/adr/ADR-0033）。
     """
-    for item in definition["access"]:
+    for principal_id, _ in access_principals(definition):
         above = [
             found
-            for found in granted(item["principal_id"])
+            for found in granted(principal_id)
             if not found.scope.lower().startswith("/subscriptions/") and found.role != roles.READER
         ]
-        assert above == [], item["principal_id"]
+        assert above == [], principal_id
 
 
 @pytest.mark.req("FR-NET-01", "FR-NET-04")

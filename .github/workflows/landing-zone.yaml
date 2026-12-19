@@ -8,7 +8,7 @@
 #   本番へ進む。どれかが失敗すると、後ろのジョブは動かないので、本番は変わらない
 # - 最後に、すべての払い出しへ反映する（払い出しの仕組みや共通の設定の変更、毎日のずれの修正）
 #
-# 利用者の申請（config/landing-zones/ の定義の変更）では、このパイプラインは起動しない。
+# 利用者の申請（config/landing-zones/ と config/teams/ の定義の変更）では、このパイプラインは起動しない。
 # 申請は vending.yaml が、その 1 件だけ適用する（docs/adr/ADR-0028-pipelines-by-who-changes.md）。
 #
 # - PR:              すべてのスタックの plan と、plan の検査
@@ -39,6 +39,7 @@ on:
       - lib/**
       - config/**
       - "!config/landing-zones/**" # 利用者の申請は vending.yaml が扱う
+      - "!config/teams/**" # チームの申請も vending.yaml が扱う
       - schemas/**
       - src/alzkit/** # ポータルの API（src/alzportal）は portal.yaml が扱う
       - tests/plan/**
@@ -234,10 +235,25 @@ jobs:
       mode: ${{ needs.settings.outputs.mode }}
       remediate: true
 
+  # チームとアプリの登録（Entra ID）。払い出しより前に置く。払い出しは、チームのグループにロールを割り当てる。
+  # 基盤の削除では、削除しない（config/stacks.yaml の kept）。チームのグループには、メンバーとロールがある。
+  entra:
+    name: entra
+    needs: [settings, policy]
+    if: needs.settings.outputs.mode != 'destroy'
+    uses: $/.github/workflows/terraform.yaml
+    permissions:
+      contents: read # リポジトリを読む
+      id-token: write # Azure へ OIDC でサインインする
+    with:
+      stack: entra
+      identity: directory
+      mode: ${{ needs.settings.outputs.mode }}
+
   # すべての払い出し。払い出しごとに 1 回ずつ実行し、1 件の失敗で、ほかを止めない。
   landing-zones:
     name: landing-zones (${{ matrix.name }})
-    needs: [settings, policy]
+    needs: [settings, entra]
     if: needs.settings.outputs.mode != 'destroy' && needs.settings.outputs.landing_zones != '[]'
     strategy:
       fail-fast: false
@@ -285,6 +301,7 @@ jobs:
       - management
       - connectivity
       - policy
+      - entra
       - landing-zones
       - purchases
     if: always() && (github.event_name == 'schedule' || github.event_name == 'push')

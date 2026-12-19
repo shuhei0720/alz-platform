@@ -5,7 +5,7 @@
 # - ポータルが Azure を読むのに使う ID
 # - それらの ID へのロール割り当て
 #
-# plan 用と bootstrap 用の ID、state 用のストレージアカウント、最上位の管理グループは、
+# plan 用、bootstrap 用、directory 用の ID、state 用のストレージアカウント、最上位の管理グループは、
 # 種まき（uv run alzkit seed apply）が作る。このスタックはそれらを変更しない。
 
 module "config" {
@@ -19,7 +19,8 @@ locals {
   tags    = module.config.tags
 
   # 種まきが作った ID。このスタックは読むだけ。
-  seed_identities = toset(["plan", "bootstrap"])
+  # directory（チームとアプリの登録）は、Microsoft Graph の権限が要るので、テナントの管理者が種まきで作る。
+  seed_identities = toset(["plan", "bootstrap", "directory"])
 
   # スタックと、それを apply する ID（config/stacks.yaml）。ID の名前は、GitHub の環境の名前と同じ。
   # このスタック自身の state の置き場所と ID は種まきが作るので、ここでは作らない。

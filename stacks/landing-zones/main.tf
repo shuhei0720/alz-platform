@@ -45,9 +45,25 @@ locals {
     # 予約の購入者。購入用の ID に付ける（purchases.tf）。
     reservation_purchaser = "f7b75c60-3036-4b75-91c3-6b41c27c1689"
   }
-  access = {
-    for item in try(local.definition.access, []) : "${item.principal_id}/${item.role}" => item
+  # 使う人。チームは、チームのグループに割り当てる。キーは、割り当てる相手とロールから決める。
+  access_items = try(local.definition.access, [])
+  access_teams = toset([for item in local.access_items : item.team if can(item.team)])
+  team_groups = {
+    for team, found in data.msgraph_resource.team : team => one(found.output.ids)
+    if length(found.output.ids) > 0
   }
+  access = merge(
+    { for item in local.access_items : "${item.principal_id}/${item.role}" => item if !can(item.team) },
+    {
+      # まだ作っていないチーム（同じ申請で足したチーム）は、PR の plan では飛ばす。
+      # マージのあとは、チームのスタックが先に apply されるので、グループがある。
+      for item in local.access_items : "team:${item.team}/${item.role}" => {
+        principal_id   = local.team_groups[item.team]
+        principal_type = "Group"
+        role           = item.role
+      } if can(item.team) && contains(keys(local.team_groups), try(item.team, ""))
+    },
+  )
 
   # ロール割り当ての名前（GUID）を決めるための名前空間。変えると、割り当てが作り直しになる。
   assignment_namespace = "5b0d1f2e-8a3c-4c61-9f47-2d6e7a9c4b10"
@@ -117,6 +133,19 @@ resource "azapi_resource_action" "provider" {
 }
 
 # --- 使う人 ---------------------------------------------------------------------
+
+# チームのグループのオブジェクト ID。チームのスタック（stacks/entra）が作ったグループを、
+# 命名規則で決まる一意な名前で、Microsoft Graph から読む。まだないチームは、空の一覧になる。
+data "msgraph_resource" "team" {
+  for_each = local.access_teams
+
+  url = "groups"
+  query_parameters = {
+    "$filter" = ["uniqueName eq '${module.config.entra_names.team_group_prefix}${each.key}'"]
+    "$select" = ["id"]
+  }
+  response_export_values = { ids = "value[].id" }
+}
 
 resource "azapi_resource" "access" {
   for_each = local.access

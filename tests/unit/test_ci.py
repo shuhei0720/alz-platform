@@ -221,6 +221,16 @@ def test_request_pipeline_finds_the_definitions_a_change_touched(tmp_path: Path)
 
     assert ci.changed_landing_zones(tmp_path, base) == {"edited", "added", "removed"}
     assert ci.changed_landing_zones(tmp_path, "HEAD") == set()
+    assert ci.changed_teams(tmp_path, base) == set()
+
+
+@pytest.mark.req("FR-CICD-10", "FR-IAM-07")
+def test_request_pipeline_runs_the_team_stack_only_for_team_changes() -> None:
+    assert ci.runs_teams(set(), {"sales"}) is True
+    assert ci.runs_teams({"shop"}, {"sales"}) is True
+    assert ci.runs_teams({"shop"}, set()) is False
+    # どの定義も変わっていない実行（ワークフローだけの変更）は、すべてを確かめる。
+    assert ci.runs_teams(set(), set()) is True
 
 
 @pytest.mark.req("FR-CICD-10")
@@ -336,6 +346,21 @@ def test_requests_are_applied_only_while_the_platform_is_deployed(
     )
 
     assert mode == expected
+
+
+@pytest.mark.req("FR-CICD-03")
+def test_platform_is_seen_as_deployed_by_a_stack_that_the_platform_destroy_removes(
+    repo: RepoPaths,
+) -> None:
+    """基盤を削除しても残すスタック（チーム）では、基盤があるかを判断できない。"""
+    stacks = config.load_stacks(repo.config)
+    marker = ci.platform_marker(stacks)
+
+    assert marker == "policy"
+    names = [stack.name for stack in stacks]
+    between = stacks[names.index(marker) + 1 : names.index(ci.LANDING_ZONES_STACK)]
+    assert [stack.name for stack in between] == ["entra"]
+    assert all(stack.kept for stack in between)
 
 
 @pytest.mark.req("FR-CICD-03")
@@ -636,21 +661,31 @@ def test_env_command_refuses_an_empty_client_id(
 
 @pytest.mark.req("FR-CICD-10", "FR-IAM-03")
 def test_request_pipeline_runs_only_the_landing_zone_stacks(repo: RepoPaths) -> None:
-    """払い出しと予約の購入のスタックだけを、それぞれの ID で実行し、削除の動作を持たないこと。
+    """チーム、払い出し、予約の購入のスタックだけを、それぞれの ID で実行すること。
 
+    削除の動作は持たない。
+
+    払い出しは、チームのスタック（チームのグループを作る）の後に動く。
     予約の購入は、払い出しのスタック（購入用の ID にロールを付ける）の後に動く。
     """
     workflow = _workflow(repo, "vending.yaml")
     calls = _terraform_calls(workflow["jobs"])
     stacks = {stack.name: stack for stack in config.load_stacks(repo.config)}
-    expected = [stacks[ci.LANDING_ZONES_STACK], stacks["purchases"]]
+    expected = [stacks["entra"], stacks[ci.LANDING_ZONES_STACK], stacks["purchases"]]
 
     assert [(job["with"]["stack"], job["with"]["identity"]) for job in calls.values()] == [
         (stack.name, stack.identity) for stack in expected
     ]
+    assert "entra" in workflow["jobs"]["landing-zones"]["needs"]
     assert "landing-zones" in workflow["jobs"]["purchases"]["needs"]
+    # チームの定義が変わらず、entra が動かなかった実行でも、後ろは進む。失敗したら止まる。
+    for name in ("landing-zones", "purchases"):
+        assert "!failure()" in workflow["jobs"][name]["if"], name
     assert all("destroy" not in str(job["with"]["mode"]) for job in calls.values())
-    assert all(job["strategy"]["fail-fast"] is False for job in calls.values())
+    # 払い出しごと、購入ごとの実行は、1 件の失敗で、ほかを止めない。
+    assert all(
+        job["strategy"]["fail-fast"] is False for job in calls.values() if "matrix" in str(job)
+    )
     # 申請で動く。定期実行と手動の起動は、基盤のパイプラインが持つ。
     assert set(workflow[True]) == {"pull_request", "push"}
 

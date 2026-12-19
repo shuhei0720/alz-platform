@@ -85,6 +85,12 @@ def test_terraform_and_python_resolve_the_same_values(
     (scratch_repo.config / "landing-zones" / "gone.yaml").write_text(
         "budget: 1\nremoved: true\n", encoding="utf-8"
     )
+    # チームの定義は、どちらの実装でも、ファイル名をチームの名前にする。
+    teams = scratch_repo.config / config.TEAMS_DIR
+    teams.mkdir(exist_ok=True)
+    (teams / "sales.yaml").write_text(
+        "display_name: 営業\nadmins: [sato@contoso.example]\n", encoding="utf-8"
+    )
 
     work_dir = tmp_path / "terraform"
     work_dir.mkdir()
@@ -110,6 +116,13 @@ def test_terraform_and_python_resolve_the_same_values(
     }
     assert from_terraform["landing_zones"] == config.read_landing_zones(scratch_repo.config)
     assert "gone" not in from_terraform["landing_zones"]
+    assert from_terraform["teams"] == config.read_teams(scratch_repo.config)
+    assert set(from_terraform["teams"]) >= {"sales"}
+    names = from_terraform["entra_names"]
+    assert names["team_group_prefix"] + "x" == naming.team_group_name(from_python, "x")
+    assert names["application_name_prefix"] + "x-y" == naming.application_unique_name(
+        from_python, "x", "y"
+    )
 
     # 命名規則も両方に実装がある。
     assert from_terraform["control_plane"] == asdict(naming.control_plane(from_python))

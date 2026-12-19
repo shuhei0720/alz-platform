@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import ipaddress
+import json
 import re
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
@@ -114,8 +115,63 @@ def validate_config(paths: RepoPaths, *, strict: bool = False) -> list[Problem]:
     # ここから先の規則は、2 つのファイルを合わせたものを見る。
     platform = platform | settings
     problems += _check_hierarchy(paths, platform)
-    problems += _check_landing_zones(paths, platform)
+    teams, team_problems = _check_teams(paths)
+    problems += team_problems
+    problems += _check_landing_zones(paths, platform, teams)
     return problems
+
+
+def _check_teams(paths: RepoPaths) -> tuple[set[str], list[Problem]]:
+    """チームの定義（config/teams/<名前>.yaml）。正しく書けたチームの名前と、問題を返す。"""
+    problems: list[Problem] = []
+    teams: set[str] = set()
+    for path in sorted((paths.config / config.TEAMS_DIR).glob("*")):
+        source = paths.relative(path)
+        if path.suffix != ".yaml" or not re.fullmatch(config.TEAM_NAME, path.stem):
+            problems.append(
+                Problem(
+                    source,
+                    "",
+                    "ファイル名は <名前>.yaml。名前は、英小文字で始まる 3〜20 文字"
+                    "（英小文字、数字、ハイフン）にしてください",
+                )
+            )
+            continue
+        definition = config.read_yaml(path)
+        found = schema.validate(definition, "team.schema.json", paths.schemas, source)
+        if found:
+            problems += found
+            continue
+        teams.add(path.stem)
+        applications = definition.get("applications", [])
+        names = Counter(application["name"] for application in applications)
+        problems += [
+            Problem(source, "/applications", f"アプリの名前 {name} が重複しています")
+            for name, count in names.items()
+            if count > 1
+        ]
+        for index, application in enumerate(applications):
+            credentials = application.get("federated_credentials", [])
+            pointer = f"/applications/{index}/federated_credentials"
+            names = Counter(credential["name"] for credential in credentials)
+            problems += [
+                Problem(source, pointer, f"資格情報の名前 {name} が重複しています")
+                for name, count in names.items()
+                if count > 1
+            ]
+            # Entra ID は、同じ発行元と subject の資格情報を、1 つのアプリに 2 つ置けない。
+            trusted = Counter(
+                json.dumps(
+                    credential.get("github") or credential.get("managed_identity"), sort_keys=True
+                )
+                for credential in credentials
+            )
+            problems += [
+                Problem(source, pointer, "同じ相手を信頼する資格情報が重複しています")
+                for count in trusted.values()
+                if count > 1
+            ]
+    return teams, problems
 
 
 def _check_optional_files(paths: RepoPaths) -> list[Problem]:
@@ -426,8 +482,10 @@ def _check_purchases(
     return problems
 
 
-def _check_landing_zones(paths: RepoPaths, platform: Mapping[str, Any]) -> list[Problem]:
-    """払い出しの定義（config/landing-zones/<名前>.yaml）。"""
+def _check_landing_zones(
+    paths: RepoPaths, platform: Mapping[str, Any], teams: set[str]
+) -> list[Problem]:
+    """払い出しの定義（config/landing-zones/<名前>.yaml）。`teams` は、定義のあるチーム。"""
     problems: list[Problem] = []
     hierarchy_path = paths.config / "management-groups.yaml"
     hierarchy = config.read_yaml(hierarchy_path) if hierarchy_path.is_file() else {}
@@ -488,11 +546,24 @@ def _check_landing_zones(paths: RepoPaths, platform: Mapping[str, Any]) -> list[
         problems += _check_exemptions(definition, source, parents)
         problems += _check_purchases(definition, source, platform)
 
-        grants = Counter((item["principal_id"], item["role"]) for item in definition["access"])
-        for (principal_id, role), count in grants.items():
+        grants = Counter(
+            (f"チーム {item['team']}" if "team" in item else item["principal_id"], item["role"])
+            for item in definition["access"]
+        )
+        for (principal, role), count in grants.items():
             if count > 1:
                 problems.append(
-                    Problem(source, "/access", f"{principal_id} の {role} が重複しています")
+                    Problem(source, "/access", f"{principal} の {role} が重複しています")
+                )
+        for index, item in enumerate(definition["access"]):
+            if "team" in item and item["team"] not in teams:
+                problems.append(
+                    Problem(
+                        source,
+                        f"/access/{index}/team",
+                        f"チーム {item['team']} の定義"
+                        f"（config/teams/{item['team']}.yaml）がありません",
+                    )
                 )
 
         networks = definition.get("networks", {})

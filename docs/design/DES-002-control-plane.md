@@ -157,6 +157,8 @@ job_workflow_ref: <所有者>/<リポジトリ>/.github/workflows/terraform.yaml
 | vending | 閲覧者 | 購入用の ID（`id-alz-cicd-purchasing`） | 購入のあるサブスクリプションに、この ID のロールを付けるため、オブジェクト ID を読む |
 | purchasing | 予約の購入者 | 購入のある払い出しのサブスクリプション | このスタックは与えない。払い出しのスタックが、購入のあるサブスクリプションにだけ直接付ける（上の階層から受け継いだロールでは、Azure が買わせない。[ADR-0037](../adr/ADR-0037-reservation-purchases.md)） |
 | purchasing | ストレージ BLOB データ共同作成者 | `tfstate-purchases` | |
+| directory | 閲覧者 | 自分（`id-alz-cicd-directory`）と、ポータルの ID（`id-alz-portal`） | チームのグループの所有者にするため、2 つの ID のオブジェクト ID を読む。directory は種まきが作る |
+| directory | ストレージ BLOB データ共同作成者 | `tfstate-entra` | |
 | portal | Container Apps 共同作成者 | ポータルのリソースグループ | Container App と、そのサインインの設定を作る・変える |
 | portal | Container Apps ジョブ共同作成者 | ポータルのリソースグループ | 定期通知のジョブを作る・変える |
 | portal | Communication and Email Service Owner | ポータルのリソースグループ | 定期通知をメールでも送る設定のとき、メールの送信元と送信の窓口（Communication Services）を作る・変える・消す |
@@ -173,6 +175,18 @@ job_workflow_ref: <所有者>/<リポジトリ>/.github/workflows/terraform.yaml
 | ポータルの ID（`id-alz-portal`） | Container Apps ジョブ オペレーター | ポータルのリソースグループ | 基盤管理者が画面から、定期通知のジョブを起動する。ジョブを作る・変える・消す操作はない |
 | ポータルの ID（`id-alz-portal`） | Foundry User | エージェントの置き場所 | エージェントの版を、リポジトリの定義に合わせて作り、呼び出す。エージェントが Azure を読むのは、プロジェクトの ID で、この ID ではない（[ADR-0036](../adr/ADR-0036-agents-on-foundry-projects.md)） |
 | ポータルの ID（`id-alz-portal`） | `alz-portal-mail`（種まきが作るロール） | ポータルのリソースグループ | 操作は 2 個（送信の窓口の読み取りと書き込み）。Azure は、メールの送信の権限を、窓口の書き込みで判定する（閲覧者では断られ、この 2 つで送れることを実環境で確かめた）。窓口の設定は書き換えられるが、鍵を読む操作も、消す操作もない（書き換えは、毎日の差分の確認で見つかり、パイプラインが戻す）。ジョブと窓口は、このロールより後にできるので、範囲はリソースグループにする（中にあるのは 1 つずつ） |
+
+Microsoft Graph の権限（アプリケーションの権限）は、種まきが ID ごとに与え、ほかは外す。
+
+| ID | Graph の権限 | 使い道 |
+|:--|:--|:--|
+| plan | `Application.Read.All`、`Group.ReadBasic.All`、`User.ReadBasic.All` | チームとアプリの登録の plan（読むだけ） |
+| directory | `Application.Read.All`、`Application.ReadWrite.OwnedBy`、`Group.Create`、`User.ReadBasic.All` | チームのグループとアプリの登録を作る。変えられるのは、自分が所有者のものだけ（[DES-008](DES-008-teams.md)） |
+| vending | `Group.ReadBasic.All` | 払い出しの使う人に書いたチームの、グループの ID を読む |
+| ポータルの ID | `Application.Read.All`、`Group.Create`、`Group.ReadBasic.All`、`User.Create`、`User.Invite.All`、`User.ReadBasic.All` | チームのメンバーの足し引き（所有者のグループだけ）、アカウントの作成とゲストの招待 |
+
+ほかの CI 用の ID は、Graph の権限を持たない。vending とポータルの ID は、最初のデプロイで bootstrap スタックが作るので、
+その後の種まきで与える。
 
 governance がロールを割り当て・削除できるのは、次をすべて満たす場合だけ。
 
@@ -233,6 +247,9 @@ governance がロールを割り当て・削除できるのは、次をすべて
   監視エージェントの配布のポリシーが使う）。所有者は、入れていない（使う割り当てを、この基盤は外している）。
   governance は、ポリシーの定義と割り当てを書き換えられるので、
   ポリシーのマネージド ID を通じて、`alz` の下でできることが広い。ALZ の方式に伴う性質で、なくせない。
+- directory の `Group.Create` と、ポータルの ID の `User.Create`・`User.Invite.All` は、テナントの範囲の権限。
+  グループとアカウントを、いくつでも作れる。directory は `main` の apply のジョブでしか使えず、作るものは定義で決まる。
+  ポータルの ID は、承認された申請の後にだけ、アカウントを作る（[DES-008](DES-008-teams.md)）。
 - GitHub の環境に承認者を設定していない間は、リポジトリに書き込める人が、ブランチのワークフローから
   環境を名乗って ID を使える。承認者と、環境を使えるブランチの制限を設定することを勧める
   （[OPS-001](../operations/OPS-001-initial-setup.md)）。

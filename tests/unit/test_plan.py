@@ -344,6 +344,110 @@ def test_changes_outside_the_declared_resource_types_are_reported() -> None:
     ]
 
 
+def _graph(address: str, url: str, terraform_type: str = "msgraph_resource") -> dict:
+    key = "resource_url" if terraform_type == "msgraph_resource_action" else "url"
+    return {
+        "address": address,
+        "type": terraform_type,
+        "change": {"actions": ["create"], "before": None, "after": {key: url, "body": {}}},
+    }
+
+
+@pytest.mark.req("FR-IAM-04")
+def test_graph_objects_are_typed_by_their_url() -> None:
+    changes = plan.read_changes(
+        {
+            "resource_changes": [
+                _graph("group", "groups"),
+                _graph(
+                    "properties",
+                    "groups(uniqueName='alz-team-sales')",
+                    "msgraph_update_resource",
+                ),
+                _graph(
+                    "credential",
+                    "applications(uniqueName='alz-app-sales-web')/federatedIdentityCredentials",
+                ),
+                _graph("by-id", "/groups/0f3b4e0c-63b4-4b0e-9d8e-3f2f3d5b7c21/?$select=id"),
+                _graph(
+                    "purge",
+                    "directory/deletedItems/0f3b4e0c-63b4-4b0e-9d8e-3f2f3d5b7c21",
+                    "msgraph_resource_action",
+                ),
+                _graph(
+                    "list",
+                    "directory/deletedItems/microsoft.graph.application",
+                    "msgraph_resource_action",
+                ),
+                _graph("user", "users"),
+            ]
+        }
+    )
+
+    assert [change.arm_type for change in changes] == [
+        "Microsoft.Graph/groups",
+        "Microsoft.Graph/groups",
+        "Microsoft.Graph/applications/federatedIdentityCredentials",
+        "Microsoft.Graph/groups",
+        "Microsoft.Graph/directory/deletedItems",
+        "Microsoft.Graph/directory/deletedItems",
+        "Microsoft.Graph/users",
+    ]
+    # 宣言していない種類（ユーザー）は、ほかのリソースと同じく、宣言の外として扱う。
+    found = plan.outside_declared_types(
+        changes,
+        declared={
+            "Microsoft.Graph/groups",
+            "Microsoft.Graph/applications/federatedIdentityCredentials",
+            "Microsoft.Graph/directory/deletedItems",
+        },
+    )
+    assert _addresses(found) == ["user"]
+
+
+@pytest.mark.req("FR-IAM-07", "NFR-OPS-03")
+def test_removing_a_team_or_an_application_needs_an_allowance() -> None:
+    """チームのグループ（メンバーが失われる）とアプリの登録（ID が変わる）の削除を止める。
+
+    更新と操作だけのリソースは、state から外れても Entra では何も消えないので止めない。
+    """
+
+    def removed(address: str, url: str, terraform_type: str = "msgraph_resource") -> dict:
+        change = _graph(address, url, terraform_type)
+        key = "resource_url" if terraform_type == "msgraph_resource_action" else "url"
+        change["change"] = {"actions": ["delete"], "before": {key: url, "body": {}}, "after": None}
+        return change
+
+    changes = plan.read_changes(
+        {
+            "resource_changes": [
+                removed('msgraph_resource.team["sales"]', "groups"),
+                removed(
+                    'msgraph_update_resource.team_properties["sales"]',
+                    "groups(uniqueName='alz-team-sales')",
+                    "msgraph_update_resource",
+                ),
+                removed('msgraph_resource.application["sales/web"]', "applications"),
+                removed('msgraph_resource.service_principal["sales/web"]', "servicePrincipals"),
+                removed(
+                    'msgraph_resource_action.purge_deleted_application["sales/web"]',
+                    "directory/deletedItems/microsoft.graph.application",
+                    "msgraph_resource_action",
+                ),
+            ]
+        }
+    )
+
+    assert _addresses(plan.unexpected_destroys(changes, [], TODAY)) == [
+        'msgraph_resource.team["sales"]',
+        'msgraph_resource.application["sales/web"]',
+    ]
+    allowed = [plan.Allowance('msgraph_resource.team["sales"]', TODAY, "チームをやめる")]
+    assert _addresses(plan.unexpected_destroys(changes, allowed, TODAY)) == [
+        'msgraph_resource.application["sales/web"]'
+    ]
+
+
 def _action(address: str, arm_type: str, action: str, method: str = "POST") -> dict:
     return {
         "address": address,

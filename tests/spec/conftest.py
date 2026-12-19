@@ -26,6 +26,7 @@ import pytest
 from alzkit import config, naming, seed
 from alzkit.arm import ArmClient
 from alzkit.credential import default_credential
+from alzkit.graph import GraphClient
 from alzkit.paths import RepoPaths
 from alzkit.problems import has_errors
 from alzkit.validate import validate_config
@@ -80,6 +81,39 @@ def platform() -> config.Platform:
 def arm(platform: config.Platform) -> Iterator[ArmClient]:
     with ArmClient(default_credential(platform.tenant_id)) as client:
         yield client
+
+
+@pytest.fixture(scope="session")
+def graph(platform: config.Platform) -> Iterator[GraphClient]:
+    """Microsoft Graph。plan 用の ID は、グループ、ユーザー、アプリの登録を読める（書けない）。"""
+    with GraphClient(default_credential(platform.tenant_id)) as client:
+        yield client
+
+
+@pytest.fixture(scope="session")
+def team_group_id(graph: GraphClient, platform: config.Platform) -> Callable[[str], str]:
+    """チームのグループのオブジェクト ID。グループは、一意な名前で探す。"""
+
+    def find(team: str) -> str:
+        unique_name = naming.team_group_name(platform, team)
+        return graph.get(f"/groups(uniqueName='{unique_name}')", **{"$select": "id"})["id"]
+
+    return find
+
+
+@pytest.fixture(scope="session")
+def access_principals(
+    team_group_id: Callable[[str], str],
+) -> Callable[[dict[str, Any]], list[tuple[str, str]]]:
+    """払い出しの定義の access の、割り当て先のオブジェクト ID とロール。チームは、そのグループ。"""
+
+    def find(definition: dict[str, Any]) -> list[tuple[str, str]]:
+        return [
+            (team_group_id(item["team"]) if "team" in item else item["principal_id"], item["role"])
+            for item in definition.get("access", [])
+        ]
+
+    return find
 
 
 @pytest.fixture(scope="session")

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import httpx
 import pytest
 
 from alzkit import config, naming, roles, schema, seed
@@ -26,6 +27,12 @@ def _assignments(fake_arm, identity_suffix: str) -> list[dict]:
     ]
 
 
+def _always_or_after_deploy(platform: config.Platform) -> int:
+    """変更の一覧のうち、作るものに数えない項目の数（毎回実行する登録と、デプロイの後に行うもの）。"""
+    graph_after_deploy = len(seed.DEPLOYED_GRAPH_PERMISSIONS) + 1  # 1 はポータルの ID
+    return len(seed.GROUP_PROVIDERS) + len(platform.subscriptions) + graph_after_deploy
+
+
 @pytest.mark.req("FR-IAM-06")
 def test_plan_reads_only_and_lists_everything_to_create(
     platform: config.Platform, arm_writer: ArmWriter, graph: GraphClient, fake_arm
@@ -36,14 +43,24 @@ def test_plan_reads_only_and_lists_everything_to_create(
     assert fake_arm.resources == {}
     actions = {change.action for change in result.changes}
     # 自動で割り当てられた MCSB は、残っていないので、消すものがない。
-    assert actions == {seed.CREATE, seed.UPDATE, seed.PENDING, seed.ALWAYS, seed.NONE}
-    unchanged = len(seed.GROUP_PROVIDERS) + len(platform.subscriptions)
+    assert actions == {
+        seed.CREATE,
+        seed.UPDATE,
+        seed.PENDING,
+        seed.ALWAYS,
+        seed.NONE,
+        seed.AFTER_DEPLOY,
+    }
+    # vending とポータルの ID の Graph の権限は、デプロイの後（どちらも bootstrap スタックが作る）。
+    unchanged = _always_or_after_deploy(platform)
     assert len(result.pending) == len(result.changes) - unchanged
-    # ID がまだないので、ロール割り当ては中身を決められない。
+    # ID がまだないので、ロール割り当てと Graph の権限は中身を決められない。
     # Container Apps の環境がまだないので、サインインまわりの 4 つも決められない。
     # Foundry のリソースがまだないので、2 つのプロジェクトと、admin の ID のロールも決められない。
     pending = [change for change in result.changes if change.action == seed.PENDING]
-    assert len(pending) == len(seed.role_assignments(platform)) + 4 + 3
+    assert (
+        len(pending) == len(seed.role_assignments(platform)) + len(seed.GRAPH_PERMISSIONS) + 4 + 3
+    )
 
 
 @pytest.mark.req("FR-IAM-06")
@@ -51,9 +68,9 @@ def test_apply_is_idempotent(
     platform: config.Platform, arm_writer: ArmWriter, graph: GraphClient, fake_arm, fake_graph
 ) -> None:
     first = seed.run(platform, arm_writer, graph, apply=True)
-    unchanged = len(seed.GROUP_PROVIDERS) + len(platform.subscriptions)
+    unchanged = _always_or_after_deploy(platform)
     assert len(first.pending) == len(first.changes) - unchanged
-    assert set(first.client_ids) == {"plan", "bootstrap"}
+    assert set(first.client_ids) == {"plan", "bootstrap", "directory"}
 
     writes_after_first = len(fake_arm.writes)
     graph_writes_after_first = len(fake_graph.writes)
@@ -587,10 +604,23 @@ def _entra_setting(platform: config.Platform) -> str:
 
 
 def _deploy_workspace(platform: config.Platform, fake_arm) -> str:
-    """最初のデプロイで、management スタックがワークスペースを作ったことにする。"""
+    """最初のデプロイで、management スタックがワークスペースを、bootstrap スタックが vending と
+    ポータルの ID を作ったことにする。"""
     workspace = naming.platform_resources(platform)["log_analytics_workspace_id"]
     fake_arm.resources[workspace.lower()] = {"id": workspace, "properties": {}}
+    _deploy_identities(platform, fake_arm)
     return workspace
+
+
+def _deploy_identities(platform: config.Platform, fake_arm) -> None:
+    identities = {naming.portal(platform).identity_id: "portal-app"} | {
+        naming.cicd_identity_id(platform, name): name for name in seed.DEPLOYED_GRAPH_PERMISSIONS
+    }
+    for identity_id, principal_id in identities.items():
+        fake_arm.resources[identity_id.lower()] = {
+            "id": identity_id,
+            "properties": {"principalId": principal_id},
+        }
 
 
 @pytest.mark.req("FR-MGT-04")
@@ -600,17 +630,16 @@ def test_entra_id_logs_wait_for_the_workspace_and_then_go_to_it(
     before = seed.run(platform, arm_writer, graph, apply=True, entra_id_logs=ENTRA_ID_LOGS)
 
     # 送り先がないと Azure が断るので、作らない。デプロイの後の実行を促し、変更には数えない。
-    assert [change.title for change in before.after_deploy] == [
-        "Entra ID のログを、運用ログのワークスペースへ送る診断設定"
-    ]
-    assert before.after_deploy[0] not in before.pending
+    logs = "Entra ID のログを、運用ログのワークスペースへ送る診断設定"
+    assert logs in [change.title for change in before.after_deploy]
+    assert not set(before.after_deploy) & set(before.pending)
     assert _entra_setting(platform) not in fake_arm.resources
 
     workspace = _deploy_workspace(platform, fake_arm)
     after = seed.run(platform, arm_writer, graph, apply=True, entra_id_logs=ENTRA_ID_LOGS)
 
     assert after.after_deploy == []
-    assert [change.action for change in after.pending] == [seed.CREATE]
+    assert [change.title for change in after.pending if change.title == logs] == [logs]
     properties = fake_arm.resources[_entra_setting(platform)]["properties"]
     assert properties["workspaceId"] == workspace
     assert properties["logs"] == [
@@ -675,3 +704,113 @@ def test_entra_id_logs_are_left_alone_unless_asked(
 
     assert result.after_deploy == []
     assert not [request for request in fake_arm.requests if "aadiam" in request.url.path]
+
+
+def _principal(fake_arm, identity_id: str) -> str:
+    return fake_arm.resources[identity_id.lower()]["properties"]["principalId"]
+
+
+@pytest.mark.req("FR-IAM-09", "NFR-SEC-01")
+def test_identities_get_exactly_the_documented_graph_permissions(
+    platform: config.Platform, arm_writer: ArmWriter, graph: GraphClient, fake_arm, fake_graph
+) -> None:
+    first = seed.run(platform, arm_writer, graph, apply=True, sleep=lambda _: None)
+
+    for name, permissions in seed.GRAPH_PERMISSIONS.items():
+        principal = _principal(fake_arm, naming.cicd_identity_id(platform, name))
+        assert fake_graph.permissions(principal) == set(permissions)
+    # vending とポータルの ID は、最初のデプロイで bootstrap スタックが作る。
+    deployed_titles = {
+        f"{name} に Microsoft Graph の権限: {', '.join(permissions)}": permissions
+        for name, permissions in seed.DEPLOYED_GRAPH_PERMISSIONS.items()
+    }
+    portal_title = (
+        f"ポータルの ID に Microsoft Graph の権限: {', '.join(seed.PORTAL_GRAPH_PERMISSIONS)}"
+    )
+    assert [change.title for change in first.after_deploy] == [*deployed_titles, portal_title]
+
+    # デプロイの後。手で足した権限は外す。
+    _deploy_identities(platform, fake_arm)
+    plan = _principal(fake_arm, naming.cicd_identity_id(platform, "plan"))
+    fake_graph.app_role_assignments[plan].append(
+        {
+            "id": "by-hand",
+            "principalId": plan,
+            "resourceId": fake_graph.MICROSOFT_GRAPH_ID,
+            "appRoleId": fake_graph.graph_role_id("Directory.Read.All"),
+        }
+    )
+    planned = seed.run(platform, arm_writer, graph, apply=False)
+    changed = {change.title: change.differences for change in planned.pending}
+    assert changed == {
+        f"plan に Microsoft Graph の権限: {', '.join(seed.GRAPH_PERMISSIONS['plan'])}": (
+            "外す: Directory.Read.All",
+        ),
+        **{
+            title: tuple(f"足す: {name}" for name in permissions)
+            for title, permissions in deployed_titles.items()
+        },
+        portal_title: tuple(f"足す: {name}" for name in seed.PORTAL_GRAPH_PERMISSIONS),
+    }
+
+    seed.run(platform, arm_writer, graph, apply=True)
+    assert fake_graph.permissions(plan) == set(seed.GRAPH_PERMISSIONS["plan"])
+    for name, permissions in seed.DEPLOYED_GRAPH_PERMISSIONS.items():
+        assert fake_graph.permissions(name) == set(permissions)
+    assert fake_graph.permissions("portal-app") == set(seed.PORTAL_GRAPH_PERMISSIONS)
+    assert seed.run(platform, arm_writer, graph, apply=False).pending == []
+
+
+@pytest.mark.req("FR-IAM-09")
+def test_graph_permissions_wait_for_a_new_identity_to_appear(
+    platform: config.Platform, arm_writer: ArmWriter, fake_graph, credential
+) -> None:
+    """作ったばかりの ID のサービスプリンシパルは、Graph からしばらく見えない（404）。"""
+    hidden = {"count": 2}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/appRoleAssignments") and hidden["count"]:
+            hidden["count"] -= 1
+            return httpx.Response(404, json={"error": {"code": "Request_ResourceNotFound"}})
+        return fake_graph.handler(request)
+
+    sleeps: list[float] = []
+    with GraphClient(credential, transport=httpx.MockTransport(handler)) as slow:
+        seed.run(platform, arm_writer, slow, apply=True, sleep=sleeps.append)
+
+    assert sleeps == [seed.GRAPH_WAIT_SECONDS] * 2
+    assert all(fake_graph.permissions(p) for p in fake_graph.app_role_assignments)
+
+
+@pytest.mark.req("FR-IAM-09")
+def test_tenant_defaults_keep_users_from_creating_groups_apps_and_tenants(
+    platform: config.Platform, arm_writer: ArmWriter, graph: GraphClient, fake_graph
+) -> None:
+    planned = seed.run(platform, arm_writer, graph, apply=False)
+    (change,) = [c for c in planned.changes if c.path == seed.AUTHORIZATION_POLICY_PATH]
+    assert change.action == seed.UPDATE
+
+    seed.run(platform, arm_writer, graph, apply=True)
+
+    policy = fake_graph.authorization_policy
+    assert policy["allowInvitesFrom"] == "adminsAndGuestInviters"
+    assert policy["defaultUserRolePermissions"] == {
+        "allowedToCreateApps": False,
+        "allowedToCreateSecurityGroups": False,
+        "allowedToCreateTenants": False,
+        # ほかの人を読めないと、ポータルでメンバーを探せない。変えない。
+        "allowedToReadOtherUsers": True,
+    }
+
+
+@pytest.mark.req("FR-IAM-05")
+def test_directory_identity_is_used_only_by_the_main_apply_job(
+    platform: config.Platform, arm_writer: ArmWriter, graph: GraphClient, fake_arm
+) -> None:
+    seed.run(platform, arm_writer, graph, apply=True)
+
+    trusted = fake_arm.find("id-alz-cicd-directory/federatedIdentityCredentials/github")
+    expression = trusted["properties"]["claimsMatchingExpression"]["value"]
+    assert expression == naming.oidc_main_only(platform, "directory")
+    # Azure のロールは、種まきでは与えない（bootstrap スタックが、読むものと state だけを与える）。
+    assert _assignments(fake_arm, "id-alz-cicd-directory") == []

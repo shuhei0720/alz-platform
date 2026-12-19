@@ -90,8 +90,7 @@ def _ci(paths: RepoPaths, args: argparse.Namespace) -> int:
             """
             from alzkit.credential import default_credential
 
-            names = [stack.name for stack in config.load_stacks(paths.config)]
-            last = names[names.index(ci.LANDING_ZONES_STACK) - 1]
+            last = ci.platform_marker(config.load_stacks(paths.config))
             return ci.deployed(platform, default_credential(platform.tenant_id), last)
 
         mode = ci.vending_mode(event=args.event, ref=args.ref, deployed=platform_deployed)
@@ -132,11 +131,14 @@ def _ci(paths: RepoPaths, args: argparse.Namespace) -> int:
     if args.ci_command == "landing-zones":
         defined = config.read_landing_zones(paths.config)
         names = ci.landing_zones(platform, credential, defined)
+        teams = True
         if args.changed_from:
             changed = ci.changed_landing_zones(paths.root, args.changed_from)
             names = ci.select_landing_zones(names, changed)
+            teams = ci.runs_teams(changed, ci.changed_teams(paths.root, args.changed_from))
         print(f"landing_zones={json.dumps(names)}")
         print(f"purchases={json.dumps(ci.with_purchases(defined, names))}")
+        print(f"teams={'true' if teams else 'false'}")
         return 0
 
     with ArmClient(credential) as arm:
