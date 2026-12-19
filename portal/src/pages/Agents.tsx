@@ -724,6 +724,7 @@ const FUNCTIONS: Record<string, string> = {
   subscription_posture: "サブスクリプションの状態",
   subscription_costs: "費用",
   landing_zone_definition: "払い出しの定義",
+  ledger: "台帳",
   notices: "お知らせ",
   ip_addresses: "IP アドレス",
   cost_allocation: "基盤の費用の配賦",

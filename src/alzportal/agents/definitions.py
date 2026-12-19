@@ -64,6 +64,7 @@ PORTAL = (
     "subscription_posture",
     "subscription_costs",
     "landing_zone_definition",
+    "ledger",
     "notices",
     "ip_addresses",
     "cost_allocation",

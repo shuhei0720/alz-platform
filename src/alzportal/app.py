@@ -91,6 +91,7 @@ class Services:
     prices: Prices
     entra_logs: EntraLogs
     teams: Teams
+    ledger: Ledger
     static_dir: Path | None = None
     """ビルド済みの画面のファイル。なければ、API だけを返す。"""
     principal_header: Callable[[Request], str | None] = lambda request: from_sign_in(
@@ -124,15 +125,7 @@ Admin = Annotated[Principal, Depends(current_admin)]
 def create_app(services: Services) -> FastAPI:
     app = FastAPI(title="alzportal", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.services = services
-    ledger = Ledger(
-        services.platform,
-        services.directory,
-        services.addresses.allocations,
-        services.requests.approved,
-        services.directory.graph,
-        services.posture.platform_exemptions,
-        services.posture.policy_titles,
-    )
+    ledger = services.ledger
 
     @app.middleware("http")
     async def guard(

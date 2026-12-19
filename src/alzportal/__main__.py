@@ -51,6 +51,7 @@ from alzportal.documents import Library
 from alzportal.entra_logs import EntraLogs
 from alzportal.forms import Forms
 from alzportal.github import GitHubApp
+from alzportal.ledger import Ledger
 from alzportal.mail import Mail, Message
 from alzportal.notices import Notices
 from alzportal.pipeline import Pipeline
@@ -173,6 +174,15 @@ def build(args: argparse.Namespace) -> Services:
         fake = demo.DemoFoundry(platform, agent_settings, delay=demo.PACE / 4)
         azure.foundry = fake
         costs = Costs(platform, arm, records, directory, hub.definitions, run=lambda task: task())
+        ledger = Ledger(
+            platform,
+            directory,
+            addresses.allocations,
+            requests.approved,
+            directory.graph,
+            posture.platform_exemptions,
+            posture.policy_titles,
+        )
         tools = Tools(
             repo,
             platform,
@@ -187,6 +197,7 @@ def build(args: argparse.Namespace) -> Services:
             github=github,
             pipeline=pipeline,
             records=records,
+            ledger=ledger,
         )
         agents = Agents(
             platform,
@@ -229,6 +240,7 @@ def build(args: argparse.Namespace) -> Services:
             prices=prices,
             entra_logs=entra_logs,
             teams=teams,
+            ledger=ledger,
             static_dir=static_dir,
             principal_header=demo.principal_header,
             demo=demo.Demo(azure, hub, vault, table, forget, notices, graph=graph),
@@ -285,6 +297,15 @@ def build(args: argparse.Namespace) -> Services:
             landing_zones=directory.definitions,
         )
         costs = Costs(platform, arm, records, directory, landing_zones)
+        ledger = Ledger(
+            platform,
+            directory,
+            addresses.allocations,
+            requests.approved,
+            directory.graph,
+            posture.platform_exemptions,
+            posture.policy_titles,
+        )
         tools = Tools(
             repo,
             platform,
@@ -299,6 +320,7 @@ def build(args: argparse.Namespace) -> Services:
             github=github,
             pipeline=pipeline,
             records=records,
+            ledger=ledger,
         )
         agents = Agents(
             platform,
@@ -333,6 +355,7 @@ def build(args: argparse.Namespace) -> Services:
             prices=prices,
             entra_logs=entra_logs,
             teams=teams,
+            ledger=ledger,
             static_dir=static_dir,
             **more,
         )

@@ -27,7 +27,7 @@ from alzportal.agents.definitions import (
     definition,
 )
 from alzportal.agents.foundry import Foundry, FoundryError
-from alzportal.agents.tools import NOT_VISIBLE, Asker, Tools, proposal_problems
+from alzportal.agents.tools import LIMIT, NOT_VISIBLE, Asker, Tools, proposal_problems
 from alzportal.demo_agents import PROPOSAL
 from alzportal.forms import KINDS as REQUEST_KINDS
 from alzportal.forms import Forms
@@ -396,6 +396,45 @@ def test_portal_tools_return_what_the_person_sees_on_the_screens(
     assert {row["id"] for row in allocation["rows"]} == {SALES, DATA_LAB}
 
 
+@pytest.mark.req("FR-AGT-14", "FR-AGT-04", "FR-PRT-30", "FR-PRT-31", "FR-PRT-32")
+def test_agents_read_the_ledgers_the_person_sees(tools: Tools, client: TestClient) -> None:
+    # 台帳の画面と同じものを返す（client を作ると、払い出しの定義を GitHub から読める）。
+    for persona in ("sato", "tanaka"):
+        signed = sign_in(client, persona)
+        assert (
+            _ask(tools, persona, "ledger", view="exemptions")
+            == signed.get("/api/ledger/exemptions").json()
+        )
+        # DNS は、ゾーンが多いので、ID を省いて短くする。ゾーンは画面と同じ。
+        screen = signed.get("/api/ledger/dns").json()
+        text = tools.run(
+            Asker(demo.BY_KEY[persona].principal, None, lambda _: ""), "ledger", {"view": "dns"}
+        )
+        assert len(text) < LIMIT
+        assert [zone["name"] for zone in json.loads(text)["zones"]] == [
+            zone["name"] for zone in screen["zones"]
+        ]
+    rows = _ask(tools, "sato", "ledger", view="subscriptions")
+    assert {row["id"] for row in rows} == {SALES, DATA_LAB}
+    sales = next(row for row in rows if row["id"] == SALES)
+    assert sales["owner"] and sales["requests_total"] == len(sales["requests"])
+    # カスタムの Private DNS ゾーンの名前が空いているかを、エージェントが確かめられる。
+    zones = _ask(tools, "sato", "ledger", view="dns")
+    custom = next(zone for zone in zones["zones"] if zone["name"] == "sales-portal.internal")
+    assert (custom["category"], custom["landing_zone"], custom["can_request"]) == (
+        "custom",
+        "sales-portal",
+        True,
+    )
+    assert "vnet-alz-hub-jpe" in custom["linked_networks"]
+    assert zones["suffixes"]
+    # 適用除外は、期限と状態まで読める。
+    found = _ask(tools, "sato", "ledger", view="exemptions")["exemptions"]
+    assert {row["name"] for row in found if row["kind"] == "landing_zone"} >= {
+        "disks-without-customer-key"
+    }
+
+
 @pytest.mark.req("FR-AGT-14", "FR-AGT-04", "FR-AGT-05")
 @pytest.mark.parametrize(
     ("name", "arguments"),
@@ -428,6 +467,9 @@ def test_lists_through_an_agent_leave_out_another_teams_data(
         ("notices", {}),
         ("ip_addresses", {}),
         ("cost_allocation", {"month": ""}),
+        ("ledger", {"view": "subscriptions"}),
+        ("ledger", {"view": "dns"}),
+        ("ledger", {"view": "exemptions"}),
     ):
         text = tools.run(Asker(demo.BY_KEY["sato"].principal, None, lambda _: ""), name, arguments)
         assert RECRUIT not in text and "採用サイト" not in text and "recruit-site" not in text, name
