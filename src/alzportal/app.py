@@ -434,6 +434,11 @@ def create_app(services: Services) -> FastAPI:
         """適用除外の台帳。見られる払い出しのものと、基盤全体のもの（FR-PRT-32）。"""
         return ledger.exemptions(principal)
 
+    @app.get("/api/ledger/access")
+    def access_ledger(principal: Signed) -> dict[str, Any]:
+        """権限の台帳（FR-PRT-33）。見られるサブスクリプションの、ロールの割り当て。"""
+        return ledger.access(principal)
+
     @app.get("/api/ledger/dns")
     def dns_ledger(principal: Signed) -> dict[str, Any]:
         """Private DNS ゾーンの台帳（FR-PRT-31）。共有のゾーンと、見られる払い出しのゾーン。"""

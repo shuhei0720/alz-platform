@@ -1,4 +1,5 @@
-// 台帳。サブスクリプションの一覧（FR-PRT-30）と、Private DNS ゾーンの一覧（FR-PRT-31。DnsLedger.tsx）。
+// 台帳。サブスクリプションの一覧（FR-PRT-30）、Private DNS ゾーン（FR-PRT-31。DnsLedger.tsx）、
+// 適用除外（FR-PRT-32。ExemptionLedger.tsx）、権限（FR-PRT-33。AccessLedger.tsx）。
 // Azure にあるものと、払い出しの定義を、1 行にまとめて見せる。
 // ポータルは、台帳を別に持たない。Azure と定義が正で、ここではそれを並べるだけ。費用は、ホームと同じ要約を重ねる。
 import { ArrowUpRight, ChevronDown, ChevronRight, Download, Search } from "lucide-react";
@@ -16,6 +17,7 @@ import { Badge } from "../components/Badge";
 import { Tile } from "../components/Charts";
 import { Empty, ErrorState, Loading } from "../components/States";
 import { count, csvCell, dateName, money, percent } from "../format";
+import { AccessLedger } from "./AccessLedger";
 import { DnsLedger } from "./DnsLedger";
 import { ExemptionLedger } from "./ExemptionLedger";
 import { closedReason } from "./Requests";
@@ -53,12 +55,13 @@ const TERMS: Record<string, string> = { P1Y: "1 年", P3Y: "3 年", P5Y: "5 年"
 
 type Filter = { text: string; kind: string; placement: string; status: string };
 
-export type LedgerView = "subscriptions" | "dns" | "exemptions";
+export type LedgerView = "subscriptions" | "dns" | "exemptions" | "access";
 
 const VIEWS: { key: LedgerView; to: string; label: string }[] = [
   { key: "subscriptions", to: "/ledger", label: "サブスクリプション" },
-  { key: "dns", to: "/ledger/dns", label: "Private DNS ゾーン" },
+  { key: "dns", to: "/ledger/dns", label: "DNS ゾーン" },
   { key: "exemptions", to: "/ledger/exemptions", label: "適用除外" },
+  { key: "access", to: "/ledger/access", label: "権限" },
 ];
 
 /** 台帳の種類ごとの、上の説明。 */
@@ -80,6 +83,12 @@ const INTROS: Record<LedgerView, { admin: string; person: string }> = {
       "ポリシーの適用除外の一覧です。払い出しごとに申請で作ったものと、基盤全体のもの（MCSB）を並べています。期限と、Azure にあるかも確かめています。",
     person:
       "あなたが使う払い出しの、ポリシーの適用除外と、どの払い出しにも掛かる基盤全体の適用除外の一覧です。",
+  },
+  access: {
+    admin:
+      "Azure のロールの割り当ての一覧です。払い出しのサブスクリプションと、基盤の管理グループとサブスクリプションのものを、だれが付けたものかで分けています。",
+    person:
+      "あなたが Azure のロールを持つサブスクリプションで、だれがどのロールを持っているかの一覧です。",
   },
 };
 
@@ -114,6 +123,8 @@ export function LedgerPage({
         <DnsLedger session={session} />
       ) : view === "exemptions" ? (
         <ExemptionLedger session={session} />
+      ) : view === "access" ? (
+        <AccessLedger session={session} />
       ) : (
         <Subscriptions session={session} />
       )}

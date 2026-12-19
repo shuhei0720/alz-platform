@@ -52,6 +52,10 @@ export function App() {
           path="/ledger/exemptions"
           element={<LedgerPage session={session.data} view="exemptions" />}
         />
+        <Route
+          path="/ledger/access"
+          element={<LedgerPage session={session.data} view="access" />}
+        />
         <Route path="/costs" element={<AllocationPage session={session.data} />} />
         <Route path="/addresses" element={<AddressesPage session={session.data} />} />
         <Route path="/teams" element={<TeamsPage />} />

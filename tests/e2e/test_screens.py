@@ -1984,6 +1984,7 @@ def test_narrow_screen_folds_the_menu(page: Page) -> None:
         "/ledger",
         "/ledger/dns",
         "/ledger/exemptions",
+        "/ledger/access",
         "/consult",
         "/consult?agent=inquiry",
         "/admin/investigate",
@@ -2125,6 +2126,7 @@ def test_phone_enlarges_diagrams_to_a_readable_size(page: Page) -> None:
         "/ledger",
         "/ledger/dns",
         "/ledger/exemptions",
+        "/ledger/access",
         "/consult",
         "/consult?agent=inquiry",
         "/admin/investigate",
@@ -2296,6 +2298,7 @@ def test_every_screen_has_one_main_heading_and_a_title(page: Page, sign_in: Any)
         "/ledger",
         "/ledger/dns",
         "/ledger/exemptions",
+        "/ledger/access",
         "/consult",
         "/admin/investigate",
         "/teams",
@@ -2661,9 +2664,7 @@ def _zones(page: Page) -> Any:
 def test_administrator_reads_every_private_dns_zone(page: Page, sign_in: Any) -> None:
     sign_in("tanaka")
     page.goto("/ledger")
-    page.get_by_role("navigation", name="台帳の種類").get_by_role(
-        "link", name="Private DNS ゾーン"
-    ).click()
+    page.get_by_role("navigation", name="台帳の種類").get_by_role("link", name="DNS ゾーン").click()
     expect(page).to_have_url(re.compile(r"/ledger/dns$"))
 
     zones = _zones(page)
@@ -2813,5 +2814,83 @@ def test_phone_reads_the_exemption_ledger_as_cards(page: Page, sign_in: Any) -> 
     assert table.locator("thead").is_hidden()
     table.get_by_role("button", name="disks-without-customer-key").tap()
     expect(table.get_by_role("link", name="変える・外す・期限を延ばす")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth - window.innerWidth") <= 0
+    _assert_room_for_fingers(page)
+
+
+# --- 台帳: 権限 ---------------------------------------------------------------
+
+
+def _access(page: Page) -> Any:
+    return page.get_by_role("table", name="権限の台帳")
+
+
+@pytest.mark.req("FR-PRT-33")
+def test_administrator_finds_access_granted_outside_the_code(page: Page, sign_in: Any) -> None:
+    sign_in("tanaka")
+    page.goto("/ledger")
+    page.get_by_role("navigation", name="台帳の種類").get_by_role("link", name="権限").click()
+    expect(page).to_have_url(re.compile(r"/ledger/access$"))
+
+    table = _access(page)
+    team = table.get_by_role("row").filter(has_text="チーム sales-portal").first
+    expect(team).to_contain_text("払い出しの定義")
+    # IaC の外で付けたものと、相手が消えたものを、数で知らせる。
+    tiles = page.get_by_role("list", name="気にするものの数")
+    expect(tiles).to_contain_text("IaC の外")
+    expect(tiles).to_contain_text("相手がいない")
+
+    page.get_by_role("combobox", name="付けたもの").select_option(label="IaC の外")
+    takahashi = table.get_by_role("button", name="高橋 健")
+    takahashi.click()
+    expect(takahashi).to_have_attribute("aria-expanded", "true")
+    expect(table.get_by_text("takahashi@example.com")).to_be_visible()
+    expect(table.get_by_text("IaC の外で付けたものです", exact=False)).to_be_visible()
+    # 基盤の管理グループのものも、基盤管理者には出る。
+    expect(table.get_by_role("button", name="田中 恵")).to_be_visible()
+    expect(table.get_by_text("管理グループ alz", exact=True)).to_be_visible()
+
+    page.get_by_role("combobox", name="付けたもの").select_option(label="すべて")
+    page.get_by_role("combobox", name="状態").select_option(label="相手がいない")
+    expect(table.get_by_role("row").filter(has_text="採用サイト")).to_contain_text("相手がいない")
+
+
+@pytest.mark.req("FR-PRT-33", "FR-PRT-18")
+def test_person_changes_access_from_the_ledger(page: Page, sign_in: Any) -> None:
+    sign_in("sato")
+    page.goto("/ledger/access")
+    table = _access(page)
+    # 利用者には、基盤の管理グループのものは出ない。
+    expect(page.get_by_text("管理グループから受け継ぐ権限", exact=False)).to_be_visible()
+    expect(table.get_by_text("管理グループ alz", exact=True)).to_have_count(0)
+    expect(table.get_by_role("button", name="田中 恵")).to_have_count(0)
+    # カスタムの Private DNS ゾーンのレコードの権限も、使う人から付く。
+    expect(table.get_by_text("Private DNS ゾーン sales-portal.internal").first).to_be_visible()
+
+    owner = table.get_by_role("row").filter(has_text="営業ポータル").filter(has_text="Owner")
+    owner.get_by_role("button", name="佐藤 花子").click()
+    entry = "オブジェクト ID 11111111-1111-4111-8111-111111111111に所有者"
+    expect(table.get_by_text(entry).first).to_be_visible()
+    table.get_by_role("link", name="使う人を変える").first.click()
+    expect(page).to_have_url(re.compile(r"/requests/new/access\?landing_zone=sales-portal$"))
+    expect(page.get_by_label("対象の払い出し")).to_have_value("sales-portal")
+
+    # 採用サイトに権限のない人には、採用サイトの権限は出ない。
+    page.goto("/ledger/access")
+    expect(_access(page)).to_be_visible()
+    expect(_access(page).get_by_text("採用サイト")).to_have_count(0)
+
+
+@pytest.mark.req("FR-PRT-33", "FR-PRT-19")
+@pytest.mark.browser_context_args(**PHONE)
+def test_phone_reads_the_access_ledger_as_cards(page: Page, sign_in: Any) -> None:
+    sign_in("tanaka")
+    page.goto("/ledger/access")
+
+    table = _access(page)
+    expect(table).to_be_visible()
+    assert table.locator("thead").is_hidden()
+    table.get_by_role("button", name="id-alz-cicd-vending").first.tap()
+    expect(table.get_by_text("ID の元のリソース")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth - window.innerWidth") <= 0
     _assert_room_for_fingers(page)

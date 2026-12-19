@@ -28,6 +28,7 @@ from fastapi import Request
 
 from alzkit import config, exemptions, naming, roles
 from alzkit.config import Hierarchy, Platform, Stack
+from alzportal import demo_access
 from alzportal.auth import Principal, encode_principal
 from alzportal.demo_addresses import Pools, reservations
 from alzportal.demo_agents import DemoFoundry
@@ -272,6 +273,8 @@ class DemoAzure:
         """運用ログのワークスペースに届いている、Entra ID のログ。"""
         self.team_members: Callable[[str], set[str]] = lambda team: set()
         """チームのグループのメンバー（オブジェクト ID）。見本の Graph が答える。"""
+        self.team_groups: Callable[[], dict[str, str]] = dict
+        """あるチームのグループ（チームの名前から、オブジェクト ID）。見本の Graph が答える。"""
         self._insights = Insights(
             platform.root_id,
             {
@@ -417,6 +420,16 @@ class DemoAzure:
             }
             for zone_id, owner, records, _ in self._private_zones()
         ]
+
+    def role_assignments_found(self) -> list[dict[str, Any]]:
+        """ロールの割り当て（権限の台帳）。払い出しの定義の使う人のとおりと、そのほかの見本。"""
+        return demo_access.role_assignments(
+            self._platform,
+            {**LANDING_ZONES, **self.applied},
+            self.team_groups(),
+            landing_zones=self._has("landing-zones"),
+            policy=self._has("policy"),
+        )
 
     def landing_zone_exemptions(self) -> list[dict[str, Any]]:
         """払い出しの適用除外（台帳）。払い出しの定義のうち、いま効かせるもの。"""
@@ -581,6 +594,8 @@ class DemoAzure:
                 ("private-dns-zones", self.dns_zones),
                 ("private-dns-links", self.dns_links),
                 ("landing-zone-exemptions", self.landing_zone_exemptions),
+                ("role-assignments", self.role_assignments_found),
+                ("role-definitions", lambda: demo_access.role_definitions(self._platform)),
             ):
                 if f"alzportal:{mark}" in query:
                     return _json({"data": rows()})
@@ -1357,6 +1372,7 @@ class Demo:
         github.on_finish = lambda action: self._show("deployed" if action == "deploy" else "none")
         azure.changed = github.changed
         azure.team_members = graph.team_members
+        azure.team_groups = graph.team_groups
         github.on_applied = self._applied
         # はじめは、初期設定が済んでいる。
         self.set_state(azure.state)

@@ -1,4 +1,5 @@
-"""台帳: サブスクリプション（FR-PRT-30）、Private DNS ゾーン（FR-PRT-31）、適用除外（FR-PRT-32）。
+"""台帳: サブスクリプション（FR-PRT-30）、Private DNS ゾーン（FR-PRT-31）、適用除外（FR-PRT-32）、
+権限（FR-PRT-33。中身は alzportal.access）。
 
 Azure にあるサブスクリプション（Resource Graph）に、払い出しの定義（`main` の
 config/landing-zones/）、IPAM の割り当て、承認された申請を重ねて、1 行にまとめる。
@@ -91,6 +92,8 @@ Allocations = Callable[[], list[dict[str, Any]]]
 History = Callable[[Principal], Mapping[str, list[dict[str, Any]]]]
 PlatformExemptions = Callable[[], list[dict[str, Any]]]
 """基盤全体の適用除外（alzportal.posture の platform_exemptions）を返す関数。"""
+AccessLedger = Callable[[Principal], dict[str, Any]]
+"""権限の台帳（alzportal.access の Access.ledger）を返す関数。"""
 Titles = Callable[[set[str]], dict[str, str]]
 """ポリシーの定義の名前（GUID）から表示名（alzportal.posture の policy_titles）を返す関数。"""
 """払い出しごとの、承認された申請を返す関数（alzportal.requests の approved）。"""
@@ -107,6 +110,7 @@ class Ledger:
         platform_exemptions: PlatformExemptions = list,
         titles: Titles = lambda guids: {guid: guid for guid in guids},
         today: Callable[[], datetime.date] = exemptions.today,
+        access: AccessLedger | None = None,
     ) -> None:
         self._platform = platform
         self._directory = directory
@@ -116,6 +120,7 @@ class Ledger:
         self._platform_exemptions = platform_exemptions
         self._titles = titles
         self._today = today
+        self._access = access
 
     def subscriptions(self, principal: Principal) -> list[dict[str, Any]]:
         """台帳の行。見られるサブスクリプションと、基盤管理者には作成待ちの定義。表示名の順。"""
@@ -276,6 +281,12 @@ class Ledger:
             "suffixes": list(self._platform.custom_dns_suffixes),
             "regions": list(hubs),
         }
+
+    def access(self, principal: Principal) -> dict[str, Any]:
+        """権限の台帳（FR-PRT-33。alzportal.access）。"""
+        if self._access is None:
+            return {"assignments": [], "available": False, "named": False}
+        return self._access(principal)
 
     def exemptions(self, principal: Principal) -> dict[str, Any]:
         """適用除外の台帳。見られる払い出しのものと、基盤全体のもの。
