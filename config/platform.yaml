@@ -1,6 +1,6 @@
 # 基盤全体の入力のうち、種まきで決めるもの。項目の意味と制約は schemas/platform.schema.json にある。
 # ここを変えたら、種まき（uv run alzkit seed apply）をやり直す（docs/operations/OPS-001-initial-setup.md）。
-# 運用で変える設定（リージョン、予算、通知先、共通タグ、アドレスの予約）は、config/settings.yaml にある。
+# 運用で変える設定（リージョン、予算、通知先、共通タグ、アドレスの予約、プロファイルと切り替え項目）は、config/settings.yaml にある。
 # 検証: uv run alzkit validate --strict
 #
 # このリポジトリは公開している。ここに書いた ID は誰でも読める。
@@ -8,10 +8,6 @@
 root_id: alz
 root_display_name: Azure Landing Zones
 tenant_id: d6dbddb8-cd0c-4335-baa7-12ad416687d9
-
-# 切り替え項目の値の組（config/profiles/<名前>.yaml）。
-# free: 高額な部品を置かない / production: すべて置く
-profile: free
 
 # identity（ID 用。ドメインコントローラーなどを置く）は、置くものがなければ省略できる。
 # この環境では省略し、その分のサブスクリプションを払い出しに回している。

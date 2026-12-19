@@ -185,6 +185,53 @@ def test_profile_must_set_every_toggle(scratch_repo: RepoPaths) -> None:
     assert any("'firewall' の値がありません" in message for message in _messages(scratch_repo))
 
 
+def _planned(repo: RepoPaths) -> dict:
+    """まだ作っていない部品と、作るまで選べる値。"""
+    definitions = config.read_toggle_definitions(repo.schemas)
+    return {key: item["x-planned"] for key, item in definitions.items() if "x-planned" in item}
+
+
+@pytest.mark.req("FR-PRT-27")
+def test_parts_not_built_yet_cannot_be_chosen(scratch_repo: RepoPaths, edit_platform) -> None:
+    edit_platform(lambda data: data.update(profile="production"))
+    messages = _messages(scratch_repo)
+    assert (
+        "[error] config/settings.yaml:/profile: "
+        "「Azure Firewall」は、まだ作っていない部品なので、使えません"
+    ) in messages
+    assert any("「DDoS 保護」は、まだ作っていない部品なので、none のほかは" in m for m in messages)
+
+    # まだない部品を、プロファイルから変える項目で外せば、production も選べる。
+    edit_platform(lambda data: data.update(toggles=_planned(scratch_repo)))
+    assert not has_errors(validate_config(scratch_repo))
+
+    # 変える項目で選んだときは、その項目の位置で知らせる。
+    edit_platform(lambda data: data.update(profile="free", toggles={"bastion": True}))
+    assert any(
+        "config/settings.yaml:/toggles/bastion: 「Azure Bastion」は" in m
+        for m in _messages(scratch_repo)
+    )
+
+
+@pytest.mark.req("FR-PRT-27")
+def test_changed_toggles_follow_the_rules_of_profiles(
+    scratch_repo: RepoPaths, edit_platform
+) -> None:
+    edit_platform(lambda data: data.update(toggles={"log_replication": True, "vm_insights": True}))
+    assert any(
+        "/toggles/log_replication: log_replication と vm_insights は併用できません" in m
+        for m in _messages(scratch_repo)
+    )
+
+    edit_platform(
+        lambda data: data.update(toggles={"defender_plans": ["servers_p1", "servers_p2"]})
+    )
+    assert any(
+        "/toggles/defender_plans: servers_p1 と servers_p2 は、どちらか 1 つ" in m
+        for m in _messages(scratch_repo)
+    )
+
+
 def test_selected_profile_file_must_exist(scratch_repo: RepoPaths) -> None:
     (scratch_repo.config / "profiles" / "free.yaml").unlink()
     assert any("free.yaml がありません" in message for message in _messages(scratch_repo))

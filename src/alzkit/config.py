@@ -2,7 +2,8 @@
 
 基盤全体の入力は、2 つのファイルに分かれている。種まきで決めるもの（`platform.yaml`）と、
 運用で変えるもの（`settings.yaml`。ポータルの申請が書き換える）。
-切り替え項目の値は、`platform.yaml` の `profile` が指すプロファイルで決まる。
+切り替え項目の値は、`settings.yaml` の `profile` が指すプロファイルで決まる。
+`settings.yaml` の `toggles` に書いた項目だけは、プロファイルの値に替わる（ADR-0035）。
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ TOGGLES_SCHEMA = "toggles.schema.json"
 PLATFORM_FILE = "platform.yaml"
 """種まきで決める設定。テナント、サブスクリプション、リポジトリなど。"""
 SETTINGS_FILE = "settings.yaml"
-"""運用で変える設定。リージョン、予算、通知先、定期通知、共通タグ、アドレスの予約。"""
+"""運用で変える設定。リージョン、予算、通知先、定期通知、共通タグ、アドレスの予約、基盤の構成。"""
 
 
 class _Loader(yaml.SafeLoader):
@@ -131,7 +132,7 @@ def resolve(platform: Mapping[str, Any], profile: Mapping[str, Any]) -> Platform
         control_plane_subscription_id=platform["control_plane"]["subscription_id"],
         github=GitHubRepository(**platform["github"]),
         regions=regions,
-        toggles=dict(profile["toggles"]),
+        toggles=effective_toggles(profile, platform),
         reservations=[dict(item) for item in platform.get("reservations", [])],
         budgets=dict(platform["budgets"]),
         billing_scope=platform.get("billing", {}).get("scope"),
@@ -143,6 +144,11 @@ def resolve(platform: Mapping[str, Any], profile: Mapping[str, Any]) -> Platform
         ),
         tags=dict(platform["tags"]),
     )
+
+
+def effective_toggles(profile: Mapping[str, Any], settings: Mapping[str, Any]) -> dict[str, Any]:
+    """切り替え項目の値。プロファイルの値に、基盤の設定（`toggles`）で変えた項目を重ねる。"""
+    return {**profile["toggles"], **settings.get("toggles", {})}
 
 
 def load(config_dir: Path) -> Platform:

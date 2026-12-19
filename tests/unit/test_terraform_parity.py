@@ -63,7 +63,11 @@ def test_terraform_and_python_resolve_the_same_values(
         {"name": "onprem-lab", "prefix": "10.10.8.0/24", "description": "検証室"},
         {"name": "onprem-dc", "prefix": "10.20.64.0/20", "description": "データセンター"},
     ]
-    edit_platform(lambda data: data.update(profile=profile, reservations=reservations))
+    # プロファイルから変える項目は、そのプロファイルの値に重ねる。
+    toggles = {"vm_backup": True, "firewall_sku": "Basic", "defender_plans": ["resource_manager"]}
+    edit_platform(
+        lambda data: data.update(profile=profile, reservations=reservations, toggles=toggles)
+    )
 
     # 取り消した払い出しは、どちらの実装でも、定義がないものとして扱う。
     (scratch_repo.config / "landing-zones" / "gone.yaml").write_text(

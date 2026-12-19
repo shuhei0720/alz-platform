@@ -36,10 +36,10 @@ def test_repository_config_matches_schema(repo: RepoPaths) -> None:
     [
         ({"root_id": "Has-Upper"}, "/root_id"),
         ({"tenant_id": "not-a-guid"}, "/tenant_id"),
-        ({"profile": "cheap"}, "/profile"),
         ({"unknown_key": 1}, "/"),
-        # 運用で変える設定は、別のファイル（settings.yaml）に書く。
+        # 運用で変える設定は、別のファイル（settings.yaml）に書く。プロファイルも。
         ({"tags": {"deployed_by": "terraform"}}, "/"),
+        ({"profile": "free"}, "/"),
     ],
 )
 def test_invalid_platform_is_rejected(repo: RepoPaths, change: dict, location: str) -> None:
@@ -55,6 +55,9 @@ def test_invalid_platform_is_rejected(repo: RepoPaths, change: dict, location: s
         ({"tags": {"deployed_by": "manual"}}, "/tags/deployed_by"),
         ({"contacts": {"security": [], "platform_alerts": ["a@b.jp"]}}, "/contacts/security"),
         ({"reservations": [{"name": "Lab", "prefix": "10.9.0.0/24"}]}, "/reservations/0/name"),
+        ({"profile": "cheap"}, "/profile"),
+        ({"toggles": {"firewall_sku": "Huge"}}, "/toggles/firewall_sku"),
+        ({"toggles": {"no_such_toggle": True}}, "/toggles"),
         # 種まきで決める設定（信頼するリポジトリなど）は、ここには書けない。
         ({"github": {"owner": "someone"}}, "/"),
     ],

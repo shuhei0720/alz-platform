@@ -81,6 +81,11 @@ function Properties({
     const next = { ...value };
     if (item === undefined) delete next[name];
     else next[name] = item;
+    // 選ぶと、ほかの項目の値が決まるもの（プロファイル）。その値を入れ直す。
+    const presets = schema.properties?.[name]?.["x-presets"];
+    if (presets && typeof item === "string" && presets[item]) {
+      Object.assign(next, structuredClone(presets[item]));
+    }
     onChange(next);
   };
   return (
@@ -138,9 +143,22 @@ function Labelled({
           {schema.description}
         </p>
       )}
+      <Notes schema={schema} />
       {children}
       <Problems id={id} found={found} />
     </div>
+  );
+}
+
+/** 切り替え項目（schemas/toggles.schema.json）の、費用と、まだ作っていない部品の知らせ。 */
+function Notes({ schema }: { schema: Schema }) {
+  return (
+    <>
+      {schema["x-cost"] && <p className="form__help">費用がかかる: {schema["x-cost"]}</p>}
+      {schema["x-planned"] !== undefined && (
+        <p className="form__help">まだ作っていない部品なので、選べません。</p>
+      )}
+    </>
   );
 }
 
@@ -192,6 +210,7 @@ function Control({ schema, value, onChange, path, required, problems }: FieldPro
     .join(" ");
   const common = {
     id,
+    disabled: schema["x-planned"] !== undefined || undefined,
     "aria-invalid": invalid || undefined,
     "aria-describedby": described || undefined,
     "aria-required": required || undefined,
@@ -283,6 +302,7 @@ function Switch({ schema, value, onChange, path, problems }: FieldProps) {
           id={id}
           type="checkbox"
           checked={value === true}
+          disabled={schema["x-planned"] !== undefined}
           aria-describedby={schema.description ? `${id}-help` : undefined}
           onChange={(event) => onChange(event.target.checked ? true : undefined)}
         />
@@ -293,6 +313,7 @@ function Switch({ schema, value, onChange, path, problems }: FieldProps) {
           {schema.description}
         </p>
       )}
+      <Notes schema={schema} />
       <Problems id={id} found={found} />
     </div>
   );
@@ -358,6 +379,7 @@ function Choices({ schema, value, onChange, path, required, problems }: FieldPro
       </legend>
       {schema.description && <p className="form__help">{schema.description}</p>}
       {schema.items?.description && <p className="form__help">{schema.items.description}</p>}
+      <Notes schema={schema} />
       <Problems id={id} found={found} />
       {asks && (
         <label className="form__check">
