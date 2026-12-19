@@ -16,12 +16,13 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from alzkit.arm import ArmError
-from alzkit.config import Platform
+from alzkit.config import TEAM_NAME, Platform
+from alzkit.graph import GraphError
 from alzportal import demo as demo_data
 from alzportal.addresses import Addresses
 from alzportal.agents.conversations import Agents, Forbidden, Limited, NotFound
 from alzportal.agents.foundry import Crowded, FoundryError, NoProject
-from alzportal.auth import NotSignedIn, Principal, from_sign_in, parse_principal
+from alzportal.auth import OBJECT_ID, NotSignedIn, Principal, from_sign_in, parse_principal
 from alzportal.costs import Costs
 from alzportal.demo import Demo
 from alzportal.diagram import Diagram
@@ -46,6 +47,8 @@ from alzportal.posture import Posture
 from alzportal.prices import Prices, Unsupported
 from alzportal.records import RecordsError
 from alzportal.requests import INQUIRY, PURCHASE, Refused, Requests
+from alzportal.teams import NotAllowed, NotReady, Teams
+from alzportal.teams import NotFound as NoTeam
 
 log = logging.getLogger("alzportal")
 
@@ -86,6 +89,7 @@ class Services:
     agents: Agents
     prices: Prices
     entra_logs: EntraLogs
+    teams: Teams
     static_dir: Path | None = None
     """ビルド済みの画面のファイル。なければ、API だけを返す。"""
     principal_header: Callable[[Request], str | None] = lambda request: from_sign_in(
@@ -147,6 +151,28 @@ def create_app(services: Services) -> FastAPI:
             {"detail": "Azure から読み取れませんでした。少し待って、もう一度試してください。"},
             status_code=502,
         )
+
+    @app.exception_handler(GraphError)
+    async def graph_failed(request: Request, error: GraphError) -> JSONResponse:
+        # 詳細は利用者に返さない。オブジェクト ID などが入っているため。
+        log.error("Entra ID の操作に失敗: %s", error)
+        return JSONResponse(
+            {"detail": "Entra ID を操作できませんでした。少し待って、もう一度試してください。"},
+            status_code=502,
+        )
+
+    @app.exception_handler(NoTeam)
+    async def no_team(request: Request, error: NoTeam) -> JSONResponse:
+        return JSONResponse({"detail": "チームか人が見つかりません"}, status_code=404)
+
+    @app.exception_handler(NotAllowed)
+    async def not_allowed(request: Request, error: NotAllowed) -> JSONResponse:
+        detail = "メンバーを変えられるのは、チームの管理者と基盤管理者だけです"
+        return JSONResponse({"detail": detail}, status_code=403)
+
+    @app.exception_handler(NotReady)
+    async def not_ready(request: Request, error: NotReady) -> JSONResponse:
+        return JSONResponse({"detail": str(error)}, status_code=409)
 
     @app.exception_handler(GitHubError)
     async def github_failed(request: Request, error: GitHubError) -> JSONResponse:
@@ -394,6 +420,42 @@ def create_app(services: Services) -> FastAPI:
         if not services.directory.deployed():
             raise HTTPException(status_code=409, detail="基盤がデプロイされていません")
         return services.addresses.view(principal)
+
+    def team_name(name: str) -> str:
+        if not re.fullmatch(TEAM_NAME, name):
+            raise HTTPException(status_code=404, detail="チームが見つかりません")
+        return name
+
+    def object_id(value: str) -> str:
+        if not OBJECT_ID.fullmatch(value):
+            raise HTTPException(status_code=422, detail="人の指定が正しくありません")
+        return value
+
+    @app.get("/api/teams")
+    def list_teams(principal: Signed) -> list[dict[str, Any]]:
+        """見えるチーム。基盤管理者はすべて、ほかの人は管理者かメンバーのもの（FR-PRT-29）。"""
+        return [asdict(team) for team in services.teams.visible_to(principal)]
+
+    @app.get("/api/teams/{name}")
+    def get_team(principal: Signed, name: str) -> dict[str, Any]:
+        return asdict(services.teams.get(principal, team_name(name)))
+
+    @app.get("/api/teams/{name}/candidates")
+    def team_candidates(principal: Signed, name: str, q: str = "") -> list[dict[str, Any]]:
+        """メンバーに足せる人を探す。チームの管理者と基盤管理者だけ。"""
+        found = services.teams.candidates(principal, team_name(name), q[:64])
+        return [asdict(person) for person in found]
+
+    @app.post("/api/teams/{name}/members")
+    def add_team_member(principal: Signed, name: str, body: dict[str, Any]) -> dict[str, Any]:
+        """メンバーを足す。申請はいらない（FR-IAM-07）。"""
+        person = object_id(str(body.get("id", "")))
+        return asdict(services.teams.add(principal, team_name(name), person))
+
+    @app.delete("/api/teams/{name}/members/{person}")
+    def remove_team_member(principal: Signed, name: str, person: str) -> dict[str, Any]:
+        """メンバーを外す。申請はいらない（FR-IAM-07）。"""
+        return asdict(services.teams.remove(principal, team_name(name), object_id(person)))
 
     @app.get("/api/diagram")
     def diagram(principal: Signed) -> dict[str, Any]:

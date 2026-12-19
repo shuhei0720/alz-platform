@@ -192,6 +192,8 @@ export type Schema = {
   "x-planned"?: unknown;
   /** 選んだ値ごとの、ほかの項目の値（プロファイルを選ぶと、切り替え項目の値が決まる）。 */
   "x-presets"?: Record<string, Record<string, unknown>>;
+  /** 選択肢の、画面に出す名前（チームの表示名など）。ないものは、値のまま出す。 */
+  "x-labels"?: Record<string, string>;
 };
 
 export type RequestForm = {
@@ -240,6 +242,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export function get<T>(path: string): Promise<T> {
   return request<T>(path);
+}
+
+/** 消す。`post` と同じく、別のサイトからの送信を防ぐヘッダーを付ける。 */
+export function remove<T>(path: string): Promise<T> {
+  return request<T>(path, { method: "DELETE", headers: { "X-Alzportal-Request": "1" } });
 }
 
 export function post<T>(path: string, body: unknown): Promise<T> {
@@ -959,5 +966,62 @@ export function useAgentStats(enabled: boolean) {
     queryKey: ["agents", "stats"],
     queryFn: () => get<AgentStats>("/api/agents/stats"),
     enabled,
+  });
+}
+
+/** Entra ID の人（または、グループの中のグループ）。 */
+export type Person = { id: string; name: string; upn: string; kind: string };
+
+export type TeamApplication = {
+  name: string;
+  display_name: string;
+  /** アプリケーション（クライアント）ID。まだ作られていなければ空。 */
+  client_id: string;
+  credentials: string[];
+  redirect_uris: string[];
+};
+
+export type Role = "owner" | "contributor" | "reader";
+
+export type Team = {
+  name: string;
+  display_name: string;
+  description: string;
+  /** Entra ID のグループの ID。まだ作られていなければ空。 */
+  group_id: string;
+  group_name: string;
+  admins: Person[];
+  members: Person[];
+  applications: TeamApplication[];
+  /** このチームにロールを付けている払い出し。 */
+  grants: { landing_zone: string; display_name: string; role: Role }[];
+  /** 見ている人が、メンバーを変えられるか。 */
+  manageable: boolean;
+  you: "team-admin" | "platform-admin" | "member";
+  /** メンバーの変更の履歴。新しい順。一覧には入らない。 */
+  history: { at: string; who: string; action: "added" | "removed"; person: string }[];
+};
+
+export function useTeams() {
+  return useQuery({ queryKey: ["teams"], queryFn: () => get<Team[]>("/api/teams") });
+}
+
+export function useTeam(name: string) {
+  return useQuery({
+    queryKey: ["teams", name],
+    queryFn: () => get<Team>(`/api/teams/${encodeURIComponent(name)}`),
+  });
+}
+
+/** メンバーに足せる人を、名前の頭で探す。2 文字から。 */
+export function useCandidates(team: string, text: string) {
+  const query = text.trim();
+  return useQuery({
+    queryKey: ["teams", team, "candidates", query],
+    queryFn: () =>
+      get<Person[]>(
+        `/api/teams/${encodeURIComponent(team)}/candidates?q=${encodeURIComponent(query)}`,
+      ),
+    enabled: query.length >= 2,
   });
 }

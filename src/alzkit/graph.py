@@ -1,6 +1,7 @@
 """Microsoft Graph のクライアント。
 
 種まき（`alzkit seed`）が、ポータルのサインイン用のアプリ登録と、ID への Graph の権限に使う。
+ポータルは、チームのグループのメンバーを読み書きするのに使う（alzportal.teams）。
 Entra ID のオブジェクトは、Azure Resource Manager では作れない。
 """
 
@@ -80,7 +81,9 @@ class GraphClient:
         self._request("PATCH", path, json=body)
 
     def post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
-        return self._request("POST", path, json=body).json()
+        """本文のない答え（204、参照の追加など）は、空の辞書にする。"""
+        response = self._request("POST", path, json=body)
+        return response.json() if response.content else {}
 
     def delete(self, path: str) -> None:
         self._request("DELETE", path)

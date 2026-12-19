@@ -33,6 +33,7 @@ from alzportal.demo_addresses import Pools, reservations
 from alzportal.demo_agents import DemoFoundry
 from alzportal.demo_insights import CUSTOM_RBAC, PREVIOUS_NOTICE, Insights, score_history
 from alzportal.demo_purchases import DemoPrices
+from alzportal.demo_teams import TEAMS, DemoGraph
 from alzportal.forms import PLATFORM_FILE
 from alzportal.notices import Notices
 from alzportal.pipeline import DRIFT_STEP
@@ -90,7 +91,9 @@ LANDING_ZONES: dict[str, dict[str, Any]] = {
                 "principal_id": "11111111-1111-4111-8111-111111111111",
                 "principal_type": "User",
                 "role": "owner",
-            }
+            },
+            # チーム（demo_teams.TEAMS）のメンバーに、共同作成者のロールが付く。
+            {"team": "sales-portal", "role": "contributor"},
         ],
         "networks": {
             "japaneast": {
@@ -255,6 +258,8 @@ class DemoAzure:
         """予約のカタログと、小売価格。"""
         self.entra_logs = dict(ENTRA_LOGS)
         """運用ログのワークスペースに届いている、Entra ID のログ。"""
+        self.team_members: Callable[[str], set[str]] = lambda team: set()
+        """チームのグループのメンバー（オブジェクト ID）。見本の Graph が答える。"""
         self._insights = Insights(
             platform.root_id,
             {
@@ -412,7 +417,8 @@ class DemoAzure:
             granted += [
                 (target, _ROLES[access["role"]], "")
                 for access in definition["access"]
-                if access["principal_id"] == object_id
+                if access.get("principal_id") == object_id
+                or object_id in self.team_members(access.get("team", ""))
             ]
         return [
             {
@@ -676,6 +682,14 @@ class DemoGitHub:
             f"{_LANDING_ZONES}{name}.yaml": yaml.safe_dump(definition, allow_unicode=True)
             for name, definition in LANDING_ZONES.items()
         }
+        self.files.update(
+            {
+                f"{_TEAMS}{name}.yaml": yaml.safe_dump(
+                    definition, allow_unicode=True, sort_keys=False
+                )
+                for name, definition in TEAMS.items()
+            }
+        )
         self.files[PLATFORM_FILE] = yaml.safe_dump(
             self._settings, allow_unicode=True, sort_keys=False
         )
@@ -719,6 +733,14 @@ class DemoGitHub:
             path.rsplit("/", 1)[1].removesuffix(".yaml"): config.parse_yaml(text)
             for path, text in self.files.items()
             if path.startswith(_LANDING_ZONES)
+        }
+
+    def teams(self) -> dict[str, dict[str, Any]]:
+        """`main` にある、チームの定義。名前から。"""
+        return {
+            path.rsplit("/", 1)[1].removesuffix(".yaml"): config.parse_yaml(text)
+            for path, text in self.files.items()
+            if path.startswith(_TEAMS)
         }
 
     def transport(self) -> httpx.MockTransport:
@@ -1064,6 +1086,7 @@ def demo_platform(platform: Platform) -> Platform:
 
 
 _LANDING_ZONES = "config/landing-zones/"
+_TEAMS = f"config/{config.TEAMS_DIR}/"
 _VENDING_RUNS = 2000
 """払い出しのパイプラインの実行の番号は、これに PR の番号を足したもの。"""
 DRIFTED_STACK = "management"
@@ -1198,9 +1221,12 @@ class Demo:
         table: DemoTable,
         forget: Callable[[], None],
         notices: Notices,
+        *,
+        graph: DemoGraph,
     ) -> None:
         self._azure = azure
         self._notices = notices
+        self._graph = graph
         self.github = github
         self._vault = vault
         self._table = table
@@ -1208,6 +1234,7 @@ class Demo:
         # デプロイが終われば基盤があり、削除が終われば基盤がない。途中は、終わったスタックの分だけ。
         github.on_finish = lambda action: self._show("deployed" if action == "deploy" else "none")
         azure.changed = github.changed
+        azure.team_members = graph.team_members
         github.on_applied = self._applied
         # はじめは、初期設定が済んでいる。
         self.set_state(azure.state)
@@ -1230,6 +1257,7 @@ class Demo:
         self.github.reset_runs()
         self._table.reset()
         self._azure.reset()
+        self._graph.reset()
         self._show(state)
         # 今朝の定期通知が、もう動いたことにする（お知らせと、今日のスコアがある）。
         self._notices.run("schedule")

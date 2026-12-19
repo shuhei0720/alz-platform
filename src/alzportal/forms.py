@@ -16,7 +16,7 @@ import copy
 import re
 import shutil
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -169,10 +169,16 @@ class Change:
     after: str
 
 
+Teams = Callable[[], Mapping[str, Mapping[str, Any]]]
+"""チームの定義（config/teams/）を返す関数。キーはチームの名前。"""
+
+
 class Forms:
-    def __init__(self, repo: RepoPaths, platform: Platform) -> None:
+    def __init__(self, repo: RepoPaths, platform: Platform, teams: Teams | None = None) -> None:
         self._repo = repo
         self._platform = platform
+        # チームは、`main` にあるもの。本物では、配布物の設定と同じ（設定が変わると、配り直す）。
+        self._teams: Teams = teams or (lambda: config.read_teams(repo.config))
         schemas = schema.load_schemas(repo.schemas)
         self._schemas = {name: _resolved(schemas, name) for name in (SCHEMA, PLATFORM_SCHEMA)}
         self._profiles = {
@@ -208,6 +214,14 @@ class Forms:
             properties["profile"]["x-presets"] = {
                 name: {"toggles": self._clamped(profile["toggles"])}
                 for name, profile in self._profiles.items()
+            }
+        if "access" in properties and (teams := self._teams()):
+            # チームは、定義のあるものだけ。表示名を添える。
+            team = properties["access"]["items"]["properties"]["team"]
+            team["enum"] = sorted(teams)
+            team["x-labels"] = {
+                name: f"{definition.get('display_name', name)}（{name}）"
+                for name, definition in sorted(teams.items())
             }
         if "purchases" in properties and not kind.platform:
             # リージョンは、基盤にあるものだけ。
@@ -315,6 +329,14 @@ class Forms:
             root = Path(scratch)
             shutil.copytree(self._repo.config, root / "config")
             shutil.copytree(self._repo.schemas, root / "schemas")
+            # 払い出しの定義が指すチームは、`main` にあるもの。
+            teams = root / "config" / config.TEAMS_DIR
+            shutil.rmtree(teams, ignore_errors=True)
+            teams.mkdir()
+            for team, team_definition in self._teams().items():
+                (teams / f"{team}.yaml").write_text(
+                    yaml.safe_dump(dict(team_definition), allow_unicode=True), encoding="utf-8"
+                )
             (root / source).write_text(self.render(kind, definition), encoding="utf-8")
             found = validate.validate_config(RepoPaths(root))
         # 配布物の設定は、CI を通っている。ここで見つかる問題は、この内容が起こしたもの。

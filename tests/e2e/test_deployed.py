@@ -249,6 +249,23 @@ def test_notices_are_read_from_the_records_and_run_only_by_administrators(page: 
     assert mail.status == 403
 
 
+@pytest.mark.req("FR-PRT-29", "FR-IAM-07")
+def test_teams_are_read_from_entra_and_outsiders_change_nothing(page: Page) -> None:
+    """チームは、ポータルの ID が Graph で読む。チームの外の ID には見えず、変えられない。"""
+    found = page.request.get("/api/teams")
+    # Graph を読めなければ 502 になる。CI 用の ID は、どのチームの管理者でもメンバーでもない。
+    assert found.ok, found.text()
+    assert found.json() == []
+    for name in config.read_teams(REPO / "config"):
+        assert page.request.get(f"/api/teams/{name}").status == 404
+        add = page.request.post(
+            f"/api/teams/{name}/members",
+            data={"id": "00000000-0000-0000-0000-000000000000"},
+            headers=REQUEST_MARK,
+        )
+        assert add.status == 404
+
+
 def test_requests_without_a_token_are_sent_to_sign_in(page: Page, base_url: str) -> None:
     anonymous = page.context.browser.new_context()
     try:

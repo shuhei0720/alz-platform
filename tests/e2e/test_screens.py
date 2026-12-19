@@ -2282,9 +2282,105 @@ def test_every_screen_has_one_main_heading_and_a_title(page: Page, sign_in: Any)
         "/addresses",
         "/consult",
         "/admin/investigate",
+        "/teams",
+        "/teams/sales-portal",
     )
     for path in paths:
         page.goto(path)
         expect(page.get_by_role("heading", level=1)).to_have_count(1)
         expect(page).to_have_title(re.compile("ポータル"))
     assert page.locator("html").get_attribute("lang") == "ja"
+
+
+# --- チーム -----------------------------------------------------------------
+
+
+def _members(page: Page) -> Any:
+    return page.get_by_role("table", name="メンバー", exact=True)
+
+
+@pytest.mark.req("FR-PRT-29", "FR-IAM-07")
+def test_team_admin_adds_and_removes_a_member(page: Page, platform_state: Any) -> None:
+    page.goto("/")
+    page.get_by_role("link", name="チーム", exact=True).click()
+    card = page.get_by_role("article", name="営業ポータルの開発チーム")
+    expect(card).to_contain_text("チームの管理者")
+    expect(card).to_contain_text("3 人")
+    card.get_by_role("link", name="営業ポータルの開発チーム").click()
+
+    expect(page.get_by_role("heading", level=1)).to_have_text("営業ポータルの開発チーム")
+    expect(_members(page).get_by_role("row")).to_have_count(4)
+    # 使えるサブスクリプションと、アプリの登録（クライアント ID）が出る。
+    expect(page.get_by_role("table", name="使えるサブスクリプション")).to_contain_text("共同作成者")
+    expect(page.get_by_role("article", name="営業ポータル")).to_contain_text(
+        "GitHub Actions: contoso/sales-portal の環境 production"
+    )
+
+    # 名前の頭で探して、足す。申請はいらない。
+    page.get_by_role("searchbox", name="名前かサインインの名前").fill("nakamura")
+    page.get_by_role("button", name="中村 由美 を足す").click()
+    expect(_members(page)).to_contain_text("中村 由美")
+    history = page.get_by_role("table", name="メンバーの変更の履歴")
+    expect(history).to_contain_text("中村 由美（nakamura@example.com） を足した")
+    expect(history).to_contain_text("佐藤 花子")
+
+    # 外すときは、確かめてから。
+    _members(page).get_by_role("button", name="中村 由美 を外す").click()
+    page.get_by_role("dialog", name="中村 由美 をチームから外しますか").get_by_role(
+        "button", name="外す"
+    ).click()
+    expect(_members(page)).not_to_contain_text("中村 由美")
+    expect(history).to_contain_text("中村 由美（nakamura@example.com） を外した")
+    platform_state("deployed")
+
+
+@pytest.mark.req("FR-PRT-29")
+def test_people_see_only_their_own_teams(
+    page: Page, sign_in: Any, browser_errors: list[str]
+) -> None:
+    sign_in("suzuki")
+    page.goto("/teams")
+    expect(_cards(page)).to_have_count(1)
+    expect(page.get_by_role("article", name="採用サイトのチーム")).to_be_visible()
+
+    page.goto("/teams/sales-portal")
+    expect(page.get_by_text("チームが見つかりません")).to_be_visible()
+    browser_errors.clear()
+
+    sign_in("yamada")
+    page.goto("/teams")
+    expect(page.get_by_text("入っているチームは、まだありません")).to_be_visible()
+
+
+@pytest.mark.req("FR-PRT-29")
+def test_administrator_sees_every_team(page: Page, sign_in: Any) -> None:
+    sign_in("tanaka")
+    page.goto("/teams")
+
+    expect(_cards(page)).to_have_count(2)
+    expect(page.get_by_role("article", name="採用サイトのチーム")).to_contain_text("基盤管理者")
+    page.goto("/teams/recruit")
+    expect(page.get_by_role("searchbox", name="名前かサインインの名前")).to_be_visible()
+
+
+@pytest.mark.req("FR-PRT-29", "FR-IAM-07")
+def test_access_can_be_given_to_a_team(page: Page) -> None:
+    page.goto("/requests/new/access?landing_zone=sales-portal")
+
+    team = page.get_by_role("combobox", name="チーム").last
+    expect(team).to_have_value("sales-portal")
+    expect(team.get_by_role("option", name="採用サイトのチーム（recruit）")).to_be_attached()
+
+
+@pytest.mark.req("FR-PRT-19", "FR-PRT-29")
+@pytest.mark.browser_context_args(**PHONE)
+def test_phone_manages_members_without_scrolling_sideways(page: Page) -> None:
+    page.goto("/teams/sales-portal")
+    expect(_members(page)).to_be_visible()
+    # 表は、行を 1 枚の札にする。
+    assert _members(page).locator("thead").is_hidden()
+    page.get_by_role("searchbox", name="名前かサインインの名前").fill("na")
+    expect(page.get_by_role("button", name="中村 由美 を足す")).to_be_visible()
+
+    assert page.evaluate("document.documentElement.scrollWidth - window.innerWidth") <= 0
+    _assert_room_for_fingers(page)

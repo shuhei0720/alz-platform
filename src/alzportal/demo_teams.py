@@ -1,0 +1,219 @@
+"""見本のデータのうち、Entra ID のチーム。
+
+Microsoft Graph の代わりに、グループ、人、アプリの登録に答える。
+
+人は、見本の役（demo.PERSONAS）に、チームのメンバー役の何人かを足したもの。
+グループとアプリの登録は、見本の GitHub の `main` にあるチームの定義から、あるものとして答える
+（本物では、`entra` スタックが作る）。
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import uuid
+from collections.abc import Callable, Mapping
+from typing import Any
+
+import httpx
+
+from alzkit import naming
+from alzkit.config import Platform
+
+# チームの定義（config/teams/ に当たるもの）。見本の GitHub の `main` に、はじめからある。
+TEAMS: dict[str, dict[str, Any]] = {
+    "sales-portal": {
+        "display_name": "営業ポータルの開発チーム",
+        "description": "営業ポータルを作り、運用する。",
+        "admins": ["sato@example.com"],
+        "applications": [
+            {
+                "name": "web",
+                "display_name": "営業ポータル",
+                "web_redirect_uris": [
+                    "https://sales-portal.contoso.example/.auth/login/aad/callback"
+                ],
+                "federated_credentials": [
+                    {
+                        "name": "github-production",
+                        "github": {
+                            "repository": "contoso/sales-portal",
+                            "environment": "production",
+                        },
+                    }
+                ],
+            }
+        ],
+    },
+    "recruit": {
+        "display_name": "採用サイトのチーム",
+        "description": "採用サイトを作り、運用する。",
+        "admins": ["suzuki@example.com"],
+    },
+}
+
+# Entra ID にいる人。(オブジェクト ID, 表示名, サインインの名前)
+PEOPLE = [
+    ("11111111-1111-4111-8111-111111111111", "佐藤 花子", "sato@example.com"),
+    ("22222222-2222-4222-8222-222222222222", "鈴木 一郎", "suzuki@example.com"),
+    ("33333333-3333-4333-8333-333333333333", "田中 恵", "tanaka@example.com"),
+    ("44444444-4444-4444-8444-444444444444", "山田 太郎", "yamada@example.com"),
+    ("55555555-5555-4555-8555-555555555555", "高橋 健", "takahashi@example.com"),
+    ("66666666-6666-4666-8666-666666666666", "伊藤 さくら", "ito@example.com"),
+    ("77777777-7777-4777-8777-777777777777", "渡辺 翔", "watanabe@example.com"),
+    ("88888888-8888-4888-8888-888888888888", "中村 由美", "nakamura@example.com"),
+]
+
+# はじめのメンバー。チームの名前から、オブジェクト ID。
+MEMBERS = {
+    "sales-portal": [
+        "11111111-1111-4111-8111-111111111111",
+        "55555555-5555-4555-8555-555555555555",
+        "66666666-6666-4666-8666-666666666666",
+    ],
+    "recruit": [
+        "22222222-2222-4222-8222-222222222222",
+        "77777777-7777-4777-8777-777777777777",
+    ],
+}
+
+_UNIQUE = re.compile(r"^(groups|applications)\(uniqueName='([^']+)'\)$")
+_MEMBERS = re.compile(r"^groups/([0-9a-f-]+)/members(?:/([0-9a-f-]+))?(/\$ref)?$")
+_STARTS = re.compile(r"startswith\((\w+),'((?:[^']|'')*)'\)")
+_FIELDS = {"displayName": 1, "userPrincipalName": 2, "mail": 2}
+
+
+def object_id(kind: str, name: str) -> str:
+    """名前から決まる、見本のオブジェクト ID。"""
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"alzportal-demo/{kind}/{name}"))
+
+
+class DemoGraph:
+    def __init__(self, platform: Platform, teams: Callable[[], Mapping[str, Any]]) -> None:
+        self._platform = platform
+        self._teams = teams
+        self.members: dict[str, list[str]] = {}
+        """チームのグループのメンバー。チームの名前から、オブジェクト ID。"""
+        self.not_created: set[str] = set()
+        """定義はあるが、グループがまだない（申請が適用されていない）チーム。"""
+        self.not_owned: set[str] = set()
+        """ポータルの ID が所有者でないグループのチーム。メンバーを変えようとすると、断る。"""
+        self.reset()
+
+    def reset(self) -> None:
+        self.members = {name: list(ids) for name, ids in MEMBERS.items()}
+        self.not_created = set()
+        self.not_owned = set()
+
+    def team_members(self, team: str) -> set[str]:
+        return set(self.members.get(team, []))
+
+    def transport(self) -> httpx.MockTransport:
+        return httpx.MockTransport(self._handle)
+
+    def _groups(self) -> dict[str, str]:
+        """あるグループ。オブジェクト ID から、チームの名前。"""
+        return {
+            object_id("group", name): name for name in self._teams() if name not in self.not_created
+        }
+
+    def _handle(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path.removeprefix("/v1.0/")
+        if found := _UNIQUE.fullmatch(path):
+            return self._by_unique_name(found[1], found[2])
+        if found := _MEMBERS.fullmatch(path):
+            return self._member(request, found[1], found[2], bool(found[3]))
+        if path == "users":
+            return _json({"value": self._search(request.url.params)})
+        if path.startswith("users/"):
+            person = self._person(path.removeprefix("users/"))
+            return _json(person) if person else _missing()
+        return _missing()
+
+    def _by_unique_name(self, collection: str, unique: str) -> httpx.Response:
+        if collection == "groups":
+            for group_id, team in self._groups().items():
+                if naming.team_group_name(self._platform, team) == unique:
+                    return _json({"id": group_id})
+            return _missing()
+        for team, definition in self._teams().items():
+            for application in definition.get("applications", []):
+                name = naming.application_unique_name(self._platform, team, application["name"])
+                if name == unique:
+                    return _json({"appId": object_id("application", name)})
+        return _missing()
+
+    def _member(
+        self, request: httpx.Request, group_id: str, person_id: str | None, ref: bool
+    ) -> httpx.Response:
+        team = self._groups().get(group_id)
+        if team is None:
+            return _missing()
+        members = self.members.setdefault(team, [])
+        if request.method != "GET" and team in self.not_owned:
+            return _error(
+                403,
+                "Authorization_RequestDenied",
+                "Insufficient privileges to complete the operation.",
+            )
+        if request.method == "GET" and person_id is None:
+            people = [self._person(item) for item in members]
+            return _json({"value": [person for person in people if person]})
+        if request.method == "POST" and person_id is None and ref:
+            added = json.loads(request.content)["@odata.id"].rsplit("/", 1)[1]
+            if added in members:
+                return _error(
+                    400,
+                    "Request_BadRequest",
+                    "One or more added object references already exist for the following "
+                    "modified properties: 'members'.",
+                )
+            members.append(added)
+            return httpx.Response(204)
+        if request.method == "DELETE" and person_id is not None and ref:
+            if person_id not in members:
+                return _missing()
+            members.remove(person_id)
+            return httpx.Response(204)
+        return _error(405, "Request_BadRequest", "対応していない操作")
+
+    def _person(self, key: str) -> dict[str, Any] | None:
+        for person_id, name, upn in PEOPLE:
+            if key.lower() in (person_id, upn):
+                return _user(person_id, name, upn)
+        return None
+
+    def _search(self, params: httpx.QueryParams) -> list[dict[str, Any]]:
+        terms = [
+            (_FIELDS[field], text.replace("''", "'").lower())
+            for field, text in _STARTS.findall(params.get("$filter", ""))
+            if field in _FIELDS
+        ]
+        found = [
+            _user(*person)
+            for person in PEOPLE
+            if any(person[index].lower().startswith(text) for index, text in terms)
+        ]
+        return found[: int(params.get("$top", "100"))]
+
+
+def _user(person_id: str, name: str, upn: str) -> dict[str, Any]:
+    return {
+        "@odata.type": "#microsoft.graph.user",
+        "id": person_id,
+        "displayName": name,
+        "userPrincipalName": upn,
+        "mail": upn,
+    }
+
+
+def _json(body: Any) -> httpx.Response:
+    return httpx.Response(200, json=body)
+
+
+def _error(status: int, code: str, message: str) -> httpx.Response:
+    return httpx.Response(status, json={"error": {"code": code, "message": message}})
+
+
+def _missing() -> httpx.Response:
+    return _error(404, "Request_ResourceNotFound", "見つかりません")

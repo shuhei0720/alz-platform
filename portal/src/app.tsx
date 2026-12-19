@@ -15,6 +15,7 @@ import { RequestDetail } from "./pages/RequestDetail";
 import { RequestNew } from "./pages/RequestNew";
 import { Requests } from "./pages/Requests";
 import { SubscriptionPage } from "./pages/Subscription";
+import { TeamPage, TeamsPage } from "./pages/Teams";
 
 export function App() {
   const session = useSession();
@@ -46,6 +47,8 @@ export function App() {
         <Route path="/subscriptions/:id" element={<SubscriptionPage session={session.data} />} />
         <Route path="/costs" element={<AllocationPage session={session.data} />} />
         <Route path="/addresses" element={<AddressesPage session={session.data} />} />
+        <Route path="/teams" element={<TeamsPage />} />
+        <Route path="/teams/:name" element={<TeamPage />} />
         <Route path="/requests" element={<Requests session={session.data} />} />
         <Route path="/requests/new" element={<RequestNew session={session.data} />} />
         <Route path="/requests/new/:kind" element={<RequestNew session={session.data} />} />
