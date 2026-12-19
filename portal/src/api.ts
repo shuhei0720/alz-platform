@@ -429,7 +429,8 @@ export type Exemption = {
   resource?: string;
   category: "waiver" | "mitigated";
   reason: string;
-  expires: string;
+  /** 期限の日（YYYY-MM-DD）。期限を付けていなければ、ない。 */
+  expires?: string;
 };
 
 export type ComplianceView = { groups: ComplianceGroup[]; exemptions: Exemption[] };

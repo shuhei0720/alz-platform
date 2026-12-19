@@ -601,14 +601,16 @@ def _in(days: int) -> str:
 
 
 @pytest.mark.req("FR-GOV-04")
-def test_exemption_needs_an_expiry_and_a_reason(landing_zones) -> None:
+def test_exemption_needs_a_reason_but_not_an_expiry(landing_zones) -> None:
     def found(**changes: object) -> list[str]:
         item = _exemption(**{"expires": _in(90), **changes})
         return landing_zones(shop__yaml=_zone(exemptions=[item]))
 
     assert found() == []
     assert found(policies=None) == []
-    for required in ("expires", "reason", "category", "assignment", "name"):
+    # 期限は任意。書かなければ、外すまで効く。
+    assert found(expires=None) == []
+    for required in ("reason", "category", "assignment", "name"):
         assert found(**{required: None}), required
     assert found(category="forever")
     assert found(reason="なんとなく")
@@ -617,12 +619,12 @@ def test_exemption_needs_an_expiry_and_a_reason(landing_zones) -> None:
 
 
 @pytest.mark.req("FR-GOV-04")
-def test_exemption_expires_within_a_year(landing_zones) -> None:
+def test_exemption_expiry_is_a_real_date(landing_zones) -> None:
     def found(expires: str) -> str:
         return "\n".join(landing_zones(shop__yaml=_zone(exemptions=[_exemption(expires=expires)])))
 
-    assert found(_in(exemptions.MAX_DAYS)) == ""
-    assert "日以内" in found(_in(exemptions.MAX_DAYS + 1))
+    # 先の日付に、上限はない。
+    assert found(_in(3 * 365)) == ""
     # 期限を過ぎた項目は、誤りにしない（もう効いていない。毎日の検査が知らせる）。
     assert found(_in(-1)) == ""
     assert "存在しない日付" in found("2027-02-30")

@@ -20,7 +20,7 @@ access:
     principal_type: Group
     role: owner
 
-# ポリシーの適用除外。期限が要る（1 年以内）。期限を過ぎると消え、ポリシーがまた掛かる。
+# ポリシーの適用除外。期限は任意。期限を書いたものは、期限を過ぎると消え、ポリシーがまた掛かる。
 # 書き方: docs/guide/GUIDE-002-guardrails.md
 exemptions:
   # 仮想マシンのディスクを、顧客管理の鍵ではなく、Azure が管理する鍵で暗号化する。

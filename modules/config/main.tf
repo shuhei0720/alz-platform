@@ -369,9 +369,11 @@ locals {
   landing_zones = {
     for name, definition in local.landing_zone_files :
     name => merge(definition, try({
-      # 適用除外の期限。YAML の日付は、引用符なしで書くと時刻つきで読まれるので、日付の部分だけにそろえる
-      # （Python の alzkit.config.read_yaml も、日付を、書いたとおりの文字列で読む）。
-      exemptions = [for item in definition.exemptions : merge(item, { expires = substr(item.expires, 0, 10) })]
+      # 適用除外の期限（書いたものだけ）。YAML の日付は、引用符なしで書くと時刻つきで読まれるので、
+      # 日付の部分だけにそろえる（Python の alzkit.config.read_yaml も、日付を、書いたとおりの文字列で読む）。
+      exemptions = [
+        for item in definition.exemptions : merge(item, can(item.expires) ? { expires = substr(item.expires, 0, 10) } : {})
+      ]
     }, {}))
     if !try(definition.removed, false)
   }
