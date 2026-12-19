@@ -30,7 +30,7 @@ from typing import Any
 
 import httpx
 
-from alzkit import config, naming
+from alzkit import config, dns, naming
 from alzkit.arm import ArmError
 from alzkit.graph import GraphError
 from alzportal import forms
@@ -148,6 +148,7 @@ class Requests:
         unknown: Callable[[list[str]], list[str]] = lambda upns: [],
         accounts: Accounts | None = None,
         enroll: Callable[[Principal, str, Person], bool] = lambda who, team, person: False,
+        landing_zones: Callable[[], Mapping[str, Mapping[str, Any]]] = dict,
         remember: float = 10,
         clock: Callable[[], float] = time.time,
     ) -> None:
@@ -167,6 +168,8 @@ class Requests:
         self._accounts = accounts
         self._enroll = enroll
         """作った人を、チームに入れる（teams.py の `enroll`）。"""
+        self._landing_zones = landing_zones
+        """`main` にある払い出しの定義（directory.py の `definitions`）。"""
         self._clock = clock
         # 進み具合は、GitHub に聞いて決める。何人が見ていても、同じ申請を聞くのは 10 秒に 1 回。
         self._remembered = TtlCache(remember)
@@ -256,6 +259,7 @@ class Requests:
                 + self._in_use(current, definition)
                 + _removed_applications(kind, current, definition)
                 + self._strangers(current, definition)
+                + self._zones_requested(kind, name, current, definition)
             )
         buying = kind.key == PURCHASE
         estimate = None if problems or not buying else self._estimate(name, current, definition)
@@ -382,6 +386,62 @@ class Requests:
             for index, upn in enumerate(definition.get("admins", []))
             if upn in unknown
         ]
+
+    def _zones_requested(
+        self,
+        kind: Kind,
+        name: str,
+        current: Mapping[str, Any] | None,
+        definition: Mapping[str, Any],
+    ) -> list[dict[str, str]]:
+        """新しく作るカスタムの Private DNS ゾーンのうち、ほかの払い出しのゾーンと重なるもの。
+
+        ほかの払い出しの、`main` にある定義と、進行中の申請を見る。配布物の設定との重なりは、
+        設定の検証（alzkit.validate）が確かめている。配布物は、`main` より遅れることがある。
+        """
+        before = list((current or {}).get("private_dns_zones", []))
+        zones = list(definition.get("private_dns_zones", []))
+        if all(zone in before for zone in zones):
+            return []
+        # ゾーンの名前から、(持ち主, 進行中の申請か)。
+        taken: dict[str, tuple[str, bool]] = {}
+        for owner, found in self._landing_zones().items():
+            if owner != name and not found.get("removed"):
+                for zone in found.get("private_dns_zones", []):
+                    taken[zone] = (owner, False)
+        for row in self._records.rows(REQUEST):
+            kind_of = _KINDS.get(row["Kind"])
+            if (
+                kind_of is None
+                or kind_of.target != "landing_zone"
+                or not _open(row)
+                or row["LandingZone"] == name
+            ):
+                continue
+            was = set((json.loads(row["Before"]) or {}).get("private_dns_zones", []))
+            for zone in (json.loads(row["After"]) or {}).get("private_dns_zones", []):
+                if zone not in was:
+                    taken.setdefault(zone, (row["LandingZone"], True))
+        # 足すだけの申請では、位置は、フォームの中の位置（足す分だけの並び）。
+        offset = len(before) if kind.append else 0
+        problems = []
+        for index, zone in enumerate(zones):
+            clash = next((other for other in taken if dns.overlaps(zone, other)), None)
+            if zone in before or clash is None:
+                continue
+            owner, asked = taken[clash]
+            if asked:
+                message = f"{owner} の進行中の申請のゾーン {clash} と重なります"
+            elif clash == zone:
+                message = f"{owner} に同じ名前のゾーンがあります"
+            else:
+                message = (
+                    f"{owner} のゾーン {clash} と重なります（一方が他方の下にある名前は作れません）"
+                )
+            problems.append(
+                {"location": f"/private_dns_zones/{index - offset}", "message": message}
+            )
+        return problems
 
     def _in_use(
         self, current: Mapping[str, Any] | None, definition: Mapping[str, Any]
@@ -841,7 +901,7 @@ def _subject(row: Mapping[str, Any]) -> tuple[str, str]:
 
 
 def _open(row: Mapping[str, Any]) -> bool:
-    """アカウントの作成の申請が、まだ終わっていないか（承認か、受け取りを待っている）。"""
+    """申請が、まだ終わっていないか（承認か、適用か、アカウントの受け取りを待っている）。"""
     return row.get("Decision", "") in ("", APPROVED) and row.get("Result") not in (
         DONE,
         APPLY_FAILED,

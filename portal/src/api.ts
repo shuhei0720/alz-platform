@@ -211,8 +211,8 @@ export type Schema = {
 export type RequestForm = {
   schema: Schema;
   value: Record<string, unknown>;
-  /** 足すだけの申請（予約の購入）の、いまある項目。フォームには出さない。 */
-  existing?: Record<string, Record<string, unknown>[]>;
+  /** 足すだけの申請（予約の購入、Private DNS ゾーンの作成）の、いまある項目。フォームには出さない。 */
+  existing?: Record<string, unknown[]>;
 };
 
 /** 申請の内容の、直すところ。`location` は、フォームの中の位置（`/networks/japaneast/size` の形）。 */
@@ -337,6 +337,8 @@ export type LedgerRow = {
   defender_plans: string[] | null;
   exemptions: { name: string; expires: string }[];
   purchases: { name: string; resource_type: string; sku: string; quantity: number; term: string }[];
+  /** 定義のカスタムの Private DNS ゾーン。 */
+  private_dns_zones: string[];
   /** IPAM が割り当てた VNet。 */
   vnets: { name: string; prefixes: string[] }[];
   /** 承認された申請。承認の古い順。mine は、申請の画面を開けるか。 */
@@ -347,6 +349,47 @@ export function useLedger() {
   return useQuery({
     queryKey: ["ledger", "subscriptions"],
     queryFn: () => get<LedgerRow[]>("/api/ledger/subscriptions"),
+  });
+}
+
+/** Private DNS ゾーンの区分。共有（Private Link 用）、カスタム（申請で作る）、サービスが作ったもの、その他。 */
+export type DnsCategory = "shared" | "custom" | "service" | "other";
+
+/** Private DNS ゾーンの台帳の 1 行（FR-PRT-31）。 */
+export type DnsZone = {
+  /** Azure の ID。作成待ちは、空。 */
+  id: string;
+  name: string;
+  category: DnsCategory;
+  /** 持ち主の払い出し。共有とその他は、空。 */
+  landing_zone: string;
+  display_name: string;
+  subscription_id: string;
+  status: "active" | "pending" | "removing";
+  /** SOA を除いたレコードセットの数。作成待ちは null。 */
+  records: number | null;
+  /** hub は、ハブへのリンクのリージョン。ハブでなければ空。 */
+  links: { name: string; network: string; hub: string }[];
+  /** 見せていない、ほかの払い出しの VNet へのリンクの数。 */
+  other_links: number;
+  /** リンクのないハブのリージョン（カスタムとサービスが作ったものだけ）。 */
+  missing_hubs: string[];
+  /** この払い出しに、ゾーンを足す申請を出せるか。 */
+  can_request: boolean;
+};
+
+export type DnsLedger = {
+  zones: DnsZone[];
+  /** カスタムのゾーンを作れる名前の末尾。 */
+  suffixes: string[];
+  /** ハブのあるリージョン。 */
+  regions: string[];
+};
+
+export function useDnsLedger() {
+  return useQuery({
+    queryKey: ["ledger", "dns"],
+    queryFn: () => get<DnsLedger>("/api/ledger/dns"),
   });
 }
 

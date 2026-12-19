@@ -262,7 +262,8 @@ function Control({ schema, value, onChange, path, required, problems }: FieldPro
         }
       />
     );
-  } else if ((schema.maxLength ?? 0) > 100) {
+  } else if (!schema.pattern && (schema.maxLength ?? 0) > 100) {
+    // 長い文章は、複数行で書く。決まった形のある値（URL、DNS の名前）は、長くても 1 行。
     input = (
       <textarea
         {...common}

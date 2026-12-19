@@ -32,7 +32,7 @@ from typing import Any
 
 import uvicorn
 
-from alzkit import config, naming
+from alzkit import config, dns, naming
 from alzkit.arm import ArmClient, ArmWriter
 from alzkit.graph import GraphClient
 from alzkit.paths import RepoPaths, find_repo_root
@@ -90,7 +90,9 @@ def build(args: argparse.Namespace) -> Services:
     if args.demo:
         platform = demo.demo_platform(platform)
         credential = demo.DemoCredential()
-        azure = demo.DemoAzure(platform, hierarchy)
+        azure = demo.DemoAzure(
+            platform, hierarchy, dns.shared_zone_names(repo.config, platform.primary_region.name)
+        )
         hub = demo.DemoGitHub(
             platform, stacks, config.read_yaml(repo.config / config.SETTINGS_FILE)
         )
@@ -134,6 +136,7 @@ def build(args: argparse.Namespace) -> Services:
             unknown=teams.unknown,
             accounts=Accounts(graph_client),
             enroll=teams.enroll,
+            landing_zones=directory.definitions,
         )
         diagram = Diagram(
             platform,
@@ -279,6 +282,7 @@ def build(args: argparse.Namespace) -> Services:
             unknown=teams.unknown,
             accounts=Accounts(graph_client),
             enroll=teams.enroll,
+            landing_zones=directory.definitions,
         )
         costs = Costs(platform, arm, records, directory, landing_zones)
         tools = Tools(

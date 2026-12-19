@@ -47,6 +47,7 @@ export function App() {
         <Route path="/diagram" element={<Diagram session={session.data} />} />
         <Route path="/subscriptions/:id" element={<SubscriptionPage session={session.data} />} />
         <Route path="/ledger" element={<LedgerPage session={session.data} />} />
+        <Route path="/ledger/dns" element={<LedgerPage session={session.data} view="dns" />} />
         <Route path="/costs" element={<AllocationPage session={session.data} />} />
         <Route path="/addresses" element={<AddressesPage session={session.data} />} />
         <Route path="/teams" element={<TeamsPage />} />

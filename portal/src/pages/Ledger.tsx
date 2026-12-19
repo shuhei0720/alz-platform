@@ -1,4 +1,5 @@
-// 台帳。サブスクリプションの一覧（FR-PRT-30）。Azure にあるものと、払い出しの定義を、1 行にまとめて見せる。
+// 台帳。サブスクリプションの一覧（FR-PRT-30）と、Private DNS ゾーンの一覧（FR-PRT-31。DnsLedger.tsx）。
+// Azure にあるものと、払い出しの定義を、1 行にまとめて見せる。
 // ポータルは、台帳を別に持たない。Azure と定義が正で、ここではそれを並べるだけ。費用は、ホームと同じ要約を重ねる。
 import { ArrowUpRight, ChevronDown, ChevronRight, Download, Search } from "lucide-react";
 import { Fragment, useMemo, useState } from "react";
@@ -14,7 +15,8 @@ import {
 import { Badge } from "../components/Badge";
 import { Tile } from "../components/Charts";
 import { Empty, ErrorState, Loading } from "../components/States";
-import { count, dateName, money, percent } from "../format";
+import { count, csvCell, dateName, money, percent } from "../format";
+import { DnsLedger } from "./DnsLedger";
 import { closedReason } from "./Requests";
 
 const PLACEMENTS: Record<string, string> = {
@@ -50,7 +52,55 @@ const TERMS: Record<string, string> = { P1Y: "1 年", P3Y: "3 年", P5Y: "5 年"
 
 type Filter = { text: string; kind: string; placement: string; status: string };
 
-export function LedgerPage({ session }: { session: Session }) {
+export type LedgerView = "subscriptions" | "dns";
+
+const VIEWS: { key: LedgerView; to: string; label: string }[] = [
+  { key: "subscriptions", to: "/ledger", label: "サブスクリプション" },
+  { key: "dns", to: "/ledger/dns", label: "Private DNS ゾーン" },
+];
+
+export function LedgerPage({
+  session,
+  view = "subscriptions",
+}: {
+  session: Session;
+  view?: LedgerView;
+}) {
+  const admin = session.user.admin;
+  return (
+    <>
+      <header className="entry">
+        <h1 className="entry__title">台帳</h1>
+        <div className="entry__body">
+          <p>
+            {view === "dns"
+              ? admin
+                ? "基盤にある Private DNS ゾーンの一覧です。基盤の共有のゾーン、申請で作ったゾーン、サービスがスポークに作ったゾーンを並べています。"
+                : "基盤の共有の Private DNS ゾーンと、あなたが使う払い出しのゾーン（申請で作ったもの、サービスが作ったもの）の一覧です。"
+              : admin
+                ? "基盤にあるサブスクリプションの一覧です。払い出しの定義と、Azure の状態を並べています。定義はあるのに、まだ Azure にないもの（作成待ち）も出します。"
+                : "あなたが Azure のロールを持つサブスクリプションの一覧です。払い出しの定義と、Azure の状態を並べています。"}
+          </p>
+          <p className="entry__note">
+            ここに書いてあることは、払い出しの定義（GitHub）と Azure
+            から読んでいます。変えるときは、申請してください。
+          </p>
+        </div>
+      </header>
+      <nav className="tabs" aria-label="台帳の種類">
+        {VIEWS.map((item) => (
+          <Link key={item.key} to={item.to} aria-current={item.key === view ? "page" : undefined}>
+            {item.label}
+          </Link>
+        ))}
+      </nav>
+      {view === "dns" ? <DnsLedger session={session} /> : <Subscriptions session={session} />}
+    </>
+  );
+}
+
+/** サブスクリプションの台帳。 */
+function Subscriptions({ session }: { session: Session }) {
   const ledger = useLedger();
   const insights = useInsights();
   const [filter, setFilter] = useState<Filter>({
@@ -60,25 +110,9 @@ export function LedgerPage({ session }: { session: Session }) {
     status: "",
   });
   const rows = useMemo(() => (ledger.data ?? []).filter(matches(filter)), [ledger.data, filter]);
-  const admin = session.user.admin;
 
   return (
     <>
-      <header className="entry">
-        <h1 className="entry__title">台帳</h1>
-        <div className="entry__body">
-          <p>
-            {admin
-              ? "基盤にあるサブスクリプションの一覧です。払い出しの定義と、Azure の状態を並べています。定義はあるのに、まだ Azure にないもの（作成待ち）も出します。"
-              : "あなたが Azure のロールを持つサブスクリプションの一覧です。払い出しの定義と、Azure の状態を並べています。"}
-          </p>
-          <p className="entry__note">
-            ここに書いてあることは、払い出しの定義（GitHub）と Azure
-            から読んでいます。変えるときは、申請してください。
-          </p>
-        </div>
-      </header>
-
       {ledger.isPending ? (
         <Loading label="台帳を読み込んでいます" />
       ) : ledger.isError ? (
@@ -460,6 +494,21 @@ function Details({
               )}
               {change("exemption", "適用除外")}
             </dd>
+            <dt>Private DNS ゾーン</dt>
+            <dd>
+              {row.private_dns_zones.length === 0 ? (
+                "なし"
+              ) : (
+                <ul className="ledger__list">
+                  {row.private_dns_zones.map((zone) => (
+                    <li key={zone} className="mono">
+                      {zone}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {row.placement !== "sandbox" && change("dns", "Private DNS ゾーン", "足す")}
+            </dd>
             <dt>予約</dt>
             <dd>
               {row.purchases.length === 0 ? (
@@ -562,6 +611,7 @@ function matches(filter: Filter) {
       row.owner,
       ...row.access.map((item) => item.team ?? item.principal_id ?? ""),
       ...row.vnets.flatMap((vnet) => [vnet.name, ...vnet.prefixes]),
+      ...row.private_dns_zones,
     ]
       .join(" ")
       .toLowerCase();
@@ -592,6 +642,7 @@ function save(rows: LedgerRow[], insights: Record<string, Insight>) {
     "Defender のプラン",
     "適用除外",
     "予約",
+    "Private DNS ゾーン",
     "承認された申請",
   ];
   const body = rows.map((row) => {
@@ -623,22 +674,15 @@ function save(rows: LedgerRow[], insights: Record<string, Insight>) {
       row.kind === "landing-zone" ? plans(row.defender_plans) : "",
       row.exemptions.map((item) => `${item.name}（${item.expires || "期限なし"}）`).join(" / "),
       row.purchases.map((item) => `${item.sku} × ${item.quantity}（${item.term}）`).join(" / "),
+      row.private_dns_zones.join(" / "),
       row.requests.map((item) => `#${item.id} ${item.title}`).join(" / "),
     ];
   });
-  const text = [head, ...body].map((line) => line.map(cell).join(",")).join("\r\n");
+  const text = [head, ...body].map((line) => line.map(csvCell).join(",")).join("\r\n");
   const url = URL.createObjectURL(new Blob(["\ufeff", text], { type: "text/csv;charset=utf-8" }));
   const link = document.createElement("a");
   link.href = url;
   link.download = `subscriptions-${new Date().toISOString().slice(0, 10)}.csv`;
   link.click();
   URL.revokeObjectURL(url);
-}
-
-/** CSV の 1 つの欄。区切りや引用符、改行を含むものは、引用符で囲む。表計算ソフトが式として読まないよう、
- * 式の頭の文字（=、+、-、@）で始まるものには、頭に ' を付ける。 */
-function cell(value: string | number) {
-  let text = String(value);
-  if (/^[=+\-@]/.test(text)) text = `'${text}`;
-  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
