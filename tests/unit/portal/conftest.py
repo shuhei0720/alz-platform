@@ -48,7 +48,8 @@ TODAY = date(2026, 12, 18)
 
 @pytest.fixture
 def platform(repo: RepoPaths) -> Platform:
-    return config.load(repo.config)
+    """見本と同じプロファイル。基盤の設定で選んだプロファイルによらない。"""
+    return config.load(repo.config, profile=demo.PROFILE)
 
 
 @pytest.fixture

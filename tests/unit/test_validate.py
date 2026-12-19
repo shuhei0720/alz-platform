@@ -205,8 +205,9 @@ def test_changed_toggles_follow_the_rules_of_profiles(
 
 
 def test_selected_profile_file_must_exist(scratch_repo: RepoPaths) -> None:
-    (scratch_repo.config / "profiles" / "free.yaml").unlink()
-    assert any("free.yaml がありません" in message for message in _messages(scratch_repo))
+    selected = config.read_yaml(scratch_repo.config / config.SETTINGS_FILE)["profile"]
+    (scratch_repo.config / "profiles" / f"{selected}.yaml").unlink()
+    assert any(f"{selected}.yaml がありません" in message for message in _messages(scratch_repo))
 
 
 def test_broken_profile_is_reported_even_if_not_selected(scratch_repo: RepoPaths) -> None:

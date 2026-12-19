@@ -135,7 +135,7 @@ class TestProduction:
     @pytest.fixture
     def platform(self, repo: RepoPaths) -> Platform:
         """Azure Firewall のある構成。"""
-        found = config.load(repo.config)
+        found = config.load(repo.config, profile=demo.PROFILE)
         return replace(found, toggles={**found.toggles, "firewall": True})
 
     @pytest.mark.req("FR-PRT-34")
