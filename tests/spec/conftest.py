@@ -128,6 +128,17 @@ def landing_zone_subscriptions(arm: ArmClient, platform: config.Platform) -> dic
 
 
 POLICY_EXEMPTION_API = "2026-01-01-preview"
+POLICY_SET_DEFINITION_API = "2026-07-01"
+
+
+def benchmark_members(arm: ArmClient, initiative_id: str) -> dict[str, list[str]]:
+    """イニシアティブの、ポリシーの定義の名前（GUID、小文字）=> 参照 ID。"""
+    found: dict[str, list[str]] = {}
+    initiative = arm.get(initiative_id, POLICY_SET_DEFINITION_API)
+    for policy in initiative["properties"]["policyDefinitions"]:
+        guid = policy["policyDefinitionId"].rsplit("/", 1)[-1].lower()
+        found.setdefault(guid, []).append(policy["policyDefinitionReferenceId"])
+    return found
 
 
 def exemptions_from_platform_policies(arm: ArmClient, subscription_id: str) -> list[dict[str, Any]]:

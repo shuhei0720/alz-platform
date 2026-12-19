@@ -1,7 +1,7 @@
 // 全体の枠。上から、題字の帯、メニュー、記事とサイドバー、奥付。昔のブログの並び。
 import { CircleCheck, CircleDashed, FlaskConical, Menu, Search, X } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
-import { Link, NavLink, useLocation, useNavigate } from "react-router";
+import { Link, NavLink, useLocation, useNavigate, useNavigationType } from "react-router";
 import { type Demo, post, type Session, useDocuments } from "../api";
 import { KINDS } from "../kinds";
 import { Badge } from "./Badge";
@@ -24,9 +24,18 @@ export function Shell({ session, children }: { session: Session; children: React
   const location = useLocation();
   const navigate = useNavigate();
 
+  const navigation = useNavigationType();
+
   // 画面を移ったら、たたんだメニューを閉じる。
   // biome-ignore lint/correctness/useExhaustiveDependencies: 場所が変わったときにだけ閉じる
   useEffect(() => setOpen(false), [location.pathname]);
+
+  // 画面を移ったら、先頭から見せる。戻る・進むでは、ブラウザーが前の位置に戻す。
+  // 文書の中の見出しへのリンク（#）では、その見出しへ移る。同じ画面の中の切り替え（タブなど）では、動かさない。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 画面が変わったときにだけ動かす
+  useEffect(() => {
+    if (navigation !== "POP" && !location.hash) window.scrollTo({ top: 0 });
+  }, [location.pathname]);
 
   // 探した結果は、文書の一覧の場所に出す。そこから文書を開いたり、ほかへ移ったりしたら、探すのを終える。
   useEffect(() => {

@@ -74,12 +74,21 @@ exemptions:
     category: waiver
     reason: 検証用の仮想マシンで、守るべきデータを置かない。ディスクは、Azure が管理する鍵で暗号化する。
     expires: 2027-06-30
+  # Defender for Cloud の推奨事項を外すとき
+  - name: storage-shared-key
+    mcsb:
+      - 8c6a50c6-9ffd-4ae7-986f-5fa6111f9a54
+    resource_group: rg-app
+    category: waiver
+    reason: 移行前の古いツールが、共有キーで接続する。移行が終わるまで受け入れる。
+    expires: 2027-03-31
 ```
 
 | 項目 | 必須 | 書くこと |
 |:--|:--|:--|
 | `name` | ○ | この適用除外の名前。英小文字、数字、ハイフン |
-| `assignment` | ○ | `<管理グループ>/<割り当ての名前>`。エラーの `policyAssignment.id` から写します。管理グループは、`alz-landingzones` なら `landingzones`、`alz-corp` なら `corp`、`alz` なら `root` |
+| `assignment` | ○（`mcsb` を書くときは書かない） | `<管理グループ>/<割り当ての名前>`。エラーの `policyAssignment.id` から写します。管理グループは、`alz-landingzones` なら `landingzones`、`alz-corp` なら `corp`、`alz` なら `root` |
+| `mcsb` | | Defender for Cloud の推奨事項を外すときに、`assignment` と `policies` の代わりに書きます。推奨事項のもとのポリシーの定義の名前（GUID）。Microsoft Cloud Security Benchmark の v1 と v2 のうち、そのポリシーを含むものの両方に、まとめて掛かります（Azure では、名前の後ろに `-v1`、`-v2` を付けた 2 つの適用除外になります）。ポータルのセキュリティの画面から申請すると、入ります |
 | `policies` | | 割り当ての中の一部だけを外すときに、エラーの `policyDefinitionReferenceId` を書きます。省略すると、割り当ての全体を外します。できるだけ書いてください |
 | `resource_group` | | 外す範囲を、このリソースグループに絞ります。省略すると、サブスクリプションの全体。できるだけ書いてください。リソースグループは、先に作っておきます |
 | `resource` | | さらに、リソース 1 つに絞ります。`Microsoft.Storage/storageAccounts/<名前>` の形。すでにあるリソースにだけ使えます |
@@ -90,7 +99,8 @@ exemptions:
 ### 出し方
 
 ポータルの「申請」で「ポリシーの適用除外」を選ぶと、上の項目のフォームが開きます。
-準拠の画面の「適用除外を申請する」からも開けます。申請は、定義を変えるプルリクエスト（PR）になります。
+準拠の画面の「適用除外を申請する」と、セキュリティの画面の「この推奨事項の適用除外を申請する」からも開けます。
+申請は、定義を変えるプルリクエスト（PR）になります。
 
 1. フォームに、上の項目を書いて、申請を出します。
 2. 自動の検査が、書き方と、対象の割り当てとポリシーがあることを確かめます。名前が違うと、検査が失敗し、書ける名前の一覧が出ます。

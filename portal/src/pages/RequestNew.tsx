@@ -231,7 +231,8 @@ function Filling({
   landingZone: string;
   form: RequestForm;
 }) {
-  const [value, setValue] = useState(form.value);
+  const [params] = useSearchParams();
+  const [value, setValue] = useState(() => withBenchmark(kind.key, form.value, params.get("mcsb")));
   const [reason, setReason] = useState("");
   const sending = useSending(form.schema);
 
@@ -265,6 +266,19 @@ function Filling({
       {sending.actions("申請を出す")}
     </form>
   );
+}
+
+/**
+ * セキュリティのタブの推奨事項から来たとき（`?mcsb=<ポリシーの定義の名前>`）は、
+ * その MCSB のポリシーを除外する行を、足しておく。すでにあれば、足さない。
+ */
+function withBenchmark(kind: string, value: Record<string, unknown>, mcsb: string | null) {
+  if (kind !== "exemption" || !mcsb || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(mcsb)) {
+    return value;
+  }
+  const items = (value.exemptions ?? []) as { mcsb?: string[] }[];
+  if (items.some((item) => item.mcsb?.includes(mcsb))) return value;
+  return { ...value, exemptions: [...items, { name: `mcsb-${mcsb.slice(0, 8)}`, mcsb: [mcsb] }] };
 }
 
 // --- 問い合わせ ------------------------------------------------------------

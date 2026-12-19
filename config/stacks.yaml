@@ -40,6 +40,7 @@ stacks:
     resource_types: &policy_resource_types
       - Microsoft.Authorization/policyAssignments
       - Microsoft.Authorization/policyDefinitions
+      - Microsoft.Authorization/policyExemptions
       - Microsoft.Authorization/policySetDefinitions
       - Microsoft.Authorization/roleAssignments
 

@@ -10,6 +10,8 @@ import math
 from datetime import date, timedelta
 from typing import Any
 
+from alzkit import naming
+
 SALES = "aaaaaaaa-0000-4000-8000-000000000001"
 DATA_LAB = "aaaaaaaa-0000-4000-8000-000000000002"
 RECRUIT = "aaaaaaaa-0000-4000-8000-000000000003"
@@ -109,6 +111,24 @@ _PLATFORM: dict[str, list[tuple[str, str, str, float]]] = {
 
 _SCORES = {SALES: (31.0, 50.0), DATA_LAB: (18.0, 40.0), RECRUIT: (24.0, 30.0)}
 
+# 推奨事項のもとになる、MCSB のポリシーの定義の名前。
+SHARED_KEY = "8c6a50c6-9ffd-4ae7-986f-5fa6111f9a54"
+LATEST_TLS = "f0e6e85b-9b9f-4a4b-b67b-f730d42f1b0b"
+APP_LOGS = "91a78b24-f231-4a8a-8da9-02c35b2b6510"
+CUSTOM_RBAC = "a451c1ef-c6ca-483d-87ed-f49761e3ffb5"
+
+# MCSB のイニシアティブの中身。版 => (ポリシーの定義の名前、参照 ID)。
+# v1 のものは、すべて v2 にもある。
+_BENCHMARK = {
+    "v1": [(SHARED_KEY, "storageAccountsShouldPreventSharedKeyAccess")],
+    "v2": [
+        (SHARED_KEY, "storageShouldPreventSharedKeyAccessMonitoring"),
+        (LATEST_TLS, "appServiceLatestTlsMonitoring"),
+        (APP_LOGS, "appServiceResourceLogsMonitoring"),
+        (CUSTOM_RBAC, "useRbacRulesMonitoring"),
+    ],
+}
+
 _ASSESSMENTS = [
     {
         "key": "1c5de8e1-f68d-6a17-e0d2-ec259c42768c",
@@ -125,6 +145,18 @@ _ASSESSMENTS = [
             "<li>Set <b>Allow storage account key access</b> to <b>Disabled</b>.</li></ol>"
         ),
         "control": "Manage access and permissions",
+        "definition": SHARED_KEY,
+        "ja": (
+            "ストレージ アカウントでは、共有キーによるアクセスを禁止する必要がある",
+            "ストレージ アカウントへの要求を、Azure Active Directory（Azure AD）で"
+            "承認することを監査します。"
+            "<br><br>既定では、Azure AD の資格情報か、アカウントのアクセス キーで承認できます。",
+            '共有キーによるアクセスを禁止するには:<ol type="1">'
+            "<li>ストレージ アカウントを開きます。</li>"
+            "<li><b>設定</b> の <b>構成</b> を選びます。</li>"
+            "<li><b>ストレージ アカウント キーへのアクセスを許可する</b> を"
+            " <b>無効</b> にします。</li></ol>",
+        ),
         "resources": {
             SALES: ["rg-sales-data/providers/microsoft.storage/storageaccounts/stsalesdoc"],
             DATA_LAB: ["rg-lab-store/providers/microsoft.storage/storageaccounts/stlabraw"],
@@ -137,6 +169,13 @@ _ASSESSMENTS = [
         "description": "Resolve the findings from the vulnerability assessment on your machines.",
         "remediation": 'Review and remediate the findings in the <a href="x">findings list</a>.',
         "control": "Remediate vulnerabilities",
+        # ポリシーのもとがない推奨事項。適用除外は、申請できない。
+        "definition": "",
+        "ja": (
+            "マシンでは、脆弱性の検出結果を解決する必要がある",
+            "マシンの脆弱性評価で見つかった問題を解決します。",
+            '<a href="x">検出結果の一覧</a> を確かめて、直します。',
+        ),
         "resources": {
             DATA_LAB: [
                 "rg-lab-compute/providers/microsoft.compute/virtualmachines/vm-batch-01",
@@ -151,6 +190,12 @@ _ASSESSMENTS = [
         "description": "Upgrade to the latest TLS version.",
         "remediation": "Set <b>Minimum TLS version</b> to 1.3 under <b>TLS/SSL settings</b>.",
         "control": "Encrypt data in transit",
+        "definition": LATEST_TLS,
+        "ja": (
+            "App Service アプリでは、最新の TLS バージョンを使う必要がある",
+            "最新の TLS バージョンに上げます。",
+            "<b>TLS/SSL の設定</b> で、<b>最小 TLS バージョン</b> を 1.3 にします。",
+        ),
         "resources": {
             SALES: [
                 "rg-sales-app/providers/microsoft.web/sites/app-sales",
@@ -165,6 +210,9 @@ _ASSESSMENTS = [
         "description": "Audit enabling of diagnostic logs on the app.",
         "remediation": "Enable <b>Diagnostic settings</b> on the app.",
         "control": "Enable auditing and logging",
+        "definition": APP_LOGS,
+        # 訳のない推奨事項。英語のまま出る。
+        "ja": None,
         "resources": {
             SALES: ["rg-sales-app/providers/microsoft.web/sites/app-sales-stg"],
             RECRUIT: ["rg-recruit-web/providers/microsoft.web/staticsites/stapp-recruit"],
@@ -180,23 +228,29 @@ _CONTROLS = [
     ("Enable auditing and logging", 1.0),
 ]
 
+# ポリシーの定義の名前と説明。本物と同じく、日本語で返す。
 _DEFINITIONS = {
     "deny-subnet-without-nsg": (
-        "Subnets should have a Network Security Group",
-        "This policy denies the creation of a subnet without a Network Security Group.",
+        "サブネットには、ネットワーク セキュリティ グループが必要",
+        "ネットワーク セキュリティ グループのないサブネットの作成を拒否します。",
     ),
     "deny-storage-publicaccess": (
-        "Storage accounts should disable public network access",
-        "Disabling public network access improves security by ensuring that the storage "
-        "account isn't exposed on the public internet.",
+        "ストレージ アカウントでは、パブリック ネットワーク アクセスを無効にする必要がある",
+        "パブリック ネットワーク アクセスを無効にすると、ストレージ アカウントが"
+        "インターネットに公開されなくなり、セキュリティが高まります。",
     ),
     "audit-disks-cmk": (
-        "OS and data disks should be encrypted with a customer-managed key",
-        "Use customer-managed keys to manage the encryption at rest of your managed disks.",
+        "OS とデータのディスクは、カスタマー マネージド キーで暗号化する必要がある",
+        "マネージド ディスクの保存時の暗号化を、カスタマー マネージド キーで管理します。",
     ),
-    "audit-custom-rbac": (
-        "Audit usage of custom RBAC roles",
-        "Audit built-in roles such as 'Owner, Contributer, Reader' instead of custom RBAC roles.",
+    CUSTOM_RBAC: (
+        "カスタム RBAC ロールの使用状況を監査する",
+        "カスタム RBAC ロールの代わりに、所有者、共同作成者、閲覧者などの"
+        "組み込みロールを使います。",
+    ),
+    SHARED_KEY: (
+        "ストレージ アカウントでは、共有キーによるアクセスを禁止する必要がある",
+        "ストレージ アカウントへの要求を、Azure AD で承認することを監査します。",
     ),
 }
 
@@ -235,8 +289,20 @@ _NONCOMPLIANT = [
             ]
         },
     ),
-    ("", "Deploy-MCSB2-Monitoring", "audit-custom-rbac", "useRbacRulesMonitoring", "audit", None),
+    # MCSB のもの。準拠には出ない（推奨事項として出る）。
+    ("", "Deploy-MCSB2-Monitoring", CUSTOM_RBAC, "useRbacRulesMonitoring", "audit", None),
+    (
+        "",
+        "Deploy-ASC-Monitoring",
+        SHARED_KEY,
+        "storageAccountsShouldPreventSharedKeyAccess",
+        "audit",
+        {SALES: ["rg-sales-data/providers/microsoft.storage/storageaccounts/stsalesdoc"]},
+    ),
 ]
+
+# MCSB の割り当ての名前。
+_BENCHMARK_ASSIGNMENTS = {assignment for assignment, _ in naming.BENCHMARK.values()}
 
 _ASSIGNMENTS = {
     "Deny-Subnet-Without-Nsg": (
@@ -257,6 +323,11 @@ _ASSIGNMENTS = {
     "Deploy-MCSB2-Monitoring": (
         "Microsoft Cloud Security Benchmark v2",
         "The Microsoft cloud security benchmark v2 initiative.",
+        "",
+    ),
+    "Deploy-ASC-Monitoring": (
+        "Microsoft Cloud Security Benchmark",
+        "The Microsoft cloud security benchmark initiative.",
         "",
     ),
 }
@@ -344,6 +415,37 @@ class Insights:
             return None
         return {"properties": {"displayName": found[0], "description": found[1]}}
 
+    def initiative(self, initiative_id: str) -> dict[str, Any] | None:
+        """MCSB のイニシアティブ。ほかのものは、ない。"""
+        guid = initiative_id.rsplit("/", 1)[-1].lower()
+        for version, (_, initiative) in naming.BENCHMARK.items():
+            if initiative == guid:
+                policies = [
+                    {
+                        "policyDefinitionId": (
+                            f"/providers/Microsoft.Authorization/policyDefinitions/{definition}"
+                        ),
+                        "policyDefinitionReferenceId": reference,
+                    }
+                    for definition, reference in _BENCHMARK[version]
+                ]
+                return {"properties": {"policyDefinitions": policies}}
+        return None
+
+    def assessment(self, key: str) -> dict[str, Any] | None:
+        """推奨事項の、日本語の名前・説明・対策の手順。訳のないものは、ない。"""
+        for item in _ASSESSMENTS:
+            if item["key"] == key and item["ja"]:
+                title, description, remediation = item["ja"]
+                return {
+                    "properties": {
+                        "displayName": title,
+                        "description": description,
+                        "remediationDescription": remediation,
+                    }
+                }
+        return None
+
     # --- 費用 -----------------------------------------------------------------
 
     def _resources(self, subscription_id: str) -> list[tuple[str, str, float]]:
@@ -404,6 +506,11 @@ class Insights:
                 "remediation": item["remediation"],
                 "resource": _resource_id(subscription_id, resource),
                 "link": f"portal.azure.com/#blade/Microsoft_Azure_Security/x/{item['key']}",
+                "definition": (
+                    f"/providers/microsoft.authorization/policydefinitions/{item['definition']}"
+                    if item["definition"]
+                    else ""
+                ),
             }
             for subscription_id in wanted
             for item in _ASSESSMENTS
@@ -454,6 +561,13 @@ class Insights:
         return f"/providers/Microsoft.Management/managementGroups/{name}"
 
     def _noncompliant(self, wanted: list[str]) -> list[dict[str, Any]]:
+        """準拠の画面の非準拠。本物の問い合わせと同じく、MCSB のものを除く。"""
+        return [
+            row for row in self._states(wanted) if row["assignment"] not in _BENCHMARK_ASSIGNMENTS
+        ]
+
+    def _states(self, wanted: list[str]) -> list[dict[str, Any]]:
+        """非準拠のすべて（MCSB のものを含む）。"""
         rows = []
         for group, assignment, definition, reference, effect, resources in _NONCOMPLIANT:
             for subscription_id in wanted:
@@ -494,7 +608,7 @@ class Insights:
 
     def _assignment_count(self, wanted: list[str]) -> list[dict[str, Any]]:
         found: dict[tuple[str, str, str], set[str]] = {}
-        for row in self._noncompliant(wanted):
+        for row in self._states(wanted):
             key = (row["subscriptionId"], row["scope"], row["assignment"])
             found.setdefault(key, set()).update(row["resources"])
         return [
