@@ -9,6 +9,7 @@ uv run alzkit versions check        固定しているバージョンと、最�
 uv run alzkit versions update       固定しているバージョンを、最新版に書き換える
 uv run alzkit policy remediate      自動修復型のポリシーに非準拠のリソースを、修復タスクで直す
 uv run alzkit policy exemptions     期限が近いか、過ぎた適用除外を表示する
+uv run alzkit amba cleanup          AMBA のポリシーが作ったアラートを消す（基盤の削除のとき）
 uv run alzkit seed plan             種まきで何が変わるかを表示する（読み取りだけ）
 uv run alzkit seed apply            種まきを実行する
 uv run alzkit ci env                パイプライン用: Azure へのサインインに使う環境変数
@@ -192,6 +193,18 @@ def _remediate(paths: RepoPaths, *, skip_evaluation: bool) -> int:
     return 1 if failed else 0
 
 
+def _amba_cleanup(paths: RepoPaths) -> int:
+    from alzkit import amba
+    from alzkit.arm import ArmWriter
+    from alzkit.credential import default_credential
+
+    platform = config.load(paths.config)
+    with ArmWriter(default_credential(platform.tenant_id)) as arm:
+        removed = amba.cleanup(arm, platform)
+    print(f"AMBA のアラートのルールを {len(removed)} 件消しました")
+    return 0
+
+
 def _exemptions(paths: RepoPaths) -> int:
     found = exemptions.due(config.read_landing_zones(paths.config), exemptions.today())
     for item in found:
@@ -277,6 +290,12 @@ def main(argv: list[str] | None = None) -> int:
         "exemptions", help="期限が近いか、過ぎた適用除外を表示する。あれば 1 を返す"
     )
 
+    amba_parser = commands.add_parser("amba", help="AMBA（Azure Monitor Baseline Alerts）")
+    amba_commands = amba_parser.add_subparsers(dest="amba_command", required=True)
+    amba_commands.add_parser(
+        "cleanup", help="AMBA のポリシーが作ったアラートのルールを消す（基盤の削除のとき）"
+    )
+
     ci_parser = commands.add_parser("ci", help="パイプラインが使う道具")
     ci_commands = ci_parser.add_subparsers(dest="ci_command", required=True)
     ci_env = ci_commands.add_parser("env", help="サインインに使う環境変数を KEY=VALUE で出す")
@@ -349,6 +368,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.policy_command == "exemptions":
             return _exemptions(paths)
         return _remediate(paths, skip_evaluation=args.skip_evaluation)
+
+    if args.command == "amba":
+        return _amba_cleanup(paths)
 
     if args.command == "ci":
         return _ci(paths, args)

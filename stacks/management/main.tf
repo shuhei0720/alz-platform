@@ -2,6 +2,7 @@
 #
 # - ログの保存先（Log Analytics ワークスペース）
 # - 仮想マシンの監視に使うデータ収集ルールと、Azure Monitor エージェント用の ID
+# - AMBA のログ検索のアラートが使う ID と、無効にしたときの片付け（切り替え項目 amba。amba.tf）
 # - 基盤用サブスクリプションの予算（通知先は config/settings.yaml の contacts.platform_alerts）
 # - 管理用とセキュリティ用のサブスクリプションの、Defender for Cloud の設定（subscription-settings.tf）
 #

@@ -300,6 +300,9 @@ locals {
     # Azure Monitor エージェント用の ID と、データ収集ルール
     monitor_agent_identity_name = "id-${local.root_id}-ama-${local.primary_short}"
     monitor_agent_identity_id   = "${local.logs_resource_group_id}/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-${local.root_id}-ama-${local.primary_short}"
+    # AMBA のログ検索のアラートが、ワークスペースを読むのに使う ID（amba が有効なときだけ作る）
+    amba_identity_name = "id-${local.root_id}-amba-${local.primary_short}"
+    amba_identity_id   = "${local.logs_resource_group_id}/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-${local.root_id}-amba-${local.primary_short}"
     data_collection_rule_ids = {
       for name in ["vminsights", "changetracking"] :
       name => "${local.logs_resource_group_id}/providers/Microsoft.Insights/dataCollectionRules/dcr-${local.root_id}-${name}-${local.primary_short}"
@@ -364,6 +367,13 @@ locals {
       service_health_resource_group_name = "rg-${local.root_id}-service-health-${local.primary_short}"
       service_health_action_group_name   = "ag-${local.root_id}-service-health"
       service_health_alert_name          = "alert-${local.root_id}-service-health"
+      # AMBA のアラートの置き場所と、その通知（amba が有効なときだけ作る）
+      amba_resource_group_name        = "rg-${local.root_id}-amba-${local.primary_short}"
+      amba_alert_processing_rule_name = "apr-${local.root_id}-amba"
+      # 通知が AMBA のアラートと見分ける、ルールの説明の文字列（どれかを含む）。AMBA のルールの説明は
+      # 「AMBA-ALZ: 」で始まる。始まらないのは、Application Insights の削除のルールだけ（サービス正常性の
+      # ルールも始まらないが、割り当てない）。ライブラリの更新で増えたら、plan の検査が知らせる。
+      amba_alert_descriptions = ["AMBA-ALZ:", "Activity Log Application Insights Delete Alert"]
     }
   }
 }

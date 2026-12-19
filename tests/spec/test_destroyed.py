@@ -16,7 +16,7 @@ import defender_checks
 import pytest
 import subscription_checks
 
-from alzkit import naming
+from alzkit import amba, naming
 from alzkit.arm import ArmClient
 from alzkit.config import Platform
 from alzkit.paths import RepoPaths
@@ -133,6 +133,21 @@ def test_no_hub_flow_log_is_left(arm: ArmClient, platform: Platform) -> None:
         for name, region in resources["network_regions"].items()
     ]
     assert [item for item in flow_logs if arm.get_or_none(item, "2026-03-01") is not None] == []
+
+
+@pytest.mark.req("FR-CICD-09", "FR-MGT-03")
+def test_no_amba_alert_rule_is_left(
+    arm: ArmClient, platform: Platform, eventually: Callable[..., Any]
+) -> None:
+    """AMBA のポリシーが作ったアラートのルールが、どのサブスクリプションにも残っていないこと。
+
+    利用者のリソースグループに置かれたものは、スタックを消しても残るので、パイプラインが消す（ADR-0044）。
+    """
+
+    def check() -> None:
+        assert amba.rules(arm, platform) == []
+
+    eventually(check)
 
 
 @pytest.mark.req("FR-CICD-09")

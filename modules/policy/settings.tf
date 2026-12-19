@@ -30,6 +30,16 @@ locals {
     private_dns_zone_region              = local.location
     # DDoS 保護プラン
     ddos_protection_plan_id = local.resources.ddos_protection_plan_id
+    # AMBA のアラート（切り替え項目 amba）。ルールを置くリソースグループは、各サブスクリプションに
+    # Terraform が作るもの（modules/subscription-settings/amba.tf）と同じ名前、場所、タグにする。
+    # ポリシーがグループを作り直しても、何も変わらない。ログ検索のアラートは、management スタックが
+    # 作る ID を使う（ポリシーには作らせない）。
+    amba_alz_management_subscription_id            = module.config.subscriptions.management
+    amba_alz_resource_group_name                   = local.resources.subscription_settings.amba_resource_group_name
+    amba_alz_resource_group_location               = local.location
+    amba_alz_resource_group_tags                   = module.config.tags
+    amba_alz_user_assigned_managed_identity_name   = local.resources.amba_identity_name
+    amba_alz_byo_user_assigned_managed_identity_id = local.resources.amba_identity_id
   }
   policy_default_values = {
     for name, value in local.default_values : name => jsonencode({ value = value })

@@ -22,6 +22,7 @@ toggles:
   log_replication: false
   log_immutable_export: false
   resource_logs_all: false
+  amba: false
   traffic_analytics: false
   vm_insights: false
   change_tracking: false

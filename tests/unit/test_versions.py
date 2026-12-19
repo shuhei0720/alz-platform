@@ -13,7 +13,12 @@ from alzkit.paths import RepoPaths
 pytestmark = pytest.mark.req("NFR-OPS-04")
 
 TAGS = {
-    "Azure/Azure-Landing-Zones-Library": ["platform/alz/2026.9.0", "platform/alz/2026.12.1"],
+    "Azure/Azure-Landing-Zones-Library": [
+        "platform/alz/2026.9.0",
+        "platform/alz/2026.12.1",
+        "platform/amba/2026.10.0",
+        "platform/amba/2026.6.2",
+    ],
     "hashicorp/terraform": ["v1.9.8", "v1.17.3", "v1.18.0-rc1"],
     "astral-sh/uv": ["0.9.30", "0.14.0"],
     "terraform-linters/tflint": ["v0.66.0", "v0.9.0"],
@@ -85,6 +90,7 @@ def test_latest_tag_ignores_prereleases_and_compares_numbers() -> None:
     }
     assert latest == {
         "ALZ ライブラリ": "2026.12.1",
+        "AMBA ライブラリ": "2026.10.0",
         "Terraform": "1.17.3",
         "uv": "0.14.0",
         "TFLint": "0.66.0",

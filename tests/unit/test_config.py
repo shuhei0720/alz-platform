@@ -245,6 +245,7 @@ def test_costly_policies_are_assigned_only_when_their_toggle_is_on(repo: RepoPat
         "change_tracking": False,
         "vm_backup": False,
         "resource_logs_all": False,
+        "amba": False,
     }
     on = {**dict.fromkeys(off, True), "ddos_protection": "network"}
     # 監査の種類だけを集める割り当ては、すべての種類を集めないときの代わり。

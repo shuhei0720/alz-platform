@@ -1,4 +1,5 @@
-"""サブスクリプションごとの共通の設定のうち、アクティビティログの送信とサービス正常性の通知の検査。
+"""サブスクリプションごとの共通の設定のうち、アクティビティログの送信、サービス正常性の通知、
+AMBA のアラートの通知の検査。
 
 サブスクリプションを受け持つスタックの仕様から使う。Defender for Cloud は defender_checks にある。
 """
@@ -16,6 +17,7 @@ DIAGNOSTIC_API = "2021-05-01-preview"
 GROUP_API = "2021-04-01"
 ACTION_GROUP_API = "2023-01-01"
 ALERT_API = "2026-01-01"
+PROCESSING_RULE_API = "2021-08-08"
 
 # アクティビティログを送る設定は、置いたあとも、消したあとも、Azure が最大で 30 分ほど
 # 古い内容を返すことがある（docs/adr/ADR-0029-subscription-settings-by-terraform.md）。
@@ -77,13 +79,47 @@ def _service_health_problems(
     return found
 
 
+def _amba_problems(arm: ArmClient, platform: Platform, settings: Mapping[str, str]) -> list[str]:
+    """AMBA（切り替え項目 amba）のアラートの置き場所と、その通知。無効なら、置き場所がないこと。
+
+    アラートのルールは、ポリシーが作る（ここでは見ない。作られるのは、対象のリソースが
+    できたときか、修復のあと）。
+    """
+    group = arm.get_or_none(settings["amba_resource_group_id"], GROUP_API)
+    if not platform.toggles["amba"]:
+        return ["AMBA が無効なのに、アラートの置き場所が残っている"] if group is not None else []
+    rule = arm.get_or_none(settings["amba_alert_processing_rule_id"], PROCESSING_RULE_API)
+    if group is None or rule is None:
+        return ["AMBA のアラートの置き場所か、その通知がない"]
+    properties = rule["properties"]
+    found = []
+    if properties["enabled"] is not True:
+        found.append("AMBA のアラートの通知が無効")
+    targets = [
+        target.lower()
+        for action in properties["actions"]
+        if action["actionType"] == "AddActionGroups"
+        for target in action["actionGroupIds"]
+    ]
+    if targets != [settings["service_health_action_group_id"].lower()]:
+        found.append("AMBA のアラートの送り先が、サービス正常性の通知と違う")
+    # 利用者が自分で作ったアラートには付けない（AMBA のルールの説明で見分ける）。
+    conditions = [
+        (item["field"], item["operator"], item["values"])
+        for item in properties.get("conditions", [])
+    ]
+    if conditions != [("Description", "Contains", list(naming.AMBA_ALERT_DESCRIPTIONS))]:
+        found.append(f"AMBA のアラートの通知の条件が違う: {conditions}")
+    return found
+
+
 def problems(
     arm: ArmClient,
     platform: Platform,
     subscription_id: str,
     definition: Mapping[str, Any] | None = None,
 ) -> list[str]:
-    """アクティビティログの送信とサービス正常性の通知のうち、設定どおりでないところ。なければ空。
+    """アクティビティログの送信、サービス正常性の通知、AMBA の通知のうち、設定どおりでないところ。
 
     `definition` は払い出しの定義。基盤用サブスクリプションでは渡さない。
     """
@@ -96,6 +132,7 @@ def problems(
         ),
         *_sentinel_problems(arm, platform, settings["sentinel_setting_id"]),
         *_service_health_problems(arm, subscription_id, settings, emails),
+        *_amba_problems(arm, platform, settings),
     ]
 
 
@@ -109,6 +146,7 @@ def leftovers(arm: ArmClient, platform: Platform, subscription_id: str) -> list[
             DIAGNOSTIC_API,
         ),
         "サービス正常性の通知": (settings["service_health_resource_group_id"], GROUP_API),
+        "AMBA のアラートの置き場所": (settings["amba_resource_group_id"], GROUP_API),
     }
     return [
         label

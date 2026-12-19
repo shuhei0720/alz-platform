@@ -25,7 +25,7 @@ def test_architecture_lists_every_group_under_the_existing_top_group(repo: RepoP
     assert definition["name"] == "alz-hierarchy"
     # 最上位は種まきが作るので、プロバイダーには「既にある」と伝える。
     assert groups["alz"]["exists"] is True and groups["alz"]["parent_id"] is None
-    assert groups["alz"]["archetypes"] == ["root", "root_custom"]
+    assert groups["alz"]["archetypes"] == ["root", "root_custom", "amba_root"]
     assert all(not group["exists"] for key, group in groups.items() if key != "alz")
     assert groups["alz-corp"]["parent_id"] == "alz-landingzones"
     assert groups["alz-corp"]["archetypes"] == ["corp"]

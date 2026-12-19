@@ -3,6 +3,7 @@
 # - Defender for Cloud の、脅威を検知するプラン（有料）と通知先（defender.tf）
 # - アクティビティログを、運用ログの保存先へ送る設定（activity-log.tf）
 # - サービス正常性の通知（service-health.tf）
+# - AMBA のアラートの置き場所と、その通知（amba.tf。切り替え項目 amba が有効なときだけ）
 #
 # 設定するのは、そのサブスクリプションを受け持つスタック（management、connectivity、landing-zones）。
 # ポリシーの修復には任せない。何を設定するかが plan に出て、削除のときに元へ戻せる

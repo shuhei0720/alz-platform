@@ -7,7 +7,8 @@
       "display_name": "Azure Landing Zones (canary)",
       "archetypes": [
         "root",
-        "root_custom"
+        "root_custom",
+        "amba_root"
       ],
       "parent_id": null,
       "exists": true
@@ -17,7 +18,8 @@
       "display_name": "Platform (canary)",
       "archetypes": [
         "platform",
-        "platform_custom"
+        "platform_custom",
+        "amba_platform"
       ],
       "parent_id": "alz-canary",
       "exists": false
@@ -26,7 +28,8 @@
       "id": "alz-canary-management",
       "display_name": "Management (canary)",
       "archetypes": [
-        "management"
+        "management",
+        "amba_management"
       ],
       "parent_id": "alz-canary-platform",
       "exists": false
@@ -35,7 +38,8 @@
       "id": "alz-canary-connectivity",
       "display_name": "Connectivity (canary)",
       "archetypes": [
-        "connectivity"
+        "connectivity",
+        "amba_connectivity"
       ],
       "parent_id": "alz-canary-platform",
       "exists": false
@@ -44,7 +48,8 @@
       "id": "alz-canary-identity",
       "display_name": "Identity (canary)",
       "archetypes": [
-        "identity"
+        "identity",
+        "amba_identity"
       ],
       "parent_id": "alz-canary-platform",
       "exists": false
@@ -63,7 +68,8 @@
       "display_name": "Landing zones (canary)",
       "archetypes": [
         "landing_zones",
-        "landing_zones_custom"
+        "landing_zones_custom",
+        "amba_landing_zones"
       ],
       "parent_id": "alz-canary",
       "exists": false

@@ -450,6 +450,12 @@ def test_subscription_settings_are_named_by_convention(repo: RepoPaths) -> None:
         "service_health_alert_id": (
             f"{group}/providers/Microsoft.Insights/activityLogAlerts/alert-alz-service-health"
         ),
+        # AMBA のアラートの置き場所と、その通知（名前は、どのサブスクリプションでも同じ）。
+        "amba_resource_group_id": f"{subscription}/resourceGroups/rg-alz-amba-jpe",
+        "amba_alert_processing_rule_id": (
+            f"{subscription}/resourceGroups/rg-alz-amba-jpe/providers/"
+            "Microsoft.AlertsManagement/actionRules/apr-alz-amba"
+        ),
     }
 
     # 基盤用サブスクリプションの知らせは、基盤の担当に届く。

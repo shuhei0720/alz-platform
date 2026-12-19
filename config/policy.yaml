@@ -28,6 +28,13 @@ removed_assignments:
     assignments:
       - Deploy-AzActivity-Log
       - Deploy-SvcHealth-BuiltIn
+      - Deploy-AMBA-Res-SvcHlth
+  # AMBA のアラートの通知先（アクショングループとアラート処理ルール）も、Terraform が置く。
+  # 宛先を、サービス正常性の通知と同じにする（基盤用は基盤の担当、払い出しはその責任者。
+  # docs/adr/ADR-0044-amba.md）。
+  - reason: AMBA のアラートの通知先を、サブスクリプションごとに自動で作る
+    assignments:
+      - Deploy-AMBA-Notification
 
 # 切り替え項目が有効なときだけ割り当てるポリシー。無効なら割り当てない。
 # どれも、対象のリソースに対して費用のかかる機能を自動で有効にするもの。
@@ -71,6 +78,23 @@ gated_assignments:
     reason: 仮想マシンの自動バックアップ
     assignments:
       - Deploy-VM-Backup
+
+  - toggle: amba
+    reason: AMBA（Azure Monitor Baseline Alerts）のアラート（アラートのルールに費用がかかる）
+    assignments:
+      - Deploy-AMBA-Connectivity
+      - Deploy-AMBAConnectivity2
+      - Deploy-AMBA-HybridVM
+      - Deploy-AMBA-Identity
+      - Deploy-AMBA-KeyMgmt
+      - Deploy-AMBA-LoadBalance
+      - Deploy-AMBA-Management
+      - Deploy-AMBA-NetworkChang
+      - Deploy-AMBA-RecoverySvc
+      - Deploy-AMBA-Storage
+      - Deploy-AMBA-VM
+      - Deploy-AMBA-VMSS
+      - Deploy-AMBA-Web
 
 # Microsoft Cloud Security Benchmark（MCSB。Defender for Cloud の推奨事項のもと）から、基盤全体で
 # 除外するポリシー。最上位の管理グループに割り当てた v1 と v2 に、まとめて掛ける（Azure での名前は

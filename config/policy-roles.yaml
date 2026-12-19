@@ -8,6 +8,8 @@
 # そのときは、必要性を確かめたうえで、ここに 1 行足す PR を出す。
 # User Access Administrator は、ALZ のポリシー（セキュリティ基準の監視、監視エージェントの配布）が使う。
 # Owner は、一覧に入れない（使う割り当てを、この基盤は外している）。
+# Monitoring Reader は、ポリシーではなく、AMBA のログ検索のアラートが使う ID に割り当てる
+# （modules/policy/amba.tf）。
 
 roles:
   - id: 312a565d-c81f-4fd8-895a-4e21e48d571c
@@ -56,6 +58,8 @@ roles:
     name: Monitoring Contributor
   - id: 47be4a87-7950-4631-9daf-b664a405f074
     name: Monitoring Policy Contributor
+  - id: 43d0d8ad-25c7-4714-9337-8ba259a9fe05
+    name: Monitoring Reader
   - id: 4d97b98b-1d4f-4787-a291-c67834d212e7
     name: Network Contributor
   - id: b12aa53e-6015-4669-85d0-8515ebb3ae7f

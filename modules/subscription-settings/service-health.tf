@@ -31,8 +31,8 @@ resource "azapi_resource" "service_health_action_group" {
   body = {
     properties = {
       enabled = true
-      # 12 文字まで。メールの件名と SMS に出る。
-      groupShortName = "svc-health"
+      # 12 文字まで。メールの件名と SMS に出る。AMBA のアラートにも使う（amba.tf）。
+      groupShortName = "alerts"
       emailReceivers = [
         for index, address in local.service_health_emails : {
           name                 = "service-health-${index + 1}"

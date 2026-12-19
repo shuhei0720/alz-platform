@@ -88,11 +88,13 @@ stacks:
       - Microsoft.SecurityInsights
       - Microsoft.Storage
     resource_types:
+      - Microsoft.AlertsManagement/actionRules
       - Microsoft.Consumption/budgets
       - Microsoft.Insights/actionGroups
       - Microsoft.Insights/activityLogAlerts
       - Microsoft.Insights/dataCollectionRules
       - Microsoft.Insights/diagnosticSettings
+      - Microsoft.Insights/metricAlerts
       - Microsoft.Insights/scheduledQueryRules
       - Microsoft.ManagedIdentity/userAssignedIdentities
       - Microsoft.OperationalInsights/workspaces
@@ -114,10 +116,12 @@ stacks:
     identity: connectivity
     layer: landing-zone
     resource_providers:
+      - Microsoft.AlertsManagement
       - Microsoft.Insights
       - Microsoft.Network
       - Microsoft.Security
     resource_types:
+      - Microsoft.AlertsManagement/actionRules
       - Microsoft.Authorization/roleAssignments
       - Microsoft.Insights/actionGroups
       - Microsoft.Insights/activityLogAlerts
@@ -190,6 +194,7 @@ stacks:
     # Microsoft.Capacity と Microsoft.BillingBenefits は、予約のカタログを読むのと、予約を買うのに要る。
     # Microsoft.Sql は、SQL Database の予約のカタログを読むのに要る（登録だけでは費用はかからない）。
     resource_providers:
+      - Microsoft.AlertsManagement
       - Microsoft.BillingBenefits
       - Microsoft.Capacity
       - Microsoft.Insights
@@ -198,6 +203,7 @@ stacks:
       - Microsoft.Security
       - Microsoft.Sql
     resource_types:
+      - Microsoft.AlertsManagement/actionRules
       - Microsoft.Authorization/policyAssignments
       - Microsoft.Authorization/policyExemptions
       - Microsoft.Authorization/roleAssignments
