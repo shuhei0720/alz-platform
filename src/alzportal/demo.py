@@ -104,7 +104,18 @@ LANDING_ZONES: dict[str, dict[str, Any]] = {
                 "reason": "検証用で、守るべきデータを置かない。Azure が管理する鍵で暗号化する。",
                 # 期限は、いつ動かしても、半年先。
                 "expires": (exemptions.today() + timedelta(days=180)).isoformat(),
-            }
+            },
+            # 期限のないもの。外す申請をするまで効く。
+            {
+                "name": "gateway-subnet-without-nsg",
+                "assignment": "landingzones/Deny-Subnet-Without-Nsg",
+                "resource_group": "rg-sales-network",
+                "category": "mitigated",
+                "reason": (
+                    "ゲートウェイ用のサブネットには NSG を付けられない。"
+                    "通信はファイアウォールで絞っている。"
+                ),
+            },
         ],
     },
     "data-lab": {

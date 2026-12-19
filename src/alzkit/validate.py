@@ -6,7 +6,6 @@
 
 from __future__ import annotations
 
-import datetime
 import ipaddress
 import re
 from collections import Counter
@@ -31,9 +30,7 @@ def is_placeholder_email(email: str) -> bool:
     )
 
 
-def validate_config(
-    paths: RepoPaths, *, strict: bool = False, today: datetime.date | None = None
-) -> list[Problem]:
+def validate_config(paths: RepoPaths, *, strict: bool = False) -> list[Problem]:
     platform_path = paths.config / config.PLATFORM_FILE
     settings_path = paths.config / config.SETTINGS_FILE
     platform_source = paths.relative(platform_path)
@@ -95,7 +92,7 @@ def validate_config(
     # ここから先の規則は、2 つのファイルを合わせたものを見る。
     platform = platform | settings
     problems += _check_hierarchy(paths, platform)
-    problems += _check_landing_zones(paths, platform, today or exemptions.today())
+    problems += _check_landing_zones(paths, platform)
     return problems
 
 
@@ -266,7 +263,6 @@ def _check_exemptions(
     definition: Mapping[str, Any],
     source: str,
     parents: Mapping[str, str | None],
-    today: datetime.date,
 ) -> list[Problem]:
     """払い出しの定義にある、ポリシーの適用除外。"""
     problems: list[Problem] = []
@@ -293,26 +289,16 @@ def _check_exemptions(
                     f"書けるのは {'、'.join(sorted(above))}",
                 )
             )
+        # 期限は任意。書いたときは、ある日付にする。過ぎた日付は、誤りにしない
+        # （もう効いていない。毎日の検査が知らせる）。
         try:
-            expires = exemptions.expires(item)
+            exemptions.expires(item)
         except ValueError:
             problems.append(Problem(source, f"{pointer}/expires", "存在しない日付です"))
-            continue
-        if (expires - today).days > exemptions.MAX_DAYS:
-            problems.append(
-                Problem(
-                    source,
-                    f"{pointer}/expires",
-                    f"期限は、きょうから {exemptions.MAX_DAYS} 日以内にしてください"
-                    "（続けるときは、期限が近づいてから延ばす）",
-                )
-            )
     return problems
 
 
-def _check_landing_zones(
-    paths: RepoPaths, platform: Mapping[str, Any], today: datetime.date
-) -> list[Problem]:
+def _check_landing_zones(paths: RepoPaths, platform: Mapping[str, Any]) -> list[Problem]:
     """払い出しの定義（config/landing-zones/<名前>.yaml）。"""
     problems: list[Problem] = []
     hierarchy_path = paths.config / "management-groups.yaml"
@@ -371,7 +357,7 @@ def _check_landing_zones(
             owners[subscription_id] = source
 
         problems += _check_defender_plans(definition.get("defender_plans", []), source, "")
-        problems += _check_exemptions(definition, source, parents, today)
+        problems += _check_exemptions(definition, source, parents)
 
         grants = Counter((item["principal_id"], item["role"]) for item in definition["access"])
         for (principal_id, role), count in grants.items():

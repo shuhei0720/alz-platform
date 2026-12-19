@@ -1,7 +1,7 @@
 """払い出しの定義に書いた、ポリシーの適用除外（config/landing-zones/<名前>.yaml の exemptions）。
 
-期限は必須。期限の日の終わり（協定世界時）まで効き、過ぎたものは、次の実行で消える。
-作るのは stacks/landing-zones。ここには、期限の規則を置く。
+期限は任意。期限を書いたものは、期限の日の終わり（協定世界時）まで効き、過ぎたものは、次の実行で消える。
+期限のないものは、定義から外すまで効く。作るのは stacks/landing-zones。ここには、期限の規則を置く。
 """
 
 from __future__ import annotations
@@ -11,8 +11,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-# 期限は、申請の日からこの日数まで。
-MAX_DAYS = 366
 # 期限までこの日数以内になったら、知らせる。
 WARN_DAYS = 30
 
@@ -22,8 +20,10 @@ def today() -> datetime.date:
     return datetime.datetime.now(datetime.UTC).date()
 
 
-def expires(item: Mapping[str, Any]) -> datetime.date:
-    return datetime.date.fromisoformat(item["expires"])
+def expires(item: Mapping[str, Any]) -> datetime.date | None:
+    """期限の日。期限を書いていなければ None。"""
+    written = item.get("expires")
+    return datetime.date.fromisoformat(written) if written else None
 
 
 def active(definition: Mapping[str, Any], on: datetime.date) -> list[Mapping[str, Any]]:
@@ -33,7 +33,11 @@ def active(definition: Mapping[str, Any], on: datetime.date) -> list[Mapping[str
     """
     if definition.get("decommissioned", False):
         return []
-    return [item for item in definition.get("exemptions", []) if expires(item) >= on]
+    return [
+        item
+        for item in definition.get("exemptions", [])
+        if (last := expires(item)) is None or last >= on
+    ]
 
 
 @dataclass(frozen=True)
@@ -54,11 +58,15 @@ class Due:
 def due(
     definitions: Mapping[str, Mapping[str, Any]], on: datetime.date, within: int = WARN_DAYS
 ) -> list[Due]:
-    """期限まで `within` 日以内か、期限を過ぎた適用除外。期限の早い順。"""
+    """期限まで `within` 日以内か、期限を過ぎた適用除外。期限の早い順。
+
+    期限のないものは、含めない。
+    """
     found = [
-        Due(name, item["name"], expires(item), (expires(item) - on).days)
+        Due(name, item["name"], last, (last - on).days)
         for name, definition in definitions.items()
         for item in definition.get("exemptions", [])
+        if (last := expires(item)) is not None
     ]
     return sorted(
         (item for item in found if item.days_left <= within),
