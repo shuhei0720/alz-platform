@@ -1366,6 +1366,83 @@ def test_phone_chooses_the_composition_without_scrolling_sideways(page: Page, si
     _assert_room_for_fingers(page)
 
 
+@pytest.mark.req("FR-SEC-08")
+def test_administrator_exempts_a_recommendation_across_the_platform(
+    page: Page, sign_in: Any, platform_state: Any
+) -> None:
+    platform_state("deployed")
+    sign_in("tanaka")
+    page.goto("/admin")
+    page.get_by_role("link", name="推奨事項を見る").click()
+
+    # すべてのサブスクリプションの推奨事項を、推奨事項ごとにまとめて出す。
+    expect(page.get_by_role("heading", level=1)).to_have_text("推奨事項（基盤全体）")
+    found = page.get_by_role("region", name=re.compile("満たしていない推奨事項"))
+    first = found.locator("details").first
+    expect(first).to_contain_text(
+        "ストレージ アカウントでは、共有キーによるアクセスを禁止する必要がある"
+    )
+    expect(first).to_contain_text("サブスクリプション 2 件・リソース 2 件")
+    first.locator("summary").click()
+    expect(first.get_by_role("link", name="営業ポータル")).to_be_visible()
+    expect(first.get_by_role("link", name="データ分析基盤")).to_be_visible()
+
+    # いま置いてある、基盤全体の適用除外。どこで決めたものかが分かる。
+    exempted = page.get_by_role("region", name=re.compile("基盤全体の適用除外"))
+    expect(exempted).to_contain_text("custom-roles")
+    expect(exempted).to_contain_text("基盤の設計")
+    expect(exempted).to_contain_text("alz-overlap")
+    expect(exempted).to_contain_text("ALZ と重なる")
+    custom = exempted.locator("details", has_text="custom-roles")
+    custom.locator("summary").click()
+    expect(custom).to_contain_text("カスタム RBAC ロールの使用状況を監査する")
+    expect(custom).to_contain_text("承知のうえで受け入れる")
+
+    # 推奨事項から、基盤全体の適用除外の申請へ。もとの MCSB のポリシーが入っている。
+    first.get_by_role("link", name="基盤全体で除外する").click()
+    expect(page).to_have_url(re.compile(r"/requests/new/benchmark\?mcsb=8c6a50c6-"))
+    expect(page.get_by_role("heading", level=1)).to_have_text("基盤全体の適用除外")
+    expect(page.get_by_role("textbox", name="名前必須").last).to_have_value("mcsb-8c6a50c6")
+    expect(page.get_by_role("textbox", name="ポリシーの定義の名前（GUID） 1").last).to_have_value(
+        re.compile("^8c6a50c6-")
+    )
+    page.get_by_role("combobox", name="区分必須").last.select_option("waiver")
+    page.get_by_role("textbox", name="理由必須", exact=True).fill(
+        "共有キーで読むツールを、すべてのシステムで使っている。"
+    )
+    page.get_by_label("申請の理由").fill("全社で使うツールが、共有キーを使う。")
+    page.get_by_role("button", name="申請を出す").click()
+
+    expect(page.get_by_role("heading", level=1)).to_have_text("基盤全体の適用除外")
+    changes = page.get_by_role("table", name="変わるところ")
+    expect(changes).to_contain_text("基盤全体の適用除外（MCSB）")
+    expect(changes).to_contain_text("mcsb-8c6a50c6")
+
+
+@pytest.mark.req("FR-SEC-08", "FR-PRT-07")
+def test_platform_recommendations_are_for_administrators(page: Page, sign_in: Any) -> None:
+    sign_in("sato")
+    page.goto("/admin/recommendations")
+
+    expect(page.get_by_text("基盤管理者だけが使えます")).to_be_visible()
+    page.goto("/requests/new/benchmark")
+    expect(page.get_by_text("この種類の申請は、ありません")).to_be_visible()
+
+
+@pytest.mark.req("FR-PRT-19", "FR-SEC-08")
+@pytest.mark.browser_context_args(**PHONE)
+def test_phone_reads_the_platform_recommendations(page: Page, sign_in: Any) -> None:
+    sign_in("tanaka")
+    page.goto("/admin/recommendations")
+    found = page.get_by_role("region", name=re.compile("満たしていない推奨事項"))
+    first = found.locator("details").first
+    first.locator("summary").tap()
+
+    expect(first.get_by_role("link", name="基盤全体で除外する")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth - window.innerWidth") <= 0
+    _assert_room_for_fingers(page)
+
+
 # --- 文書 -------------------------------------------------------------------
 
 
@@ -1545,7 +1622,10 @@ def test_narrow_screen_folds_the_menu(page: Page) -> None:
         "/requests/new/exemption?landing_zone=sales-portal",
         "/requests/new/retire?landing_zone=sales-portal",
         "/requests/new/settings",
+        "/requests/new/toggles",
+        "/requests/new/benchmark",
         "/requests/new/reservation",
+        "/admin/recommendations",
         f"/subscriptions/{DATA_LAB}",
         f"/subscriptions/{SALES}?tab=security",
         f"/subscriptions/{SALES}?tab=compliance",
@@ -1677,7 +1757,10 @@ def test_phone_enlarges_diagrams_to_a_readable_size(page: Page) -> None:
         "/requests/new/defender?landing_zone=sales-portal",
         "/requests/new/retire?landing_zone=sales-portal",
         "/requests/new/settings",
+        "/requests/new/toggles",
+        "/requests/new/benchmark",
         "/requests/new/reservation",
+        "/admin/recommendations",
         f"/subscriptions/{SALES}",
         "/costs",
         "/addresses",
@@ -1840,6 +1923,8 @@ def test_every_screen_has_one_main_heading_and_a_title(page: Page, sign_in: Any)
         "/requests",
         "/requests/new",
         "/requests/new/settings",
+        "/requests/new/benchmark",
+        "/admin/recommendations",
         f"/subscriptions/{SALES}",
         f"/subscriptions/{SALES}?tab=compliance",
         "/costs",

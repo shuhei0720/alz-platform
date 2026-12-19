@@ -46,6 +46,7 @@ SETTINGS = (
     "tags",
     "profile",
     "toggles",
+    "benchmark_exemptions",
 )
 """基盤全体の入力のうち、settings.yaml に置く項目。ほかは platform.yaml。"""
 
@@ -137,6 +138,10 @@ class FakeArm:
             if key not in self.resources:
                 return httpx.Response(404, json={"error": {"code": "ResourceNotFound"}})
             return httpx.Response(200, json=self.resources[key])
+
+        if request.method == "DELETE":
+            self.resources.pop(key, None)
+            return httpx.Response(200)
 
         if request.method == "PUT":
             created = key not in self.resources

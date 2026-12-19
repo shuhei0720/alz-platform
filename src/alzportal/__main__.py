@@ -68,6 +68,11 @@ def build(args: argparse.Namespace) -> Services:
     stacks = config.load_stacks(repo.config)
     hierarchy = config.load_hierarchy(repo.config)
     forms = Forms(repo, platform)
+    # 基盤の設計で決めた、基盤全体の適用除外の名前。画面で、管理者が申請で足したものと分けて出す。
+    designed = [
+        item["name"]
+        for item in config.read_yaml(repo.config / "policy.yaml").get("benchmark_exemptions", [])
+    ]
 
     if args.demo:
         platform = demo.demo_platform(platform)
@@ -116,7 +121,7 @@ def build(args: argparse.Namespace) -> Services:
             remember=quick,
         )
 
-        posture = Posture(platform, arm, hub.definitions, remember=quick)
+        posture = Posture(platform, arm, hub.definitions, designed=designed, remember=quick)
         # 見本のメールは、送らずに覚えておくだけ。間を空けずに「送る」。
         demo_mail = Mail(
             demo.MAIL_ENDPOINT,
@@ -183,7 +188,7 @@ def build(args: argparse.Namespace) -> Services:
             platform, hierarchy, stacks, arm, directory, landing_zones, pipeline, github
         )
 
-        posture = Posture(platform, arm, landing_zones)
+        posture = Posture(platform, arm, landing_zones, designed=designed)
         addresses = Addresses(platform, arm, directory)
         notices = Notices(
             platform,

@@ -124,6 +124,12 @@
       },
       "additionalProperties": { "type": "string", "maxLength": 256 }
     },
+    "benchmark_exemptions": {
+      "title": "基盤全体の適用除外（MCSB）",
+      "description": "Defender for Cloud の推奨事項のもとになる MCSB（v1 と v2）から、基盤全体で除外するポリシー。運用で足すもの。基盤の設計で除外したもの（config/policy.yaml）と、ALZ の割り当てと重なるもの（自動）は、ここに書かなくても除外してある。",
+      "type": "array",
+      "items": { "$ref": "policy.schema.json#/$defs/benchmark_exemption", "unevaluatedProperties": false }
+    },
     "profile": {
       "title": "プロファイル",
       "description": "切り替え項目の値の組。free は、費用のかかる部品を置かない。production は、すべての部品を上位の SKU で置く。",

@@ -120,6 +120,15 @@ KINDS = [
         admin=True,
     ),
     Kind(
+        "benchmark",
+        "基盤全体の適用除外",
+        "Defender for Cloud の推奨事項（MCSB のポリシー）を、基盤のすべてのサブスクリプションで"
+        "除外する。払い出しごとに除外するときは、「ポリシーの適用除外」を使う。",
+        ("benchmark_exemptions",),
+        platform=True,
+        admin=True,
+    ),
+    Kind(
         "toggles",
         "基盤の構成",
         "プロファイル（free、production）を選ぶ。部品を置くか、どの SKU にするか、どの機能を"

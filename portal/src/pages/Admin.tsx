@@ -1,6 +1,6 @@
-// 基盤管理者の画面。基盤のデプロイと削除、基盤の設定、定期通知、初期設定（GitHub との連携）。
+// 基盤管理者の画面。基盤のデプロイと削除、基盤の設定、推奨事項、定期通知、初期設定（GitHub との連携）。
 
-import { Blocks, SlidersHorizontal } from "lucide-react";
+import { Blocks, ShieldCheck, SlidersHorizontal } from "lucide-react";
 import { Link } from "react-router";
 import type { Session } from "../api";
 import { Empty } from "../components/States";
@@ -30,16 +30,42 @@ export function Admin({ session }: { session: Session }) {
         <h1 className="entry__title">管理</h1>
         <div className="entry__body">
           <p>
-            基盤管理者のための画面です。基盤のデプロイと削除を起動し、進み具合を確かめられます。基盤の設定と定期通知も、ここから扱います。
+            基盤管理者のための画面です。基盤のデプロイと削除を起動し、進み具合を確かめられます。基盤の設定、基盤全体の推奨事項、定期通知も、ここから扱います。
           </p>
         </div>
       </header>
       {!ready && <SetupSection platform={platform} />}
       <PlatformSection platform={platform} />
       <SettingsSection />
+      <RecommendationsSection />
       <NotificationsSection deployed={platform.deployed} />
       {ready && <SetupSection platform={platform} />}
     </>
+  );
+}
+
+/** 基盤全体の推奨事項。見るのは別の画面、除外するのは申請（FR-SEC-08）。 */
+function RecommendationsSection() {
+  return (
+    <section className="entry" aria-labelledby="recommendations-title">
+      <h2 className="entry__title" id="recommendations-title">
+        推奨事項
+      </h2>
+      <p className="entry__note">
+        すべてのサブスクリプションで出ている、Defender for Cloud の推奨事項と、基盤全体の適用除外
+      </p>
+      <div className="entry__body">
+        <p>
+          推奨事項を、サブスクリプションをまたいでまとめて見られます。承知のうえで受け入れるものは、基盤全体で除外できます（申請になります）。
+        </p>
+        <p className="steps__actions">
+          <Link className="button" to="/admin/recommendations">
+            <ShieldCheck size={15} aria-hidden="true" />
+            推奨事項を見る
+          </Link>
+        </p>
+      </div>
+    </section>
   );
 }
 

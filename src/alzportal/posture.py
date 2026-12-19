@@ -8,12 +8,13 @@
 
 Microsoft Cloud Security Benchmark（MCSB）のポリシーは、Defender for Cloud の推奨事項になるので、
 準拠（ポリシーの非準拠）には出さない。推奨事項の適用除外は、MCSB のポリシーとして申請する。
+払い出しごとに除外するのは利用者の申請、基盤全体で除外するのは基盤管理者の申請（FR-SEC-08）。
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
 from typing import Any
@@ -76,6 +77,34 @@ securityresources
           resource = tostring(properties.resourceDetails.Id),
           link = tostring(properties.links.azurePortal),
           definition = tolower(tostring(properties.metadata.policyDefinitionId))"""
+
+# 基盤全体の推奨事項（基盤管理者の画面）。
+# 推奨事項ごとに、該当するリソースの数と、サブスクリプション。
+PLATFORM_SECURITY_QUERY = """// alzportal:platform-security
+securityresources
+| where type == 'microsoft.security/assessments' and properties.status.code == 'Unhealthy'
+| summarize resources = dcount(tostring(properties.resourceDetails.Id)),
+            subscriptions = make_set(subscriptionId),
+            description = take_any(tostring(properties.metadata.description))
+            by key = name, title = tostring(properties.displayName),
+               severity = tolower(tostring(properties.metadata.severity)),
+               definition = tolower(tostring(properties.metadata.policyDefinitionId))"""
+
+# 基盤全体の、MCSB の適用除外。管理グループに置いたものだけ。
+# （サブスクリプションに置いたものは、払い出しの申請で作ったもの）
+_BENCHMARK_ASSIGNED = " or ".join(
+    f"assignment endswith '/{name.lower()}'" for name, _ in naming.BENCHMARK.values()
+)
+BENCHMARK_EXEMPTIONS_QUERY = f"""// alzportal:benchmark-exemptions
+policyresources
+| where type == 'microsoft.authorization/policyexemptions'
+| where tolower(id) startswith '/providers/microsoft.management/managementgroups/'
+| extend assignment = tolower(tostring(properties.policyAssignmentId))
+| where {_BENCHMARK_ASSIGNED}
+| project name, id = tolower(id), assignment,
+          category = tolower(tostring(properties.exemptionCategory)),
+          description = tostring(properties.description),
+          references = properties.policyDefinitionReferenceIds"""
 
 CONTROLS_QUERY = """// alzportal:controls
 securityresources
@@ -167,10 +196,13 @@ class Posture:
         arm: ArmClient,
         landing_zones: LandingZones,
         *,
+        designed: Collection[str] = (),
         remember: float = 600,
     ) -> None:
         self._arm = arm
         self._landing_zones = landing_zones
+        self._designed = frozenset(designed)
+        """基盤の設計で決めた、基盤全体の適用除外の名前（config/policy.yaml）。"""
         self._root = naming.management_group_ids(platform)["root"]
         self._prefix = f"{platform.root_id}-"
         self._remembered = TtlCache(remember)
@@ -260,6 +292,58 @@ class Posture:
             }
 
         return self._remembered.get(("security", subscription_id), load)
+
+    def platform_security(self, subscriptions: Sequence[Subscription]) -> dict[str, Any]:
+        """基盤全体の推奨事項と、基盤全体の適用除外（基盤管理者の画面）。
+
+        推奨事項は、満たしていないサブスクリプションの多い順（重大度の高い順の中で）。
+        `subscriptions` は、サブスクリプションの呼び名に使う。
+        """
+
+        def load() -> dict[str, Any]:
+            queries = (PLATFORM_SECURITY_QUERY, BENCHMARK_EXEMPTIONS_QUERY)
+            with ThreadPoolExecutor(max_workers=len(queries)) as pool:
+                rows, exempted = pool.map(self._graph, queries)
+            texts = self._texts({row["key"] for row in rows})
+            benchmark = self._benchmark()
+            found = []
+            for row in rows:
+                text = texts.get(row["key"], {})
+                guid = row["definition"].rsplit("/", 1)[-1]
+                found.append(
+                    {
+                        "key": row["key"],
+                        "title": text.get("title") or row["title"],
+                        "severity": row["severity"],
+                        "description": plain(text.get("description") or row["description"]),
+                        "mcsb": guid if guid in benchmark else "",
+                        "resources": row["resources"],
+                        "subscriptions": sorted(row["subscriptions"]),
+                    }
+                )
+            found.sort(
+                key=lambda item: (
+                    _SEVERITY.get(item["severity"], 3),
+                    -len(item["subscriptions"]),
+                    -item["resources"],
+                )
+            )
+            return {"recommendations": found, "exemptions": self._benchmark_exemptions(exempted)}
+
+        found = self._remembered.get("platform-security", load)
+        names = {item.id: item.display_name for item in subscriptions}
+        return {
+            **found,
+            "recommendations": [
+                {
+                    **item,
+                    "subscriptions": [
+                        {"id": sid, "name": names.get(sid, sid)} for sid in item["subscriptions"]
+                    ],
+                }
+                for item in found["recommendations"]
+            ],
+        }
 
     def compliance(self, subscription: Subscription) -> dict[str, Any]:
         """ポリシーの非準拠と、いま効いている適用除外。"""
@@ -443,18 +527,94 @@ class Posture:
 
     def _benchmark(self) -> frozenset[str]:
         """MCSB（どれかの版）にある、ポリシーの定義の名前（GUID、小文字）。"""
+        return frozenset(guid for members in self._members().values() for guid in members.values())
 
-        def load() -> frozenset[str]:
-            found: set[str] = set()
+    def _members(self) -> dict[str, dict[str, str]]:
+        """MCSB の版ごとの、参照 ID（小文字）=> ポリシーの定義の名前（GUID、小文字）。"""
+
+        def load() -> dict[str, dict[str, str]]:
+            found: dict[str, dict[str, str]] = {}
             for version in naming.BENCHMARK:
                 initiative = self._arm.get_or_none(
                     naming.benchmark_initiative_id(version), POLICY_SET_DEFINITION_API
                 )
-                for policy in (initiative or {}).get("properties", {}).get("policyDefinitions", []):
-                    found.add(policy["policyDefinitionId"].rsplit("/", 1)[-1].lower())
-            return frozenset(found)
+                found[version] = {
+                    policy["policyDefinitionReferenceId"].lower(): policy["policyDefinitionId"]
+                    .rsplit("/", 1)[-1]
+                    .lower()
+                    for policy in (initiative or {})
+                    .get("properties", {})
+                    .get("policyDefinitions", [])
+                }
+            return found
 
         return self._definitions.get("benchmark", load)
+
+    def _benchmark_exemptions(self, rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+        """基盤全体の、MCSB の適用除外。版（-v1、-v2）をまとめて、1 つにする。
+
+        `origin` は、どこで決めたものか。auto（ALZ の割り当てと重なるもの。自動）、
+        design（基盤の設計。config/policy.yaml）、added（基盤管理者の申請。config/settings.yaml）。
+        """
+        members = self._members()
+        found: dict[tuple[str, str], dict[str, Any]] = {}
+        for row in rows:
+            version = next(
+                (
+                    version
+                    for version, (assignment, _) in naming.BENCHMARK.items()
+                    if row["assignment"].endswith(f"/{assignment.lower()}")
+                ),
+                None,
+            )
+            if version is None:
+                continue
+            name = row["name"].removesuffix(f"-{version}")
+            group = row["id"].split("/providers/microsoft.authorization/")[0].rsplit("/", 1)[-1]
+            item = found.setdefault(
+                (group, name),
+                {
+                    "name": name,
+                    "scope": "root" if group == self._root else group.removeprefix(self._prefix),
+                    "category": row["category"],
+                    "reason": row["description"],
+                    "origin": (
+                        "auto"
+                        if name == "alz-overlap"
+                        else "design"
+                        if name in self._designed
+                        else "added"
+                    ),
+                    "versions": [],
+                    "policies": set(),
+                },
+            )
+            item["versions"].append(version)
+            item["policies"].update(
+                members.get(version, {}).get(reference.lower(), reference)
+                for reference in row["references"] or []
+            )
+        titles = self._names(
+            {_definition_id(guid) for item in found.values() for guid in item["policies"]}
+        )
+        order = {"added": 0, "design": 1, "auto": 2}
+        return sorted(
+            (
+                {
+                    **item,
+                    "versions": sorted(item["versions"]),
+                    "policies": sorted(
+                        (
+                            {"id": guid, "title": titles[_definition_id(guid)]["title"] or guid}
+                            for guid in item["policies"]
+                        ),
+                        key=lambda policy: policy["title"],
+                    ),
+                }
+                for item in found.values()
+            ),
+            key=lambda item: (order[item["origin"]], item["scope"] != "root", item["name"]),
+        )
 
     def _exemptable(self, scope: str, assignment: str) -> str:
         group = scope.rsplit("/", 1)[-1]

@@ -44,6 +44,8 @@ MANAGEMENT_GROUP_API = "2023-04-01"
 ROLE_ASSIGNMENT_API = "2022-04-01"
 POLICY_DEFINITION_API = "2026-07-01"
 POLICY_ASSIGNMENT_API = "2026-07-01"
+# Defender for Cloud が、サブスクリプションに自動で置く MCSB の割り当ての名前。
+DEFAULT_BENCHMARK = "SecurityCenterBuiltIn"
 CONTAINER_APPS_API = "2026-07-01"
 KEY_VAULT_API = "2026-05-15"
 ROLE_DEFINITION_API = "2022-04-01"
@@ -85,6 +87,7 @@ SIGN_IN_SCOPES = "openid profile email"
 CREATE = "create"
 UPDATE = "update"
 NONE = "none"
+DELETE = "delete"
 PENDING = "pending"
 ALWAYS = "always"
 
@@ -92,6 +95,7 @@ SYMBOLS = {
     CREATE: "+ 作成    ",
     UPDATE: "~ 変更    ",
     NONE: "= 変更なし",
+    DELETE: "- 削除    ",
     PENDING: "+ 作成    ",
     ALWAYS: "> 毎回実行",
 }
@@ -793,6 +797,26 @@ class Seeder:
         if self._apply:
             self._arm.put(resource.path, resource.api_version, dict(resource.body))
 
+    def remove_default_benchmark(self, subscription_id: str) -> None:
+        """Defender for Cloud が自動で割り当てた MCSB（SecurityCenterBuiltIn）が残っていれば消す。
+
+        基盤の MCSB は、最上位の管理グループに割り当てる。階層に入る前から Defender for Cloud を
+        使っていたサブスクリプションには、自動の割り当てが残り、同じ推奨事項を二重に評価する。
+        管理グループに割り当てがあれば作り直されない（実環境で確かめた）ので、
+        ここで 1 回消せば足りる。
+        CI 用の ID には、割り当てを消す権限（権限の管理）を与えないので、種まきで消す。
+        払い出したサブスクリプションでは、払い出しのスタックが消す。
+        """
+        path = (
+            f"/subscriptions/{subscription_id}/providers/Microsoft.Authorization"
+            f"/policyAssignments/{DEFAULT_BENCHMARK}"
+        )
+        title = f"自動で割り当てられた MCSB（{DEFAULT_BENCHMARK}）: {subscription_id}"
+        found = self._arm.get_or_none(path, POLICY_ASSIGNMENT_API) is not None
+        self.result.changes.append(Change(DELETE if found else NONE, title, path))
+        if found and self._apply:
+            self._arm.delete(path, POLICY_ASSIGNMENT_API)
+
     def pending(self, title: str) -> None:
         """前のリソースがまだないので、中身を決められないもの。plan でだけ起こる。"""
         self.result.changes.append(Change(PENDING, title, ""))
@@ -923,6 +947,7 @@ def run(platform: Platform, arm: ArmWriter, graph: GraphClient, *, apply: bool) 
     inside = seeder.inside(platform)
     for subscription_id in platform.subscriptions.values():
         seeder.place(platform, subscription_id, inside)
+        seeder.remove_default_benchmark(subscription_id)
 
     for assignment in role_assignments(platform):
         if assignment.identity in principal_ids:

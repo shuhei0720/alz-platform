@@ -167,7 +167,8 @@ def costs(
 
 @pytest.fixture
 def posture(platform: Platform, arm: ArmClient, hub: demo.DemoGitHub) -> Posture:
-    return Posture(platform, arm, hub.definitions, remember=0)
+    # 基盤の設計で決めた、基盤全体の適用除外。見本の Azure にあるのは、このうちの custom-roles。
+    return Posture(platform, arm, hub.definitions, designed=["custom-roles"], remember=0)
 
 
 @pytest.fixture

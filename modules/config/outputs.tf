@@ -143,7 +143,7 @@ output "benchmark" {
 }
 
 output "benchmark_exemptions" {
-  description = "MCSB から基盤全体で除外するポリシー（config/policy.yaml の benchmark_exemptions のうち、いまの切り替え項目で効くもの）。"
+  description = "MCSB から基盤全体で除外するポリシー（config/policy.yaml のうち、いまの切り替え項目で効くものと、config/settings.yaml のもの）。"
   value       = local.benchmark_exemptions
 }
 

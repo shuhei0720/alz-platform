@@ -11,6 +11,9 @@ from alzkit.config import Platform
 
 PRICING_API = "2026-07-01"
 CONTACT_API = "2023-12-01-preview"
+ASSIGNMENT_API = "2026-07-01"
+# Defender for Cloud が、サブスクリプションに自動で割り当てる MCSB。基盤が消す。
+DEFAULT_BENCHMARK = "SecurityCenterBuiltIn"
 # 料金がかからず、はじめから有効になっているプラン。
 FREE_PLANS = {"Discovery", "FoundationalCspm"}
 
@@ -76,4 +79,12 @@ def problems(
         naming.defender_contacts(platform, definition)
     ):
         found.append("通知先が設定と違う")
+    # MCSB は、最上位の管理グループの割り当てだけ。サブスクリプションに残っていると、
+    # 二重に評価され、基盤全体の適用除外も効かない。
+    if arm.get_or_none(
+        f"/subscriptions/{subscription_id}/providers/Microsoft.Authorization/policyAssignments/"
+        f"{DEFAULT_BENCHMARK}",
+        ASSIGNMENT_API,
+    ):
+        found.append(f"自動で割り当てられた MCSB（{DEFAULT_BENCHMARK}）が残っている")
     return found

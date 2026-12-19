@@ -37,7 +37,7 @@ const LEVELS: Record<
 };
 
 /** 重大度や影響の札。`what` は、何の度合いか（「重大度」「影響」）。 */
-function LevelBadge({ what, level }: { what: string; level: Severity }) {
+export function LevelBadge({ what, level }: { what: string; level: Severity }) {
   const { label, tone, icon } = LEVELS[level] ?? LEVELS.low;
   return (
     <Badge tone={tone} icon={icon}>
@@ -110,7 +110,7 @@ function ScoreTrend({ history }: { history: { date: string; score: number }[] })
 }
 
 /** 開いて読む項目。見出しの行に、札、題、補足を並べる。 */
-function Finding({
+export function Finding({
   badge,
   title,
   meta,
@@ -136,7 +136,7 @@ function Finding({
 }
 
 /** Azure の文。「・」で始まる行は、箇条書きにまとめる。 */
-function Lines({ lines }: { lines: string[] }) {
+export function Lines({ lines }: { lines: string[] }) {
   const blocks: { list: boolean; lines: string[] }[] = [];
   for (const line of lines) {
     const list = line.startsWith("・");

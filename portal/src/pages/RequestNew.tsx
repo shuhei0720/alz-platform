@@ -269,16 +269,23 @@ function Filling({
 }
 
 /**
- * セキュリティのタブの推奨事項から来たとき（`?mcsb=<ポリシーの定義の名前>`）は、
- * その MCSB のポリシーを除外する行を、足しておく。すでにあれば、足さない。
+ * 推奨事項から来たとき（`?mcsb=<ポリシーの定義の名前>`）は、その MCSB のポリシーを除外する行を、
+ * 足しておく。すでにあれば、足さない。払い出しごと（セキュリティのタブから）は `mcsb` に、
+ * 基盤全体（管理の推奨事項から）は `policies` に書く。
  */
 function withBenchmark(kind: string, value: Record<string, unknown>, mcsb: string | null) {
-  if (kind !== "exemption" || !mcsb || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(mcsb)) {
+  const fields: Record<string, [list: string, key: string]> = {
+    exemption: ["exemptions", "mcsb"],
+    benchmark: ["benchmark_exemptions", "policies"],
+  };
+  const field = fields[kind];
+  if (!field || !mcsb || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(mcsb)) {
     return value;
   }
-  const items = (value.exemptions ?? []) as { mcsb?: string[] }[];
-  if (items.some((item) => item.mcsb?.includes(mcsb))) return value;
-  return { ...value, exemptions: [...items, { name: `mcsb-${mcsb.slice(0, 8)}`, mcsb: [mcsb] }] };
+  const [list, key] = field;
+  const items = (value[list] ?? []) as Record<string, string[] | undefined>[];
+  if (items.some((item) => item[key]?.includes(mcsb))) return value;
+  return { ...value, [list]: [...items, { name: `mcsb-${mcsb.slice(0, 8)}`, [key]: [mcsb] }] };
 }
 
 // --- 問い合わせ ------------------------------------------------------------

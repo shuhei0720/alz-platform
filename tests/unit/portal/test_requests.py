@@ -14,6 +14,7 @@ from alzkit import config
 from alzkit.arm import ArmError
 from alzportal import demo
 from alzportal.addresses import Addresses
+from alzportal.demo_insights import CUSTOM_RBAC, SHARED_KEY
 from alzportal.forms import Forms, Invalid
 from alzportal.github import GitHubApp, GitHubError
 from alzportal.records import REQUEST, Records
@@ -849,5 +850,78 @@ def test_composition_refuses_parts_not_built_yet(requests: Requests) -> None:
         {
             "location": "/toggles/bastion",
             "message": "「Azure Bastion」は、まだ作っていない部品なので、使えません",
+        }
+    ]
+
+
+@pytest.mark.req("FR-SEC-08")
+def test_platform_wide_exemption_is_added_to_the_settings(
+    requests: Requests, hub: demo.DemoGitHub
+) -> None:
+    form = requests.form("benchmark")
+    # 管理者が足したものは、まだない。基盤の設計で決めたもの（config/policy.yaml）は、出さない。
+    assert form["value"] == {}
+    item = form["schema"]["properties"]["benchmark_exemptions"]["items"]
+    assert item["required"] == ["name", "category", "reason", "policies"]
+    assert "toggle" not in item["properties"]
+
+    wanted = {
+        "benchmark_exemptions": [
+            {
+                "name": "storage-shared-key",
+                "category": "waiver",
+                "reason": "共有キーで読むツールを、すべてのシステムで使っている。",
+                "policies": [SHARED_KEY],
+            }
+        ]
+    }
+    found = requests.submit(TANAKA, "benchmark", "", wanted, "全社で使うツールが共有キーを使う。")
+
+    (pull,) = hub.pulls.values()
+    assert list(pull["changed"]) == [SETTINGS_FILE]
+    after = config.parse_yaml(pull["changed"][SETTINGS_FILE])
+    assert after["benchmark_exemptions"] == wanted["benchmark_exemptions"]
+    ((label, before, added),) = [
+        (change.label, change.before, change.after) for change in found.changes
+    ]
+    assert (label, before) == ("基盤全体の適用除外（MCSB）", "")
+    assert added.startswith("名前: storage-shared-key、区分: waiver、")
+
+
+@pytest.mark.req("FR-SEC-08")
+def test_platform_wide_exemption_does_not_repeat_the_designed_ones(requests: Requests) -> None:
+    def refused(**fields: Any) -> list[dict[str, str]]:
+        item = {
+            "name": "storage-shared-key",
+            "category": "waiver",
+            "reason": "共有キーで読むツールを、すべてのシステムで使っている。",
+            "policies": [SHARED_KEY],
+            **fields,
+        }
+        with pytest.raises(Invalid) as raised:
+            requests.submit(
+                TANAKA,
+                "benchmark",
+                "",
+                {"benchmark_exemptions": [item]},
+                "基盤の全体で、まとめて除外する。",
+            )
+        return raised.value.problems
+
+    # 名前とポリシーは、基盤の設計で除外したもの（config/policy.yaml）と重ねない。
+    assert refused(name="custom-roles") == [
+        {"location": "/benchmark_exemptions", "message": "名前 'custom-roles' が重複しています"}
+    ]
+    assert refused(policies=[CUSTOM_RBAC]) == [
+        {
+            "location": "/benchmark_exemptions",
+            "message": f"ポリシー {CUSTOM_RBAC} が重複しています",
+        }
+    ]
+    # 置く管理グループは、階層にあるもの。
+    assert refused(management_groups=["sandbox-x"]) == [
+        {
+            "location": "/benchmark_exemptions/0/management_groups",
+            "message": "管理グループ 'sandbox-x' はありません",
         }
     ]

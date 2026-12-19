@@ -2,6 +2,7 @@
 #
 # - 脅威を検知するプラン（有料）。有効にするのは、設定に書いたものだけ
 # - 通知先
+# - Defender for Cloud が、払い出したサブスクリプションに自動で割り当てた MCSB を消す（基盤用は種まきが消す）
 #
 # どちらも、サブスクリプションに初めからある「設定」で、リソースのように作ったり消したりはできない。
 # そこで、設定する操作と、削除のときに元へ戻す操作を、別々に書く。
@@ -97,4 +98,27 @@ resource "azapi_resource_action" "contact_off" {
   resource_id = local.contact_id
   method      = "DELETE"
   when        = "destroy"
+}
+
+# --- 自動で割り当てられた MCSB --------------------------------------------------
+
+# Defender for Cloud は、上の管理グループに MCSB の割り当てがないサブスクリプションに、MCSB を自動で割り当てる
+# （SecurityCenterBuiltIn）。基盤の MCSB は、ALZ のライブラリが最上位の管理グループに割り当てる。階層に入る前から
+# あったサブスクリプションには、自動の割り当てが残っていて、同じ推奨事項を二重に評価する。基盤全体の適用除外
+# （modules/policy/benchmark.tf）も、残った割り当てには効かない。
+# 管理グループに割り当てがあれば、Defender for Cloud は作り直さない（実環境で確かめた）ので、置いたときに 1 回だけ
+# 消す。なければ、何もしない（Azure は 204 を返す）。プランを有効にすると作られることがあるので、その後に消す。
+# 消すのは、払い出したサブスクリプション（責任者があるもの）だけ。払い出しの ID は所有者なので消せる。
+# 基盤用のサブスクリプションでは、種まきが消す（src/alzkit/seed.py）。CI 用の ID に、割り当てを消す権限
+# （権限の管理）は与えない。
+resource "azapi_resource_action" "default_benchmark_off" {
+  for_each = var.owner == null ? toset([]) : toset([local.placement])
+
+  type        = "Microsoft.Authorization/policyAssignments@2026-07-01"
+  resource_id = "${var.subscription_id}/providers/Microsoft.Authorization/policyAssignments/SecurityCenterBuiltIn"
+  method      = "DELETE"
+
+  retry = { error_message_regex = var.retry_errors }
+
+  depends_on = [azapi_update_resource.plan]
 }
