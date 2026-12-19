@@ -138,6 +138,14 @@ KINDS = [
         append=True,
     ),
     Kind(
+        "firewall",
+        "ファイアウォールの穴あけ",
+        "この払い出しの VNet から外への通信（または、外から VNet への通信）を、Azure Firewall で"
+        "通す。書いたものだけを通し、ほかは通さない。どのスポークにも効く共通ルールは、台帳で"
+        "確かめられる。corp の払い出しで、ファイアウォールのある構成（production）で効く。",
+        ("firewall_rules",),
+    ),
+    Kind(
         "retire",
         "サブスクリプションの廃止",
         "使い終えたサブスクリプションを、廃止用の場所へ移す。リソースは消えない。",
@@ -211,6 +219,15 @@ KINDS = [
         "Defender for Cloud の推奨事項（MCSB のポリシー）を、基盤のすべてのサブスクリプションで"
         "除外する。払い出しごとに除外するときは、「ポリシーの適用除外」を使う。",
         ("benchmark_exemptions",),
+        platform=True,
+        admin=True,
+    ),
+    Kind(
+        "firewall_common",
+        "ファイアウォールの共通ルール",
+        "すべてのスポークから通す通信（共通ルール）と、DNS Private Resolver の転送ルールを、"
+        "足す、変える、消す。払い出しごとのルールは、その払い出しの申請で変える。",
+        ("firewall_rules", "dns_forwarding_rules"),
         platform=True,
         admin=True,
     ),

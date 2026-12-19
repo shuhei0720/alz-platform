@@ -444,6 +444,11 @@ def create_app(services: Services) -> FastAPI:
         """Private DNS ゾーンの台帳（FR-PRT-31）。共有のゾーンと、見られる払い出しのゾーン。"""
         return ledger.dns(principal)
 
+    @app.get("/api/ledger/firewall")
+    def firewall_ledger(principal: Signed) -> dict[str, Any]:
+        """ファイアウォールのルールの台帳（FR-PRT-34）。共通ルールと、見られる払い出しのルール。"""
+        return ledger.firewall(principal)
+
     @app.get("/api/addresses")
     def addresses(principal: Signed) -> dict[str, Any]:
         """アドレスのプールの使用量と空き、割り当て（FR-PRT-28）。"""

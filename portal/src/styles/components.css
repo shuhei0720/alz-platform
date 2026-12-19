@@ -755,7 +755,13 @@ h2.entry__title {
 
 /* 幅の狭い画面。 */
 @media (max-width: 600px) {
-  /* 耳は、幅いっぱいに広げる。文字の多い耳ほど、広くする（折り返さない）。 */
+  /* 耳は、幅いっぱいに広げる。文字の多い耳ほど、広くする（耳の中では折り返さない）。
+     耳が 1 行に収まらないときは、2 行目に送る。 */
+  .tabs {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+
   .tabs a {
     flex: 1 1 auto;
     padding-inline: 4px;

@@ -1,5 +1,5 @@
 """台帳: サブスクリプション（FR-PRT-30）、Private DNS ゾーン（FR-PRT-31）、適用除外（FR-PRT-32）、
-権限（FR-PRT-33。中身は alzportal.access）。
+権限（FR-PRT-33。中身は alzportal.access）、ファイアウォールのルール（FR-PRT-34）。
 
 Azure にあるサブスクリプション（Resource Graph）に、払い出しの定義（`main` の
 config/landing-zones/）、IPAM の割り当て、承認された申請を重ねて、1 行にまとめる。
@@ -24,6 +24,12 @@ Private DNS ゾーンは、Azure にあるもの（Resource Graph）に、払い
 適用除外は、払い出しの定義の exemptions（`main`）と、基盤全体の MCSB の適用除外（管理グループに
 置いたもの。alzportal.posture）を並べる。払い出しのものは、Azure にあるか（Resource Graph）と、
 期限から、状態を決める。基盤全体のものは、だれでも見られる（どの払い出しにも掛かる）。
+
+ファイアウォールのルールは、基盤の共通ルール（config/settings.yaml の firewall_rules）と、
+払い出しの定義の firewall_rules を並べる。共通ルールは、だれでも見られる（どのスポークにも効く）。
+払い出しのルールは、その払い出しを見られる人にだけ見せる。ファイアウォールのポリシーに、ルールの
+まとまりが入ったか（Resource Graph）から、状態を決める。ファイアウォールのない構成（free）では、
+どれも「効いていない」。
 """
 
 from __future__ import annotations
@@ -32,7 +38,7 @@ import datetime
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
-from alzkit import exemptions, naming
+from alzkit import exemptions, firewall, naming
 from alzkit.arm import ArmError
 from alzkit.config import Platform
 from alzportal.auth import Principal
@@ -76,6 +82,16 @@ policyresources
 | where type == 'microsoft.authorization/policyexemptions'
 | where tolower(id) startswith '/subscriptions/'
 | project name = tolower(name), subscription_id = tolower(subscriptionId)"""
+
+# ファイアウォールのポリシーと、その中のルールのまとまり。
+FIREWALL_POLICIES_QUERY = """// alzportal:firewall-policies
+resources
+| where type =~ 'microsoft.network/firewallpolicies'
+| project id = tolower(id), groups = properties.ruleCollectionGroups"""
+
+# ファイアウォールのルールの状態。
+INACTIVE = "inactive"
+"""ファイアウォールのない構成（free）。定義には残り、ファイアウォールを置くと効く。"""
 
 # 適用除外の状態。
 EXPIRING = "expiring"
@@ -406,6 +422,131 @@ class Ledger:
             )
         return {"exemptions": rows, "warn_days": exemptions.WARN_DAYS}
 
+    def firewall(self, principal: Principal) -> dict[str, Any]:
+        """ファイアウォールのルールの台帳。共通ルールと、見られる払い出しのルール。
+
+        行は、共通ルール（名前の順）、払い出しのルール（表示名、名前の順）。ルールを申請できる払い出し
+        （corp で VNet のあるもの）も返す。画面が、申請への入口に使う。
+        """
+        resources = naming.platform_resources(self._platform)
+        regions = resources["network_regions"]
+        enabled = bool(self._platform.toggles.get("firewall"))
+        root = self._platform.root_id
+        made: set[str] | None = set()
+        if enabled:
+            try:
+                made = {
+                    group["id"].lower()
+                    for policy in self._graph(FIREWALL_POLICIES_QUERY)
+                    for group in policy.get("groups") or []
+                }
+            except ArmError:
+                # 読めないときは、作成待ちを付けない（ほかは、定義から決まる）。
+                made = None
+        definitions = self._directory.definitions()
+        mine = {
+            item.landing_zone: item
+            for item in self._directory.visible_to(principal)
+            if item.landing_zone
+        }
+        subscriptions = {
+            item.landing_zone: item.id.lower()
+            for item in self._directory.all()
+            if item.landing_zone
+        }
+        networks = self._networks()
+
+        def status(group: str, places: Iterable[str]) -> str:
+            if not enabled:
+                return INACTIVE
+            if made is None:
+                return ACTIVE
+            wanted = [
+                f"{regions[region]['firewall_policy_id']}/ruleCollectionGroups/{group}".lower()
+                for region in places
+                if region in regions
+            ]
+            return ACTIVE if wanted and all(item in made for item in wanted) else PENDING
+
+        rows = []
+        everywhere = sorted(regions)
+        common = status(f"rcg-{root}-common", everywhere)
+        for rule in sorted(self._platform.firewall_rules, key=lambda rule: rule["name"]):
+            rows.append(
+                {
+                    **_rule(rule),
+                    "scope": "common",
+                    "landing_zone": "",
+                    "display_name": "",
+                    "regions": everywhere,
+                    # 送信元を書いていない共通ルールは、そのリージョンのすべてのスポークから。
+                    "networks": [
+                        regions[region]["ipam_pools"]["landingzones"]["address_prefix"]
+                        for region in everywhere
+                    ],
+                    "status": common,
+                    "can_request": principal.admin,
+                }
+            )
+
+        landing_zones = []
+        for owner, definition in sorted(
+            definitions.items(), key=lambda pair: (pair[1].get("display_name", ""), pair[0])
+        ):
+            if not (principal.admin or owner in mine):
+                continue
+            places = sorted(definition.get("networks", {}))
+            if definition.get("management_group") != "corp" or not places:
+                # ルールを書けるのは、corp で VNet のある払い出しだけ（alzkit validate）。
+                continue
+            found = mine.get(owner)
+            can_request = bool(
+                found is not None
+                and found.can_request
+                and not definition.get("removed")
+                and not definition.get("decommissioned")
+            )
+            rules = definition.get("firewall_rules", [])
+            landing_zones.append(
+                {
+                    "landing_zone": owner,
+                    "display_name": definition.get("display_name", owner),
+                    "rules": len(rules),
+                    "can_request": can_request,
+                }
+            )
+            prefixes = [
+                prefix
+                for network in networks.get(subscriptions.get(owner, ""), [])
+                for prefix in network["prefixes"]
+            ]
+            state = REMOVING if definition.get("removed") else status(f"rcg-lz-{owner}", places)
+            for rule in sorted(rules, key=lambda rule: rule["name"]):
+                rows.append(
+                    {
+                        **_rule(rule),
+                        "scope": "landing_zone",
+                        "landing_zone": owner,
+                        "display_name": definition.get("display_name", owner),
+                        "regions": places,
+                        # 払い出しの VNet の範囲（IP グループの中身）。
+                        # outbound の送信元、inbound の宛先。
+                        "networks": prefixes,
+                        "status": state,
+                        "can_request": can_request,
+                    }
+                )
+        used = firewall.rule_collection_groups(definitions)
+        return {
+            "firewall": enabled,
+            "rules": rows,
+            "landing_zones": landing_zones,
+            "limit": firewall.RULE_COLLECTION_GROUP_LIMIT - 1,
+            "used": {region: len(used.get(region, [])) for region in everywhere}
+            if principal.admin
+            else {},
+        }
+
     @staticmethod
     def _zone(
         principal: Principal,
@@ -472,6 +613,21 @@ def _described(definition: Mapping[str, Any] | None) -> dict[str, Any]:
             for item in found.get("purchases", [])
         ],
         "private_dns_zones": list(found.get("private_dns_zones", [])),
+        "firewall_rules": [item["name"] for item in found.get("firewall_rules", [])],
+    }
+
+
+def _rule(rule: Mapping[str, Any]) -> dict[str, Any]:
+    """ルールの中身。書いていない項目は、空にそろえる（既定の値は、画面が書く）。"""
+    return {
+        "name": rule["name"],
+        "description": rule["description"],
+        "type": rule["type"],
+        "direction": rule.get("direction", "outbound"),
+        **{
+            key: list(rule.get(key, []))
+            for key in ("sources", "fqdns", "fqdn_tags", "addresses", "protocols", "ports")
+        },
     }
 
 

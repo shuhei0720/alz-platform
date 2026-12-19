@@ -72,7 +72,7 @@ NOT_VISIBLE = (
     "ほかのチームのものは読めません"
 )
 NO_POSTURE = {"score": None, "high": 0, "noncompliant": 0, "advisor": 0}
-LEDGERS = ("subscriptions", "dns", "exemptions", "access")
+LEDGERS = ("subscriptions", "dns", "firewall", "exemptions", "access")
 HISTORY = 5
 """台帳のサブスクリプションごとに返す、承認された申請の数（新しい分）。"""
 
@@ -205,7 +205,9 @@ class Tools:
                     "台帳。subscriptions はサブスクリプション（所有者、コストセンター、"
                     "管理グループ、状態、VNet とアドレス、最近の申請）。dns は Private DNS ゾーン"
                     "（カスタムのもの、サービスが作ったもの、共有のもの。リンク先）と、"
-                    "カスタムのゾーンの名前の決まり。exemptions はポリシーの適用除外"
+                    "カスタムのゾーンの名前の決まり。firewall は Azure Firewall のルール"
+                    "（共通ルールと払い出しのルール。送信元、宛先、ポート、状態。ファイアウォールが"
+                    "あるか）。exemptions はポリシーの適用除外"
                     "（払い出しのものと基盤全体のもの。範囲、理由、期限、状態）。"
                     "access は Azure のロールの割り当て（相手、ロール、スコープ、付けたもの: "
                     "払い出しの定義、基盤の IaC、Azure のサービス、IaC の外。状態）。"
@@ -501,6 +503,8 @@ class Tools:
             # ゾーンは 70 を超える（共有のものだけで）。リンクは VNet の名前だけにして、短くする。
             found = self._ledger.dns(asker.principal)
             return {**found, "zones": [_zone(row) for row in found["zones"]]}
+        if view == "firewall":
+            return self._ledger.firewall(asker.principal)
         if view == "exemptions":
             return self._ledger.exemptions(asker.principal)
         if view == "access":

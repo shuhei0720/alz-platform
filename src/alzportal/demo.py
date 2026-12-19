@@ -26,7 +26,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa, utils
 from fastapi import Request
 
-from alzkit import config, exemptions, naming, roles
+from alzkit import config, exemptions, firewall, naming, roles
 from alzkit.config import Hierarchy, Platform, Stack
 from alzportal import demo_access
 from alzportal.auth import Principal, encode_principal
@@ -97,6 +97,23 @@ LANDING_ZONES: dict[str, dict[str, Any]] = {
             {"team": "sales-portal", "role": "contributor"},
         ],
         "private_dns_zones": ["sales-portal.internal"],
+        # ファイアウォールの穴あけ。ファイアウォールのある構成（production）で効く。
+        "firewall_rules": [
+            {
+                "name": "payment-api",
+                "description": "決済サービスの API を呼ぶ",
+                "type": "application",
+                "fqdns": ["api.payment.example.com"],
+            },
+            {
+                "name": "partner-sftp",
+                "description": "取引先の SFTP サーバーへ、受注のデータを送る",
+                "type": "network",
+                "protocols": ["TCP"],
+                "addresses": ["203.0.113.10"],
+                "ports": ["22"],
+            },
+        ],
         "networks": {
             "japaneast": {
                 "size": 24,
@@ -445,6 +462,29 @@ class DemoAzure:
             for name in exemptions.names(item)
         ]
 
+    def firewall_policies(self) -> list[dict[str, Any]]:
+        """ファイアウォールのポリシーと、その中のルールのまとまり（ファイアウォールのある構成だけ）。"""
+        if not (self._platform.toggles.get("firewall") and self._has("connectivity")):
+            return []
+        root = self._platform.root_id
+        landing_zones = (
+            firewall.rule_collection_groups({**LANDING_ZONES, **self.applied})
+            if self._has("landing-zones")
+            else {}
+        )
+        rows = []
+        for region, found in naming.platform_resources(self._platform)["network_regions"].items():
+            policy = found["firewall_policy_id"]
+            names = [f"rcg-{root}-common"] if self._platform.firewall_rules else []
+            names += [f"rcg-lz-{name}" for name in landing_zones.get(region, [])]
+            rows.append(
+                {
+                    "id": policy.lower(),
+                    "groups": [{"id": f"{policy}/ruleCollectionGroups/{name}"} for name in names],
+                }
+            )
+        return rows
+
     def dns_links(self) -> list[dict[str, Any]]:
         """Private DNS ゾーンのリンク。"""
         return [
@@ -593,6 +633,7 @@ class DemoAzure:
                 ("policy", self.policy),
                 ("private-dns-zones", self.dns_zones),
                 ("private-dns-links", self.dns_links),
+                ("firewall-policies", self.firewall_policies),
                 ("landing-zone-exemptions", self.landing_zone_exemptions),
                 ("role-assignments", self.role_assignments_found),
                 ("role-definitions", lambda: demo_access.role_definitions(self._platform)),
