@@ -56,6 +56,7 @@ stacks:
   # 運用ログの保存先、仮想マシンの監視に使うデータ収集ルール、基盤管理者への通知、予算、
   # 管理用とセキュリティ用のサブスクリプションの共通の設定（Defender for Cloud、アクティビティログの送信、
   # サービス正常性の通知）。Microsoft Sentinel のワークスペース（セキュリティ用サブスクリプション）。
+  # VNet のフローログの書き込み先（リージョンごとのストレージ、ADR-0041）。
   # ポリシーより先に置く。ポリシーは、ここで作るリソースを参照し、削除から守る。
   - name: management
     identity: management
@@ -68,6 +69,7 @@ stacks:
       - Microsoft.OperationsManagement
       - Microsoft.Security
       - Microsoft.SecurityInsights
+      - Microsoft.Storage
     resource_types:
       - Microsoft.Consumption/budgets
       - Microsoft.Insights/actionGroups
@@ -83,6 +85,9 @@ stacks:
       - Microsoft.Security/pricings
       - Microsoft.Security/securityContacts
       - Microsoft.SecurityInsights/onboardingStates
+      - Microsoft.Storage/storageAccounts
+      - Microsoft.Storage/storageAccounts/blobServices
+      - Microsoft.Storage/storageAccounts/managementPolicies
 
   # ネットワークの土台。ネットワークの管理（AVNM）、アドレスのプール、ハブ VNet、Private DNS ゾーン。
   # 接続用サブスクリプションの共通の設定。
@@ -121,6 +126,7 @@ stacks:
       - Microsoft.Network/networkManagers/securityAdminConfigurations
       - Microsoft.Network/networkManagers/securityAdminConfigurations/ruleCollections
       - Microsoft.Network/networkManagers/securityAdminConfigurations/ruleCollections/rules
+      - Microsoft.Network/networkWatchers/flowLogs
       - Microsoft.Network/privateDnsZones
       - Microsoft.Network/privateDnsZones/virtualNetworkLinks
       - Microsoft.Network/publicIPAddresses
@@ -188,6 +194,7 @@ stacks:
       - Microsoft.Network/ipGroups
       - Microsoft.Network/networkManagers/networkGroups/staticMembers
       - Microsoft.Network/networkSecurityGroups
+      - Microsoft.Network/networkWatchers/flowLogs
       - Microsoft.Network/privateDnsZones
       - Microsoft.Network/privateDnsZones/virtualNetworkLinks
       - Microsoft.Network/routeTables

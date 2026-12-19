@@ -148,6 +148,7 @@ job_workflow_ref: <所有者>/<リポジトリ>/.github/workflows/terraform.yaml
 | connectivity | 閲覧者 | vending の ID（`id-alz-cicd-vending`） | 上の割り当てのため、オブジェクト ID を読む |
 | connectivity | `alz-network-manager-scope`（このスタックが作るロール） | `alz` | 操作は「仮想ネットワークへの書き込み」だけ。下の説明 |
 | connectivity | `alz-log-destination`（このスタックが作るロール） | 管理用のサブスクリプション | 操作は 2 個。アクティビティログの送り先に、運用ログのワークスペースを指定する。ログは読めない |
+| connectivity | `alz-flow-log-destination`（このスタックが作るロール） | 管理用のサブスクリプション | 操作は 4 個（Traffic Analytics が有効なときは 10 個）。VNet のフローログの書き込み先に、運用ログのリソースグループのストレージを指定する。ストレージは共有キーを禁止しているので、データには触れない。Traffic Analytics が有効なときは、Azure がワークスペースのリソースグループに作るデータ収集ルールとエンドポイントの作成・削除もできる（[ADR-0041](../adr/ADR-0041-flow-logs.md)） |
 | connectivity | ストレージ BLOB データ共同作成者 | `tfstate-connectivity` | |
 | vending | 管理グループ共同作成者 | `alz` | サブスクリプションを、管理グループの間で動かすため |
 | vending | `alz-policy-exemption`（このスタックが作るロール） | `alz` | 操作は 3 個。ポリシーの割り当てとイニシアティブを読み、割り当てを適用除外の対象に指定する（[DES-003](DES-003-governance.md) の 3.8） |
@@ -155,6 +156,7 @@ job_workflow_ref: <所有者>/<リポジトリ>/.github/workflows/terraform.yaml
 | vending | `alz-vending-dns`（このスタックが作るロール） | カスタムの Private DNS ゾーンの置き場所（`rg-alz-dns-custom-jpe`） | 操作は 9 個。ゾーンとリンクの作成・変更・削除。connectivity が与える（[DES-005](DES-005-network.md) の 6.2） |
 | vending | ロールベースのアクセス制御の管理者 | 同上 | 割り当てられるのは `alz-dns-records` と閲覧者だけ（条件）。使う人に、自分のゾーンのレコードを登録させるため。connectivity が与える |
 | vending | `alz-log-destination`（このスタックが作るロール） | 管理用のサブスクリプション | 同上 |
+| vending | `alz-flow-log-destination`（このスタックが作るロール） | 管理用のサブスクリプション | 同上 |
 | vending | `alz-agent-projects`（種まきが作るロール） | エージェントの置き場所（Foundry のリソース） | 操作は 7 個。払い出しごとのエージェントのプロジェクトと、ARM MCP サーバーへの接続を作る・消す。モデルを呼ぶ操作も、ロールを割り当てる操作もない。プロジェクトの ID に、払い出したサブスクリプションの閲覧者を付けるのは、所有者の権限で行う（[ADR-0036](../adr/ADR-0036-agents-on-foundry-projects.md)） |
 | vending | ストレージ BLOB データ共同作成者 | `tfstate-landing-zones` | |
 | vending | 所有者 | 払い出したサブスクリプション | このスタックは与えない。新しく作ったものは作成者として得る。既存のものは、人が割り当てる |
@@ -230,7 +232,7 @@ governance がロールを割り当て・削除できるのは、次をすべて
   作るロールは、操作を 1 つずつ列挙する。ワイルドカードと権限の管理（`Microsoft.Authorization`）を
   含むロールは、plan の検査が止める。
 - 払い出し用の ID（vending）は、基盤のほかの ID と分ける。払い出したサブスクリプションでは所有者になるが、
-  基盤用と常設部分のサブスクリプションでは、接続用の `alz-vending-network` と、管理用の `alz-log-destination`、
+  基盤用と常設部分のサブスクリプションでは、接続用の `alz-vending-network` と、管理用の `alz-log-destination` と `alz-flow-log-destination`、
   カスタムの Private DNS ゾーンの置き場所の 2 つのほかに権限を持たない
   （[ADR-0026](../adr/ADR-0026-one-run-per-landing-zone.md)、[ADR-0039](../adr/ADR-0039-private-dns-zones-in-landing-zones.md)）。
 - スタックが使うリソースプロバイダーは、スタックが自分で登録する。登録してよいものは

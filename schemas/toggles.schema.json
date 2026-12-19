@@ -110,8 +110,7 @@
       "title": "Traffic Analytics",
       "description": "VNet フローログを Traffic Analytics で分析する。",
       "x-cost": "分析するフローログの量",
-      "type": "boolean",
-      "x-planned": false
+      "type": "boolean"
     },
     "vm_insights": {
       "title": "VM Insights",

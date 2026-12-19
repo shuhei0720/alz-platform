@@ -754,7 +754,7 @@ Private DNS ゾーンの台帳（FR-PRT-31。画面は `/ledger/dns`）。これ
 
 Azure Firewall のルールの台帳（FR-PRT-34。画面は `/ledger/firewall`、API は `GET /api/ledger/firewall`）。
 基盤の共通ルール（`config/settings.yaml` の `firewall_rules`。ポータルの配布物の設定）と、払い出しの定義（`main`）の
-`firewall_rules` を並べる。ルールの作り方は [DES-005](DES-005-network.md) の 7 章と [DES-006](DES-006-vending.md) の 7.1。
+`firewall_rules` を並べる。ルールの作り方は [DES-005](DES-005-network.md) の 8 章と [DES-006](DES-006-vending.md) の 7.1。
 
 | 状態 | 決め方（上から順に） |
 |:--|:--|

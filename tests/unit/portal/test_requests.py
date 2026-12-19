@@ -823,7 +823,6 @@ def test_composition_writes_only_what_differs_from_the_profile(
     assert after["toggles"] == {
         "log_immutable_export": False,
         "network_security_perimeter": False,
-        "traffic_analytics": False,
         "vm_backup": False,
     }
     # 何が変わるかは、どの値になるかで出す。
@@ -832,6 +831,7 @@ def test_composition_writes_only_what_differs_from_the_profile(
     assert ("切り替え項目 › VM Insights", "しない", "する") in changes
     assert ("切り替え項目 › Azure Firewall", "しない", "する") in changes
     assert ("切り替え項目 › Microsoft Sentinel", "しない", "する") in changes
+    assert ("切り替え項目 › Traffic Analytics", "しない", "する") in changes
     # 変わらないもの（ガードレールの強制は、どちらもする）は出さない。
     assert [label for label, _, _ in changes if label.endswith("ガードレールの強制")] == []
 

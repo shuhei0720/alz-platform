@@ -308,6 +308,7 @@ def management_group_ids(platform: Platform) -> dict[str, str]:
 # modules/config の custom_role_ids と同じ規則で、ID を決める。
 CUSTOM_ROLE_KEYS = (
     "dns_records",
+    "flow_log_destination",
     "log_destination",
     "network_manager_scope",
     "policy_exemption",
@@ -418,17 +419,52 @@ def reservation_pool(prefix: str, address_spaces: Mapping[str, str]) -> tuple[st
     return None
 
 
+# Azure が自動で作る Network Watcher の置き場所と名前（名前は、これにリージョンを続けたもの）。
+NETWORK_WATCHER_GROUP = "NetworkWatcherRG"
+NETWORK_WATCHER_PREFIX = "NetworkWatcher_"
+
+
+def network_watcher_id(subscription_id: str, region: str) -> str:
+    """サブスクリプションのリージョンの Network Watcher（Azure が自動で作るもの）の ID。"""
+    return (
+        f"/subscriptions/{subscription_id}/resourceGroups/{NETWORK_WATCHER_GROUP}/providers/"
+        f"Microsoft.Network/networkWatchers/{NETWORK_WATCHER_PREFIX}{region}"
+    )
+
+
+def flow_log_id(virtual_network_id: str, region: str) -> str:
+    """VNet のフローログの ID。VNet と同じサブスクリプションの Network Watcher の下に置く。"""
+    subscription_id = virtual_network_id.split("/")[2]
+    name = virtual_network_id.rsplit("/", 1)[-1]
+    return f"{network_watcher_id(subscription_id, region)}/flowLogs/fl-{name}"
+
+
 def _network_region(
-    root: str, connectivity: str, network_manager_id: str, region: Region
+    root: str,
+    connectivity: str,
+    network_manager_id: str,
+    region: Region,
+    flow_log_storage: tuple[str, str],
 ) -> dict[str, Any]:
-    """リージョンごとのネットワークのリソース。"""
+    """リージョンごとのネットワークのリソース。
+
+    flow_log_storage は、フローログの書き込み先を置くリソースグループの ID と、名前の末尾の文字。
+    """
     short = region.short_name
     group_id = f"{connectivity}/resourceGroups/rg-{root}-network-{short}"
     prefixes = pool_prefixes(region.address_space)
+    storage_group_id, storage_suffix = flow_log_storage
+    storage_name = f"st{root}fl{short}{storage_suffix}"
     return {
         "resource_group_id": group_id,
         "hub_virtual_network_id": (
             f"{group_id}/providers/Microsoft.Network/virtualNetworks/vnet-{root}-hub-{short}"
+        ),
+        # VNet フローログの書き込み先（ADR-0041）。運用ログのリソースグループに、
+        # リージョンごとに置く
+        "flow_log_storage_account_name": storage_name,
+        "flow_log_storage_account_id": (
+            f"{storage_group_id}/providers/Microsoft.Storage/storageAccounts/{storage_name}"
         ),
         # production だけの部品（firewall が有効なときだけ作る）
         "firewall_id": f"{group_id}/providers/Microsoft.Network/azureFirewalls/afw-{root}-{short}",
@@ -493,8 +529,13 @@ def platform_resources(platform: Platform) -> dict[str, Any]:
         f"{connectivity}/resourceGroups/{network_group}/providers/"
         f"Microsoft.Network/networkManagers/avnm-{root}"
     )
+    # ストレージアカウント名は全世界で一意にする必要がある。管理用サブスクリプションの ID から決める
+    # （名前の上限の 24 文字に収まるよう、6 文字）。
+    storage_suffix = hashlib.sha256(platform.subscriptions["management"].encode()).hexdigest()[:6]
     network_regions = {
-        region.name: _network_region(root, connectivity, network_manager_id, region)
+        region.name: _network_region(
+            root, connectivity, network_manager_id, region, (logs_group_id, storage_suffix)
+        )
         for region in platform.regions.values()
     }
     address_spaces = {region.name: region.address_space for region in platform.regions.values()}
@@ -547,6 +588,12 @@ def platform_resources(platform: Platform) -> dict[str, Any]:
         "reservations": {
             item["name"]: _reservation(item, network_regions, address_spaces)
             for item in platform.reservations
+        },
+        # Azure が、VNet のあるサブスクリプションのリージョンごとに自動で作る Network Watcher。
+        # VNet フローログは、この下に置く
+        "network_watcher": {
+            "resource_group_name": NETWORK_WATCHER_GROUP,
+            "name_prefix": NETWORK_WATCHER_PREFIX,
         },
         "ddos_protection_plan_id": (
             f"{connectivity}/resourceGroups/{network_group}/providers/Microsoft.Network/"

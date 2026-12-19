@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import defender_checks
+import flow_log_checks
 import pytest
 import subscription_checks
 from conftest import benchmark_members, exemptions_from_platform_policies
@@ -209,6 +210,24 @@ def test_resource_providers_are_registered(
     for namespace in stack.resource_providers:
         provider = arm.get(f"/subscriptions/{subscription_id}/providers/{namespace}", PROVIDERS_API)
         assert provider["registrationState"] in ("Registered", "Registering"), namespace
+
+
+@pytest.mark.req("FR-NET-13", "NFR-CST-01")
+def test_every_network_keeps_flow_logs(
+    arm: ArmClient, platform: Platform, zone: dict[str, Any]
+) -> None:
+    """VNet ごとに、そのリージョンのストレージへフローログを書く。
+
+    Traffic Analytics は、切り替え項目による。
+    """
+    found = [
+        problem
+        for region, network in zone["networks"].items()
+        for problem in flow_log_checks.problems(
+            arm, platform, network["virtual_network_id"], region
+        )
+    ]
+    assert found == []
 
 
 @pytest.mark.req("FR-VND-04", "FR-NET-02")
