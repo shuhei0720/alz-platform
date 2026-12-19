@@ -5,9 +5,9 @@
   "location": "${default_location}",
   "dependsOn": [],
   "properties": {
-    "description": "基盤のサブスクリプションにあるリソースのうち、共通タグ deployed_by がないものを検出する。Terraform で管理していないリソースを見つけるために使う。",
+    "description": "基盤のサブスクリプションにあるリソースのうち、共通タグ deployed_by がないものを検出する。Terraform で管理していないリソースを見つけるために使う。ポリシーが作るもの（AMBA のアラートのルール。タグ _deployed_by_amba が付く）は除く。",
     "displayName": "基盤のリソースに deployed_by タグがあること",
-    "policyDefinitionId": "/providers/Microsoft.Management/managementGroups/placeholder/providers/Microsoft.Authorization/policyDefinitions/Audit-Tags-Mandatory",
+    "policyDefinitionId": "/providers/Microsoft.Management/managementGroups/placeholder/providers/Microsoft.Authorization/policyDefinitions/Audit-Tag-DeployedBy",
     "enforcementMode": "Default",
     "nonComplianceMessages": [
       {
@@ -21,6 +21,11 @@
       "mandatoryTags": {
         "value": [
           "deployed_by"
+        ]
+      },
+      "creatorTags": {
+        "value": [
+          "_deployed_by_amba"
         ]
       }
     },

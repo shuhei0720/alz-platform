@@ -217,6 +217,13 @@ jobs:
         if: inputs.release != ''
         run: uv run alzkit ci release upload "$TF_VAR_release" "$RUNNER_TEMP/release/release.tar.gz"
 
+      # 基盤の削除では、management スタックを消す前に、AMBA のポリシーが作ったアラートのルールを消す。
+      # 利用者のリソースグループに置かれたものは、スタックを消しても残るため（ADR-0044）。
+      # ふだん（amba を無効にしたとき）は、management スタックの Terraform が消す。
+      - name: Clean up AMBA alert rules
+        if: inputs.stack == 'management' && inputs.mode == 'destroy'
+        run: uv run alzkit amba cleanup
+
       - name: Apply
         working-directory: stacks/${{ inputs.stack }}
         run: terraform apply -lock-timeout=30m "$RUNNER_TEMP/tfplan"

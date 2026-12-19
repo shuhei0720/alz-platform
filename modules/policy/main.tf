@@ -24,6 +24,19 @@ data "alz_architecture" "this" {
   location                     = local.location
   policy_default_values        = local.policy_default_values
   policy_assignments_to_modify = local.policy_assignments_to_modify
+
+  # 割り当てないもの（config/policy.yaml）の名前の書き誤りや、ライブラリの更新での改名を見逃すと、
+  # 費用のかかる割り当てが、切り替え項目が無効でも入ってしまう。
+  lifecycle {
+    postcondition {
+      condition = length(setsubtract(local.excluded_assignments, flatten([
+        for group in self.management_groups : keys(group.policy_assignments)
+      ]))) == 0
+      error_message = "config/policy.yaml の割り当てのうち、ライブラリにないもの: ${join("、", sort(setsubtract(local.excluded_assignments, flatten([
+        for group in self.management_groups : keys(group.policy_assignments)
+      ]))))}"
+    }
+  }
 }
 
 # データソースの結果を、リソースごとの一覧に直す。キーは「管理グループ ID/名前」。

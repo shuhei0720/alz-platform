@@ -105,7 +105,8 @@ flowchart LR
   M -->|azapi| AZ[定義、イニシアティブ、<br>割り当て、ロール割り当て]
 ```
 
-- ALZ ライブラリは `lib/alz_library_metadata.json` で版を固定して参照する。
+- ALZ ライブラリと AMBA（Azure Monitor Baseline Alerts）のライブラリは、`lib/alz_library_metadata.json` で版を固定して参照する。
+  AMBA のアーキタイプ（`amba_*`）は、ALZ のものと同じ管理グループに付ける（[ADR-0044](../adr/ADR-0044-amba.md)）。
 - どの管理グループにどのまとまり（アーキタイプ）を適用するかは、`lib/architecture_definitions/` に置く。
   `config/management-groups.yaml` から生成するので、手で編集しない。古くなっていれば検証が失敗する。
 - `alz` プロバイダーは、ライブラリを読んで計算するためだけに使う（データソース）。
@@ -117,15 +118,16 @@ flowchart LR
 
 | アーキタイプ | 管理グループ | 割り当て | 目的 |
 |:--|:--|:--|:--|
-| `platform_custom` | `platform` | `Audit-Tag-DeployedBy`、`Audit-Tag-DeployedBy-Rg` | 基盤のサブスクリプションで、共通タグ `deployed_by` のないリソースとリソースグループを検出する。Terraform で管理していないものを見つける |
+| `platform_custom` | `platform` | `Audit-Tag-DeployedBy`、`Audit-Tag-DeployedBy-Rg` | 基盤のサブスクリプションで、共通タグ `deployed_by` のないリソースとリソースグループを検出する。Terraform で管理していないものを見つける。リソースの検出は独自の定義で、作り手の分かるタグ（AMBA のアラートのルールに付く `_deployed_by_amba`）があるものを除く（[ADR-0044](../adr/ADR-0044-amba.md)） |
 | `root_custom` | 最上位 | `Deploy-Diag-LogsAudit` | リソースの診断ログのうち、監査の種類だけをログの保存先へ送る（3.4） |
 | `landing_zones_custom` | `landingzones` | `Deny-VNet-Without-Ipam` | 利用者の VNet に、基盤の IPAM プール以外からアドレスを取らせない（[DES-005](DES-005-network.md) 2 章） |
 | `landing_zones_custom` | `landingzones` | `Deny-Spoke-Dns-Zones` | 利用者のサブスクリプションに、サービスが作るもの以外の Private DNS ゾーンを置かせない（[DES-005](DES-005-network.md) 6.1） |
 | （ライブラリの外） | `landingzones` | `Deploy-Hub-Dns-Link-<短縮名>` | 利用者のサブスクリプションの Private DNS ゾーンを、そのリージョンのハブの VNet にリンクする。ハブごとに 1 つ（[DES-005](DES-005-network.md) 6.1） |
 
-- タグの定義は ALZ ライブラリのもの（`Audit-Tags-Mandatory`、`Audit-Tags-Mandatory-Rg`）を使う。
+- リソースグループの検出の定義は、ALZ ライブラリのもの（`Audit-Tags-Mandatory-Rg`）を使う。リソースの検出の定義
+  （`Audit-Tag-DeployedBy`）は、ALZ の `Audit-Tags-Mandatory` に、作り手の分かるタグの除外を足したもの。
   利用者のサブスクリプションには割り当てない（利用者のリソースは、この基盤の Terraform の管理の外にある）。
-- `Deny-VNet-Without-Ipam`、`Deny-Spoke-Private-DNS-Zones`、`Deploy-Private-DNS-Zone-Hub-Link` の定義は、この基盤だけのもの
+- `Audit-Tag-DeployedBy`、`Deny-VNet-Without-Ipam`、`Deny-Spoke-Private-DNS-Zones`、`Deploy-Private-DNS-Zone-Hub-Link` の定義は、この基盤だけのもの
   （`lib/policy_definitions/`）。ALZ ライブラリの定義と同じく、最上位の管理グループに置く（`root_custom`）。
 - `Deploy-Hub-Dns-Link-<短縮名>` は、ハブの数（リージョンの設定）で増えるので、ライブラリの割り当てにせず、
   `modules/policy/hub-links.tf` が作る。修復用の ID には、Private DNS ゾーンの共同作成者（`landingzones`）と、
@@ -180,6 +182,7 @@ ALZ の割り当ては、ログの保存先などを仮の値で持っている�
 | `vm_insights` | `Deploy-VM-Monitoring`、`Deploy-VMSS-Monitoring`、`Deploy-vmHybr-Monitoring` | 割り当てない | 割り当てる |
 | `change_tracking` | `Deploy-VM-ChangeTrack`、`Deploy-VMSS-ChangeTrack`、`Deploy-vmArc-ChangeTrack` | 割り当てない | 割り当てる |
 | `vm_backup` | `Deploy-VM-Backup` | 割り当てない | 割り当てる |
+| `amba` | AMBA のアラートを作る割り当て（`Deploy-AMBA-*` のうち、通知とサービス正常性を除く 13 個） | 割り当てない | 割り当てる |
 | `resource_logs_all` | `Deploy-Diag-LogsCat`（すべての種類の診断ログを送る） | 割り当てない | 割り当てる |
 | `resource_logs_all`（無効のとき） | `Deploy-Diag-LogsAudit`（監査の種類だけを送る） | 割り当てる | 割り当てない |
 
@@ -192,6 +195,8 @@ ALZ のライブラリにあるが、この基盤では割り当てないもの�
 |:--|:--|
 | `Deploy-MDFC-Config-H224` | Defender for Cloud のプラン、通知先、ログの保存先への書き出しを、サブスクリプションに自動で設定する |
 | `Deploy-MDEndpoints`、`Deploy-MDEndpointsAMA`、`Deploy-MDFC-DefSQL-AMA`、`Deploy-MDFC-OssDb`、`Deploy-MDFC-SqlAtp`、`Deploy-SQL-Threat` | Defender for Cloud の保護やエージェントを、リソースに自動で設定する。プランを有効にしていないサブスクリプションにも掛かる |
+| `Deploy-AMBA-Notification` | AMBA のアラートの通知先を、基盤全体で 1 つの宛先で作る。通知先は Terraform が、サブスクリプションごとに置く（[DES-004](DES-004-management.md) の 6 章） |
+| `Deploy-AMBA-Res-SvcHlth` | サービス正常性のアラートを作る。Terraform が置くサービス正常性の通知と重なる |
 
 Defender for Cloud のプランと通知先は、Terraform が設定する。どのサブスクリプションで何を有効にするかは、
 設定（プロファイルの `defender_plans` と、払い出しの定義）で決め、plan に出す
@@ -313,6 +318,7 @@ ALZ のライブラリの割り当て 80 個のうち、28 個は、違反を拒
 |:--|:--|:--|:--|
 | `hub-subnets-without-route-table` | ハブのリソースグループ（ファイアウォールがあるとき） | `Enforce-GR-Network0` の `Deny-Subnet-Without-Udr` | ハブのサブネットは Azure のサービスのためのもので、経路はサービスと基盤が決める（[DES-005](DES-005-network.md)） |
 | `log-storage-trusted-services` | 運用ログのリソースグループ | `Enforce-GR-Storage0` の `Deny-Storage-NetworkAclsBypass` | VNet フローログは、信頼済みの Azure サービスの例外がないと書き込めない。公開アクセスは無効、共有キーは禁止のまま（[ADR-0041](../adr/ADR-0041-flow-logs.md)） |
+| `log-archive-trusted-services` | ログの書き出し先のリソースグループ | `Enforce-GR-Storage0` の `Deny-Storage-NetworkAclsBypass` | ワークスペースの書き出しは、信頼済みの Azure サービスの例外がないと書き込めない（[ADR-0042](../adr/ADR-0042-log-archive.md)） |
 
 実環境で確かめたこと（2026-12-18）。
 
@@ -367,7 +373,7 @@ Microsoft Cloud Security Benchmark の v1（`Deploy-ASC-Monitoring`）と v2（`
 | `redis-tls` | `mitigated` | `landingzones` | ALZ のポリシー（`Enforce-TLS-SSL-Q225`）が、Redis の暗号化しない接続を閉じる |
 
 直すべきことが残っているものは、除かずに見せる。たとえば、ゲストのアカウントの削除、所有者を 2 人以上にすること、
-特定の操作のアクティビティログのアラート（AMBA を作るまで）、VNet フロー ログ、すべての種類の診断ログ（`free`）、
+特定の操作のアクティビティログのアラート（AMBA が作るのは、一部の削除の操作だけ）、VNet フロー ログ、すべての種類の診断ログ（`free`）、
 Log Analytics のパブリック アクセス。ゲストのアカウントの推奨事項は、`free` では評価が出ないが、
 評価が出る環境では本当の指摘なので、除かない。
 
@@ -416,7 +422,6 @@ flowchart LR
 
 | 項目 | 時期 |
 |:--|:--|
-| AMBA（Azure Monitor Baseline Alerts）のポリシー。アラートのほとんどが従量課金なので `production` だけの部品にし、まだ作っていない。サービス正常性の通知は、どのプロファイルでも Terraform が置く（[ADR-0029](../adr/ADR-0029-subscription-settings-by-terraform.md)） | `free` の完成後 |
 | 払い出したサブスクリプションの修復。本番の階層の下に置けば、毎日の修復の対象になる。払い出しの直後に実行するかを決める | フェーズ 5 |
 | Private DNS ゾーンを対象にしたロール割り当て | フェーズ 4 |
 | AI サービスで許可するモデルとリージョン | フェーズ 5 |

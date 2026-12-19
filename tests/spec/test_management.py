@@ -14,7 +14,7 @@ import pytest
 import storage_checks
 import subscription_checks
 
-from alzkit import config, naming
+from alzkit import amba, config, naming
 from alzkit.arm import ArmClient
 from alzkit.config import Platform
 from alzkit.paths import RepoPaths
@@ -88,6 +88,31 @@ def test_audit_tables_are_kept_for_the_long_term(
 def test_monitor_agent_identity_is_ready(arm: ArmClient, resources: dict[str, Any]) -> None:
     identity = arm.get(resources["monitor_agent_identity_id"], IDENTITY_API)
     assert identity["properties"]["principalId"]
+
+
+@pytest.mark.req("FR-MGT-03", "NFR-CST-01")
+def test_amba_identity_or_cleanup_follows_the_toggle(
+    arm: ArmClient,
+    platform: Platform,
+    resources: dict[str, Any],
+    eventually: Callable[..., Any],
+) -> None:
+    """AMBA が有効なら、ログ検索のアラートの ID があること。無効なら、ID がなく、
+    AMBA のポリシーが作ったルールが、置き場所（払い出しの分は、そのスタックが消す）の外に
+    残っていないこと。
+    """
+    identity = arm.get_or_none(resources["amba_identity_id"], IDENTITY_API)
+    if platform.toggles["amba"]:
+        assert identity is not None and identity["properties"]["principalId"]
+        return
+    assert identity is None
+    placement = f"/resourcegroups/{resources['subscription_settings']['amba_resource_group_name']}/"
+
+    def check() -> None:
+        left = [rule for rule, _ in amba.rules(arm, platform) if placement not in rule.lower()]
+        assert left == []
+
+    eventually(check)
 
 
 @pytest.mark.req("FR-MGT-05", "NFR-CST-01")

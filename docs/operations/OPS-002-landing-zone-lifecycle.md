@@ -83,6 +83,11 @@ gh workflow run landing-zone.yaml --ref main -f action=destroy -f confirm=<root_
 | 基盤用サブスクリプションの予算、管理グループの診断設定 | 費用の実績、リソースプロバイダーの登録 |
 | Defender for Cloud の有料のプラン（無料の段階に戻る）と、通知先の設定 | Defender for Cloud の無料の基本機能 |
 | アクティビティログを送る設定、サービス正常性の通知（`rg-<root_id>-service-health-<リージョン>`） | ログの書き出し先（`rg-<root_id>-archive-<リージョン>`）。書き出したログは、保持の期間が過ぎるまで消せない（[ADR-0042](../adr/ADR-0042-log-archive.md)） |
+| AMBA のアラート（`amba` が有効なとき）。置き場所（`rg-<root_id>-amba-<リージョン>`）と、ポリシーが作ったルール | |
+
+AMBA のポリシーが作ったルールは、割り当てを外しても消えず、利用者のリソースグループにもできる。
+パイプラインが、`management` スタックを消す前に、最上位の管理グループの下から探して消す（`alzkit amba cleanup`、
+[ADR-0044](../adr/ADR-0044-amba.md)）。
 
 基盤用サブスクリプションに、基盤が置いたものは、ログの書き出し先のほかは残らない。残っていないこと（と、書き出し先が
 残っていること）は、削除のあとの実環境テスト（`tests/spec/test_destroyed.py`）が確かめる。

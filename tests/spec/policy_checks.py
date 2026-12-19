@@ -278,6 +278,22 @@ class PolicySpec:
         assert dns.parameter("dnsZoneResourceGroupName") == resources["dns_resource_group_name"]
         assert dns.parameter("dnsZoneRegion") == platform.primary_region.name
 
+        # AMBA のアラートは、Terraform が置く置き場所（名前、場所、タグが同じ）と、
+        # management スタックが作る ID を使う（ADR-0044）。
+        if platform.toggles["amba"]:
+            settings = naming.subscription_settings(platform, platform.subscriptions["management"])
+            vm = assigned[("landingzones", "Deploy-AMBA-VM")]
+            assert (
+                vm.parameter("ALZMonitorResourceGroupName")
+                == (settings["amba_resource_group_id"].rsplit("/", 1)[-1])
+            )
+            assert vm.parameter("ALZMonitorResourceGroupLocation") == platform.primary_region.name
+            assert vm.parameter("ALZMonitorResourceGroupTags") == platform.tags
+            assert (
+                vm.parameter("BYOUserAssignedManagedIdentityResourceId")
+                == (resources["amba_identity_id"])
+            )
+
     @pytest.mark.req("FR-NET-03")
     def test_landing_zone_networks_must_use_the_address_pools(
         self, platform: Platform, assigned: dict[tuple[str, str], Assigned]

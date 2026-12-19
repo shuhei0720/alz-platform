@@ -99,6 +99,12 @@
       "x-cost": "取り込むログの量",
       "type": "boolean"
     },
+    "amba": {
+      "title": "Azure Monitor Baseline Alerts",
+      "description": "Microsoft の推奨アラート（AMBA）を、基盤用と払い出したサブスクリプションのリソースに、ポリシーで自動的に作る。通知は、サービス正常性の通知と同じ宛先に届く（基盤用は基盤の担当、払い出しはその責任者）。",
+      "type": "boolean",
+      "x-cost": "アラートのルールの月額（メトリックのアラートは監視する時系列ごと、ログ検索のアラートは評価の頻度ごと）"
+    },
     "traffic_analytics": {
       "title": "Traffic Analytics",
       "description": "VNet フローログを Traffic Analytics で分析する。",

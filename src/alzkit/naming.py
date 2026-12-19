@@ -511,6 +511,12 @@ def _reservation(
     }
 
 
+# AMBA のアラートのルールの説明が含む文字列（どれか）。AMBA のルールの説明は「AMBA-ALZ: 」で始まる。
+# 始まらないのは、Application Insights の削除のルールだけ（サービス正常性のルールは割り当てない）。
+# modules/config の amba_alert_descriptions と同じ。
+AMBA_ALERT_DESCRIPTIONS = ("AMBA-ALZ:", "Activity Log Application Insights Delete Alert")
+
+
 def platform_resources(platform: Platform) -> dict[str, Any]:
     """基盤のリソースの名前と ID。作るスタックと、それを参照するスタックが、同じ値を使う。
 
@@ -541,6 +547,7 @@ def platform_resources(platform: Platform) -> dict[str, Any]:
     address_spaces = {region.name: region.address_space for region in platform.regions.values()}
     workspace = f"law-{root}-{short}"
     agent_identity = f"id-{root}-ama-{short}"
+    amba_identity = f"id-{root}-amba-{short}"
     security_group = f"rg-{root}-security-{short}"
     security_group_id = (
         f"/subscriptions/{platform.subscriptions['security']}/resourceGroups/{security_group}"
@@ -573,6 +580,12 @@ def platform_resources(platform: Platform) -> dict[str, Any]:
         "monitor_agent_identity_id": (
             f"{logs_group_id}/providers/Microsoft.ManagedIdentity/"
             f"userAssignedIdentities/{agent_identity}"
+        ),
+        # AMBA のログ検索のアラートが、ワークスペースを読むのに使う ID（amba が有効なときだけ作る）
+        "amba_identity_name": amba_identity,
+        "amba_identity_id": (
+            f"{logs_group_id}/providers/Microsoft.ManagedIdentity/"
+            f"userAssignedIdentities/{amba_identity}"
         ),
         "data_collection_rule_ids": {
             name: (
@@ -615,6 +628,11 @@ def platform_resources(platform: Platform) -> dict[str, Any]:
             "service_health_resource_group_name": f"rg-{root}-service-health-{short}",
             "service_health_action_group_name": f"ag-{root}-service-health",
             "service_health_alert_name": f"alert-{root}-service-health",
+            # AMBA のアラートの置き場所と、その通知（amba が有効なときだけ作る）
+            "amba_resource_group_name": f"rg-{root}-amba-{short}",
+            "amba_alert_processing_rule_name": f"apr-{root}-amba",
+            # 通知が AMBA のアラートと見分ける、ルールの説明の文字列（どれかを含む）
+            "amba_alert_descriptions": list(AMBA_ALERT_DESCRIPTIONS),
         },
     }
 
@@ -780,6 +798,7 @@ def subscription_settings(platform: Platform, subscription_id: str) -> dict[str,
     subscription = f"/subscriptions/{subscription_id}"
     group_id = f"{subscription}/resourceGroups/{names['service_health_resource_group_name']}"
     insights = f"{group_id}/providers/Microsoft.Insights"
+    amba_group_id = f"{subscription}/resourceGroups/{names['amba_resource_group_name']}"
     return {
         "activity_log_setting_id": (
             f"{subscription}/providers/Microsoft.Insights/diagnosticSettings/"
@@ -795,6 +814,11 @@ def subscription_settings(platform: Platform, subscription_id: str) -> dict[str,
         ),
         "service_health_alert_id": (
             f"{insights}/activityLogAlerts/{names['service_health_alert_name']}"
+        ),
+        "amba_resource_group_id": amba_group_id,
+        "amba_alert_processing_rule_id": (
+            f"{amba_group_id}/providers/Microsoft.AlertsManagement/actionRules/"
+            f"{names['amba_alert_processing_rule_name']}"
         ),
     }
 

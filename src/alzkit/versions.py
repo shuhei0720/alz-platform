@@ -4,7 +4,7 @@
 
 - Azure の API バージョン（`.tf` の `型@バージョン`）。固定している azapi が知っている、
   最新の安定版に合わせる
-- ALZ ライブラリ、Terraform、uv、TFLint。GitHub のタグの最新に合わせる
+- ALZ と AMBA のライブラリ、Terraform、uv、TFLint。GitHub のタグの最新に合わせる
 
 Azure の資格情報は使わない。azapi は、知らないバージョンを plan で断り、知っている一覧を返す。
 """
@@ -60,9 +60,16 @@ TAGGED = (
     Tagged(
         "ALZ ライブラリ",
         "lib/alz_library_metadata.json",
-        r'"ref": "([\d.]+)"',
+        r'"path": "platform/alz",\s*"ref": "([\d.]+)"',
         "Azure/Azure-Landing-Zones-Library",
         r"platform/alz/(\d+\.\d+\.\d+)",
+    ),
+    Tagged(
+        "AMBA ライブラリ",
+        "lib/alz_library_metadata.json",
+        r'"path": "platform/amba",\s*"ref": "([\d.]+)"',
+        "Azure/Azure-Landing-Zones-Library",
+        r"platform/amba/(\d+\.\d+\.\d+)",
     ),
     Tagged(
         "Terraform",
