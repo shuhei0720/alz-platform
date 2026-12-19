@@ -334,7 +334,7 @@ def test_administrator_destroys_and_deploys_the_platform(
     expect(main.get_by_text("デプロイ済み")).to_be_visible(timeout=30_000)
     expect(page.get_by_role("heading", name="最後のデプロイ")).to_contain_text("成功")
     # デプロイは、すべてのスタック。削除は、常設部分と購入を除いたものと、最後の確認。
-    expect(page.get_by_role("progressbar")).to_have_attribute("aria-valuenow", "9")
+    expect(page.get_by_role("progressbar")).to_have_attribute("aria-valuenow", "10")
 
 
 @pytest.mark.req("FR-PRT-12")
