@@ -175,7 +175,8 @@ def test_generated_toggles_table_follows_schema_and_profiles(scratch_repo: RepoP
     # まだ作っていない部品は、そう書く（選べない）。
     assert cells["`firewall`"][1] == "済み"
     assert cells["`sentinel`"][1] == "済み"
-    assert cells["`log_immutable_export`"][1] == "まだ（選べない）"
+    assert cells["`log_immutable_export`"][1] == "済み"
+    assert cells["`network_security_perimeter`"][1] == "まだ（選べない）"
     assert any(
         line.startswith("| DDoS 保護 | `ddos_protection` | none | network |")
         for line in table.splitlines()

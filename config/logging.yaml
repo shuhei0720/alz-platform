@@ -34,3 +34,12 @@ long_term_retention:
   AADNonInteractiveUserSignInLogs: 365
   AADServicePrincipalSignInLogs: 365
   AADManagedIdentitySignInLogs: 365
+
+# 不変ストレージへの書き出し（切り替え項目 log_immutable_export が有効なとき。ADR-0042）。
+# 書き出すのは、上の long_term_retention のテーブル。書き出し先は、基盤を削除しても残す。
+immutable_export:
+  # 書き出したログを、消すことも書き換えることもできない期間（日）。過ぎたものは、自動で消す。
+  retention_days: 365
+  # 保持の設定をロックする（規制が求める形）。ロックは取り消せない。期間は延ばせるが、縮められない。
+  # 有効にする前に、書き出しを試すときだけ false にする。
+  locked: true

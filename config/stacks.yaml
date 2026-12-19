@@ -60,8 +60,15 @@ stacks:
     identity: management
     layer: landing-zone
     kept: true
+    resource_providers:
+      - Microsoft.Storage
     resource_types:
       - Microsoft.Resources/resourceGroups
+      - Microsoft.Storage/storageAccounts
+      - Microsoft.Storage/storageAccounts/blobServices
+      - Microsoft.Storage/storageAccounts/blobServices/containers
+      - Microsoft.Storage/storageAccounts/blobServices/containers/immutabilityPolicies
+      - Microsoft.Storage/storageAccounts/managementPolicies
 
   # 運用ログの保存先、仮想マシンの監視に使うデータ収集ルール、基盤管理者への通知、予算、
   # 管理用とセキュリティ用のサブスクリプションの共通の設定（Defender for Cloud、アクティビティログの送信、
@@ -89,6 +96,7 @@ stacks:
       - Microsoft.Insights/scheduledQueryRules
       - Microsoft.ManagedIdentity/userAssignedIdentities
       - Microsoft.OperationalInsights/workspaces
+      - Microsoft.OperationalInsights/workspaces/dataExports
       - Microsoft.OperationalInsights/workspaces/tables
       - Microsoft.OperationsManagement/solutions
       - Microsoft.Resources/resourceGroups

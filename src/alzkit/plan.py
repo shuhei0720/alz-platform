@@ -22,6 +22,8 @@ from alzkit.config import read_yaml
 
 # 削除・作り直しを既定で禁止するリソースの種類（ARM と Microsoft Graph）。
 # チームのグループは消すとメンバーが失われ、アプリの登録は作り直すとアプリケーション ID が変わる。
+# コンテナーは、state の置き場所と、ログの書き出し先（書き出したログは、保持の期間が
+# 過ぎるまで消せない）。
 PROTECTED_TYPES = frozenset(
     {
         "Microsoft.Graph/applications",
@@ -36,6 +38,7 @@ PROTECTED_TYPES = frozenset(
         "Microsoft.Network/virtualNetworks",
         "Microsoft.OperationalInsights/workspaces",
         "Microsoft.Storage/storageAccounts",
+        "Microsoft.Storage/storageAccounts/blobServices/containers",
         "Microsoft.Subscription/aliases",
     }
 )

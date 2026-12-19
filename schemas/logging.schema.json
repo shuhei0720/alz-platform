@@ -8,7 +8,8 @@
   "required": [
     "workspace",
     "entra_id_logs",
-    "long_term_retention"
+    "long_term_retention",
+    "immutable_export"
   ],
   "properties": {
     "workspace": {
@@ -61,6 +62,30 @@
         "type": "integer",
         "minimum": 31,
         "maximum": 4383
+      }
+    },
+    "immutable_export": {
+      "title": "不変ストレージへの書き出し",
+      "description": "切り替え項目 log_immutable_export が有効なとき、長期保管するテーブルを、消せないストレージへ書き出す（ADR-0042）。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "retention_days",
+        "locked"
+      ],
+      "properties": {
+        "retention_days": {
+          "title": "消せない期間（日）",
+          "description": "書き出したログを、消すことも書き換えることもできない期間。過ぎたものは、自動で消す。ロックした後は、延ばせるが、縮められない（延ばせるのは 5 回まで）。",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 146000
+        },
+        "locked": {
+          "title": "ロックする",
+          "description": "保持の設定をロックする（規制が求める形）。ロックは取り消せない。書き出しを試すときだけ、ロックしない。",
+          "type": "boolean"
+        }
       }
     }
   }

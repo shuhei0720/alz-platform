@@ -11,6 +11,7 @@ from typing import Any
 
 import defender_checks
 import pytest
+import storage_checks
 import subscription_checks
 
 from alzkit import config, naming
@@ -216,17 +217,8 @@ def test_flow_log_storage_is_closed_and_keeps_logs_for_90_days(
         storage_id = region["flow_log_storage_account_id"]
         storage = arm.get(storage_id, STORAGE_API)
         assert storage["location"] == name
-        properties = storage["properties"]
-        assert properties["publicNetworkAccess"] == "Disabled"
-        assert properties["allowSharedKeyAccess"] is False
-        assert properties["allowBlobPublicAccess"] is False
-        assert properties["minimumTlsVersion"] == "TLS1_2"
-        assert properties["encryption"]["requireInfrastructureEncryption"] is True
         # Network Watcher は、信頼済みの Azure サービスの例外で書く。ほかの穴はない。
-        acls = properties["networkAcls"]
-        assert (acls["defaultAction"], acls["bypass"]) == ("Deny", "AzureServices")
-        assert acls.get("ipRules", []) == [] and acls.get("virtualNetworkRules", []) == []
-        assert acls.get("resourceAccessRules", []) == []
+        storage_checks.assert_closed(storage)
 
         blob = arm.get(f"{storage_id}/blobServices/default", STORAGE_API)
         assert blob["properties"]["containerDeleteRetentionPolicy"] == {"enabled": True, "days": 7}
@@ -237,6 +229,24 @@ def test_flow_log_storage_is_closed_and_keeps_logs_for_90_days(
         assert rule["definition"]["filters"]["prefixMatch"] == [f"{FLOW_LOG_CONTAINER}/"]
         delete = rule["definition"]["actions"]["baseBlob"]["delete"]
         assert delete == {"daysAfterModificationGreaterThan": 90}
+
+
+@pytest.mark.req("FR-MGT-02")
+def test_audit_tables_are_exported_to_the_archive_when_enabled(
+    arm: ArmClient, platform: Platform, resources: dict[str, Any], logging: config.Logging
+) -> None:
+    """不変ストレージへの書き出し（ADR-0042）。切り替え項目が有効なときだけ、ルールが 1 本ある。"""
+    rules = list(arm.list(f"{resources['log_analytics_workspace_id']}/dataExports", WORKSPACE_API))
+    if not platform.toggles["log_immutable_export"]:
+        assert rules == []
+        return
+
+    (rule,) = rules
+    properties = rule["properties"]
+    assert properties["enable"] is True
+    assert sorted(properties["tableNames"]) == sorted(logging.long_term_retention)
+    destination = properties["destination"]["resourceId"]
+    assert destination.lower() == resources["log_archive_storage_account_id"].lower()
 
 
 @pytest.mark.req("NFR-CST-01")
