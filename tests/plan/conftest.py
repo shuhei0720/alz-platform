@@ -53,6 +53,12 @@ def allowlist() -> list[plan.Allowance]:
 
 
 @pytest.fixture(scope="session")
+def toggles() -> dict:
+    """いまの切り替え項目の値（プロファイルに、基盤の設定で変えた項目を重ねたもの）。"""
+    return dict(config.load(REPO_ROOT / "config").toggles)
+
+
+@pytest.fixture(scope="session")
 def stack(request: pytest.FixtureRequest) -> str | None:
     return request.config.getoption("--stack")
 
