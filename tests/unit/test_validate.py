@@ -501,6 +501,34 @@ def test_benchmark_exemptions_are_checked(scratch_repo: RepoPaths) -> None:
     assert messages({"name": "roles", **{**item, "policies": ["useRbacRulesMonitoring"]}})
 
 
+@pytest.mark.req("FR-SEC-08")
+def test_benchmark_exemptions_added_by_administrators_do_not_repeat_the_designed_ones(
+    scratch_repo: RepoPaths, edit_platform
+) -> None:
+    """運用で足す除外（settings.yaml）は、基盤の設計で決めたもの（policy.yaml）と重ねないこと。"""
+    designed = config.read_yaml(scratch_repo.config / "policy.yaml")["benchmark_exemptions"][0]
+    item = {"category": "waiver", "reason": "基盤の全体で、まとめて除外する。"}
+
+    def messages(*items: dict) -> list[str]:
+        edit_platform(lambda data: data.update(benchmark_exemptions=list(items)))
+        return _messages(scratch_repo)
+
+    guid = "8c6a50c6-9ffd-4ae7-986f-5fa6111f9a54"
+    assert messages({"name": "storage-shared-key", "policies": [guid], **item}) == []
+    assert any(
+        f"名前 '{designed['name']}' が重複" in m
+        for m in messages({"name": designed["name"], "policies": [guid], **item})
+    )
+    assert any(
+        f"ポリシー {designed['policies'][0]} が重複" in m
+        for m in messages({"name": "again", "policies": designed["policies"][:1], **item})
+    )
+    # 切り替え項目に合わせて効かせるのは、基盤の設計で決めるものだけ。
+    assert messages(
+        {"name": "storage-shared-key", "policies": [guid], "toggle": "vm_backup", **item}
+    )
+
+
 @pytest.mark.req("FR-SEC-02")
 def test_defender_plan_tiers_are_exclusive(scratch_repo: RepoPaths, landing_zones) -> None:
     """同じプランの段階（サーバーの P1 と P2）は、どちらか 1 つだけ選べること。"""

@@ -411,6 +411,44 @@ export type SecurityView = {
   history: { date: string; score: number }[];
 };
 
+/** 基盤全体の推奨事項の 1 つ。すべてのサブスクリプションの分を、まとめたもの。 */
+export type PlatformRecommendation = {
+  key: string;
+  title: string;
+  severity: Severity;
+  description: string[];
+  /** もとになった MCSB のポリシーの定義の名前（GUID）。MCSB のものでなければ、空（除外できない）。 */
+  mcsb: string;
+  resources: number;
+  subscriptions: { id: string; name: string }[];
+};
+
+/** 基盤全体の、MCSB の適用除外。版（v1、v2）は、まとめてある。 */
+export type PlatformExemption = {
+  name: string;
+  /** 置いた管理グループ。root は、最上位（基盤全体）。 */
+  scope: string;
+  category: "waiver" | "mitigated";
+  reason: string;
+  /** どこで決めたものか。added は基盤管理者の申請、design は基盤の設計、auto は ALZ の割り当てと重なるもの。 */
+  origin: "added" | "design" | "auto";
+  versions: string[];
+  policies: { id: string; title: string }[];
+};
+
+export type PlatformSecurity = {
+  recommendations: PlatformRecommendation[];
+  exemptions: PlatformExemption[];
+};
+
+export function usePlatformSecurity(enabled: boolean) {
+  return useQuery({
+    queryKey: ["platform-security"],
+    queryFn: () => get<PlatformSecurity>("/api/platform/security"),
+    enabled,
+  });
+}
+
 export type ComplianceItem = {
   /** 割り当ての中での、ポリシーの名前。適用除外の申請に書く。 */
   reference: string;

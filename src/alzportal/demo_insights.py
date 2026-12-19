@@ -116,18 +116,40 @@ SHARED_KEY = "8c6a50c6-9ffd-4ae7-986f-5fa6111f9a54"
 LATEST_TLS = "f0e6e85b-9b9f-4a4b-b67b-f730d42f1b0b"
 APP_LOGS = "91a78b24-f231-4a8a-8da9-02c35b2b6510"
 CUSTOM_RBAC = "a451c1ef-c6ca-483d-87ed-f49761e3ffb5"
+SUBNET_NSG = "e71308d3-144b-4262-b144-efdc3cc90517"
 
 # MCSB のイニシアティブの中身。版 => (ポリシーの定義の名前、参照 ID)。
 # v1 のものは、すべて v2 にもある。
 _BENCHMARK = {
-    "v1": [(SHARED_KEY, "storageAccountsShouldPreventSharedKeyAccess")],
+    "v1": [
+        (SHARED_KEY, "storageAccountsShouldPreventSharedKeyAccess"),
+        (SUBNET_NSG, "subnetsShouldBeAssociatedWithANetworkSecurityGroupMonitoring"),
+    ],
     "v2": [
         (SHARED_KEY, "storageShouldPreventSharedKeyAccessMonitoring"),
         (LATEST_TLS, "appServiceLatestTlsMonitoring"),
         (APP_LOGS, "appServiceResourceLogsMonitoring"),
         (CUSTOM_RBAC, "useRbacRulesMonitoring"),
+        (SUBNET_NSG, "subnetsAssociatedWithNsgMonitoring"),
     ],
 }
+
+# 基盤全体の、MCSB の適用除外（policy スタックが、最上位の管理グループに作る）。
+# (名前、区分、理由、ポリシーの定義の名前)。名前の後ろに、版（-v1、-v2）が付く。
+_BENCHMARK_EXEMPTIONS = [
+    (
+        "alz-overlap",
+        "mitigated",
+        "ALZ の割り当てと同じポリシー。違反は、ALZ の割り当ての非準拠として出る。",
+        [SUBNET_NSG],
+    ),
+    (
+        "custom-roles",
+        "waiver",
+        "基盤は、権限を最小にするため、自前のカスタムロール（alz-*）を使う。",
+        [CUSTOM_RBAC],
+    ),
+]
 
 _ASSESSMENTS = [
     {
@@ -251,6 +273,10 @@ _DEFINITIONS = {
     SHARED_KEY: (
         "ストレージ アカウントでは、共有キーによるアクセスを禁止する必要がある",
         "ストレージ アカウントへの要求を、Azure AD で承認することを監査します。",
+    ),
+    SUBNET_NSG: (
+        "サブネットは、ネットワーク セキュリティ グループに関連付ける必要がある",
+        "ネットワーク セキュリティ グループで、サブネットへのアクセスを制限します。",
     ),
 }
 
@@ -539,6 +565,42 @@ class Insights:
                     if item["control"] == name
                 )
             ]
+        ]
+
+    def _platform_security(self, wanted: list[str]) -> list[dict[str, Any]]:
+        return [
+            {
+                **{key: item[key] for key in ("key", "title", "severity", "description")},
+                "definition": (
+                    f"/providers/microsoft.authorization/policydefinitions/{item['definition']}"
+                    if item["definition"]
+                    else ""
+                ),
+                "resources": sum(len(item["resources"].get(target, [])) for target in wanted),
+                "subscriptions": [target for target in wanted if item["resources"].get(target)],
+            }
+            for item in _ASSESSMENTS
+            if any(item["resources"].get(target) for target in wanted)
+        ]
+
+    def _benchmark_exemptions(self, wanted: list[str]) -> list[dict[str, Any]]:
+        root = self._scope("").lower()
+        return [
+            {
+                "name": f"{name}-{version}",
+                "id": f"{root}/providers/microsoft.authorization/policyexemptions/{name}-{version}",
+                "assignment": (
+                    f"{root}/providers/microsoft.authorization/policyassignments/"
+                    f"{assignment.lower()}"
+                ),
+                "category": category,
+                "description": reason,
+                "references": references,
+            }
+            for name, category, reason, policies in _BENCHMARK_EXEMPTIONS
+            for version, (assignment, _) in naming.BENCHMARK.items()
+            for references in [[ref for guid, ref in _BENCHMARK[version] if guid in policies]]
+            if references
         ]
 
     def _high(self, wanted: list[str]) -> list[dict[str, Any]]:

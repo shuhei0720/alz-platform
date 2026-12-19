@@ -100,10 +100,11 @@ locals {
     ],
   ))))
 
-  # MCSB から基盤全体で除外するポリシー（benchmark_exemptions）のうち、いまの切り替え項目で効くもの。
+  # MCSB から基盤全体で除外するポリシー。基盤の設計で決めたもの（policy.yaml）のうち、いまの
+  # 切り替え項目で効くものと、運用で足したもの（settings.yaml。ポータルの「基盤全体の適用除外」）。
   # management_groups を省略したものは、最上位の管理グループ（root）に掛ける。
   benchmark_exemptions = [
-    for item in try(local.policy.benchmark_exemptions, []) : {
+    for item in concat(try(local.policy.benchmark_exemptions, []), try(local.platform.benchmark_exemptions, [])) : {
       name              = item.name
       category          = item.category
       reason            = item.reason

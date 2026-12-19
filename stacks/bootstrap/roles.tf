@@ -74,6 +74,13 @@ locals {
         "Microsoft.OperationalInsights/workspaces/sharedKeys/action",
       ]
     }
+    # Defender for Cloud が、サブスクリプションに自動で割り当てた MCSB（SecurityCenterBuiltIn）を消す
+    # （modules/subscription-settings/defender.tf）。共同作成者には、割り当てを消す権限がない。
+    # 払い出したサブスクリプションでは、vending が所有者なので、要らない。
+    default_benchmark_removal = {
+      description = "ポリシーの割り当てを消す操作だけを持つ。Defender for Cloud が自動で割り当てた MCSB を消すのに使う。"
+      actions     = ["Microsoft.Authorization/policyAssignments/delete"]
+    }
     # ポータルが、アドレスのプールの使用量と、プールに結び付いたリソース（VNet と予約）を読む。
     # Azure は、この 2 つを「操作」（POST）として扱うので、閲覧者では読めない。プールも割り当ても変えられない。
     portal_addresses = {
@@ -127,12 +134,21 @@ locals {
   # ロールの割り当てはできない（共同作成者には、その権限がない）。
   # 予算は基盤用サブスクリプションのすべてに置くので、残りの 2 つには、予算を扱えるロールだけを与える。
   # 管理グループの操作ログを送る診断設定のために、本番の階層に、監視の設定だけを扱えるロールを与える。
+  # 管理用とセキュリティ用のサブスクリプションでは、自動で割り当てられた MCSB を消せるようにする。
   management_assignments = concat(
     [
       for name, subscription_id in module.config.subscriptions : {
         scope_key = name
         scope     = "/subscriptions/${subscription_id}"
         role      = contains(["management", "security"], name) ? "contributor" : "cost_management_contributor"
+        condition = null
+      }
+    ],
+    [
+      for name in ["management", "security"] : {
+        scope_key = name
+        scope     = "/subscriptions/${module.config.subscriptions[name]}"
+        role      = "default_benchmark_removal"
         condition = null
       }
     ],
@@ -144,8 +160,10 @@ locals {
   # その管理グループで仮想ネットワークに書き込める必要があるので、その操作だけのロールを与える。
   # 管理グループへのリソースプロバイダーの登録は、種まきが行う。
   # 接続用サブスクリプションのアクティビティログを、管理用サブスクリプションのワークスペースへ送る。
+  # 接続用サブスクリプションに、自動で割り当てられた MCSB を消す。
   connectivity_assignments = [
     { scope_key = "connectivity", scope = "/subscriptions/${module.config.subscriptions.connectivity}", role = "contributor", condition = null },
+    { scope_key = "connectivity", scope = "/subscriptions/${module.config.subscriptions.connectivity}", role = "default_benchmark_removal", condition = null },
     { scope_key = "root", scope = local.anchors["root"], role = "network_manager_scope", condition = null },
     { scope_key = "management", scope = "/subscriptions/${module.config.subscriptions.management}", role = "log_destination", condition = null },
   ]

@@ -142,10 +142,12 @@ job_workflow_ref: <所有者>/<リポジトリ>/.github/workflows/terraform.yaml
 | management | 共同作成者 | 管理用、セキュリティ用のサブスクリプション | |
 | management | コスト管理の共同作成者 | 接続用のサブスクリプション（ID 用があれば、それも） | |
 | management | 監視の共同作成者 | `alz` | 管理グループの診断設定のため |
+| management | `alz-default-benchmark-removal`（`bootstrap` スタックが作るロール） | 管理用、セキュリティ用のサブスクリプション | 操作は 1 個。Defender for Cloud が自分で置く割り当て（`SecurityCenterBuiltIn`）を消す。共同作成者には、割り当てを消す操作がない（[ADR-0016](../adr/ADR-0016-defender-for-cloud.md)） |
 | management | ストレージ BLOB データ共同作成者 | `tfstate-management` | |
 | connectivity | 共同作成者 | 接続用のサブスクリプション | |
 | connectivity | `alz-network-manager-scope`（このスタックが作るロール） | `alz` | 操作は「仮想ネットワークへの書き込み」だけ。下の説明 |
 | connectivity | `alz-log-destination`（このスタックが作るロール） | 管理用のサブスクリプション | 操作は 2 個。アクティビティログの送り先に、運用ログのワークスペースを指定する。ログは読めない |
+| connectivity | `alz-default-benchmark-removal`（`bootstrap` スタックが作るロール） | 接続用のサブスクリプション | 同上 |
 | connectivity | ストレージ BLOB データ共同作成者 | `tfstate-connectivity` | |
 | vending | 管理グループ共同作成者 | `alz` | サブスクリプションを、管理グループの間で動かすため |
 | vending | `alz-policy-exemption`（このスタックが作るロール） | `alz` | 操作は 3 個。ポリシーの割り当てとイニシアティブを読み、割り当てを適用除外の対象に指定する（[DES-003](DES-003-governance.md) の 3.8） |

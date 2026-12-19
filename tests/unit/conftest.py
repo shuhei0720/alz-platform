@@ -46,6 +46,7 @@ SETTINGS = (
     "tags",
     "profile",
     "toggles",
+    "benchmark_exemptions",
 )
 """基盤全体の入力のうち、settings.yaml に置く項目。ほかは platform.yaml。"""
 

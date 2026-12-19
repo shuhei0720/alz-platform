@@ -289,6 +289,13 @@ def create_app(services: Services) -> FastAPI:
     def subscription_advisor(principal: Signed, subscription_id: str) -> dict[str, Any]:
         return services.posture.advisor(insights_of(principal, subscription_id).id)
 
+    @app.get("/api/platform/security")
+    def platform_security(principal: Admin) -> dict[str, Any]:
+        """基盤全体の推奨事項と、基盤全体の適用除外（FR-SEC-08）。基盤管理者だけ。"""
+        if not services.directory.deployed():
+            raise HTTPException(status_code=409, detail="基盤がデプロイされていません")
+        return services.posture.platform_security(services.directory.all())
+
     @app.get("/api/notices")
     def notices(principal: Signed) -> dict[str, Any]:
         """お知らせ（FR-PRT-17）。見られるサブスクリプションの、リスクの高い項目。"""

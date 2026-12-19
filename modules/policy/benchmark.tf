@@ -6,8 +6,9 @@
 # - ALZ の割り当てと同じポリシー（自動）。同じ管理グループのほかの割り当てに入っていて、パラメーターで
 #   無効（Disabled）にしていないもの。その管理グループに作る（名前は alz-overlap-<版>）。違反は、ALZ の割り当ての
 #   非準拠として出る（同じ違反を、推奨事項と非準拠の 2 か所に出さない）
-# - config/policy.yaml の benchmark_exemptions。自動では分からないもの（基盤の別の仕組みで満たしているもの、
-#   廃止された機能など）。書いた管理グループ（省略時は最上位）に作る（名前は <名前>-<版>）
+# - benchmark_exemptions。自動では分からないもの。基盤の設計で決めたもの（config/policy.yaml。基盤の別の
+#   仕組みで満たしているもの、廃止された機能など）と、基盤管理者が申請で足したもの（config/settings.yaml）。
+#   書いた管理グループ（省略時は最上位）に作る（名前は <名前>-<版>）
 #
 # 払い出しごとの除外は、stacks/landing-zones/exemptions.tf（利用者の申請）。
 
@@ -125,7 +126,7 @@ locals {
     if length(item.policies) > 0
   }
 
-  # config/policy.yaml の benchmark_exemptions。管理グループと版ごとに 1 つ。書いたポリシーがない版には作らない。
+  # benchmark_exemptions（config/policy.yaml と config/settings.yaml）。管理グループと版ごとに 1 つ。書いたポリシーがない版には作らない。
   # 最新の版には、いつも作る（書いたポリシーが MCSB にない誤りを、下の precondition で知らせるため）。
   listed_exemptions = merge(flatten([
     for item in module.config.benchmark_exemptions : [
@@ -177,7 +178,7 @@ resource "azapi_resource" "benchmark_exemption" {
   lifecycle {
     precondition {
       condition     = !each.value.latest || length(each.value.missing) == 0
-      error_message = "config/policy.yaml の benchmark_exemptions（${each.value.name}）に、MCSB にないポリシーがあります: ${join("、", each.value.missing)}"
+      error_message = "benchmark_exemptions（${each.value.name}。config/policy.yaml か config/settings.yaml）に、MCSB にないポリシーがあります: ${join("、", each.value.missing)}"
     }
     # 参照 ID が空だと、MCSB の割り当ての全体を除外してしまう。
     precondition {

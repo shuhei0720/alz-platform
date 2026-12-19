@@ -177,6 +177,26 @@ def test_benchmark_exemptions_follow_their_toggle(repo: RepoPaths) -> None:
     assert found["redis-tls"]["management_groups"] == ["landingzones"]
 
 
+@pytest.mark.req("FR-SEC-08")
+def test_benchmark_exemptions_added_by_administrators_follow_the_designed_ones(
+    scratch_repo: RepoPaths, edit_platform
+) -> None:
+    """基盤管理者が申請で足した、基盤全体の適用除外（config/settings.yaml）も、除外すること。"""
+    added = {
+        "name": "storage-shared-key",
+        "category": "waiver",
+        "reason": "共有キーで読むツールを、すべてのシステムで使っている。",
+        "policies": ["8c6a50c6-9ffd-4ae7-986f-5fa6111f9a54"],
+    }
+    edit_platform(lambda data: data.update(benchmark_exemptions=[added]))
+    platform = config.load(scratch_repo.config)
+
+    found = config.benchmark_exemptions(platform, scratch_repo.config)
+
+    assert found[-1] == {**added, "management_groups": ["root"]}
+    assert "defender-plans" in {item["name"] for item in found[:-1]}
+
+
 @pytest.mark.req("NFR-CST-01")
 def test_costly_policies_are_assigned_only_when_their_toggle_is_on(repo: RepoPaths) -> None:
     """費用のかかる機能を自動で有効にするポリシーは、切り替え項目が有効なときだけ割り当てること。"""

@@ -9,7 +9,7 @@ from __future__ import annotations
 import ipaddress
 import re
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 from alzkit import config, exemptions, library, naming, schema
@@ -93,6 +93,16 @@ def validate_config(paths: RepoPaths, *, strict: bool = False) -> list[Problem]:
     ]
     problems += _check_placeholders(platform, platform_source, strict=strict)
     problems += _check_placeholder_emails(settings, settings_source, strict=strict)
+    policy_path = paths.config / "policy.yaml"
+    problems += _check_benchmark_exemptions(
+        settings_source,
+        settings.get("benchmark_exemptions", []),
+        {},
+        paths,
+        config.read_yaml(policy_path).get("benchmark_exemptions", [])
+        if policy_path.is_file()
+        else [],
+    )
     # ここから先の規則は、2 つのファイルを合わせたものを見る。
     platform = platform | settings
     problems += _check_hierarchy(paths, platform)
@@ -267,20 +277,30 @@ def fits(size: int, subnet_sizes: Iterable[int]) -> bool:
 
 
 def _check_benchmark_exemptions(
-    source: str, items: list[dict[str, Any]], toggles: Mapping[str, Any], paths: RepoPaths
+    source: str,
+    items: Sequence[Mapping[str, Any]],
+    toggles: Mapping[str, Any],
+    paths: RepoPaths,
+    taken: Sequence[Mapping[str, Any]] = (),
 ) -> list[Problem]:
-    """MCSB から基盤全体で除外するポリシー（config/policy.yaml の benchmark_exemptions）。"""
+    """MCSB から基盤全体で除外するポリシー（benchmark_exemptions）。
+
+    `taken` は、ほかのファイルに書いてあるもの。運用で足したもの（config/settings.yaml）を
+    確かめるときの、config/policy.yaml。
+    """
     # root は、最上位の管理グループ。
     groups = {"root", *(group.name for group in config.load_hierarchy(paths.config).groups)}
     problems = []
-    for name, count in Counter(item["name"] for item in items).items():
-        if count > 1:
+    names = Counter(item["name"] for item in (*taken, *items))
+    for name in dict.fromkeys(item["name"] for item in items):
+        if names[name] > 1:
             problems.append(
                 Problem(source, "/benchmark_exemptions", f"名前 '{name}' が重複しています")
             )
     # 同じポリシーを、2 つの項目に書かない（どちらの理由で除外したのか、分からなくなる）。
-    for guid, count in Counter(guid.lower() for item in items for guid in item["policies"]).items():
-        if count > 1:
+    policies = Counter(guid.lower() for item in (*taken, *items) for guid in item["policies"])
+    for guid in dict.fromkeys(guid.lower() for item in items for guid in item["policies"]):
+        if policies[guid] > 1:
             problems.append(
                 Problem(source, "/benchmark_exemptions", f"ポリシー {guid} が重複しています")
             )

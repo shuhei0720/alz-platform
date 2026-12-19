@@ -65,8 +65,20 @@ def test_terraform_and_python_resolve_the_same_values(
     ]
     # プロファイルから変える項目は、そのプロファイルの値に重ねる。
     toggles = {"vm_backup": True, "firewall_sku": "Basic", "defender_plans": ["resource_manager"]}
+    # 基盤管理者が足した、基盤全体の適用除外は、基盤の設計で決めたものの後ろに並ぶ。
+    added = [
+        {
+            "name": "storage-shared-key",
+            "category": "waiver",
+            "reason": "共有キーで読むツールを、すべてのシステムで使っている。",
+            "policies": ["8c6a50c6-9ffd-4ae7-986f-5fa6111f9a54"],
+            "management_groups": ["corp"],
+        }
+    ]
     edit_platform(
-        lambda data: data.update(profile=profile, reservations=reservations, toggles=toggles)
+        lambda data: data.update(
+            profile=profile, reservations=reservations, toggles=toggles, benchmark_exemptions=added
+        )
     )
 
     # 取り消した払い出しは、どちらの実装でも、定義がないものとして扱う。

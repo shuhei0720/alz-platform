@@ -4,6 +4,7 @@ import { Shell } from "./components/Shell";
 import { ErrorState, Loading } from "./components/States";
 import { AddressesPage } from "./pages/Addresses";
 import { Admin } from "./pages/Admin";
+import { AdminRecommendations } from "./pages/AdminRecommendations";
 import { AllocationPage } from "./pages/Allocation";
 import { Diagram } from "./pages/Diagram";
 import { Docs } from "./pages/Docs";
@@ -51,6 +52,10 @@ export function App() {
         <Route path="/docs" element={<Docs session={session.data} />} />
         <Route path="/docs/:id" element={<Docs session={session.data} />} />
         <Route path="/admin" element={<Admin session={session.data} />} />
+        <Route
+          path="/admin/recommendations"
+          element={<AdminRecommendations session={session.data} />}
+        />
         <Route path="*" element={<NotFound />} />
       </Routes>
     </Shell>

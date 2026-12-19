@@ -232,14 +232,16 @@ def excluded_policy_assignments(platform: Platform, config_dir: Path) -> list[st
 
 
 def benchmark_exemptions(platform: Platform, config_dir: Path) -> list[dict[str, Any]]:
-    """`config/policy.yaml` の benchmark_exemptions のうち、いまの切り替え項目で効くもの。
+    """MCSB から基盤全体で除外するポリシー。
 
-    MCSB から基盤全体で除外するポリシー。toggle を書いたものは、項目が equals の値
-    （省略時は true）のときだけ効く。management_groups を省略したものは、最上位の管理グループ
-    （root）に掛ける。
+    基盤の設計で決めたもの（`config/policy.yaml`）のうち、いまの切り替え項目で効くものと、
+    運用で足したもの（`config/settings.yaml`。ポータルの「基盤全体の適用除外」）。
+    toggle を書いたものは、項目が equals の値（省略時は true）のときだけ効く。
+    management_groups を省略したものは、最上位の管理グループ（root）に掛ける。
     Terraform の modules/config と同じ規則。
     """
-    data = read_yaml(config_dir / "policy.yaml")
+    designed = read_yaml(config_dir / "policy.yaml").get("benchmark_exemptions", [])
+    added = read_yaml(config_dir / SETTINGS_FILE).get("benchmark_exemptions", [])
     return [
         {
             "name": item["name"],
@@ -248,7 +250,7 @@ def benchmark_exemptions(platform: Platform, config_dir: Path) -> list[dict[str,
             "policies": [guid.lower() for guid in item["policies"]],
             "management_groups": item.get("management_groups", ["root"]),
         }
-        for item in data.get("benchmark_exemptions", [])
+        for item in (*designed, *added)
         if "toggle" not in item or platform.toggles[item["toggle"]] == item.get("equals", True)
     ]
 

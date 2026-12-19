@@ -13,7 +13,7 @@ from alzkit import naming
 from alzkit.arm import ArmClient
 from alzkit.config import Platform
 from alzportal import demo
-from alzportal.demo_insights import CUSTOM_RBAC, SHARED_KEY
+from alzportal.demo_insights import CUSTOM_RBAC, SHARED_KEY, SUBNET_NSG
 from alzportal.directory import Directory, Subscription
 from alzportal.posture import Posture, plain
 
@@ -318,6 +318,71 @@ def test_advice_for_the_subscription_itself_lists_no_resource(posture: Posture) 
     assert [(item["category"], item["resources"]) for item in found if item["impact"] == "low"] == [
         ("運用", [])
     ]
+
+
+# --- 基盤全体（基盤管理者の画面） -------------------------------------------
+
+
+@pytest.mark.req("FR-SEC-08")
+def test_platform_security_gathers_each_recommendation_across_subscriptions(
+    posture: Posture, directory: Directory
+) -> None:
+    found = posture.platform_security(directory.all())["recommendations"]
+
+    # 重大度の高い順。同じ重大度では、当たっているサブスクリプションの多いものが先。
+    assert [(item["severity"], len(item["subscriptions"])) for item in found] == [
+        ("high", 2),
+        ("high", 1),
+        ("medium", 1),
+        ("low", 2),
+    ]
+    first = found[0]
+    assert first["title"] == "ストレージ アカウントでは、共有キーによるアクセスを禁止する必要がある"
+    assert first["mcsb"] == SHARED_KEY
+    assert first["resources"] == 2
+    # サブスクリプションは、ポータルでの呼び名を添える。
+    names = {item.id: item.display_name for item in directory.all()}
+    assert first["subscriptions"] == [
+        {"id": sid, "name": names[sid]} for sid in sorted([SALES, DATA_LAB])
+    ]
+    # ポリシーから出たものでないものは、基盤全体でも除外できない。
+    assert found[1]["mcsb"] == ""
+
+
+@pytest.mark.req("FR-SEC-08")
+def test_platform_exemptions_are_shown_once_for_both_versions(
+    posture: Posture, directory: Directory
+) -> None:
+    found = posture.platform_security(directory.all())["exemptions"]
+
+    # 版（-v1、-v2）はまとめる。どこで決めたものか（設計、自動）が付く。
+    assert [(item["name"], item["scope"], item["origin"], item["versions"]) for item in found] == [
+        ("custom-roles", "root", "design", ["v2"]),
+        ("alz-overlap", "root", "auto", ["v1", "v2"]),
+    ]
+    # 除外しているポリシーは、参照 ID ではなく、定義の名前と表示名で出す。
+    assert found[0]["policies"] == [
+        {"id": CUSTOM_RBAC, "title": "カスタム RBAC ロールの使用状況を監査する"}
+    ]
+    assert found[1]["policies"] == [
+        {
+            "id": SUBNET_NSG,
+            "title": "サブネットは、ネットワーク セキュリティ グループに関連付ける必要がある",
+        }
+    ]
+    assert found[0]["category"] == "waiver"
+    assert found[0]["reason"].startswith("基盤は、権限を最小にするため")
+
+
+@pytest.mark.req("FR-SEC-08")
+def test_platform_security_is_for_administrators(client: TestClient) -> None:
+    assert sign_in(client, "sato").get("/api/platform/security").status_code == 403
+    found = sign_in(client, "tanaka").get("/api/platform/security")
+    assert found.status_code == 200
+    assert found.json()["recommendations"]
+
+    client.post("/api/demo/state", json={"state": "none"})
+    assert client.get("/api/platform/security").status_code == 409
 
 
 # --- API --------------------------------------------------------------------

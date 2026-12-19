@@ -49,6 +49,29 @@ def _log_destination_role(arm: ArmClient, platform: Platform) -> dict[str, Any]:
     return role
 
 
+def _default_benchmark_removal_role(arm: ArmClient, platform: Platform) -> dict[str, Any]:
+    """Defender for Cloud が自動で割り当てた MCSB を消すためのロール。
+
+    割り当てを消すことだけができること。
+    """
+    root = naming.management_group_resource_id(naming.management_group_ids(platform)["root"])
+    (role,) = arm.list(
+        f"{root}/providers/Microsoft.Authorization/roleDefinitions",
+        ROLE_DEFINITION_API,
+        **{"$filter": f"roleName eq '{platform.root_id}-default-benchmark-removal'"},
+    )
+    assert role["properties"]["assignableScopes"] == [root]
+    assert role["properties"]["permissions"] == [
+        {
+            "actions": ["Microsoft.Authorization/policyAssignments/delete"],
+            "notActions": [],
+            "dataActions": [],
+            "notDataActions": [],
+        }
+    ]
+    return role
+
+
 def _identity_names(stacks: list[Stack]) -> list[str]:
     return sorted({"plan", *(stack.identity for stack in stacks)})
 
@@ -294,10 +317,16 @@ def test_management_identity_has_exactly_the_designed_roles(
     # 管理用とセキュリティ用のサブスクリプションにリソースを作る。ロールの割り当てはできない。
     # 残りの基盤用サブスクリプションでは、予算だけを扱える。
     # 本番の階層では、監視の設定（管理グループの操作ログを送る診断設定）だけを扱える。
+    # リソースを作るサブスクリプションでは、自動で割り当てられた MCSB を消せる。
     resource_subscriptions = ("management", "security")
     top = naming.management_group_resource_id(naming.management_group_ids(platform)["root"])
+    removal = _default_benchmark_removal_role(arm, platform)["name"].lower()
     expected = {
         (top.lower(), roles.MONITORING_CONTRIBUTOR),
+        *(
+            (f"/subscriptions/{platform.subscriptions[name]}".lower(), removal)
+            for name in resource_subscriptions
+        ),
         *(
             (
                 f"/subscriptions/{subscription_id}".lower(),
@@ -351,8 +380,11 @@ def test_connectivity_identity_has_exactly_the_designed_roles(
     log_role = _log_destination_role(arm, platform)
     # 接続用サブスクリプションにリソースを作る。ロールの割り当てはできない。
     # 管理用サブスクリプションでは、ワークスペースをログの送り先に指定できるだけ。
+    # 接続用サブスクリプションでは、自動で割り当てられた MCSB を消せる。
+    removal = _default_benchmark_removal_role(arm, platform)["name"].lower()
     expected = {
         (f"/subscriptions/{platform.subscriptions['connectivity']}".lower(), roles.CONTRIBUTOR),
+        (f"/subscriptions/{platform.subscriptions['connectivity']}".lower(), removal),
         (root.lower(), scope_role["name"].lower()),
         (
             f"/subscriptions/{platform.subscriptions['management']}".lower(),
