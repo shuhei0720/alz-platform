@@ -799,10 +799,10 @@ def test_composition_writes_only_what_differs_from_the_profile(
     assert form["value"]["toggles"]["firewall"] is False
     # プロファイルを選び直したときの値。まだ作っていない部品は、選べる値にしてある。
     production = form["schema"]["properties"]["profile"]["x-presets"]["production"]["toggles"]
-    assert production["firewall"] is False
-    assert production["bastion"] is True
+    assert production["sentinel"] is False
+    assert production["firewall"] is True
     assert production["vm_insights"] is True
-    assert form["schema"]["properties"]["toggles"]["properties"]["firewall"]["x-planned"] is False
+    assert form["schema"]["properties"]["toggles"]["properties"]["sentinel"]["x-planned"] is False
 
     # 画面は、しないにした項目（vm_backup）を送らない。
     toggles = {key: item for key, item in production.items() if key != "vm_backup"}
@@ -817,7 +817,6 @@ def test_composition_writes_only_what_differs_from_the_profile(
     assert after["profile"] == "production"
     # 書くのは、production の値から変えたものだけ。
     assert after["toggles"] == {
-        "firewall": False,
         "sentinel": False,
         "log_immutable_export": False,
         "network_security_perimeter": False,
@@ -828,8 +827,9 @@ def test_composition_writes_only_what_differs_from_the_profile(
     changes = [(change.label, change.before, change.after) for change in found.changes]
     assert ("プロファイル", "free", "production") in changes
     assert ("切り替え項目 › VM Insights", "しない", "する") in changes
-    # 変わらないもの（Azure Firewall は、どちらも置かない）は出さない。
-    assert [label for label, _, _ in changes if label.endswith("Azure Firewall")] == []
+    assert ("切り替え項目 › Azure Firewall", "しない", "する") in changes
+    # 変わらないもの（Microsoft Sentinel は、どちらも置かない）は出さない。
+    assert [label for label, _, _ in changes if label.endswith("Microsoft Sentinel")] == []
 
 
 @pytest.mark.req("FR-PRT-27")
@@ -850,13 +850,13 @@ def test_composition_refuses_parts_not_built_yet(requests: Requests) -> None:
             TANAKA,
             "toggles",
             "",
-            {"profile": "free", "toggles": {**toggles, "firewall": True}},
-            "スポークからインターネットに出たい。",
+            {"profile": "free", "toggles": {**toggles, "sentinel": True}},
+            "セキュリティのログを分析したい。",
         )
     assert raised.value.problems == [
         {
-            "location": "/toggles/firewall",
-            "message": "「Azure Firewall」は、まだ作っていない部品なので、使えません",
+            "location": "/toggles/sentinel",
+            "message": "「Microsoft Sentinel」は、まだ作っていない部品なので、使えません",
         }
     ]
 

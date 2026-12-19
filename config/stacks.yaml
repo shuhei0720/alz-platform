@@ -182,10 +182,14 @@ stacks:
       - Microsoft.Insights/activityLogAlerts
       - Microsoft.Insights/diagnosticSettings
       - Microsoft.Management/managementGroups/subscriptions
+      - Microsoft.Network/firewallPolicies/ruleCollectionGroups
+      - Microsoft.Network/ipGroups
       - Microsoft.Network/networkManagers/networkGroups/staticMembers
       - Microsoft.Network/networkSecurityGroups
       - Microsoft.Network/privateDnsZones
       - Microsoft.Network/privateDnsZones/virtualNetworkLinks
+      - Microsoft.Network/routeTables
+      - Microsoft.Network/routeTables/routes
       - Microsoft.Network/virtualNetworks
       - Microsoft.Network/virtualNetworks/subnets
       - Microsoft.Resources/resourceGroups

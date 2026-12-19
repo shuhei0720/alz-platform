@@ -197,20 +197,19 @@ def test_parts_not_built_yet_cannot_be_chosen(scratch_repo: RepoPaths, edit_plat
     messages = _messages(scratch_repo)
     assert (
         "[error] config/settings.yaml:/profile: "
-        "「Azure Firewall」は、まだ作っていない部品なので、使えません"
+        "「Microsoft Sentinel」は、まだ作っていない部品なので、使えません"
     ) in messages
-    assert any("「Microsoft Sentinel」は、まだ作っていない部品なので" in m for m in messages)
     # 作った部品は選べる。
-    assert not any("「Azure Bastion」は" in m for m in messages)
+    assert not any("「Azure Firewall」は" in m or "「Azure Bastion」は" in m for m in messages)
 
     # まだない部品を、プロファイルから変える項目で外せば、production も選べる。
     edit_platform(lambda data: data.update(toggles=_planned(scratch_repo)))
     assert not has_errors(validate_config(scratch_repo))
 
     # 変える項目で選んだときは、その項目の位置で知らせる。
-    edit_platform(lambda data: data.update(profile="free", toggles={"firewall": True}))
+    edit_platform(lambda data: data.update(profile="free", toggles={"sentinel": True}))
     assert any(
-        "config/settings.yaml:/toggles/firewall: 「Azure Firewall」は" in m
+        "config/settings.yaml:/toggles/sentinel: 「Microsoft Sentinel」は" in m
         for m in _messages(scratch_repo)
     )
 

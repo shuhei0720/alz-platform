@@ -78,6 +78,18 @@ networks: # 省略できる
     subnets: # 省略できる
       - name: snet-app
         size: 26
+firewall_rules: # 省略できる。corp だけ。ファイアウォールの穴あけ（7.1）
+  - name: payment-api
+    description: 決済の API を呼ぶ
+    type: application # application（名前で宛先を書く。HTTP、HTTPS）か network
+    fqdns: [api.pay.example.com]
+  - name: from-office
+    description: 事業所からの HTTPS
+    type: network
+    direction: inbound # 省略すると outbound
+    sources: [192.168.0.0/16]
+    protocols: [TCP]
+    ports: ["443"]
 exemptions: # 省略できる。ポリシーの適用除外
   - name: disks-without-customer-key
     assignment: landingzones/Enforce-Encrypt-CMK0 # <管理グループ>/<割り当ての名前>
@@ -104,6 +116,7 @@ exemptions: # 省略できる。ポリシーの適用除外
 | `access` | ○ | ロール割り当てを足し引きする |
 | `networks.<リージョン>.size` | | **反映しない**。払い出した後に広げる方法は、まだ用意していない（12 章） |
 | `networks.<リージョン>.subnets` | | 最後に足したものを作る。途中に足す、順序を変える、大きさを変えるのは不可 |
+| `firewall_rules` | | ファイアウォールのポリシーの、この払い出しのルールのまとまりを書き直す（7.1）。ファイアウォールのない構成では、書いておくだけで効かない |
 | `private_dns_zones` | | 足したゾーンを、接続用サブスクリプションに作り、リンクと使う人のロールを付ける（7 章）。外すのは基盤管理者だけ（`config/destroy-allowlist.yaml` が要る） |
 | `exemptions` | | 適用除外を足し引きする。期限を書いたものは、期限を過ぎると次の実行で消える（[DES-003](DES-003-governance.md) の 3.8） |
 | `decommissioned` | | `true` で、廃止用の管理グループへ移す（6 章）。適用除外は消す |
@@ -120,6 +133,8 @@ exemptions: # 省略できる。ポリシーの適用除外
 - サブネットの名前が重ならず、VNet の大きさに収まること
 - カスタムの Private DNS ゾーンの名前が、基盤の設定（`custom_dns_suffixes`）の末尾の下にあり、ほかのゾーン
   （基盤の Private Link 用のゾーン、ほかの払い出しのカスタムのゾーン）と重ならないこと。`sandbox` にないこと
+- ファイアウォールのルールが、ハブにつながる `corp` の VNet を持つ払い出しにだけあり、種類と項目の組み合わせ、アドレスとポートの書き方が
+  正しく、名前が重ならないこと。1 つのリージョンで、ルールを持つ払い出しが 89 件を超えないこと（[DES-005](DES-005-network.md) 7.2）
 - 適用除外の名前が重ならないこと（`mcsb` のものは、`-v1`、`-v2` を付けた名前で）、期限を書いたなら、ある日付であること、
   対象の割り当てが、払い出し先の管理グループか、その上の管理グループのものであること、
   `assignment` と `mcsb` の、どちらか一方だけを書いていること
@@ -237,7 +252,7 @@ VNet は、リージョンごとに 1 つ。
   （`corp` はハブとのピアリング、どちらも組織共通の拒否ルール）。
 - ファイアウォールがない構成（`free`）では、`corp` の VNet を、すべての Private DNS ゾーンに直接リンクする。
   ゾーンにない名前は、インターネットの DNS に問い合わせる（`NxDomainRedirect`）。
-  ファイアウォールがある構成では、リンクせず、VNet の DNS をファイアウォールに向ける（`free` の完成後）。
+  ファイアウォールがある構成では、リンクせず、VNet の DNS をファイアウォールに向ける（7.1）。
 - `corp` と `online` では、プール以外からアドレスを取った VNet を、ポリシーが拒否する
   （[DES-005](DES-005-network.md) 2 章）。利用者は、VNet を自分では作れない。足すときは、申請する。
 - 所属は、VNet の中（サブネット、DNS のリンク）を作り終えてから入れる。サブネットの作成と同時に入れると、
@@ -257,9 +272,28 @@ VNet は、リージョンごとに 1 つ。
 - 使う人のうち、所有者と共同作成者に `alz-dns-records`（レコードの登録・変更・削除）を、閲覧者に閲覧者を、ゾーンごとに割り当てる。
 - ゾーンには、タグ `landing_zone`（払い出しの名前）を付ける。
 
-**利用者に任せる範囲。** VNet、サブネット、ネットワークセキュリティグループは、作った後は差分の対象にしない
-（`ignore_changes`）。利用者は、サブネットの追加、委任、サービスエンドポイント、NSG のルールを、自分で変えてよい。
-基盤が管理し続けるのは、ネットワークグループの所属と、DNS のリンク。
+**利用者に任せる範囲。** VNet、サブネット、ネットワークセキュリティグループ、経路表は、作った後は差分の対象にしない
+（`ignore_changes`）。利用者は、サブネットの追加、委任、サービスエンドポイント、NSG のルール、経路の追加を、自分で変えてよい。
+基盤が管理し続けるのは、ネットワークグループの所属、DNS のリンク、`corp` の VNet の DNS サーバー。
+
+### 7.1 ファイアウォールがある構成（`production`）
+
+`stacks/landing-zones/firewall.tf` が作る。ファイアウォールがない構成では、どれも作らない（DNS サーバーだけは、既定に戻す）。
+
+| もの | 対象 | 内容 |
+|:--|:--|:--|
+| 経路表 `rt-<払い出し>-<短縮名>` | `corp`、`online` の VNet | 払い出しのサブネットに付ける。ガードレールが、経路表のないサブネットの作成を拒否するため（[DES-005](DES-005-network.md) 7.1）。BGP の経路は伝えない。`corp` では、AVNM のルーティング構成が、既定の経路（`0.0.0.0/0` → ファイアウォール）を書き足す |
+| DNS サーバー | `corp` の VNet | そのリージョンのファイアウォールの DNS プロキシ（プライベート IP）。ファイアウォールがないときは空（Azure の既定）。いつも基盤が書く |
+| GatewaySubnet の経路 `<払い出し>-<短縮名>` | `corp` の VNet（ゲートウェイがあるとき） | 接続のスタックの経路表 `rt-<root_id>-gateway-<短縮名>` に、VNet の範囲そのもの（IPAM が割り当てた範囲）→ ファイアウォールの経路を足す。オンプレミスからの通信も、ファイアウォールを通す |
+| IP グループ `ipg-<払い出し>-<短縮名>` | ルールを書いた `corp` の払い出し | 接続用サブスクリプションの、そのリージョンのネットワークのリソースグループに作る。中身は VNet の範囲。タグ `landing_zone` |
+| ルールのまとまり `rcg-lz-<払い出し>` | 同上 | そのリージョンのファイアウォールのポリシーに作る（優先度 20000）。outbound のルールの送信元と、inbound のルールの宛先は、IP グループ |
+
+- 利用者が自分で足したサブネットにも、経路表を付ける（付けないと、ガードレールが拒否する）。基盤の経路表 `rt-<払い出し>-<短縮名>` を使える。
+- 経路表に、宛先が `0.0.0.0/0` の経路を書かない。書くと、AVNM はその経路表に既定の経路を入れず、ファイアウォールを通らなくなる
+  （AVNM の決まり。[ADR-0005](../adr/ADR-0005-network-manager.md)）。利用者のガイドに書き、実環境テストが確かめる。
+- `free` から `production` に切り替えたとき、前からあるサブネットには経路表が付いていない。AVNM が、自分の経路表を作って付ける
+  （`UseExisting` の決まり）ので、通信はファイアウォールを通る。
+- ルールの形と検査は [DES-005](DES-005-network.md) の 7.2。ルールは、穴あけの申請で足す。共通ルールは、基盤管理者が基盤の設定で変える。
 
 ## 8. 取り消し
 
@@ -352,10 +386,24 @@ purchases:
 | 購入用の ID（`id-alz-cicd-purchasing`） | 閲覧者 | 購入のあるサブスクリプションに、予約の購入者のロールを付けるため、ID のオブジェクト ID を読む |
 | 払い出したサブスクリプション | 所有者 | 初期構成のすべて。新しく作ったものは作成者として得る。既存のものは、人が割り当てる |
 
-`alz-vending-network` の操作は、次の 9 個。はじめの 8 個で、作成、変更、削除が通ることを、実環境で確かめた。
-最後の 1 つは、カスタムの Private DNS ゾーンを、ハブの VNet にリンクするためのもの。
+`alz-vending-network` の操作は、次の 22 個。はじめの 13 個は、ファイアウォールがある構成のためのもの（7.1）で、
+`production` の実環境では、まだ確かめていない。残りの 9 個のうち、はじめの 8 個で、作成、変更、削除が通ることを、
+実環境で確かめた。最後の 1 つは、カスタムの Private DNS ゾーンを、ハブの VNet にリンクするためのもの。
 
 ```text
+Microsoft.Network/azureFirewalls/read
+Microsoft.Network/firewallPolicies/read
+Microsoft.Network/firewallPolicies/ruleCollectionGroups/read
+Microsoft.Network/firewallPolicies/ruleCollectionGroups/write
+Microsoft.Network/firewallPolicies/ruleCollectionGroups/delete
+Microsoft.Network/ipGroups/read
+Microsoft.Network/ipGroups/write
+Microsoft.Network/ipGroups/delete
+Microsoft.Network/ipGroups/join/action
+Microsoft.Network/routeTables/read
+Microsoft.Network/routeTables/routes/read
+Microsoft.Network/routeTables/routes/write
+Microsoft.Network/routeTables/routes/delete
 Microsoft.Network/networkManagers/ipamPools/read
 Microsoft.Network/networkManagers/ipamPools/associateResourcesToPool/action
 Microsoft.Network/networkManagers/networkGroups/staticMembers/read
@@ -421,5 +469,5 @@ Defender for Cloud の料金は、払い出したサブスクリプションそ�
 | 利用者が自分で VNet を足せるようにするか（プールを使う権限を渡すか）。いまは、VNet は払い出しだけが作る | フェーズ 6 |
 | AI ワークロード用の種別（FR-VND-06）。申請の画面のひな型として用意する | フェーズ 6 |
 | 既存のサブスクリプションの所有者の割り当てを、ポータルの画面から行う | フェーズ 6 |
-| 払い出しごとのファイアウォールのルール（FR-VND-05） | `free` の完成後 |
+| 穴あけの申請の画面と、ファイアウォールのルールの台帳 | 次の変更（このあと） |
 | 管理グループ共同作成者を、サブスクリプションの移動だけのロールに絞れるか | フェーズ 7 |

@@ -47,8 +47,23 @@ locals {
     # はじめの 8 個で、作成、変更、削除が通ることを、実環境で確かめた。
     # 最後の 1 つは、カスタムの Private DNS ゾーンを、ハブの VNet にリンクするためのもの。
     vending_network = {
-      description = "払い出した VNet を、アドレスのプール、ネットワークグループ、Private DNS ゾーンに結び付け、ハブの VNet を Private DNS ゾーンにリンクする操作だけを持つ。"
+      description = "払い出した VNet を、アドレスのプール、ネットワークグループ、Private DNS ゾーンに結び付け、ハブの VNet を Private DNS ゾーンにリンクし、ファイアウォールに払い出しごとの経路とルールを足す操作だけを持つ。"
       actions = [
+        # ファイアウォールがある構成（stacks/landing-zones/firewall.tf）。ファイアウォールの IP を読み、
+        # GatewaySubnet の経路表に払い出しの経路を足し、払い出しの IP グループとルールのまとまりを作る。
+        "Microsoft.Network/azureFirewalls/read",
+        "Microsoft.Network/firewallPolicies/read",
+        "Microsoft.Network/firewallPolicies/ruleCollectionGroups/delete",
+        "Microsoft.Network/firewallPolicies/ruleCollectionGroups/read",
+        "Microsoft.Network/firewallPolicies/ruleCollectionGroups/write",
+        "Microsoft.Network/ipGroups/delete",
+        "Microsoft.Network/ipGroups/join/action",
+        "Microsoft.Network/ipGroups/read",
+        "Microsoft.Network/ipGroups/write",
+        "Microsoft.Network/routeTables/read",
+        "Microsoft.Network/routeTables/routes/delete",
+        "Microsoft.Network/routeTables/routes/read",
+        "Microsoft.Network/routeTables/routes/write",
         "Microsoft.Network/networkManagers/ipamPools/associateResourcesToPool/action",
         "Microsoft.Network/networkManagers/ipamPools/read",
         "Microsoft.Network/networkManagers/networkGroups/staticMembers/delete",
