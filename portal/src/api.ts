@@ -310,6 +310,46 @@ export function useSubscription(id: string | undefined) {
   return { ...subscriptions, data: subscriptions.data?.find((item) => item.id === id) };
 }
 
+/** 台帳の行の状態。作成待ちは、定義はあるが Azure にまだないもの（基盤管理者だけに見える）。 */
+export type LedgerStatus = "active" | "pending" | "removing" | "decommissioned" | "disabled";
+
+/** サブスクリプションの台帳の 1 行（FR-PRT-30）。定義の項目は、定義のないものでは空。 */
+export type LedgerRow = {
+  id: string;
+  name: string;
+  display_name: string;
+  kind: Subscription["kind"];
+  landing_zone: string;
+  management_group: string;
+  level: Level;
+  can_request: boolean;
+  status: LedgerStatus;
+  azure_state: string;
+  /** Azure での管理グループが、定義の払い出し先と違う。 */
+  misplaced: boolean;
+  placement: string;
+  owner: string;
+  workload: string;
+  budget: number | null;
+  access: { team?: string; principal_id?: string; role: string }[];
+  networks: { region: string; size: number; subnets: number }[];
+  /** null は、全体の既定のまま。 */
+  defender_plans: string[] | null;
+  exemptions: { name: string; expires: string }[];
+  purchases: { name: string; resource_type: string; sku: string; quantity: number; term: string }[];
+  /** IPAM が割り当てた VNet。 */
+  vnets: { name: string; prefixes: string[] }[];
+  /** 承認された申請。承認の古い順。mine は、申請の画面を開けるか。 */
+  requests: { id: string; title: string; at: string; mine: boolean }[];
+};
+
+export function useLedger() {
+  return useQuery({
+    queryKey: ["ledger", "subscriptions"],
+    queryFn: () => get<LedgerRow[]>("/api/ledger/subscriptions"),
+  });
+}
+
 /** 費用を読めているか。pending は、Azure から読んでいる途中（少し待つと ready になる）。 */
 type NotReady = { state: "pending" | "failed" };
 

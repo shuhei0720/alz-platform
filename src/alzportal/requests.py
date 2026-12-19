@@ -525,6 +525,28 @@ class Requests:
         rows.sort(key=lambda row: row["At"], reverse=True)
         return [self._describe(row) for row in rows]
 
+    def approved(self, who: Principal) -> dict[str, list[dict[str, Any]]]:
+        """払い出しごとの、承認された申請。承認の古い順。台帳の、変更の履歴に使う（FR-PRT-30）。
+
+        出すのは、番号、種類、承認した日だけ。理由と、出した人は出さない。申請の画面を開けるのは、
+        基盤管理者と、出した人だけなので、開けるかを `mine` で知らせる。
+        """
+        found: dict[str, list[dict[str, Any]]] = {}
+        rows = sorted(self._records.rows(REQUEST), key=lambda row: row.get("DecidedAt", ""))
+        for row in rows:
+            kind = _KINDS.get(row["Kind"])
+            if kind is None or kind.target != "landing_zone" or row.get("Decision") != APPROVED:
+                continue
+            found.setdefault(row["LandingZone"], []).append(
+                {
+                    "id": row["RowKey"],
+                    "title": kind.title,
+                    "at": row.get("DecidedAt", ""),
+                    "mine": who.admin or row["WhoId"] == who.object_id,
+                }
+            )
+        return found
+
     def get(self, who: Principal, number: str) -> Request | None:
         """申請 1 件。この人が見られないものは、ないのと同じ。"""
         row = self._row(number)
