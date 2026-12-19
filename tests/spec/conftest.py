@@ -200,8 +200,8 @@ def landing_zone_leftovers(
 ) -> Callable[[str], list[str]]:
     """払い出しのために作ったもののうち、残っているもの。
 
-    予算、ネットワークのリソースグループ、エージェントのプロジェクト、ポリシーの適用除外、
-    Defender for Cloud のプランと通知先。
+    予算、ネットワークのリソースグループ、エージェントのプロジェクト、カスタムの Private DNS
+    ゾーン、ポリシーの適用除外、Defender for Cloud のプランと通知先。
     """
     files = config.read_landing_zone_files(PATHS.config)
 
@@ -209,6 +209,7 @@ def landing_zone_leftovers(
         subscription_id = landing_zone_subscriptions[name]
         zone = naming.landing_zone(platform, name, files[name], subscription_id)
         project = naming.agent_project(name)
+        custom_dns = naming.platform_resources(platform)["custom_dns_resource_group_id"]
         made = [
             (zone["budget_id"], "2023-11-01"),
             *(
@@ -218,6 +219,13 @@ def landing_zone_leftovers(
             (
                 f"{naming.portal(platform).foundry_id}/projects/{project}",
                 seed.COGNITIVE_SERVICES_API,
+            ),
+            *(
+                (
+                    f"{custom_dns}/providers/Microsoft.Network/privateDnsZones/{zone_name}",
+                    "2024-06-01",
+                )
+                for zone_name in files[name].get("private_dns_zones", [])
             ),
         ]
         # 基盤が有効にしたプランは、無料の段階に戻っているはず。

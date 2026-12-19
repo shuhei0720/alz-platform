@@ -130,6 +130,11 @@ class Platform:
     agent_limits: AgentLimits
     purchase_limit: PurchaseLimit
     tags: Mapping[str, str]
+    custom_dns_suffixes: Sequence[str]
+    """カスタムの Private DNS ゾーンを作ってよい名前の末尾。
+
+    なければ空（カスタムのゾーンは作れない）。
+    """
 
     @property
     def primary_region(self) -> Region:
@@ -173,6 +178,7 @@ def resolve(platform: Mapping[str, Any], profile: Mapping[str, Any]) -> Platform
         agent_limits=AgentLimits(**platform["agents"]),
         purchase_limit=PurchaseLimit(**platform["purchases"]),
         tags=dict(platform["tags"]),
+        custom_dns_suffixes=list(platform.get("custom_dns_suffixes", [])),
     )
 
 

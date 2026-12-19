@@ -697,7 +697,16 @@ def test_settings_change_only_what_the_form_offers(
 ) -> None:
     before = config.parse_yaml(hub.files[SETTINGS_FILE])
     form = requests.form("settings")
-    offered = ["regions", "budgets", "contacts", "notifications", "agents", "purchases", "tags"]
+    offered = [
+        "regions",
+        "custom_dns_suffixes",
+        "budgets",
+        "contacts",
+        "notifications",
+        "agents",
+        "purchases",
+        "tags",
+    ]
     assert list(form["value"]) == offered
     assert list(form["schema"]["properties"]) == offered
     wanted = {
@@ -717,6 +726,7 @@ def test_settings_change_only_what_the_form_offers(
     assert list(after) == [
         "regions",
         "reservations",
+        "custom_dns_suffixes",
         "budgets",
         "contacts",
         "notifications",

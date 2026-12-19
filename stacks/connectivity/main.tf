@@ -3,7 +3,7 @@
 # - ネットワークの管理（Azure Virtual Network Manager）: アドレスのプール、ハブとスポークの接続、
 #   組織共通の拒否ルール
 # - リージョンごとのハブ VNet
-# - Private Link 用の Private DNS ゾーン
+# - Private Link 用の Private DNS ゾーンと、カスタムのゾーンを置くリソースグループ（dns.tf）
 # - 接続用サブスクリプションの、共通の設定（subscription-settings.tf）
 #
 # 名前と ID は modules/config が命名規則から組み立てる。払い出しとポリシーのスタックは、同じ値を使う。

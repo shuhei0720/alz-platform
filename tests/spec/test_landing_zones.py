@@ -625,6 +625,67 @@ def test_corp_networks_resolve_private_link_names(
             assert properties["resolutionPolicy"] == "NxDomainRedirect"
 
 
+@pytest.mark.req("FR-NET-17")
+def test_custom_dns_zones_are_linked_and_shared_with_the_people(
+    arm: ArmClient,
+    platform: Platform,
+    name: str,
+    definition: dict,
+    zone: dict[str, Any],
+    access_principals: Callable[[dict], list[tuple[str, str]]],
+    eventually: Callable[..., Any],
+) -> None:
+    """定義のカスタムの Private DNS ゾーンが、接続用サブスクリプションの専用のリソースグループに
+    あり、すべてのハブと、この払い出しの VNet にだけリンクしていること。
+
+    使う人のうち、所有者と共同作成者はレコードを登録でき（dns_records）、閲覧者は読めること。
+    ゾーンには、ほかの誰にもロールを割り当てていないこと。
+    """
+    zones = definition.get("private_dns_zones", [])
+    if not zones:
+        pytest.skip("カスタムのゾーンを持つ払い出しだけが対象")
+    resources = naming.platform_resources(platform)
+    group = resources["custom_dns_resource_group_id"]
+    networks = {
+        network["hub_virtual_network_id"].lower()
+        for network in resources["network_regions"].values()
+    } | {network["virtual_network_id"].lower() for network in zone["networks"].values()}
+    records = naming.custom_role_ids(platform)["dns_records"]
+    expected = {
+        (principal_id, roles.READER if role == "reader" else records)
+        for principal_id, role in access_principals(definition)
+    }
+
+    def check() -> None:
+        for zone_name in zones:
+            zone_id = f"{group}/providers/Microsoft.Network/privateDnsZones/{zone_name}"
+            item = arm.get(zone_id, DNS_ZONE_API)
+            assert (item.get("tags") or {}).get("landing_zone") == name, zone_name
+            links = list(arm.list(f"{zone_id}/virtualNetworkLinks", DNS_ZONE_API))
+            assert {
+                link["properties"]["virtualNetwork"]["id"].lower() for link in links
+            } == networks, zone_name
+            assert [
+                link["name"] for link in links if link["properties"]["registrationEnabled"]
+            ] == []
+            found = arm.list(
+                f"{zone_id}/providers/Microsoft.Authorization/roleAssignments",
+                ROLE_ASSIGNMENT_API,
+                **{"$filter": "atScope()"},
+            )
+            live = {
+                (
+                    assignment["properties"]["principalId"],
+                    assignment["properties"]["roleDefinitionId"].rsplit("/", 1)[-1].lower(),
+                )
+                for assignment in found
+                if assignment["properties"]["scope"].lower() == zone_id.lower()
+            }
+            assert live == expected, zone_name
+
+    eventually(check)
+
+
 @pytest.mark.req("FR-VND-07")
 def test_removed_landing_zone_leaves_nothing(
     removed: str,

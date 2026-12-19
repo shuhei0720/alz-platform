@@ -156,6 +156,11 @@ output "policy_role_ids" {
   value       = local.policy_role_ids
 }
 
+output "custom_role_ids" {
+  description = "bootstrap スタックが作るロールの ID（GUID）。キーは stacks/bootstrap/roles.tf の custom_roles と同じ。"
+  value       = local.custom_role_ids
+}
+
 output "benchmark" {
   description = "MCSB の割り当て（最上位の管理グループ）。版 => assignment（割り当ての名前）と initiative（イニシアティブの GUID）。"
   value       = local.benchmark

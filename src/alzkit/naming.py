@@ -304,6 +304,29 @@ def management_group_ids(platform: Platform) -> dict[str, str]:
     return {"root": platform.root_id, "canary": f"{platform.root_id}-canary"}
 
 
+# bootstrap スタックが作るロール（stacks/bootstrap/roles.tf の custom_roles）。Terraform の
+# modules/config の custom_role_ids と同じ規則で、ID を決める。
+CUSTOM_ROLE_KEYS = (
+    "dns_records",
+    "log_destination",
+    "network_manager_scope",
+    "policy_exemption",
+    "portal_addresses",
+    "vending_dns",
+    "vending_network",
+)
+_CUSTOM_ROLE_NAMESPACE = uuid.UUID("0f3b4e0c-63b4-4b0e-9d8e-3f2f3d5b7c21")
+
+
+def custom_role_ids(platform: Platform) -> dict[str, str]:
+    """bootstrap スタックが作るロールの ID（GUID）。本番の階層の最上位の管理グループに定義する。"""
+    top = management_group_resource_id(platform.root_id)
+    return {
+        key: str(uuid.uuid5(_CUSTOM_ROLE_NAMESPACE, f"{top}/{key.replace('_', '-')}"))
+        for key in CUSTOM_ROLE_KEYS
+    }
+
+
 def management_group_resource_id(management_group_id: str) -> str:
     return f"/providers/Microsoft.Management/managementGroups/{management_group_id}"
 
@@ -456,6 +479,7 @@ def platform_resources(platform: Platform) -> dict[str, Any]:
     logs_group = f"rg-{root}-logs-{short}"
     logs_group_id = f"{management}/resourceGroups/{logs_group}"
     dns_group = f"rg-{root}-dns-{short}"
+    custom_dns_group = f"rg-{root}-dns-custom-{short}"
     network_group = f"rg-{root}-network-{short}"
     network_manager_id = (
         f"{connectivity}/resourceGroups/{network_group}/providers/"
@@ -496,6 +520,8 @@ def platform_resources(platform: Platform) -> dict[str, Any]:
         },
         "dns_resource_group_name": dns_group,
         "dns_resource_group_id": f"{connectivity}/resourceGroups/{dns_group}",
+        "custom_dns_resource_group_name": custom_dns_group,
+        "custom_dns_resource_group_id": f"{connectivity}/resourceGroups/{custom_dns_group}",
         "network_manager_id": network_manager_id,
         "ipam_root_pool_id": f"{network_manager_id}/ipamPools/ipam-{root}",
         "network_regions": network_regions,

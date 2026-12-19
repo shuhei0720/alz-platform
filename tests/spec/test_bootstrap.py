@@ -385,10 +385,16 @@ def test_connectivity_identity_has_exactly_the_designed_roles(
         }
     ]
     log_role = _log_destination_role(arm, platform)
-    # 接続用サブスクリプションにリソースを作る。ロールの割り当てはできない。
+    connectivity = f"/subscriptions/{platform.subscriptions['connectivity']}".lower()
+    # 接続用サブスクリプションにリソースを作る。ロールの割り当ては、カスタムの Private DNS
+    # ゾーンの置き場所で、vending に権限を渡すときだけ
+    # （条件は test_role_delegation_is_limited_by_condition）。
+    # vending のオブジェクト ID を読む。
     # 管理用サブスクリプションでは、ワークスペースをログの送り先に指定できるだけ。
     expected = {
-        (f"/subscriptions/{platform.subscriptions['connectivity']}".lower(), roles.CONTRIBUTOR),
+        (connectivity, roles.CONTRIBUTOR),
+        (connectivity, roles.RBAC_ADMINISTRATOR),
+        (naming.cicd_identity_id(platform, "vending").lower(), roles.READER),
         (root.lower(), scope_role["name"].lower()),
         (
             f"/subscriptions/{platform.subscriptions['management']}".lower(),
@@ -438,14 +444,49 @@ def test_vending_identity_has_exactly_the_designed_roles(
     assert permissions["actions"]
     for action in permissions["actions"]:
         assert "*" not in action
-        assert action.startswith(
-            (
-                "Microsoft.Network/networkManagers/ipamPools/",
-                "Microsoft.Network/networkManagers/networkGroups/",
-                "Microsoft.Network/privateDnsZones/",
+        assert (
+            action.startswith(
+                (
+                    "Microsoft.Network/networkManagers/ipamPools/",
+                    "Microsoft.Network/networkManagers/networkGroups/",
+                    "Microsoft.Network/privateDnsZones/virtualNetworkLinks/",
+                )
             )
+            or action == "Microsoft.Network/virtualNetworks/join/action"
         ), action
+    custom_roles = naming.custom_role_ids(platform)
+    # カスタムの Private DNS ゾーンを作るロール（置き場所のリソースグループだけで持つ）と、
+    # 使う人に渡す、レコードの登録だけのロール。どちらも Private DNS のほかには触れない。
+    dns_role = arm.get(
+        f"{root}/providers/Microsoft.Authorization/roleDefinitions/{custom_roles['vending_dns']}",
+        ROLE_DEFINITION_API,
+    )
+    records_role = arm.get(
+        f"{root}/providers/Microsoft.Authorization/roleDefinitions/{custom_roles['dns_records']}",
+        ROLE_DEFINITION_API,
+    )
+    for role in (dns_role, records_role):
+        (permissions,) = role["properties"]["permissions"]
+        assert role["properties"]["assignableScopes"] == [root]
+        assert permissions["notActions"] == permissions["dataActions"] == []
+        for action in permissions["actions"]:
+            assert "*" not in action
+            assert action.startswith(
+                (
+                    "Microsoft.Network/privateDns",
+                    "Microsoft.Resources/subscriptions/resourceGroups/",
+                )
+            ), action
+    (records,) = records_role["properties"]["permissions"]
+    # レコードだけ。ゾーン、SOA、リンクは変えられない。
+    assert [
+        action
+        for action in records["actions"]
+        if action.endswith(("/write", "/delete"))
+        and action.split("/")[2] not in {"A", "AAAA", "CNAME", "MX", "PTR", "SRV", "TXT"}
+    ] == []
     log_role = _log_destination_role(arm, platform)
+    custom_dns = naming.platform_resources(platform)["custom_dns_resource_group_id"].lower()
     # ポリシーの割り当てを、適用除外の対象に指定するロール。割り当てそのものは変えられない。
     (exemption_role,) = arm.list(
         f"{root}/providers/Microsoft.Authorization/roleDefinitions",
@@ -482,6 +523,10 @@ def test_vending_identity_has_exactly_the_designed_roles(
         (portal.foundry_id.lower(), portal.agent_projects_role_id.rsplit("/", 1)[-1]),
         # 予約を買う ID を読む（購入のあるサブスクリプションに、予約の購入者のロールを付けるため）。
         (naming.cicd_identity_id(platform, _purchasing(stacks)).lower(), roles.READER),
+        # カスタムの Private DNS ゾーンの置き場所で、ゾーンを作り、使う人にレコードの登録を渡す。
+        # 接続のスタックが与える。
+        (custom_dns, custom_roles["vending_dns"]),
+        (custom_dns, roles.RBAC_ADMINISTRATOR),
         *((scope.lower(), roles.STORAGE_BLOB_DATA_CONTRIBUTOR) for scope in containers),
     }
     reserved = {
@@ -607,6 +652,8 @@ def test_role_delegation_is_limited_by_condition(
         (root.lower(), roles.USER_ACCESS_ADMINISTRATOR),
         *_created_group_ownership(hierarchies),
     }
+    custom_roles = naming.custom_role_ids(platform)
+    custom_dns = naming.platform_resources(platform)["custom_dns_resource_group_id"].lower()
 
     for name, principal_id in principal_ids.items():
         for item in granted(principal_id):
@@ -621,6 +668,17 @@ def test_role_delegation_is_limited_by_condition(
                 continue
             assert item.condition, f"{name}: {item.scope} の割り当てに条件がない"
             assert "'ServicePrincipal'" in item.condition
+            if name == "connectivity":
+                # vending に、カスタムのゾーンを作るロールと、ロールを割り当てる権限だけを渡せる。
+                assert principal_ids["vending"] in item.condition
+                assert custom_roles["vending_dns"] in item.condition
+                assert roles.RBAC_ADMINISTRATOR in item.condition
+            if name == "vending":
+                # カスタムのゾーンの置き場所で、使う人に、レコードの登録と閲覧者だけを渡せる。
+                assert item.scope.lower() == custom_dns, item.scope
+                assert custom_roles["dns_records"] in item.condition
+                assert roles.READER in item.condition
+                assert roles.OWNER not in item.condition
             if name == "governance":
                 # ロールは一覧にあるものだけ。CI 用の ID には割り当てられない。
                 for role_id in policy_roles:

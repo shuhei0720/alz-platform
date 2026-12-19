@@ -180,10 +180,19 @@ KINDS = [
     Kind(
         "settings",
         "基盤の設定",
-        "リージョンとアドレス空間、予算、通知先、定期通知、エージェントの利用の上限、"
-        "予約の購入の上限、共通タグを変える。リポジトリを公開しているなら、ここに書いた内容は、"
+        "リージョンとアドレス空間、カスタムの Private DNS ゾーンの名前の末尾、予算、通知先、"
+        "定期通知、エージェントの利用の上限、予約の購入の上限、共通タグを変える。リポジトリを公開しているなら、ここに書いた内容は、"
         "だれでも読める。",
-        ("regions", "budgets", "contacts", "notifications", "agents", "purchases", "tags"),
+        (
+            "regions",
+            "custom_dns_suffixes",
+            "budgets",
+            "contacts",
+            "notifications",
+            "agents",
+            "purchases",
+            "tags",
+        ),
         platform=True,
         admin=True,
     ),

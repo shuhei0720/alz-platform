@@ -13,7 +13,7 @@ from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
-from alzkit import config, exemptions, library, naming, schema
+from alzkit import config, dns, exemptions, library, naming, schema
 from alzkit.paths import RepoPaths
 from alzkit.problems import Problem, has_errors
 
@@ -118,6 +118,7 @@ def validate_config(paths: RepoPaths, *, strict: bool = False) -> list[Problem]:
     teams, team_problems = _check_teams(paths)
     problems += team_problems
     problems += _check_landing_zones(paths, platform, teams)
+    problems += _check_private_dns(paths, platform, settings_source)
     return problems
 
 
@@ -211,6 +212,14 @@ def _check_optional_files(paths: RepoPaths) -> list[Problem]:
                 if stack["identity"] == "plan"
             ]
         problems += found
+
+    zones_path = paths.config / dns.SHARED_ZONES_FILE
+    if zones_path.is_file():
+        source = paths.relative(zones_path)
+        data = config.read_yaml(zones_path)
+        problems += schema.validate(data, "private-dns-zones.schema.json", paths.schemas, source)
+    else:
+        problems.append(Problem(paths.relative(zones_path), "", "ファイルがありません"))
 
     policy_path = paths.config / "policy.yaml"
     if policy_path.is_file():
@@ -569,6 +578,14 @@ def _check_landing_zones(
         networks = definition.get("networks", {})
         if networks and definition["management_group"] == "sandbox":
             problems.append(Problem(source, "/networks", "sandbox には VNet を払い出せません"))
+        if definition.get("private_dns_zones") and definition["management_group"] == "sandbox":
+            problems.append(
+                Problem(
+                    source,
+                    "/private_dns_zones",
+                    "sandbox には、カスタムの Private DNS ゾーンを作れません",
+                )
+            )
         for region, network in networks.items():
             pointer = f"/networks/{region}"
             if region not in platform["regions"]:
@@ -592,6 +609,70 @@ def _check_landing_zones(
                         f"サブネットが /{network['size']} の VNet に収まりません",
                     )
                 )
+    return problems
+
+
+def _check_private_dns(
+    paths: RepoPaths, platform: Mapping[str, Any], settings_source: str
+) -> list[Problem]:
+    """Private DNS ゾーンの名前。基盤の共有のゾーンと、カスタムのゾーン（払い出しの定義）。
+
+    カスタムのゾーンはすべてのハブにリンクするので、ほかのゾーンと重なる名前（同じ名前と、
+    一方が他方の下にある名前）は作れない（`alzkit.dns`）。
+    """
+    problems: list[Problem] = []
+    zones_path = paths.config / dns.SHARED_ZONES_FILE
+    source = paths.relative(zones_path)
+    codes = config.read_yaml(zones_path)["backup_region_codes"]
+    problems += [
+        Problem(source, "/backup_region_codes", f"リージョン {region} の略号がありません")
+        for region in platform["regions"]
+        if region not in codes
+    ]
+    if problems:
+        return problems
+    # 主リージョンがちょうど 1 つでないことは、リージョンの検証が報告する。
+    primaries = [name for name, item in platform["regions"].items() if item["role"] == "primary"]
+    if len(primaries) != 1:
+        return problems
+    shared = dns.shared_zone_names(paths.config, primaries[0])
+
+    suffixes = platform.get("custom_dns_suffixes", [])
+    for index, suffix in enumerate(suffixes):
+        clash = next((zone for zone in shared if dns.overlaps(suffix, zone)), None)
+        if clash:
+            problems.append(
+                Problem(
+                    settings_source,
+                    f"/custom_dns_suffixes/{index}",
+                    f"基盤の共有のゾーン {clash} と重なります",
+                )
+            )
+
+    # 取り消した払い出しのゾーンは、次の apply で消えるので、数えない。
+    # 形の誤り（文字列の一覧でないもの）は、払い出しの定義の検証が報告する。
+    owned = [
+        (name, index, zone)
+        for name, definition in config.read_landing_zones(paths.config).items()
+        if isinstance(zones := definition.get("private_dns_zones", []), list)
+        for index, zone in enumerate(zones)
+        if isinstance(zone, str)
+    ]
+    for name, index, zone in owned:
+        taken = {
+            other: owner
+            for owner, other_index, other in owned
+            if (owner, other_index) != (name, index)
+        }
+        problem = dns.custom_zone_problem(zone, suffixes=suffixes, shared=shared, taken=taken)
+        if problem:
+            problems.append(
+                Problem(
+                    paths.relative(paths.config / "landing-zones" / f"{name}.yaml"),
+                    f"/private_dns_zones/{index}",
+                    problem,
+                )
+            )
     return problems
 
 

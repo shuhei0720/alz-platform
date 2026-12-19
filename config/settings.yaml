@@ -19,6 +19,8 @@ reservations:
 - name: onprem-sample
   prefix: 10.10.252.0/22
   description: 見本。事業所で使っている範囲（検証用）
+custom_dns_suffixes:
+- internal
 budgets:
   management: 3000
   connectivity: 5000

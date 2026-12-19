@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import pytest
 
-from alzkit import plan
+from alzkit import plan, roles
 
-# CI 用の ID にロールを与えるスタック。
-CICD_STACKS = {"bootstrap"}
+# CI 用の ID にロールを与えるスタック。接続のスタックは、カスタムの Private DNS ゾーンの置き場所で、
+# vending に権限を渡す（stacks/connectivity/dns.tf）。
+CICD_STACKS = {"bootstrap", "connectivity"}
 # ポリシーのマネージド ID にロールを与えるスタック。
 POLICY_STACKS = {"policy", "policy-canary"}
 
@@ -47,8 +48,8 @@ def test_created_roles_list_their_actions_one_by_one(
     changes: list[plan.Change], stack: str | None
 ) -> None:
     """作るロールが、ワイルドカードと権限の管理を含まないこと。"""
-    if stack not in CICD_STACKS:
-        pytest.skip("CI 用の ID にロールを与えるスタックだけが対象")
+    if stack != "bootstrap":
+        pytest.skip("ロールを作るスタック（bootstrap）だけが対象")
     found = plan.broad_role_definitions(changes)
 
     assert not found, (
@@ -85,4 +86,47 @@ def test_policy_roles_go_only_to_service_principals(
     assert not found, (
         "割り当て先の種類が ServicePrincipal と書かれていないロール割り当てがあります:\n"
         + _lines(found)
+    )
+
+
+@pytest.mark.req("FR-IAM-04", "FR-NET-17")
+def test_connectivity_delegates_only_the_custom_dns_roles(
+    changes: list[plan.Change], stack: str | None, custom_role_ids: dict[str, str]
+) -> None:
+    """接続のスタックが vending に渡すのは、カスタムのゾーンを作るロールと、
+    条件つきのロールを割り当てる権限だけであること。"""
+    if stack != "connectivity":
+        pytest.skip("接続のスタックだけが対象")
+    allowed = {custom_role_ids["vending_dns"], roles.RBAC_ADMINISTRATOR}
+    found = plan.outside_allowlist(plan.role_assignments(changes), allowed)
+    found += plan.not_to_service_principals(plan.role_assignments(changes))
+
+    assert not found, "接続のスタックが、決めたもの以外のロールを渡そうとしています:\n" + _lines(
+        found
+    )
+
+
+@pytest.mark.req("FR-IAM-04", "FR-NET-17")
+def test_custom_dns_zones_grant_only_record_roles(
+    changes: list[plan.Change], stack: str | None, custom_role_ids: dict[str, str]
+) -> None:
+    """カスタムの Private DNS ゾーンで、使う人に割り当てるのは、レコードの登録と閲覧者だけで
+    あること。
+
+    ゾーンそのものとリンクは、使う人には変えさせない（接続用サブスクリプションの共有のリソースのため）。
+    """
+    if stack != "landing-zones":
+        pytest.skip("払い出しのスタックだけが対象")
+    allowed = {custom_role_ids["dns_records"], roles.READER}
+    found = plan.outside_allowlist(
+        [
+            item
+            for item in plan.role_assignments(changes)
+            if item.address.startswith("azapi_resource.custom_dns_access[")
+        ],
+        allowed,
+    )
+
+    assert not found, "カスタムのゾーンで、決めたもの以外のロールを割り当てようとしています:\n" + (
+        _lines(found)
     )
