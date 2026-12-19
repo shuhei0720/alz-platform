@@ -31,6 +31,7 @@ def _platform(**overrides: object) -> dict:
         "budgets": {"management": 1000},
         "contacts": {"security": ["a@b.jp"]},
         "notifications": {"frequency": "weekly", "policies": [], "email": False},
+        "agents": {"window_hours": 5, "window_yen": 100, "weekly_yen": 500},
         "tags": {"deployed_by": "terraform"},
         **overrides,
     }
@@ -48,6 +49,25 @@ def test_settings_replace_only_the_toggles_they_name() -> None:
     resolved = config.resolve(_platform(toggles={"firewall_sku": "Basic"}), PROFILE)
 
     assert resolved.toggles == {**PROFILE["toggles"], "firewall_sku": "Basic"}
+
+
+@pytest.mark.req("FR-AGT-13")
+def test_agent_usage_is_counted_in_yen_with_cached_input_cheaper() -> None:
+    """入力のうちキャッシュした分は、キャッシュの単価で数える（入力の数はキャッシュを含む）。"""
+    price = config.Price(input=159.095, cached_input=7.9547, output=795.475)
+
+    # 入力 2 万トークン（うち 1 万 6 千がキャッシュ）、出力 2 千トークン。
+    assert price.yen(20_000, 16_000, 2_000) == pytest.approx(2.354, abs=0.001)
+    assert price.yen(0, 0, 0) == 0
+
+
+@pytest.mark.req("FR-AGT-13")
+def test_agent_limits_come_from_the_settings() -> None:
+    resolved = config.resolve(_platform(), PROFILE)
+
+    assert resolved.agent_limits == config.AgentLimits(
+        window_hours=5, window_yen=100, weekly_yen=500
+    )
 
 
 @pytest.mark.req("FR-PRT-17")

@@ -376,6 +376,7 @@ def test_vending_identity_has_exactly_the_designed_roles(
     eventually: Callable[..., Any],
 ) -> None:
     control = naming.control_plane(platform)
+    portal = naming.portal(platform)
     principal_id = _identity(arm, platform, "vending")["properties"]["principalId"]
     containers = [
         f"{control.state_storage_account_id}/blobServices/default/containers/"
@@ -437,6 +438,8 @@ def test_vending_identity_has_exactly_the_designed_roles(
             f"/subscriptions/{platform.subscriptions['management']}".lower(),
             log_role["name"].lower(),
         ),
+        # 払い出しごとのエージェントのプロジェクトを作る。モデルは呼べない。
+        (portal.foundry_id.lower(), portal.agent_projects_role_id.rsplit("/", 1)[-1]),
         *((scope.lower(), roles.STORAGE_BLOB_DATA_CONTRIBUTOR) for scope in containers),
     }
     reserved = {
@@ -479,7 +482,7 @@ def test_portal_identities_have_exactly_the_designed_roles(
     deploy = _identity(arm, platform, "portal")["properties"]["principalId"]
     app = arm.get(portal.identity_id, IDENTITY_API)["properties"]["principalId"]
     # デプロイする ID: アプリと定期通知のジョブと送信の窓口を作り直し、配布物を置き、
-    # アプリとジョブにポータルの ID を持たせる。それだけ。
+    # アプリとジョブにポータルの ID を持たせる。エージェントのモデルを置き、配る前に評価する。
     expected_deploy = {
         (portal.resource_group_id.lower(), roles.CONTAINER_APPS_CONTRIBUTOR),
         (portal.resource_group_id.lower(), roles.CONTAINER_APPS_JOBS_CONTRIBUTOR),
@@ -487,6 +490,8 @@ def test_portal_identities_have_exactly_the_designed_roles(
         (portal.identity_id.lower(), roles.MANAGED_IDENTITY_OPERATOR),
         (portal.releases_container_id.lower(), roles.STORAGE_BLOB_DATA_CONTRIBUTOR),
         (state.lower(), roles.STORAGE_BLOB_DATA_CONTRIBUTOR),
+        (portal.foundry_id.lower(), portal.agent_models_role_id.rsplit("/", 1)[-1]),
+        (portal.foundry_id.lower(), roles.FOUNDRY_USER),
     }
     # アドレスのプールの使用量を読むロール。操作は 2 つで、どちらも読むだけ。
     (addresses_role,) = arm.list(
@@ -508,7 +513,7 @@ def test_portal_identities_have_exactly_the_designed_roles(
     ]
     # ポータルの ID: Azure のリソースを変更するロールを持たない。基盤を読み、自分の配布物を読み、
     # 自分の記録を読み書きし、GitHub App の秘密鍵を取り込んで署名する。定期通知のジョブを起動し、
-    # そのメールを送る。
+    # そのメールを送る。エージェントを呼び出す。
     # 常設部分用のサブスクリプションは階層の外にあるので、そこは費用だけを読む。
     expected_app = {
         (root.lower(), roles.READER),
@@ -522,6 +527,7 @@ def test_portal_identities_have_exactly_the_designed_roles(
         (portal.vault_id.lower(), portal.signing_role_id.rsplit("/", 1)[-1]),
         (portal.resource_group_id.lower(), roles.CONTAINER_APPS_JOBS_OPERATOR),
         (portal.resource_group_id.lower(), portal.mail_role_id.rsplit("/", 1)[-1]),
+        (portal.foundry_id.lower(), roles.FOUNDRY_USER),
     }
 
     def check() -> None:

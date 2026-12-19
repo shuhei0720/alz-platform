@@ -18,7 +18,13 @@ from conftest import PATHS
 from alzkit import config, naming
 from alzkit.arm import ArmClient
 from alzkit.config import Platform
-from alzkit.seed import KEY_VAULT_API, MAIL_ACTIONS, ROLE_DEFINITION_API, SIGNING_ACTIONS
+from alzkit.seed import (
+    COGNITIVE_SERVICES_API,
+    KEY_VAULT_API,
+    MAIL_ACTIONS,
+    ROLE_DEFINITION_API,
+    SIGNING_ACTIONS,
+)
 
 CONTAINER_APPS_API = "2026-07-01"
 STORAGE_API = "2026-09-01"
@@ -267,3 +273,42 @@ def test_mail_is_sent_only_with_the_portal_identity(arm: ArmClient, platform: Pl
     assert domain["domainManagement"] == "AzureManaged"
     assert domain["userEngagementTracking"] == "Disabled"
     assert domain_id.lower().startswith(portal.email_service_id.lower() + "/")
+
+
+@pytest.mark.req("NFR-SEC-01", "NFR-SEC-07")
+def test_agent_account_accepts_only_entra_id_and_filters_prompt_attacks(
+    arm: ArmClient, platform: Platform
+) -> None:
+    """エージェントの置き場所。鍵では入れない。ツールの結果に紛れた指示も止める。"""
+    portal = naming.portal(platform)
+    account = arm.get(portal.foundry_id, COGNITIVE_SERVICES_API)["properties"]
+    assert account["disableLocalAuth"] is True
+
+    content_filter = arm.get(f"{portal.foundry_id}/raiPolicies/agents", COGNITIVE_SERVICES_API)
+    blocked = {
+        (item["name"], item["source"])
+        for item in content_filter["properties"]["contentFilters"]
+        if item["enabled"] and item["blocking"]
+    }
+    assert {("Jailbreak", "Prompt"), ("Indirect Attack", "Prompt")} <= blocked
+
+
+@pytest.mark.req("NFR-OPS-09", "NFR-CST-08")
+def test_agent_models_are_pinned_and_paid_per_use(arm: ArmClient, platform: Platform) -> None:
+    """モデルは、config/agents.yaml の版に固定し、使った分だけの課金で置く。"""
+    portal = naming.portal(platform)
+    agents = config.load_agents(PATHS.config)
+    found = {
+        item["name"]: item
+        for item in arm.list(f"{portal.foundry_id}/deployments", COGNITIVE_SERVICES_API)
+    }
+
+    assert sorted(found) == sorted(model.name for model in agents.models)
+    for model in agents.models:
+        deployment = found[model.name]
+        assert deployment["sku"] == {"name": "GlobalStandard", "capacity": model.capacity}
+        properties = deployment["properties"]
+        assert properties["model"]["version"] == model.version
+        # 自動で替わるのは、その版が廃止される日だけ。
+        assert properties["versionUpgradeOption"] == "OnceCurrentVersionExpired"
+        assert properties["raiPolicyName"] == "agents"

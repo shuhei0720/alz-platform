@@ -10,6 +10,7 @@ locals {
       contributor                     = "b24988ac-6180-42a0-ab88-20f7382dd24c"
       cost_management_contributor     = "434105ed-43f6-45c7-a02f-909b2ba83430"
       cost_management_reader          = "72fafb9e-0641-4937-9268-a91bfd8191a3"
+      foundry_user                    = "53ca6127-db72-4b80-b1b0-d745d6d5456d"
       managed_identity_operator       = "f1a07417-d97a-45cb-824c-7a7467783830"
       management_group_contributor    = "5d58bcaf-24a5-4b20-bdb6-eed9f69fbe4c"
       monitoring_contributor          = "749f88d5-cbae-40b8-bcfc-e573ddc772fa"
@@ -23,6 +24,10 @@ locals {
       portal_signing = basename(local.portal.signing_role_id)
       # 種まきが作るロール。定期通知のメールを送ることだけができる。
       portal_mail = basename(local.portal.mail_role_id)
+      # 種まきが作るロール。エージェントのプロジェクトと、その接続を作ることだけができる。
+      agent_projects = basename(local.portal.agent_projects_role_id)
+      # 種まきが作るロール。エージェントのモデルとコンテンツフィルターを置くことだけができる。
+      agent_models = basename(local.portal.agent_models_role_id)
     },
     # このスタックが作るロール（下の custom_roles）。
     { for key in keys(local.custom_roles) : key => uuidv5(local.assignment_namespace, "${local.anchors["root"]}/${replace(key, "_", "-")}") },
@@ -153,6 +158,8 @@ locals {
   # vending は、払い出したサブスクリプションを本番の階層の管理グループに置き、払い出した VNet を
   # 接続用サブスクリプションの共有リソースに結び付け、払い出したサブスクリプションのアクティビティログを
   # 管理用サブスクリプションのワークスペースへ送る。定義に書いたポリシーの適用除外を作る。
+  # 払い出しごとに、エージェントのプロジェクトを作り、その ID に、払い出したサブスクリプションの閲覧者を付ける
+  # （所有者なので付けられる。docs/adr/ADR-0036）。
   # 払い出すサブスクリプションの所有者には、作成者としてなる（新しく作るとき）か、前もって人が割り当てる
   # （既存のものを使うとき）。ここでは与えない。
   vending_assignments = [
@@ -160,18 +167,23 @@ locals {
     { scope_key = "root", scope = local.anchors["root"], role = "policy_exemption", condition = null },
     { scope_key = "connectivity", scope = "/subscriptions/${module.config.subscriptions.connectivity}", role = "vending_network", condition = null },
     { scope_key = "management", scope = "/subscriptions/${module.config.subscriptions.management}", role = "log_destination", condition = null },
+    { scope_key = "foundry", scope = local.portal.foundry_id, role = "agent_projects", condition = null },
   ]
 
   # portal は、ポータルの配布物をストレージに置き、Container App と定期通知のジョブを作り直す。
   # メールでも送る設定のときは、送信の窓口（Communication Services）も作る。
   # ポータルの置き場所（リソースグループ、ストレージ、Container Apps の環境）は、種まきが作る。
   # Container App にポータルの ID を持たせるには、その ID を「割り当てる」操作が要る。
+  # エージェントのモデルとコンテンツフィルターを置く。配る前に、エージェントを評価する
+  # （エージェントの版を作り、呼び出す。docs/adr/ADR-0036）。
   portal_assignments = [
     { scope_key = "portal", scope = local.portal.resource_group_id, role = "container_apps_contributor", condition = null },
     { scope_key = "portal", scope = local.portal.resource_group_id, role = "container_apps_jobs_contributor", condition = null },
     { scope_key = "portal", scope = local.portal.resource_group_id, role = "communication_owner", condition = null },
     { scope_key = "portal-app", scope = local.portal.identity_id, role = "managed_identity_operator", condition = null },
     { scope_key = "releases", scope = local.portal.releases_container_id, role = "storage_blob_data_contributor", condition = null },
+    { scope_key = "foundry", scope = local.portal.foundry_id, role = "agent_models", condition = null },
+    { scope_key = "foundry", scope = local.portal.foundry_id, role = "foundry_user", condition = null },
   ]
 
   # ポータルは、基盤（本番の階層）を読むだけ。変更は、申請を PR にして、パイプラインが行う。
@@ -181,6 +193,7 @@ locals {
   # 接続用のサブスクリプションでは、アドレスのプールの使用量も読む。
   # 定期通知のジョブを、基盤管理者の操作で起動する。定期通知のメールを送る。
   # どちらも、ジョブと送信の窓口を作る前に割り当てるので、範囲はポータルのリソースグループにする（中にあるのは 1 つずつ）。
+  # エージェントの版を作り、呼び出す（docs/adr/ADR-0036）。
   portal_app_assignments = [
     { scope_key = "root", scope = local.anchors["root"], role = "reader", condition = null },
     { scope_key = "control-plane", scope = "/subscriptions/${module.config.control_plane.subscription_id}", role = "cost_management_reader", condition = null },
@@ -190,6 +203,7 @@ locals {
     { scope_key = "vault", scope = local.portal.vault_id, role = "portal_signing", condition = null },
     { scope_key = "portal", scope = local.portal.resource_group_id, role = "container_apps_jobs_operator", condition = null },
     { scope_key = "portal", scope = local.portal.resource_group_id, role = "portal_mail", condition = null },
+    { scope_key = "foundry", scope = local.portal.foundry_id, role = "foundry_user", condition = null },
   ]
 
   assignments = merge(

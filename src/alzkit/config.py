@@ -84,6 +84,19 @@ class Notifications:
 
 
 @dataclass(frozen=True)
+class AgentLimits:
+    """基盤管理者ではない利用者ごとの、エージェントの利用の上限（config/settings.yaml の agents）。
+
+    使った量は、トークン数をモデルの単価で円に換算して数える。短い枠と週の枠の 2 つがあり、
+    それぞれ、枠の外で最初に質問したときから数え、決めた時間がたつと 0 に戻る。
+    """
+
+    window_hours: int
+    window_yen: int
+    weekly_yen: int
+
+
+@dataclass(frozen=True)
 class Platform:
     root_id: str
     root_display_name: str
@@ -102,6 +115,7 @@ class Platform:
     """サブスクリプションを新しく作るときの請求先。設定していなければ None。"""
     contacts: Mapping[str, list[str]]
     notifications: Notifications
+    agent_limits: AgentLimits
     tags: Mapping[str, str]
 
     @property
@@ -142,6 +156,7 @@ def resolve(platform: Mapping[str, Any], profile: Mapping[str, Any]) -> Platform
             policies=list(platform["notifications"].get("policies", [])),
             email=platform["notifications"]["email"],
         ),
+        agent_limits=AgentLimits(**platform["agents"]),
         tags=dict(platform["tags"]),
     )
 
@@ -298,6 +313,60 @@ class Logging:
     retention_days: int
     long_term_retention: Mapping[str, int]
     """テーブル名から、合計の保持期間（日）への対応。"""
+
+
+@dataclass(frozen=True)
+class Price:
+    """モデルの単価。100 万トークンあたりの円。"""
+
+    input: float
+    cached_input: float
+    output: float
+
+    def yen(self, input_tokens: int, cached_tokens: int, output_tokens: int) -> float:
+        """使った量（円）。`input_tokens` は、キャッシュした分（`cached_tokens`）を含む数。"""
+        fresh = max(input_tokens - cached_tokens, 0)
+        return (
+            fresh * self.input + cached_tokens * self.cached_input + output_tokens * self.output
+        ) / 1_000_000
+
+
+@dataclass(frozen=True)
+class AgentModel:
+    name: str
+    version: str
+    capacity: int
+    """1 分あたりに処理できるトークン数（千単位）。"""
+    price: Price
+
+
+@dataclass(frozen=True)
+class Agents:
+    """エージェントのモデルと上限（config/agents.yaml）。"""
+
+    models: tuple[AgentModel, ...]
+    agents: Mapping[str, str]
+    """エージェントの種類（consult、inquiry、investigate）から、使うモデルの名前への対応。"""
+    judge: str
+    """評価の採点に使うモデルの名前。"""
+    max_tool_calls: int
+    max_output_tokens: int
+
+
+AGENTS_FILE = "agents.yaml"
+
+
+def load_agents(config_dir: Path) -> Agents:
+    data = read_yaml(config_dir / AGENTS_FILE)
+    return Agents(
+        models=tuple(
+            AgentModel(**(model | {"price": Price(**model["price"])})) for model in data["models"]
+        ),
+        agents=dict(data["agents"]),
+        judge=data["judge"],
+        max_tool_calls=data["limits"]["max_tool_calls"],
+        max_output_tokens=data["limits"]["max_output_tokens"],
+    )
 
 
 def load_logging(config_dir: Path) -> Logging:

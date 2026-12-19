@@ -171,6 +171,12 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-AGT-05 | 読める範囲は、エージェントへの指示文ではなく、Azure の権限とポータル側の絞り込みで強制する |
 | FR-AGT-06 | 利用者は、自分のサブスクリプションのセキュアスコア、推奨事項、非準拠、費用についてエージェントに相談し、優先順位と具体的な対策の手順を得られる |
 | FR-AGT-07 | 基盤管理者用に、調査用のエージェントを置く。問い合わせエージェントと同じ仕組みで、読み取りしか行わない。テナント全体の構成、ログ（アクティビティログ、リソースとサービスの正常性、アラート、Log Analytics のログ、Defender for Cloud のアラート）、基盤のデプロイと申請の履歴を読み、いつ何が起きたか、影響の範囲、考えられる原因、次にやることを答える。お知らせやアラートから、その件の調査として開ける。利用者は使えない |
+| FR-AGT-08 | 利用者向けに、構成の相談のエージェントを置く。利用を始める前も後も使える。作りたいもの（用途、使う人と数、扱うデータ、つなぐ先、インターネットへの公開、可用性、予算、期限）を聞き取り、基盤の決まり（管理グループ、ネットワーク、ガードレール、費用の配賦）と Microsoft Learn の文書を踏まえて、推奨の構成を出す |
+| FR-AGT-09 | 推奨の構成には、払い出しの種類（管理グループ）と VNet の大きさ、使う Azure のサービスと SKU とその理由、守る必要のある基盤の決まり、月額の概算（小売価格）、根拠の文書、決まっていないことを含める。推奨の構成から、払い出しの申請の下書きを作れる。申請は、ほかの申請と同じく基盤管理者の承認を経る |
+| FR-AGT-10 | 自分のサブスクリプションを選んで相談すると、エージェントはそのサブスクリプションの今の構成も踏まえて答える。選ばないときは、Azure の資源を読まずに答える |
+| FR-AGT-11 | 利用者は、自分の相談の履歴を読み、続きから相談できる。回答ごとに、役に立ったかを付けられる。基盤管理者は、全員の相談と評価を読める |
+| FR-AGT-12 | 基盤管理者は、エージェントの利用状況（エージェントとモデルごと、利用者ごとの回数、トークン数、費用の目安）、使っているモデルの版と廃止の予定、最後の評価の結果を、ポータルで見られる |
+| FR-AGT-13 | 基盤管理者ではない利用者には、エージェントを使える量に上限を置く。量は、使ったトークン数をモデルの単価で円に換算して数える。枠は、短い枠（決めた時間）と週の枠の 2 つで、それぞれ、最初に質問したときから数え、時間がたつと戻る。使い切ると、戻るまで質問できない。画面に、それぞれの枠で使った割合と、戻る時刻を出す。枠の長さと量は、基盤管理者がポータルの「基盤の設定」で変える。基盤管理者には掛けない |
 
 ### 4.9 文書
 
@@ -210,6 +216,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | NFR-SEC-04 | Terraform の state は、Entra ID の認証だけで読み書きする。ストレージのアクセスキーと匿名アクセスは無効にする |
 | NFR-SEC-05 | ポータルが乗っ取られても、ポータルの経路で `main` に入れられる変更は、払い出しの定義（`config/landing-zones/`）と、運用で変える設定（`config/settings.yaml`）だけ。コード、ワークフロー、権限の定義、テナントとサブスクリプション、信頼するリポジトリは変えられない |
 | NFR-SEC-06 | Azure を変更する CI 用の ID は、`main` の内容で動くジョブからだけ使える。ブランチに置いたコードやワークフローからは使えない |
+| NFR-SEC-07 | エージェントへの入力と、ツールが返した内容に含まれるプロンプトへの攻撃（直接、間接）を検知して止める。ツールが返した内容を、指示として扱わない |
 
 ### 5.2 可用性
 
@@ -230,6 +237,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | NFR-OPS-06 | state はスタックごとに分ける。apply 用の ID は、自分が担当するスタックの state だけを書ける |
 | NFR-OPS-07 | 基盤管理者の定常作業を、できる限り少なくする。人が行うのは、申請の承認、通知への対応、更新の PR の確認だけにする。デプロイ、修復、差分の検知、更新の確認、期限の警告は、自動で動かす |
 | NFR-OPS-08 | 自動で動くものが失敗したとき、または人の判断が要るときだけ、基盤管理者に知らせる。正常なときは知らせない |
+| NFR-OPS-09 | エージェントのモデルは版を固定する。新しい版が出たら更新の PR を、廃止まで 90 日を切ったら Issue を、自動で作る。廃止の日を過ぎても止まらない（その日に自動で新しい版へ移る） |
 
 ### 5.4 費用
 
@@ -242,6 +250,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | NFR-CST-05 | ポータルを含む常設部分は、固定費のかかる部品を使わない。アクセスがなければ 0 まで縮小する従量課金の部品と、無料枠で組む。利用がない間の費用が 0 にならないものがあれば、設計書に金額つきで書く |
 | NFR-CST-06 | 基盤用と常設部分用のサブスクリプションに予算を設定し、超過の見込みを基盤管理者に通知する |
 | NFR-CST-07 | `free` と `production` の差は、費用のかかる項目だけにする。費用のかからない設定（ポリシーの強制など）は、`free` でも `production` と同じにする。どの項目に費用がかかるかは、切り替え項目の定義に書く |
+| NFR-CST-08 | エージェントは、使った分だけ課金される部品で組む。同じ評価に合格するモデルのうち、いちばん安いものを使う。利用者ごとの使える量（FR-AGT-13）、1 回の回答のツールの呼び出し数と出力の長さ、モデルの処理量に上限を置く |
 
 ### 5.5 テスト
 
@@ -254,6 +263,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | NFR-TST-05 | 模擬利用者とサンプルのワークロードを用意し、申請、払い出し、利用、費用と準拠の確認、適用除外、廃止までを通しで確認する |
 | NFR-TST-06 | 基盤の削除と再デプロイを実環境で繰り返し、毎回同じ状態になることを確認する |
 | NFR-TST-07 | ポータルは、画面を通したテスト（ブラウザーの自動操作）で確かめる。見本のデータで PR ごとに、デプロイしたポータルでデプロイのたびに実行する |
+| NFR-TST-08 | エージェントは、質問と合格の基準の一覧（評価）で、実際のプロジェクトとモデルを使って確かめる。指示文、ツール、モデルを変えたときは、配る前に評価し、合格しなければ配らない。週 1 回も評価する。落ちたら基盤管理者に知らせる |
 
 ### 5.6 保守
 
@@ -270,7 +280,9 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 - 東日本では、Azure Firewall の新規デプロイが全ゾーンで停止している（Microsoft の既知の問題、2026-12-03 更新）。`production` は、解除されるまで東日本では完了しない。
 - Entra ID のアプリ登録とグループは Azure Resource Manager では作れない。アプリ登録は初期構築で Microsoft Graph を呼んで作り、グループは ID を設定として与える。
 - ユーザーのサインインには、Entra ID のアプリ登録が 1 つ必要。マネージド ID では代替できない。
-- Azure Resource Manager の MCP サーバーは、Foundry のプロジェクトのマネージド ID でしか認証できない。利用者ごとの権限で読ませることはできない。
+- Azure Resource Manager の MCP サーバーには、Foundry のプロジェクトのマネージド ID で認証する。ポータルは利用者の Azure 用のトークンを持たないので、利用者ごとの権限では読ませられない。
+- Azure Resource Manager の MCP サーバーには、ワークスペースのログを検索するツールがない。
+- Foundry のエージェントで使えるモデルは gpt-6.1 系まで（2026 年 12 月。gpt-6.2 以降はエージェントに対応していない）。
 - ログのリージョン複製は、VM Insights・Container Insights と併用できない。`production` でも無効にしている。
 - エージェントのモデルは Global Standard で提供されるため、処理が日本以外のリージョンで行われる可能性がある。
 - GitHub の「環境の承認者必須」は、無料プランでは公開リポジトリでだけ使える。承認者と、環境を使えるブランチの制限は、リポジトリの設定画面で設定する（手順は運用手順書）。設定しなくてもパイプラインは動く。
@@ -302,7 +314,6 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | AVNM が管理するルートテーブルが、タグやポリシーと衝突しないか | 4 |
 | Private DNS のポリシーを、リージョン別（西日本の Backup 用ゾーン）に当て分ける方法 | 4 |
 | フローログ用のストレージと、ストレージのガードレールの両立 | 4 |
-| Foundry リソース 1 つあたりのプロジェクト数の上限 | 6 |
 | OpenAI 向けガードレール（外向き通信の制限）と、MCP ツールの呼び出しの両立 | 6 |
 | Container Apps の環境管理料金がかかる条件 | 6 |
 | Azure Policy の API で作った適用除外が、Defender for Cloud の推奨事項とスコアに反映されるか | 6 |
@@ -317,6 +328,10 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | ロール割り当ての条件で、ポリシー用の ID が割り当てられるロールをどこまで絞れるか | 割り当て先の種類（サービスプリンシパル）とロールの一覧で絞れる。ALZ のライブラリ 2026.12.1 が要求するロールは 39 種類で、所有者とユーザー アクセス管理者を含む |
 | ロール割り当ての照会が、グループ経由の権限を含むか | 含む。サブスクリプションの範囲で、利用者を指定して照会すると、所属するグループへの割り当ても返る（人の権限で照会して確認。ポータルのマネージド ID での照会は、デプロイの後に確かめる） |
 | Privileged Identity Management に必要なライセンス | Entra ID P2 が要る。検証用テナントにはないので使わない（6 章の制約） |
+| Foundry リソース 1 つあたりのプロジェクト数の上限 | 250（公式文書） |
+| プロジェクトのマネージド ID で Azure Resource Manager の MCP サーバーを使ったとき、読める範囲がその ID のロールで決まるか | 決まる。閲覧者を 1 つのサブスクリプションに付けた ID はそれだけを読め、ロールのない ID は Resource Graph で拒否される（2026-12-19、実環境） |
+| ワークスペースのログを、Azure Resource Manager の経路で検索できるか | `workspaces/query` で検索できる。API の版は 2017-10-01 だけ（2026-12-19、実環境） |
+| Foundry が会話と応答を保存する期間 | 基本の構成では 60 日で自動で消える（公式文書） |
 
 ## 9. テストとの対応
 
@@ -324,10 +339,13 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 テストのない要件は、対応するフェーズで実環境テストを先に書いて追加する。
 
 <!-- generated:traceability:start -->
-テストが対応している要件: 96 / 140
+テストが対応している要件: 102 / 150
 
 | 要件 | テスト |
 |:--|:--|
+| FR-AGT-05 | `tests/spec/test_landing_zones.py::test_agent_project_reads_only_this_subscription`, `tests/unit/test_seed.py::test_agent_projects_read_azure_only_through_their_own_identity` |
+| FR-AGT-10 | `tests/spec/test_landing_zones.py::test_agent_project_reads_only_this_subscription` |
+| FR-AGT-13 | `tests/unit/test_config.py::test_agent_limits_come_from_the_settings`, `tests/unit/test_config.py::test_agent_usage_is_counted_in_yen_with_cached_input_cheaper`, `tests/unit/test_validate.py::test_weekly_agent_limit_cannot_be_below_the_window` |
 | FR-CICD-02 | `tests/unit/test_ci.py::test_landing_zone_mode`, `tests/unit/test_ci.py::test_requests_are_applied_only_while_the_platform_is_deployed` |
 | FR-CICD-03 | `tests/unit/test_ci.py::test_control_plane_is_applied_whether_or_not_the_platform_is_deployed`, `tests/unit/test_ci.py::test_deployed_means_the_state_holds_resources`, `tests/unit/test_ci.py::test_landing_zone_mode`, `tests/unit/test_ci.py::test_requests_are_applied_only_while_the_platform_is_deployed` |
 | FR-CICD-05 | `tests/unit/test_ci.py::test_landing_zone_mode`, `tests/unit/test_ci.py::test_scheduled_runs_report_every_stack` |
@@ -410,16 +428,19 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | NFR-CST-05 | `tests/spec/test_portal.py::test_notifications_run_on_the_configured_schedule_as_the_portal`, `tests/spec/test_portal.py::test_portal_costs_nothing_while_unused`, `tests/unit/test_release.py::test_upload_uses_entra_id_and_keeps_only_recent_releases`, `tests/unit/test_seed.py::test_portal_environment_has_no_fixed_cost`, `tests/unit/test_seed.py::test_portal_storage_accepts_only_entra_id_and_is_protected_from_deletion`, `tests/unit/test_seed.py::test_portal_vault_is_opened_by_roles_only_and_cannot_be_purged` |
 | NFR-CST-06 | `tests/spec/test_management.py::test_platform_subscriptions_have_budgets_that_notify`, `tests/unit/test_config.py::test_every_platform_subscription_has_a_budget`, `tests/unit/test_validate.py::test_identity_subscription_is_optional_but_needs_a_place_and_a_budget` |
 | NFR-CST-07 | `tests/unit/test_config.py::test_free_differs_from_production_only_where_it_costs_money` |
+| NFR-CST-08 | `tests/spec/test_portal.py::test_agent_models_are_pinned_and_paid_per_use`, `tests/unit/test_validate.py::test_agents_use_only_listed_models_with_prices` |
 | NFR-MNT-03 | `tests/unit/test_validate.py::test_repository_config_passes_strict` |
 | NFR-OPS-03 | `tests/plan/test_destroy_guard.py::test_protected_resources_are_not_destroyed` |
 | NFR-OPS-04 | `tests/unit/test_release.py::test_libraries_are_the_locked_versions_built_for_the_container`, `tests/unit/test_versions.py` |
 | NFR-OPS-05 | `tests/spec/test_bootstrap.py::test_state_can_be_recovered_after_overwrite_or_deletion`, `tests/spec/test_bootstrap.py::test_state_storage_cannot_be_deleted`, `tests/unit/test_seed.py::test_state_storage_accepts_only_entra_id_and_keeps_history`, `tests/unit/test_seed.py::test_state_storage_is_protected_from_deletion_by_policy` |
 | NFR-OPS-06 | `tests/spec/test_bootstrap.py::test_connectivity_identity_has_exactly_the_designed_roles`, `tests/spec/test_bootstrap.py::test_every_stack_has_its_own_private_state_container`, `tests/spec/test_bootstrap.py::test_governance_identity_has_exactly_the_designed_roles`, `tests/spec/test_bootstrap.py::test_management_identity_has_exactly_the_designed_roles`, `tests/spec/test_bootstrap.py::test_nothing_locks_the_state_storage` |
 | NFR-OPS-08 | `tests/unit/test_ci.py::test_failed_requests_are_reported`, `tests/unit/test_ci.py::test_scheduled_runs_report_every_stack` |
-| NFR-SEC-01 | `tests/e2e/test_deployed.py::test_portal_reaches_the_key_vault_with_its_own_identity`, `tests/e2e/test_screens.py::test_administrator_sets_up_github_from_the_portal`, `tests/spec/test_portal.py::test_github_key_sits_in_a_vault_that_only_roles_open`, `tests/spec/test_portal.py::test_mail_is_sent_only_with_the_portal_identity`, `tests/spec/test_portal.py::test_portal_holds_no_secret_and_no_registry_credential`, `tests/spec/test_portal.py::test_requests_without_sign_in_never_reach_the_app`, `tests/spec/test_portal.py::test_sign_in_is_required_and_uses_no_secret`, `tests/unit/portal/test_app.py::test_identity_header_is_ignored_unless_it_came_through_sign_in`, `tests/unit/portal/test_auth.py`, `tests/unit/portal/test_github.py::test_app_deleted_on_github_is_noticed_and_can_be_created_again`, `tests/unit/portal/test_github.py::test_setup_goes_from_nothing_to_installed`, `tests/unit/portal/test_github.py::test_the_key_never_appears_in_an_error`, `tests/unit/portal/test_records.py::test_requests_carry_the_identity_token_and_the_api_version`, `tests/unit/test_ci.py::test_sign_in_environment_uses_oidc_and_carries_no_secret`, `tests/unit/test_release.py::test_container_reads_the_release_with_its_identity_and_starts_the_app`, `tests/unit/test_seed.py::test_mail_role_sends_mail_but_cannot_read_keys_or_delete`, `tests/unit/test_seed.py::test_portal_vault_is_opened_by_roles_only_and_cannot_be_purged`, `tests/unit/test_seed.py::test_sign_in_registration_has_no_secret_and_trusts_only_the_portal_address`, `tests/unit/test_seed.py::test_signing_role_imports_and_signs_but_cannot_take_the_key_out` |
+| NFR-OPS-09 | `tests/spec/test_portal.py::test_agent_models_are_pinned_and_paid_per_use` |
+| NFR-SEC-01 | `tests/e2e/test_deployed.py::test_portal_reaches_the_key_vault_with_its_own_identity`, `tests/e2e/test_screens.py::test_administrator_sets_up_github_from_the_portal`, `tests/spec/test_portal.py::test_agent_account_accepts_only_entra_id_and_filters_prompt_attacks`, `tests/spec/test_portal.py::test_github_key_sits_in_a_vault_that_only_roles_open`, `tests/spec/test_portal.py::test_mail_is_sent_only_with_the_portal_identity`, `tests/spec/test_portal.py::test_portal_holds_no_secret_and_no_registry_credential`, `tests/spec/test_portal.py::test_requests_without_sign_in_never_reach_the_app`, `tests/spec/test_portal.py::test_sign_in_is_required_and_uses_no_secret`, `tests/unit/portal/test_app.py::test_identity_header_is_ignored_unless_it_came_through_sign_in`, `tests/unit/portal/test_auth.py`, `tests/unit/portal/test_github.py::test_app_deleted_on_github_is_noticed_and_can_be_created_again`, `tests/unit/portal/test_github.py::test_setup_goes_from_nothing_to_installed`, `tests/unit/portal/test_github.py::test_the_key_never_appears_in_an_error`, `tests/unit/portal/test_records.py::test_requests_carry_the_identity_token_and_the_api_version`, `tests/unit/test_ci.py::test_sign_in_environment_uses_oidc_and_carries_no_secret`, `tests/unit/test_release.py::test_container_reads_the_release_with_its_identity_and_starts_the_app`, `tests/unit/test_seed.py::test_agent_projects_read_azure_only_through_their_own_identity`, `tests/unit/test_seed.py::test_agent_roles_cannot_call_models_or_grant_access`, `tests/unit/test_seed.py::test_mail_role_sends_mail_but_cannot_read_keys_or_delete`, `tests/unit/test_seed.py::test_portal_vault_is_opened_by_roles_only_and_cannot_be_purged`, `tests/unit/test_seed.py::test_sign_in_registration_has_no_secret_and_trusts_only_the_portal_address`, `tests/unit/test_seed.py::test_signing_role_imports_and_signs_but_cannot_take_the_key_out` |
 | NFR-SEC-04 | `tests/plan/test_resource_types.py::test_stack_touches_only_the_resource_types_it_declares`, `tests/spec/test_bootstrap.py::test_state_storage_accepts_only_entra_id_over_tls`, `tests/spec/test_management.py::test_workspace_accepts_only_entra_id`, `tests/spec/test_portal.py::test_portal_storage_accepts_only_entra_id_and_cannot_be_deleted`, `tests/unit/test_release.py::test_upload_uses_entra_id_and_keeps_only_recent_releases`, `tests/unit/test_seed.py::test_portal_storage_accepts_only_entra_id_and_is_protected_from_deletion`, `tests/unit/test_seed.py::test_state_storage_accepts_only_entra_id_and_keeps_history` |
 | NFR-SEC-05 | `tests/unit/portal/test_github.py::test_half_a_protection_does_not_count`, `tests/unit/portal/test_github.py::test_status_tells_whether_main_is_protected`, `tests/unit/test_ci.py::test_portal_changes_are_limited_to_definitions_and_settings`, `tests/unit/test_validate.py::test_primary_region_stays_where_the_control_plane_was_seeded` |
 | NFR-SEC-06 | `tests/spec/test_bootstrap.py::test_identities_trust_only_their_own_github_environment`, `tests/unit/test_ci.py::test_identities_that_change_azure_are_used_only_by_the_apply_job`, `tests/unit/test_naming.py::test_identities_that_change_azure_accept_only_the_apply_job_on_main`, `tests/unit/test_seed.py::test_identities_trust_only_their_own_github_environment` |
+| NFR-SEC-07 | `tests/spec/test_portal.py::test_agent_account_accepts_only_entra_id_and_filters_prompt_attacks` |
 | NFR-TST-02 | `tests/spec/test_tenant.py::test_control_plane_subscription_is_enabled`, `tests/spec/test_tenant.py::test_credential_can_see_the_configured_tenant`, `tests/spec/test_tenant.py::test_platform_subscriptions_are_enabled` |
 | NFR-TST-03 | `tests/spec/test_landing_zones.py::test_networks_outside_the_pool_are_denied_at_deployment` |
 | NFR-TST-04 | `tests/unit/test_terraform_parity.py::test_terraform_and_python_resolve_the_same_values` |

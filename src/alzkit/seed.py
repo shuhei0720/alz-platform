@@ -12,6 +12,8 @@
   サインイン先の URL が Container Apps の環境ごとに決まるので、環境もここで作る
 - ポータルの記録を置くテーブルと、GitHub App の秘密鍵を置くキーコンテナー、その鍵の取り込みと
   署名だけができるロール。CI 用の ID には、キーコンテナーやロールを作る権限を与えない
+- エージェントの置き場所（Foundry のリソース）と、共通と基盤管理者用のプロジェクト、その ID の権限
+  （docs/adr/ADR-0036）。最上位の管理グループへのロールの割り当てを、CI 用の ID にさせない
 
 基盤用サブスクリプションが最上位の管理グループの外にあれば、その直下へ移す。
 
@@ -49,6 +51,13 @@ DEFAULT_BENCHMARK = "SecurityCenterBuiltIn"
 CONTAINER_APPS_API = "2026-07-01"
 KEY_VAULT_API = "2026-05-15"
 ROLE_DEFINITION_API = "2022-04-01"
+COGNITIVE_SERVICES_API = "2026-11-01"
+
+# Azure Resource Manager の MCP サーバー。エージェントが、プロジェクトの ID で Azure を読む。
+# テナントにサービスプリンシパルがないと、ID がこの MCP サーバーあてのトークンを取れない。
+ARM_MCP_APP_ID = "22bfbae3-f4e7-485f-be43-8cee15065084"
+ARM_MCP_URL = "https://mcp.management.azure.com"
+ARM_MCP_CONNECTION = "arm-mcp"
 
 # 種まきが作る ID。ほかの ID は bootstrap スタックが作る。
 IDENTITIES = ("plan", "bootstrap")
@@ -60,6 +69,8 @@ PROVIDERS = (
     "Microsoft.KeyVault",
     # 定期通知のメール（Communication Services）。メールでも送るときに、ポータルのスタックが作る。
     "Microsoft.Communication",
+    # エージェント（Foundry）。
+    "Microsoft.CognitiveServices",
 )
 # 本番の階層の最上位の管理グループに登録するリソースプロバイダー。
 # ネットワークの管理（AVNM）が、管理グループを範囲にするのに要る。
@@ -497,6 +508,147 @@ def portal_environment(platform: Platform) -> Resource:
     )
 
 
+# --- エージェントの置き場所 ---------------------------------------------------
+
+
+def foundry(platform: Platform) -> Resource:
+    """エージェントの置き場所（Foundry のリソース）。
+
+    使った分だけの課金で、置くだけなら費用はかからない。
+    """
+    portal = naming.portal(platform)
+    return Resource(
+        title=f"Foundry のリソース {portal.foundry_name}",
+        path=portal.foundry_id,
+        api_version=COGNITIVE_SERVICES_API,
+        body={
+            "location": naming.control_plane(platform).location,
+            "tags": tags(platform),
+            "kind": "AIServices",
+            "sku": {"name": "S0"},
+            "properties": {
+                # 接続先のホスト名になる。Entra ID の認証に要る。
+                "customSubDomainName": portal.foundry_name,
+                "allowProjectManagement": True,
+                # 鍵での認証は使わない。マネージド ID と Entra ID の認証だけ。
+                "disableLocalAuth": True,
+                # ポータル（Container Apps）は決まったアドレスを持たないので、公開の接続口を使う。
+                "publicNetworkAccess": "Enabled",
+            },
+        },
+    )
+
+
+def agent_project(platform: Platform, name: str, description: str) -> Resource:
+    """エージェントのプロジェクト。マネージド ID が、ARM MCP サーバーで Azure を読む。"""
+    portal = naming.portal(platform)
+    return Resource(
+        title=f"エージェントのプロジェクト {name}",
+        path=f"{portal.foundry_id}/projects/{name}",
+        api_version=COGNITIVE_SERVICES_API,
+        body={
+            "location": naming.control_plane(platform).location,
+            "tags": tags(platform),
+            "identity": {"type": "SystemAssigned"},
+            "properties": {"displayName": name, "description": description},
+        },
+    )
+
+
+def arm_mcp_connection(project_path: str) -> Resource:
+    """ARM MCP サーバーへの接続。プロジェクトのマネージド ID で認証する（鍵を持たない）。"""
+    audience = f"api://{ARM_MCP_APP_ID}"
+    return Resource(
+        title=f"ARM MCP サーバーへの接続: {project_path.rsplit('/', 1)[-1]}",
+        path=f"{project_path}/connections/{ARM_MCP_CONNECTION}",
+        api_version=COGNITIVE_SERVICES_API,
+        body={
+            "properties": {
+                "category": "RemoteTool",
+                "target": ARM_MCP_URL,
+                "authType": "ProjectManagedIdentity",
+                "audience": audience,
+                "metadata": {"type": "generic_mcp", "audience": audience},
+            }
+        },
+    )
+
+
+# 払い出しのスタックが、払い出しごとのプロジェクトと、その接続を作るための操作。
+AGENT_PROJECT_ACTIONS = (
+    "Microsoft.CognitiveServices/accounts/read",
+    "Microsoft.CognitiveServices/accounts/projects/read",
+    "Microsoft.CognitiveServices/accounts/projects/write",
+    "Microsoft.CognitiveServices/accounts/projects/delete",
+    "Microsoft.CognitiveServices/accounts/projects/connections/read",
+    "Microsoft.CognitiveServices/accounts/projects/connections/write",
+    "Microsoft.CognitiveServices/accounts/projects/connections/delete",
+)
+# ポータルのスタックが、モデルとコンテンツフィルターを置くための操作。
+AGENT_MODEL_ACTIONS = (
+    "Microsoft.CognitiveServices/accounts/read",
+    "Microsoft.CognitiveServices/accounts/deployments/read",
+    "Microsoft.CognitiveServices/accounts/deployments/write",
+    "Microsoft.CognitiveServices/accounts/deployments/delete",
+    "Microsoft.CognitiveServices/accounts/raiPolicies/read",
+    "Microsoft.CognitiveServices/accounts/raiPolicies/write",
+    "Microsoft.CognitiveServices/accounts/raiPolicies/delete",
+)
+
+
+def _portal_role(
+    platform: Platform, name: str, role_id: str, description: str, actions: tuple[str, ...]
+) -> Resource:
+    """ポータルのリソースグループの中でだけ割り当てられる、操作を列挙したロール。"""
+    return Resource(
+        title=f"ロール {name}",
+        path=role_id,
+        api_version=ROLE_DEFINITION_API,
+        body={
+            "properties": {
+                "roleName": name,
+                "description": description,
+                "type": "CustomRole",
+                "assignableScopes": [naming.portal(platform).resource_group_id],
+                "permissions": [
+                    {
+                        "actions": list(actions),
+                        "notActions": [],
+                        "dataActions": [],
+                        "notDataActions": [],
+                    }
+                ],
+            }
+        },
+    )
+
+
+def agent_projects_role(platform: Platform) -> Resource:
+    """払い出しのスタックに与える。組み込みロール（Foundry Project Manager）は、モデルの呼び出しや
+    ロールの割り当てもできて広すぎる。"""
+    portal = naming.portal(platform)
+    return _portal_role(
+        platform,
+        portal.agent_projects_role_name,
+        portal.agent_projects_role_id,
+        "エージェントのプロジェクトと、その接続を作る・消す操作だけを持つ。",
+        AGENT_PROJECT_ACTIONS,
+    )
+
+
+def agent_models_role(platform: Platform) -> Resource:
+    """ポータルのスタックに与える。組み込みロール（Foundry Account Owner）は、リソースの設定の変更や
+    ロールの割り当てもできて広すぎる。"""
+    portal = naming.portal(platform)
+    return _portal_role(
+        platform,
+        portal.agent_models_role_name,
+        portal.agent_models_role_id,
+        "エージェントのモデルとコンテンツフィルターを置く・消す操作だけを持つ。",
+        AGENT_MODEL_ACTIONS,
+    )
+
+
 def portal_hostname(platform: Platform, environment: Mapping[str, Any]) -> str:
     """ポータルのホスト名。アプリの名前と、環境ごとに決まるドメインから決まる。"""
     return f"{naming.portal(platform).app_name}.{environment['properties']['defaultDomain']}"
@@ -817,6 +969,49 @@ class Seeder:
         if found and self._apply:
             self._arm.delete(path, POLICY_ASSIGNMENT_API)
 
+    def agents(self, platform: Platform) -> None:
+        """エージェントの置き場所と、共通と基盤管理者用のプロジェクト（ADR-0036）。
+
+        - 共通（shared）: サブスクリプションを選ばない相談。ID にロールを付けない
+          （Azure の資源を読めない）
+        - 基盤管理者用（admin）: 調査。ID に、本番の階層の最上位の管理グループの閲覧者を付ける
+        払い出しごとのプロジェクトは、払い出しのスタックが作る。
+        """
+        self.service_principal(ARM_MCP_APP_ID, "ARM MCP サーバーのサービスプリンシパル")
+        self.ensure(agent_projects_role(platform))
+        self.ensure(agent_models_role(platform))
+        if self.ensure(foundry(platform)) is None:
+            for name in (naming.SHARED_PROJECT, naming.ADMIN_PROJECT):
+                self.pending(f"エージェントのプロジェクト {name} と、ARM MCP サーバーへの接続")
+            self.pending("admin のプロジェクトの ID に Reader: 最上位の管理グループ")
+            return
+        projects = {
+            naming.SHARED_PROJECT: "サブスクリプションを選ばない相談。Azure の資源は読めない。",
+            naming.ADMIN_PROJECT: "基盤管理者の調査。本番の階層の全体を読める。",
+        }
+        for name, description in projects.items():
+            resource = agent_project(platform, name, description)
+            current = self.ensure(resource)
+            if current is None:
+                self.pending(f"ARM MCP サーバーへの接続: {name}")
+                continue
+            self.ensure(arm_mcp_connection(resource.path))
+            if name != naming.ADMIN_PROJECT:
+                continue
+            root = naming.management_group_resource_id(
+                naming.management_group_ids(platform)["root"]
+            )
+            assignment = RoleAssignment(f"{name} のプロジェクトの ID", root, roles.READER)
+            self.ensure(role_assignment(assignment, current["identity"]["principalId"]))
+
+    def service_principal(self, app_id: str, title: str) -> None:
+        """Microsoft のアプリの、テナントの中での実体。なければ作る。"""
+        path = f"/servicePrincipals(appId='{app_id}')"
+        found = self._graph.get_or_none(path) is not None
+        self.result.changes.append(Change(NONE if found else CREATE, title, path))
+        if not found and self._apply:
+            self._graph.post("/servicePrincipals", {"appId": app_id})
+
     def pending(self, title: str) -> None:
         """前のリソースがまだないので、中身を決められないもの。plan でだけ起こる。"""
         self.result.changes.append(Change(PENDING, title, ""))
@@ -968,6 +1163,7 @@ def run(platform: Platform, arm: ArmWriter, graph: GraphClient, *, apply: bool) 
     seeder.ensure(portal_mail_role(platform))
     environment = seeder.ensure(portal_environment(platform))
     seeder.sign_in(platform, environment and portal_hostname(platform, environment))
+    seeder.agents(platform)
 
     return seeder.result
 

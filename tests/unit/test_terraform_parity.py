@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from alzkit import config, naming
+from alzkit import config, naming, seed
 from alzkit.paths import RepoPaths
 
 TERRAFORM = shutil.which("terraform")
@@ -130,6 +130,13 @@ def test_terraform_and_python_resolve_the_same_values(
         for stack in config.load_stacks(scratch_repo.config)
     ]
     assert from_terraform["logging"] == asdict(config.load_logging(scratch_repo.config))
+    assert from_terraform["agents"] == config.read_yaml(scratch_repo.config / config.AGENTS_FILE)
+    assert from_terraform["arm_mcp"] == {
+        "url": seed.ARM_MCP_URL,
+        "app_id": seed.ARM_MCP_APP_ID,
+        "audience": f"api://{seed.ARM_MCP_APP_ID}",
+        "connection": seed.ARM_MCP_CONNECTION,
+    }
     hierarchy = config.load_hierarchy(scratch_repo.config)
     assert from_terraform["hierarchies"] == naming.hierarchies(from_python, hierarchy)
     assert from_terraform["platform_resources"] == naming.platform_resources(from_python)

@@ -70,6 +70,11 @@ locals {
   portal_communication_provider = "${local.portal_resource_group_id}/providers/Microsoft.Communication"
   portal_email_service          = "ecs-${local.root_id}-portal"
   portal_communication          = "acs-${local.root_id}-portal-${substr(sha256(local.control_plane_subscription_id), 0, 8)}"
+  # エージェントの置き場所（Foundry のリソース）と、それを扱うためのロール。種まきが作る（ADR-0036）。
+  # 名前は接続先のホスト名になるので、全世界で一意にする。
+  portal_foundry        = "aif-${local.root_id}-portal-${substr(sha256(local.control_plane_subscription_id), 0, 8)}"
+  portal_agent_projects = "${local.root_id}-agent-projects"
+  portal_agent_models   = "${local.root_id}-agent-models"
 }
 
 # 定期通知（config/settings.yaml の notifications）。
@@ -178,6 +183,11 @@ locals {
     retention_days      = local.logging_raw.workspace.retention_days
     long_term_retention = local.logging_raw.long_term_retention
   }
+}
+
+# エージェントのモデルと上限（config/agents.yaml）。ポータルのスタックが、モデルを置く。
+locals {
+  agents = yamldecode(file("${var.config_dir}/agents.yaml"))
 }
 
 # 管理グループの階層（config/management-groups.yaml）。

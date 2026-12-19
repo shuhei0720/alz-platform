@@ -31,6 +31,10 @@ contacts:
 notifications:
   frequency: weekly
   email: true
+agents:
+  window_hours: 5
+  window_yen: 100
+  weekly_yen: 500
 tags:
   deployed_by: terraform
 profile: free

@@ -23,7 +23,7 @@ from typing import Any
 import defender_checks
 import pytest
 
-from alzkit import config, naming
+from alzkit import config, naming, seed
 from alzkit.arm import ArmClient
 from alzkit.credential import default_credential
 from alzkit.paths import RepoPaths
@@ -166,18 +166,24 @@ def landing_zone_leftovers(
 ) -> Callable[[str], list[str]]:
     """払い出しのために作ったもののうち、残っているもの。
 
-    予算、ネットワークのリソースグループ、ポリシーの適用除外、Defender for Cloud のプランと通知先。
+    予算、ネットワークのリソースグループ、エージェントのプロジェクト、ポリシーの適用除外、
+    Defender for Cloud のプランと通知先。
     """
     files = config.read_landing_zone_files(PATHS.config)
 
     def find(name: str) -> list[str]:
         subscription_id = landing_zone_subscriptions[name]
         zone = naming.landing_zone(platform, name, files[name], subscription_id)
+        project = naming.agent_project(name)
         made = [
             (zone["budget_id"], "2023-11-01"),
             *(
                 (network["resource_group_id"], "2021-04-01")
                 for network in zone["networks"].values()
+            ),
+            (
+                f"{naming.portal(platform).foundry_id}/projects/{project}",
+                seed.COGNITIVE_SERVICES_API,
             ),
         ]
         # 基盤が有効にしたプランは、無料の段階に戻っているはず。
