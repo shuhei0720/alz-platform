@@ -1,6 +1,7 @@
-# 固定しているバージョンに新しい版が出ていないかを、週 1 回確かめる（NFR-OPS-04）。
-# 対象は、Dependabot が見ないもの（Azure の API、ALZ ライブラリ、Terraform、uv、TFLint）。
-# 差があれば Issue を 1 件開き、なくなれば閉じる。Azure には接続しない。
+# 固定しているバージョンに新しい版が出ていないかを、週 1 回確かめる（NFR-OPS-04、NFR-OPS-09）。
+# - versions: Dependabot が見ないもの（Azure の API、ALZ ライブラリ、Terraform、uv、TFLint）。Azure には接続しない
+# - models: エージェントのモデルの新しい版、後継のモデル、廃止の予定、単価。モデルの一覧を、読み取り専用の ID で Azure から読む
+# 知らせることがあれば、種類ごとに Issue を 1 件開き、なくなれば閉じる。
 name: Updates
 
 on:
@@ -55,4 +56,46 @@ jobs:
         with:
           label: updates
           title: 新しいバージョンがあります
+          body-file: ${{ runner.temp }}/issue.md
+
+  models:
+    name: Agent models
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: plan
+    permissions:
+      contents: read # リポジトリを読む
+      id-token: write # Azure へ OIDC でサインインする（モデルの一覧を読む）
+      issues: write # Issue を開く、書き換える、閉じる
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up tools
+        uses: $/.github/actions/setup
+
+      - name: Sign-in settings
+        run: uv run alzkit ci env >> "$GITHUB_ENV"
+
+      # 知らせることがあると 1 で終わり、「- 」で始まる行に出す。それ以外の失敗は、このジョブの失敗にする。
+      - name: Check the agent models
+        run: |
+          set +e
+          uv run alzkit models check > "$RUNNER_TEMP/found.md"
+          code=$?
+          set -e
+          cat "$RUNNER_TEMP/found.md" >> "$GITHUB_STEP_SUMMARY"
+          if grep -q '^- ' "$RUNNER_TEMP/found.md"; then
+            cp "$RUNNER_TEMP/found.md" "$RUNNER_TEMP/issue.md"
+          elif [ "$code" -ne 0 ]; then
+            exit "$code"
+          fi
+
+      - name: Report
+        uses: $/.github/actions/issue
+        with:
+          label: agent-models
+          title: エージェントのモデルに知らせることがあります
           body-file: ${{ runner.temp }}/issue.md
