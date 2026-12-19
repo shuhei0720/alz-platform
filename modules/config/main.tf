@@ -235,10 +235,13 @@ locals {
   connectivity_subscription = "/subscriptions/${local.platform.subscriptions.connectivity}"
 
   logs_resource_group = "rg-${local.root_id}-logs-${local.primary_short}"
-  # フローログの書き込み先のストレージの名前の末尾。名前は全世界で一意にする必要があるので、
+  # ストレージ（フローログの書き込み先と、ログの不変の書き出し先）の名前の末尾。名前は全世界で一意にする必要があるので、
   # 管理用サブスクリプションの ID から決める（名前の上限の 24 文字に収まるよう、6 文字）。
   flow_log_storage_suffix = substr(sha256(local.platform.subscriptions.management), 0, 6)
   logs_resource_group_id  = "${local.management_subscription}/resourceGroups/${local.logs_resource_group}"
+  log_archive_group       = "rg-${local.root_id}-archive-${local.primary_short}"
+  log_archive_group_id    = "${local.management_subscription}/resourceGroups/${local.log_archive_group}"
+  log_archive_storage     = "st${local.root_id}la${local.primary_short}${local.flow_log_storage_suffix}"
   security_group          = "rg-${local.root_id}-security-${local.primary_short}"
   security_group_id       = "/subscriptions/${local.platform.subscriptions.security}/resourceGroups/${local.security_group}"
   sentinel_workspace      = "law-${local.root_id}-sentinel-${local.primary_short}"
@@ -283,6 +286,11 @@ locals {
     logs_resource_group_id       = local.logs_resource_group_id
     log_analytics_workspace_name = "law-${local.root_id}-${local.primary_short}"
     log_analytics_workspace_id   = "${local.logs_resource_group_id}/providers/Microsoft.OperationalInsights/workspaces/law-${local.root_id}-${local.primary_short}"
+    # 不変ストレージへのログの書き出し先（ADR-0042）。基盤を削除しても残す
+    log_archive_resource_group_name  = local.log_archive_group
+    log_archive_resource_group_id    = local.log_archive_group_id
+    log_archive_storage_account_name = local.log_archive_storage
+    log_archive_storage_account_id   = "${local.log_archive_group_id}/providers/Microsoft.Storage/storageAccounts/${local.log_archive_storage}"
     # Microsoft Sentinel のワークスペース（セキュリティ用サブスクリプション。sentinel が有効なときだけ作る）
     security_resource_group_name = local.security_group
     security_resource_group_id   = local.security_group_id

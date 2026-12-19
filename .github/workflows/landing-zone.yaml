@@ -195,9 +195,24 @@ jobs:
       identity: bootstrap
       mode: ${{ needs.settings.outputs.mode }}
 
+  # 不変ストレージへのログの書き出し先（docs/adr/ADR-0042）。管理のスタックの書き出しのルールが、ここを指す。
+  # 基盤の削除では、削除しない（config/stacks.yaml の kept）。書き出したログは、保持の期間が過ぎるまで消せない。
+  log-archive:
+    name: log-archive
+    needs: [settings, management-groups]
+    if: needs.settings.outputs.mode != 'destroy'
+    uses: $/.github/workflows/terraform.yaml
+    permissions:
+      contents: read # リポジトリを読む
+      id-token: write # Azure へ OIDC でサインインする
+    with:
+      stack: log-archive
+      identity: management
+      mode: ${{ needs.settings.outputs.mode }}
+
   management:
     name: management
-    needs: [settings, management-groups]
+    needs: [settings, log-archive]
     if: needs.settings.outputs.mode != 'destroy'
     uses: $/.github/workflows/terraform.yaml
     permissions:
@@ -298,6 +313,7 @@ jobs:
       - management-groups-canary
       - policy-canary
       - management-groups
+      - log-archive
       - management
       - connectivity
       - policy

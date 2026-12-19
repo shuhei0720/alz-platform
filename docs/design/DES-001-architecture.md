@@ -142,6 +142,7 @@ state はスタックごとに分ける。あるスタックの失敗や誤操�
 | `management-groups-canary` | 基盤（検証用） | 検証用の階層。本番と同じ構成で、サブスクリプションは置かない | bootstrap |
 | `policy-canary` | 基盤（検証用） | ALZ のポリシーを、検証用の階層に適用 | governance |
 | `management-groups` | 基盤 | 最上位の管理グループより下の階層、基盤用サブスクリプションの配置 | bootstrap |
+| `log-archive` | 基盤 | 監査のログの不変の書き出し先（ストレージ）。書き出したログは、保持の期間が過ぎるまで消せないので、基盤を削除しても削除しない（[ADR-0042](../adr/ADR-0042-log-archive.md)） | management |
 | `management` | 基盤 | 運用ログ用のワークスペース、データ収集ルール、Azure Monitor エージェント用の ID、基盤管理者への通知、予算、管理グループの診断設定、管理用とセキュリティ用のサブスクリプションの Defender for Cloud の設定 | management |
 | `connectivity` | 基盤 | AVNM（IPAM プール、接続とセキュリティ管理の構成）、ハブ VNet、Private DNS ゾーン、接続用サブスクリプションの Defender for Cloud の設定。`production` では、Azure Firewall、ルーティング構成、Bastion、ゲートウェイ、DNS Private Resolver、DDoS 保護プランも置く | connectivity |
 | `policy` | 基盤 | 検証用の階層で確かめたポリシーを、本番の階層に適用。修復用の ID へのロール割り当て。修復タスクの実行 | governance |
@@ -151,7 +152,7 @@ state はスタックごとに分ける。あるスタックの失敗や誤操�
 
 state 用のストレージ、最初の ID、最上位の管理グループ（基盤の置き場所）は、スタックではなく種まき
 （人が 1 回実行する処理）で作る。スタックの一覧は `config/stacks.yaml` にあり、上から順にデプロイし、下から順に削除する
-（取り消せないものを持つ `purchases` と、チームの `entra` は削除しない）。
+（取り消せないものを持つ `purchases` と `log-archive`、チームの `entra` は削除しない）。
 スタックごとに、扱ってよいリソースの種類と、登録するリソースプロバイダーを同じファイルに書く。
 plan にそれ以外があれば、検査が失敗する。詳細は [DES-002](DES-002-control-plane.md)。
 

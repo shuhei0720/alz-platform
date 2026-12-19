@@ -142,7 +142,7 @@ job_workflow_ref: <所有者>/<リポジトリ>/.github/workflows/terraform.yaml
 | management | 共同作成者 | 管理用、セキュリティ用のサブスクリプション | |
 | management | コスト管理の共同作成者 | 接続用のサブスクリプション（ID 用があれば、それも） | |
 | management | 監視の共同作成者 | `alz` | 管理グループの診断設定のため |
-| management | ストレージ BLOB データ共同作成者 | `tfstate-management` | |
+| management | ストレージ BLOB データ共同作成者 | `tfstate-log-archive`、`tfstate-management` | |
 | connectivity | 共同作成者 | 接続用のサブスクリプション | |
 | connectivity | ロールベースのアクセス制御の管理者 | 接続用のサブスクリプション | 割り当て先は vending だけ、ロールは `alz-vending-dns` と、ロールベースのアクセス制御の管理者だけ（条件）。カスタムの Private DNS ゾーンの置き場所で、vending に権限を渡すため（[ADR-0039](../adr/ADR-0039-private-dns-zones-in-landing-zones.md)） |
 | connectivity | 閲覧者 | vending の ID（`id-alz-cicd-vending`） | 上の割り当てのため、オブジェクト ID を読む |

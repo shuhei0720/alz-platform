@@ -546,12 +546,22 @@ def platform_resources(platform: Platform) -> dict[str, Any]:
         f"/subscriptions/{platform.subscriptions['security']}/resourceGroups/{security_group}"
     )
     sentinel = f"law-{root}-sentinel-{short}"
+    archive_group = f"rg-{root}-archive-{short}"
+    archive_group_id = f"{management}/resourceGroups/{archive_group}"
+    archive_storage = f"st{root}la{short}{storage_suffix}"
     return {
         "logs_resource_group_name": logs_group,
         "logs_resource_group_id": logs_group_id,
         "log_analytics_workspace_name": workspace,
         "log_analytics_workspace_id": (
             f"{logs_group_id}/providers/Microsoft.OperationalInsights/workspaces/{workspace}"
+        ),
+        # 不変ストレージへのログの書き出し先（ADR-0042）。基盤を削除しても残す
+        "log_archive_resource_group_name": archive_group,
+        "log_archive_resource_group_id": archive_group_id,
+        "log_archive_storage_account_name": archive_storage,
+        "log_archive_storage_account_id": (
+            f"{archive_group_id}/providers/Microsoft.Storage/storageAccounts/{archive_storage}"
         ),
         "security_resource_group_name": security_group,
         "security_resource_group_id": security_group_id,

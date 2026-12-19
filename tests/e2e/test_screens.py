@@ -9,6 +9,8 @@ from typing import Any
 import pytest
 from playwright.sync_api import Page, expect
 
+from alzkit import config
+
 pytestmark = pytest.mark.req("NFR-TST-07")
 
 SALES = "aaaaaaaa-0000-4000-8000-000000000001"
@@ -17,6 +19,16 @@ REQUEST_MARK = {"x-alzportal-request": "1"}
 NARROW = {"viewport": {"width": 390, "height": 844}}
 # 指で操作するスマホ。幅が狭いだけの窓（NARROW）と違い、押すものを大きくする決まりも効く。
 PHONE = {**NARROW, "has_touch": True, "is_mobile": True}
+# 基盤のパイプラインが扱うスタック（ポータルのスタックは、ポータルのパイプラインが扱う）。
+PLATFORM_STACKS = [
+    stack
+    for stack in config.load_stacks(Path(__file__).resolve().parents[2] / "config")
+    if stack.layer != "portal"
+]
+# デプロイは、すべてのスタック。削除は、基盤を削除しても残すもの（常設部分、チーム、購入、
+# ログの書き出し先）を除いたものと、最後の確認。
+DEPLOY_STEPS = len(PLATFORM_STACKS)
+DESTROY_STEPS = len([stack for stack in PLATFORM_STACKS if stack.removable]) + 1
 
 
 def _cards(page: Page) -> Any:
@@ -314,7 +326,7 @@ def test_administrator_destroys_and_deploys_the_platform(
     # 終わると、基盤がない状態になる。だれが起動したかが、履歴に残る。
     expect(main.get_by_text("未デプロイ")).to_be_visible(timeout=30_000)
     expect(page.get_by_role("heading", name="最後の削除")).to_contain_text("成功")
-    expect(page.get_by_role("progressbar")).to_have_attribute("aria-valuenow", "8")
+    expect(page.get_by_role("progressbar")).to_have_attribute("aria-valuenow", str(DESTROY_STEPS))
     newest = history.get_by_role("row").nth(1)
     expect(newest).to_contain_text("削除")
     expect(newest).to_contain_text("田中 恵")
@@ -334,8 +346,7 @@ def test_administrator_destroys_and_deploys_the_platform(
     page.get_by_role("link", name="管理", exact=True).click()
     expect(main.get_by_text("デプロイ済み")).to_be_visible(timeout=30_000)
     expect(page.get_by_role("heading", name="最後のデプロイ")).to_contain_text("成功")
-    # デプロイは、すべてのスタック。削除は、常設部分と購入を除いたものと、最後の確認。
-    expect(page.get_by_role("progressbar")).to_have_attribute("aria-valuenow", "10")
+    expect(page.get_by_role("progressbar")).to_have_attribute("aria-valuenow", str(DEPLOY_STEPS))
 
 
 @pytest.mark.req("FR-PRT-12")
