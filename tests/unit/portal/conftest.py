@@ -16,6 +16,9 @@ from alzkit.config import Platform
 from alzkit.paths import RepoPaths
 from alzportal import demo
 from alzportal.addresses import Addresses
+from alzportal.agents.conversations import Agents
+from alzportal.agents.foundry import Foundry
+from alzportal.agents.tools import Tools
 from alzportal.app import REQUEST_MARK, Services, create_app
 from alzportal.costs import Costs
 from alzportal.diagram import Diagram
@@ -230,6 +233,76 @@ def requests(
     )
 
 
+@pytest.fixture
+def agent_settings(repo: RepoPaths) -> config.Agents:
+    return config.load_agents(repo.config)
+
+
+@pytest.fixture
+def foundry(
+    platform: Platform, agent_settings: config.Agents, azure: demo.DemoAzure
+) -> demo.DemoFoundry:
+    """Foundry の代わり。ログの検索と、モデルの一覧にも答える（見本の Azure から呼ぶ）。"""
+    fake = demo.DemoFoundry(platform, agent_settings)
+    azure.foundry = fake
+    return fake
+
+
+@pytest.fixture
+def tools(
+    repo: RepoPaths,
+    platform: Platform,
+    arm: ArmClient,
+    library: Library,
+    directory: Directory,
+    requests: Requests,
+    posture: Posture,
+    costs: Costs,
+    notices: Notices,
+    addresses: Addresses,
+    github: GitHubApp,
+    pipeline: Pipeline,
+    records: Records,
+) -> Tools:
+    return Tools(
+        repo,
+        platform,
+        arm=arm,
+        library=library,
+        directory=directory,
+        requests=requests,
+        posture=posture,
+        costs=costs,
+        notices=notices,
+        addresses=addresses,
+        github=github,
+        pipeline=pipeline,
+        records=records,
+    )
+
+
+@pytest.fixture
+def agents(
+    platform: Platform,
+    agent_settings: config.Agents,
+    directory: Directory,
+    tools: Tools,
+    foundry: demo.DemoFoundry,
+    records: Records,
+    arm: ArmClient,
+) -> Agents:
+    endpoint = naming.portal(platform).foundry_endpoint
+    return Agents(
+        platform,
+        agent_settings,
+        directory=directory,
+        tools=tools,
+        foundry=Foundry(endpoint, demo.DemoCredential(), transport=foundry.transport()),
+        records=records,
+        arm=arm,
+    )
+
+
 @pytest.fixture(scope="session")
 def library() -> Library:
     return Library(RepoPaths(Path(__file__).resolve().parents[3]))
@@ -259,6 +332,7 @@ def services(
     posture: Posture,
     addresses: Addresses,
     notices: Notices,
+    agents: Agents,
     hub: demo.DemoGitHub,
     vault: demo.DemoVault,
     table: demo.DemoTable,
@@ -285,6 +359,7 @@ def services(
         posture=posture,
         addresses=addresses,
         notices=notices,
+        agents=agents,
         static_dir=screens,
         principal_header=demo.principal_header,
         demo=demo.Demo(azure, hub, vault, table, forget, notices),

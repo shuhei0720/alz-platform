@@ -13,6 +13,7 @@ const ITEMS = [
   { to: "/costs", label: "費用" },
   { to: "/addresses", label: "IP アドレス" },
   { to: "/requests", label: "申請" },
+  { to: "/consult", label: "相談" },
   { to: "/docs", label: "文書" },
   { to: "/admin", label: "管理", admin: true },
 ];

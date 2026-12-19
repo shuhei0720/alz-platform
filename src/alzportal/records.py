@@ -5,6 +5,20 @@
 定期通知（`notice`、`notify`、`score-<サブスクリプション ID>`。中身は notices.py が決める）。
 申請者の氏名や理由のように、リポジトリに出さないものは、ここにだけ置く（FR-PRT-08）。
 
+エージェントとの相談（中身は agents/conversations.py が決める。FR-AGT-11〜13）。
+
+- `agent-history-<エージェント>-<オブジェクト ID>`: その人の相談の一覧。行は相談の ID
+- `agent-conversation-<相談の ID>`: 相談の中身。行 `0000` は見出し（だれの、どのエージェントと
+  プロジェクトの相談か、最後の応答の ID）。`0001` からは、1 回ずつの質問と答え（使ったツール、
+  トークン数、円、モデル、版、評価）
+- `agent-usage`: 使える量の 2 つの枠（始まった時刻と、使った円）。行は、利用者のオブジェクト ID
+- `agent-ledger-<年月>`: 回答ごとの、使った量（だれが、どのエージェントとモデルで、何トークン、
+  何円）。基盤管理者の利用状況に使う
+- `agent-proposal`: 構成の相談が出した推奨の構成。行は、推奨の構成の ID
+- `agent-feedback`: 利用者が付けた評価。行は `<相談の ID>-<回数>`
+
+利用者が読めるのは、自分の相談と推奨の構成だけ。基盤管理者は、全員の分を読める。
+
 認証は、ポータルのマネージド ID だけ。ストレージのアクセスキーは、無効にしてある。
 """
 
@@ -29,6 +43,11 @@ REQUEST = "request"
 
 # 行の名前（RowKey）は、新しいものほど小さくする。テーブルは名前の順に返すので、新しい順に読める。
 _END_OF_TIME = 10**13
+
+
+def newest_first(now: float) -> str:
+    """新しいものほど小さくなる、行の名前。同じ 1 ミリ秒の中の 2 つも、別の名前になる。"""
+    return f"{_END_OF_TIME - int(now * 1000):013d}-{secrets.token_hex(4)}"
 
 
 class RecordsError(Exception):
@@ -72,8 +91,7 @@ class Records:
         now = self._clock()
         entity = {
             "PartitionKey": EVENT,
-            # 同じ 1 ミリ秒の中の 2 件が、同じ名前にならないようにする。
-            "RowKey": f"{_END_OF_TIME - int(now * 1000):013d}-{secrets.token_hex(4)}",
+            "RowKey": newest_first(now),
             "At": datetime.fromtimestamp(now, UTC).isoformat(timespec="seconds"),
             "Who": who.name,
             "WhoId": who.object_id,

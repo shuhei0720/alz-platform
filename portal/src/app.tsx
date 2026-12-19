@@ -5,6 +5,7 @@ import { ErrorState, Loading } from "./components/States";
 import { AddressesPage } from "./pages/Addresses";
 import { Admin } from "./pages/Admin";
 import { AdminRecommendations } from "./pages/AdminRecommendations";
+import { AgentsPage, ConversationPage, InvestigatePage } from "./pages/Agents";
 import { AllocationPage } from "./pages/Allocation";
 import { Diagram } from "./pages/Diagram";
 import { Docs } from "./pages/Docs";
@@ -49,6 +50,8 @@ export function App() {
         <Route path="/requests/new" element={<RequestNew session={session.data} />} />
         <Route path="/requests/new/:kind" element={<RequestNew session={session.data} />} />
         <Route path="/requests/:id" element={<RequestDetail session={session.data} />} />
+        <Route path="/consult" element={<AgentsPage session={session.data} />} />
+        <Route path="/consult/:id" element={<ConversationPage />} />
         <Route path="/docs" element={<Docs session={session.data} />} />
         <Route path="/docs/:id" element={<Docs session={session.data} />} />
         <Route path="/admin" element={<Admin session={session.data} />} />
@@ -56,6 +59,8 @@ export function App() {
           path="/admin/recommendations"
           element={<AdminRecommendations session={session.data} />}
         />
+        <Route path="/admin/investigate" element={<InvestigatePage session={session.data} />} />
+        <Route path="/admin/investigate/:id" element={<ConversationPage />} />
         <Route path="*" element={<NotFound />} />
       </Routes>
     </Shell>

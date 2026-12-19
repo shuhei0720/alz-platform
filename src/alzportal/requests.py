@@ -572,6 +572,13 @@ class Requests:
 
     # --- いまの定義 ---------------------------------------------------------
 
+    def current(self, kind_key: str, landing_zone: str = "") -> dict[str, Any] | None:
+        """`main` にある、いまの内容（払い出しの定義か、基盤の設定）。なければ None。
+
+        申請のフォームが、はじめに入れておく値と同じもの。だれに見せてよいかは、呼ぶ側が決める。
+        """
+        return self._current(_kind(kind_key), landing_zone)[0]
+
     def _existing(self, kind: Kind, name: str) -> tuple[dict[str, Any], str]:
         definition, sha = self._current(kind, name)
         if definition is None or sha is None:

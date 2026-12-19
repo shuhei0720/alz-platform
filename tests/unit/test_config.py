@@ -53,12 +53,14 @@ def test_settings_replace_only_the_toggles_they_name() -> None:
 
 @pytest.mark.req("FR-AGT-13")
 def test_agent_usage_is_counted_in_yen_with_cached_input_cheaper() -> None:
-    """入力のうちキャッシュした分は、キャッシュの単価で数える（入力の数はキャッシュを含む）。"""
-    price = config.Price(input=159.095, cached_input=7.9547, output=795.475)
+    """入力のうちキャッシュから読んだ分と書いた分は、それぞれの単価で数える（入力の数は両方を含む）。"""
+    price = config.Price(input=159.095, cached_input=7.9547, cache_write=198.8687, output=795.475)
 
-    # 入力 2 万トークン（うち 1 万 6 千がキャッシュ）、出力 2 千トークン。
-    assert price.yen(20_000, 16_000, 2_000) == pytest.approx(2.354, abs=0.001)
-    assert price.yen(0, 0, 0) == 0
+    # 入力 2 万トークン（うち 1 万 6 千がキャッシュから）、出力 2 千トークン。
+    assert price.yen(20_000, 16_000, 0, 2_000) == pytest.approx(2.354, abs=0.001)
+    # 入力 2 万トークン（うち 1 万がキャッシュに書いた分）、出力 0。
+    assert price.yen(20_000, 0, 10_000, 0) == pytest.approx(3.580, abs=0.001)
+    assert price.yen(0, 0, 0, 0) == 0
 
 
 @pytest.mark.req("FR-AGT-13")

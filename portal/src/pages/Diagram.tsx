@@ -595,6 +595,11 @@ function Sheet({
       </dl>
       <p className="dg-sheet__links">
         {insight && <Link to={`/subscriptions/${subscription}`}>費用と準拠をくわしく見る</Link>}
+        {insight && element.landing_zone && (
+          <Link to={`/consult?agent=inquiry&subscription=${subscription}`}>
+            このサブスクリプションについて相談する
+          </Link>
+        )}
         {element.landing_zone && (
           <Link to={`/requests/new?landing_zone=${encodeURIComponent(element.landing_zone)}`}>
             このサブスクリプションについて申請する
