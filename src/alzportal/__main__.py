@@ -52,6 +52,7 @@ from alzportal.mail import Mail, Message
 from alzportal.notices import Notices
 from alzportal.pipeline import Pipeline
 from alzportal.posture import LANGUAGE, Posture
+from alzportal.prices import Prices
 from alzportal.records import Records
 from alzportal.requests import Requests
 from alzportal.vault import SigningKey
@@ -107,6 +108,8 @@ def build(args: argparse.Namespace) -> Services:
             github, records, stacks, on_finish=lambda: forget_azure(), activity_remember=quick
         )
         addresses = Addresses(platform, arm, directory, remember=quick)
+        # 小売価格の API も、見本の Azure が答える。
+        prices = Prices(platform, arm, directory.all, transport=azure.transport())
         requests = Requests(
             github,
             records,
@@ -115,6 +118,7 @@ def build(args: argparse.Namespace) -> Services:
             room=addresses.room,
             free=addresses.free,
             deployed=directory.deployed,
+            estimate=prices.estimate,
         )
         diagram = Diagram(
             platform,
@@ -202,6 +206,7 @@ def build(args: argparse.Namespace) -> Services:
             addresses=addresses,
             notices=notices,
             agents=agents,
+            prices=prices,
             static_dir=static_dir,
             principal_header=demo.principal_header,
             demo=demo.Demo(azure, hub, vault, table, forget, notices),
@@ -237,6 +242,7 @@ def build(args: argparse.Namespace) -> Services:
             start=lambda: ArmWriter(credential).begin(f"{portal.notify_job_id}/start", JOB_API),
         )
 
+        prices = Prices(platform, arm, directory.all)
         requests = Requests(
             github,
             records,
@@ -245,6 +251,7 @@ def build(args: argparse.Namespace) -> Services:
             room=addresses.room,
             free=addresses.free,
             deployed=directory.deployed,
+            estimate=prices.estimate,
         )
         costs = Costs(platform, arm, records, directory, landing_zones)
         tools = Tools(
@@ -291,6 +298,7 @@ def build(args: argparse.Namespace) -> Services:
             addresses=addresses,
             notices=notices,
             agents=agents,
+            prices=prices,
             static_dir=static_dir,
             **more,
         )

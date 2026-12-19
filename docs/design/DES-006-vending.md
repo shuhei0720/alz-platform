@@ -274,7 +274,8 @@ VNet は、リージョンごとに 1 つ。
 ## 9. 予約の購入
 
 払い出しの定義の `purchases` に書いた予約（リザーブドインスタンス）を、承認（マージ）の後に買う
-（[ADR-0037](../adr/ADR-0037-reservation-purchases.md)）。
+（[ADR-0037](../adr/ADR-0037-reservation-purchases.md)）。利用者は、ポータルの申請「予約の購入」で足す。
+SKU の候補と、出す前の概算が出る（[DES-007](DES-007-portal.md) 10.7）。
 
 ```yaml
 purchases:

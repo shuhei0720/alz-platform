@@ -17,6 +17,7 @@ import { Badge } from "../components/Badge";
 import { Callout } from "../components/Callout";
 import { Confirm } from "../components/Confirm";
 import { Empty, ErrorState, Loading } from "../components/States";
+import { EstimateTable } from "./RequestPurchase";
 import { nameOf, RequestBadge, when } from "./Requests";
 
 /** まだ決まっていない（承認も、差し戻しも、取り下げも、されていない）状態。 */
@@ -106,6 +107,7 @@ export function RequestDetail({ session }: { session: Session }) {
       ) : (
         <>
           <Changes item={item} />
+          {item.kind === "purchase" && <Purchase item={item} />}
           <section className="entry" aria-labelledby="reason-title">
             <h2 className="entry__title" id="reason-title">
               申請の理由
@@ -360,6 +362,12 @@ function Actions({
             {item.platform ? "基盤" : "払い出し"}
             のパイプラインが、Azure に適用します。承認した人として、あなたの名前が記録に残ります。
           </p>
+          {item.kind === "purchase" && (
+            <p>
+              <strong>予約を買います。取り消せません。</strong>
+              買う直前に、Azure の見積もりが上限を超えていれば、買わずに止まります。
+            </p>
+          )}
         </Confirm>
       )}
       {asking === "reject" && (
@@ -431,6 +439,30 @@ function Changes({ item }: { item: RequestItem }) {
             ))}
           </tbody>
         </table>
+      </div>
+    </section>
+  );
+}
+
+/** 予約の購入の申請の、受け付けたときの概算。 */
+function Purchase({ item }: { item: RequestItem }) {
+  return (
+    <section className="entry" aria-labelledby="estimate-title">
+      <h2 className="entry__title" id="estimate-title">
+        概算
+      </h2>
+      <p className="entry__note">
+        受け付けたときの、小売価格からの概算（期間の全体の総額）。買う直前に、Azure
+        の見積もりで上限と比べ直します。
+      </p>
+      <div className="entry__body">
+        {item.estimate ? (
+          <EstimateTable estimate={item.estimate} />
+        ) : (
+          <p>
+            受け付けたときには、概算を出せませんでした。承認の前の検査（plan）が、金額を確かめます。
+          </p>
+        )}
       </div>
     </section>
   );

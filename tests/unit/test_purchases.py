@@ -286,3 +286,29 @@ def test_total_without_the_purchasing_identity_estimates_from_retail_prices() ->
         (106593.65, True),
     ]
     assert arm.checks == []
+
+
+@pytest.mark.req("FR-VND-10")
+def test_body_from_the_definition_matches_the_purchase_stack() -> None:
+    item = {
+        "name": "web-vm",
+        "resource_type": "VirtualMachines",
+        "sku": "Standard_D2s_v5",
+        "location": "japaneast",
+        "quantity": 2,
+        "term": "P1Y",
+        "billing": "monthly",
+        "reason": "Web サーバー 2 台を、1 年は止めずに動かす。",
+    }
+
+    found = purchases.body("alz-shop-web-vm", SUBSCRIPTION.rsplit("/", 1)[1], item)
+
+    # 購入のスタック（stacks/purchases/main.tf）と同じ本文。
+    assert found == _body()
+    # リージョンを書かない種類は、location を送らない。仮想マシンのほかは、柔軟性を付けない。
+    defender = {**item, "resource_type": "MDC", "billing": "upfront"}
+    del defender["location"]
+    found = purchases.body("alz-shop-defender", "x", defender)
+    assert "location" not in found
+    assert "reservedResourceProperties" not in found["properties"]
+    assert found["properties"]["billingPlan"] == "Upfront"

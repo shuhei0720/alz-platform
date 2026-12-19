@@ -2,7 +2,7 @@
 // 項目の名前（title）と説明（description）は、スキーマに書いてあるものを、そのまま出す。
 // 値の検査は、API が行う。直すところは、位置（/networks/japaneast/size の形）で返ってくるので、その欄の下に出す。
 import { Plus, Trash2 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { createContext, type ReactNode, useContext, useState } from "react";
 import type { Problem, Schema } from "../api";
 
 type Value = unknown;
@@ -23,6 +23,13 @@ const DATE = "^\\d{4}-\\d{2}-\\d{2}$";
 
 export function fieldId(path: string) {
   return `field${path.replaceAll("/", "-")}`;
+}
+
+/** 文字の欄に、選べる値の一覧（datalist）を付ける位置。一覧は、フォームを使う側が `listId` の id で置く。 */
+const Lists = createContext<readonly string[]>([]);
+
+export function listId(path: string) {
+  return `${fieldId(path)}-list`;
 }
 
 /** 位置を、項目の名前の並びにする（「ネットワーク › japaneast › VNet の大きさ」の形）。 */
@@ -53,14 +60,19 @@ export function SchemaForm({
   value,
   onChange,
   problems,
+  lists = [],
 }: {
   schema: Schema;
   value: Dict;
   onChange: (value: Dict) => void;
   problems: Problem[];
+  /** 選べる値の一覧を付ける欄の位置（`/purchases/0/sku` の形）。 */
+  lists?: readonly string[];
 }) {
   return (
-    <Properties schema={schema} value={value} onChange={onChange} path="" problems={problems} />
+    <Lists.Provider value={lists}>
+      <Properties schema={schema} value={value} onChange={onChange} path="" problems={problems} />
+    </Lists.Provider>
   );
 }
 
@@ -204,6 +216,7 @@ function Bare(props: FieldProps) {
 /** 入力欄そのもの。名前と説明は、呼び出した側が付ける。 */
 function Control({ schema, value, onChange, path, required, problems }: FieldProps) {
   const id = fieldId(path);
+  const listed = useContext(Lists).includes(path);
   const invalid = problems.some((problem) => problem.location === path);
   const described = [schema.description && `${id}-help`, invalid && `${id}-error`]
     .filter(Boolean)
@@ -263,6 +276,7 @@ function Control({ schema, value, onChange, path, required, problems }: FieldPro
       <input
         {...common}
         type={schema.pattern === DATE ? "date" : "text"}
+        list={listed ? listId(path) : undefined}
         // 決まった形のある値（ID、名前、メールアドレス）は、勝手に直させない。
         autoCapitalize={schema.pattern ? "off" : undefined}
         autoCorrect={schema.pattern ? "off" : undefined}

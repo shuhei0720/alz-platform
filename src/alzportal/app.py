@@ -10,6 +10,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Annotated, Any
 
+import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -40,8 +41,9 @@ from alzportal.mail import MailError
 from alzportal.notices import Notices, StillRunning
 from alzportal.pipeline import DEPLOY, DESTROY, Busy, Pipeline
 from alzportal.posture import Posture
+from alzportal.prices import Prices, Unsupported
 from alzportal.records import RecordsError
-from alzportal.requests import INQUIRY, Refused, Requests
+from alzportal.requests import INQUIRY, PURCHASE, Refused, Requests
 
 log = logging.getLogger("alzportal")
 
@@ -80,6 +82,7 @@ class Services:
     addresses: Addresses
     notices: Notices
     agents: Agents
+    prices: Prices
     static_dir: Path | None = None
     """ビルド済みの画面のファイル。なければ、API だけを返す。"""
     principal_header: Callable[[Request], str | None] = lambda request: from_sign_in(
@@ -484,6 +487,32 @@ def create_app(services: Services) -> FastAPI:
         may_request(principal, kind, landing_zone)
         found = services.requests.submit(principal, kind, landing_zone, body.get("value"), reason)
         return described(principal, found)
+
+    @app.get("/api/purchases/skus")
+    def purchase_skus(
+        principal: Signed, landing_zone: str, resource_type: str, location: str = ""
+    ) -> list[str]:
+        """この種類（とリージョン）で買える、予約の SKU（予約のカタログから）。"""
+        open_for_requests(PURCHASE)
+        may_request(principal, PURCHASE, landing_zone)
+        try:
+            return services.prices.skus(landing_zone, resource_type, location or None)
+        except Unsupported as error:
+            raise HTTPException(status_code=422, detail=str(error)) from None
+
+    @app.post("/api/purchases/estimate")
+    def purchase_estimate(principal: Signed, body: dict[str, Any]) -> dict[str, Any]:
+        """出す前の、予約の購入の概算（小売価格から）。"""
+        landing_zone = str(body.get("landing_zone", ""))
+        open_for_requests(PURCHASE)
+        may_request(principal, PURCHASE, landing_zone)
+        try:
+            found = services.requests.estimate(landing_zone, body.get("value"))
+        except httpx.HTTPError as error:
+            log.warning("小売価格を読めませんでした: %s", error)
+            detail = "小売価格を読めませんでした。少し待って、もう一度試してください。"
+            raise HTTPException(status_code=502, detail=detail) from None
+        return {**asdict(found), "over": found.over}
 
     @app.get("/api/requests/{number}")
     def get_request(principal: Signed, number: str) -> dict[str, Any]:

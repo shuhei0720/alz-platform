@@ -32,6 +32,7 @@ from alzportal.auth import Principal, encode_principal
 from alzportal.demo_addresses import Pools, reservations
 from alzportal.demo_agents import DemoFoundry
 from alzportal.demo_insights import CUSTOM_RBAC, PREVIOUS_NOTICE, Insights, score_history
+from alzportal.demo_purchases import DemoPrices
 from alzportal.forms import PLATFORM_FILE
 from alzportal.notices import Notices
 from alzportal.pipeline import DRIFT_STEP
@@ -128,6 +129,19 @@ LANDING_ZONES: dict[str, dict[str, Any]] = {
                     "アプリの配布だけを許す、狭いカスタムロールを使う。中身は基盤管理者が確かめた。"
                 ),
             },
+        ],
+        # 買った予約。申請では、変えることも消すこともできない。
+        "purchases": [
+            {
+                "name": "web-vms",
+                "resource_type": "VirtualMachines",
+                "sku": "Standard_D2s_v5",
+                "location": "japaneast",
+                "quantity": 2,
+                "term": "P1Y",
+                "billing": "monthly",
+                "reason": "Web サーバー 2 台を、1 年は止めずに動かす。従量課金より 4 割ほど安い。",
+            }
         ],
     },
     "data-lab": {
@@ -227,6 +241,8 @@ class DemoAzure:
         """送ったことにしたメール。宛先と件名。"""
         self.foundry: DemoFoundry | None = None
         """見本のエージェント。ログの検索と、モデルの一覧にも答える。"""
+        self._prices = DemoPrices(platform)
+        """予約のカタログと、小売価格。"""
         self._insights = Insights(
             platform.root_id,
             {
@@ -405,6 +421,9 @@ class DemoAzure:
         agents = self.foundry.arm(request) if self.foundry else None
         if agents is not None:
             return agents
+        priced = self._prices.handle(request)
+        if priced is not None:
+            return priced
         if path == "/providers/Microsoft.ResourceGraph/resources":
             query = json.loads(request.content)["query"]
             if "alzportal:subscriptions" in query:
@@ -736,6 +755,7 @@ class DemoGitHub:
             self.pulls[number] = {
                 "number": number,
                 "title": body["title"],
+                "body": body["body"],
                 # main と違うファイルだけが、この PR の変更。
                 "changed": {
                     path: text
