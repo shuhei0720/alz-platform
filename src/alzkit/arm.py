@@ -19,6 +19,7 @@ ARM_SCOPE = "https://management.azure.com/.default"
 RESOURCE_GRAPH_API_VERSION = "2024-04-01"
 PROVIDER_API_VERSION = "2022-12-01"
 COST_API_VERSION = "2025-03-01"
+LOGS_API_VERSION = "2017-10-01"
 RETRY_STATUS = {429, 500, 502, 503, 504}
 LONG_RUNNING_DONE = {"succeeded", "failed", "canceled"}
 
@@ -144,6 +145,24 @@ class ArmClient:
         if not (action.startswith(("check", "get")) or action == "validate"):
             raise ValueError(f"読み取りの操作ではありません: {action}")
         return self._request("POST", path, params={"api-version": api_version}, json=body).json()
+
+    def logs(self, workspace_id: str, query: str, timespan: str) -> list[dict[str, Any]]:
+        """Log Analytics のワークスペースを KQL で検索し、列の名前を付けた行を返す。
+
+        Azure Resource Manager を通す（`workspaces/query`。API の版は 2017-10-01 だけ）。
+        `timespan` は ISO 8601 の期間（P1D など）。読むだけで、何も変えない。
+        """
+        response = self._request(
+            "POST",
+            f"{workspace_id}/query",
+            params={"api-version": LOGS_API_VERSION},
+            json={"query": query, "timespan": timespan},
+        )
+        rows: list[dict[str, Any]] = []
+        for table in response.json().get("tables", []):
+            names = [column["name"] for column in table["columns"]]
+            rows += [dict(zip(names, row, strict=True)) for row in table["rows"]]
+        return rows
 
     def cost(self, scope: str, body: dict[str, Any]) -> list[dict[str, Any]]:
         """費用の集計を Cost Management に問い合わせ、列の名前を付けた行を返す。次ページもたどる。

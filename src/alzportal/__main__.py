@@ -16,6 +16,8 @@
     ALZPORTAL_MAIL_ENDPOINT, ALZPORTAL_MAIL_SENDER
                         定期通知のメールの送信の窓口と差出人。メールでも送る設定のときに、
                         ポータルのスタックが渡す
+    ALZPORTAL_FOUNDRY_ENDPOINT
+                        エージェントの置き場所（Foundry）の窓口。省略すると、命名規則から決める
     PORT                待ち受けるポート。省略すると 8000
 """
 
@@ -35,6 +37,9 @@ from alzkit.arm import ArmClient, ArmWriter
 from alzkit.paths import RepoPaths, find_repo_root
 from alzportal import demo
 from alzportal.addresses import Addresses
+from alzportal.agents.conversations import Agents
+from alzportal.agents.foundry import Foundry
+from alzportal.agents.tools import Tools
 from alzportal.app import Services, create_app
 from alzportal.auth import Principal, encode_principal
 from alzportal.costs import Costs
@@ -62,6 +67,8 @@ def build(args: argparse.Namespace) -> Services:
     library = Library(repo)
 
     portal = naming.portal(platform)
+    agent_settings = config.load_agents(repo.config)
+    foundry_endpoint = os.environ.get("ALZPORTAL_FOUNDRY_ENDPOINT") or portal.foundry_endpoint
     # ポータルの URL。GitHub App が、基盤管理者をここへ戻す。
     portal_url = f"https://{config.load_seed(repo.config).get('portal_hostname', '')}"
 
@@ -140,6 +147,35 @@ def build(args: argparse.Namespace) -> Services:
             mail=demo_mail,
         )
 
+        # 見本のエージェントは、決まった筋書きで答える。待つ間の画面が見えるよう、少し待たせる。
+        fake = demo.DemoFoundry(platform, agent_settings, delay=demo.PACE / 4)
+        azure.foundry = fake
+        costs = Costs(platform, arm, records, directory, hub.definitions, run=lambda task: task())
+        tools = Tools(
+            repo,
+            platform,
+            arm=arm,
+            library=library,
+            directory=directory,
+            requests=requests,
+            posture=posture,
+            costs=costs,
+            notices=notices,
+            addresses=addresses,
+            github=github,
+            pipeline=pipeline,
+            records=records,
+        )
+        agents = Agents(
+            platform,
+            agent_settings,
+            directory=directory,
+            tools=tools,
+            foundry=Foundry(foundry_endpoint, credential, transport=fake.transport()),
+            records=records,
+            arm=arm,
+        )
+
         def forget_azure() -> None:
             directory.forget()
             diagram.forget()
@@ -161,12 +197,11 @@ def build(args: argparse.Namespace) -> Services:
             requests=requests,
             diagram=diagram,
             # 見本の費用は、聞かれたその場で読む（本物は、裏で読んで、その間「集計中」と出す）。
-            costs=Costs(
-                platform, arm, records, directory, hub.definitions, run=lambda task: task()
-            ),
+            costs=costs,
             posture=posture,
             addresses=addresses,
             notices=notices,
+            agents=agents,
             static_dir=static_dir,
             principal_header=demo.principal_header,
             demo=demo.Demo(azure, hub, vault, table, forget, notices),
@@ -202,6 +237,41 @@ def build(args: argparse.Namespace) -> Services:
             start=lambda: ArmWriter(credential).begin(f"{portal.notify_job_id}/start", JOB_API),
         )
 
+        requests = Requests(
+            github,
+            records,
+            forms,
+            portal_url,
+            room=addresses.room,
+            free=addresses.free,
+            deployed=directory.deployed,
+        )
+        costs = Costs(platform, arm, records, directory, landing_zones)
+        tools = Tools(
+            repo,
+            platform,
+            arm=arm,
+            library=library,
+            directory=directory,
+            requests=requests,
+            posture=posture,
+            costs=costs,
+            notices=notices,
+            addresses=addresses,
+            github=github,
+            pipeline=pipeline,
+            records=records,
+        )
+        agents = Agents(
+            platform,
+            agent_settings,
+            directory=directory,
+            tools=tools,
+            foundry=Foundry(foundry_endpoint, credential),
+            records=records,
+            arm=arm,
+        )
+
         def forget_azure() -> None:
             directory.forget()
             diagram.forget()
@@ -214,20 +284,13 @@ def build(args: argparse.Namespace) -> Services:
             library=library,
             github=github,
             pipeline=pipeline,
-            requests=Requests(
-                github,
-                records,
-                forms,
-                portal_url,
-                room=addresses.room,
-                free=addresses.free,
-                deployed=directory.deployed,
-            ),
+            requests=requests,
             diagram=diagram,
-            costs=Costs(platform, arm, records, directory, landing_zones),
+            costs=costs,
             posture=posture,
             addresses=addresses,
             notices=notices,
+            agents=agents,
             static_dir=static_dir,
             **more,
         )

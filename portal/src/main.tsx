@@ -13,6 +13,7 @@ import "./styles/requests.css";
 import "./styles/diagram.css";
 import "./styles/insights.css";
 import "./styles/addresses.css";
+import "./styles/agents.css";
 
 const queryClient = new QueryClient({
   defaultOptions: {

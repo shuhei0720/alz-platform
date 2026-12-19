@@ -44,7 +44,7 @@
             "description": "Global Standard の小売価格（Azure Retail Prices API の円）。利用の上限を数えるのに使う。週 1 回、小売価格と違わないか確かめる。",
             "type": "object",
             "additionalProperties": false,
-            "required": ["input", "cached_input", "output"],
+            "required": ["input", "cached_input", "cache_write", "output"],
             "properties": {
               "input": {
                 "title": "入力",
@@ -52,7 +52,12 @@
                 "exclusiveMinimum": 0
               },
               "cached_input": {
-                "title": "キャッシュした入力",
+                "title": "キャッシュから読んだ入力",
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "cache_write": {
+                "title": "キャッシュに書いた入力",
                 "type": "number",
                 "exclusiveMinimum": 0
               },

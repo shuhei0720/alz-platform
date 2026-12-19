@@ -852,6 +852,7 @@ h2.entry__title {
   .linklist a,
   .card__foot a,
   .entry__foot a,
+  .notice__more a,
   .pager a {
     display: inline-block;
     padding-block: 11px;
