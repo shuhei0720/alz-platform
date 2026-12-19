@@ -197,7 +197,7 @@ def test_parts_not_built_yet_cannot_be_chosen(scratch_repo: RepoPaths, edit_plat
     messages = _messages(scratch_repo)
     assert (
         "[error] config/settings.yaml:/profile: "
-        "「Microsoft Sentinel」は、まだ作っていない部品なので、使えません"
+        "「不変ストレージへのログ書き出し」は、まだ作っていない部品なので、使えません"
     ) in messages
     # 作った部品は選べる。
     assert not any("「Azure Firewall」は" in m or "「Azure Bastion」は" in m for m in messages)
