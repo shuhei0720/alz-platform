@@ -13,11 +13,10 @@ subscription_id: 77041c75-af20-40df-a399-e0b3ce0611c9
 # 1 か月の予算（請求の通貨）。超えそうなときに責任者へ知らせる。課金は止めない。
 budget: 3000
 
-# 使う人。Entra ID のグループ、ユーザー、サービスプリンシパルのオブジェクト ID で書く。
+# 使う人。チーム（config/teams/）か、Entra ID のオブジェクト ID で書く。
 access:
-  # alz-mock-sales-portal（模擬利用者のグループ）
-  - principal_id: da7c29f3-c4c8-4e7d-ba78-fb959b491bab
-    principal_type: Group
+  # 営業ポータルの開発チーム（config/teams/sales-portal.yaml）。メンバーに所有者のロールが付く。
+  - team: sales-portal
     role: owner
 
 # ポリシーの適用除外。期限は任意。期限を書いたものは、期限を過ぎると消え、ポリシーがまた掛かる。
