@@ -1,6 +1,6 @@
 """申請。申請を、設定ファイルの変更として PR にし、基盤管理者の承認でマージする。
 
-変えるのは、払い出しの定義か、基盤の設定（アドレスの予約、基盤管理者が変える設定）。
+変えるのは、払い出しの定義か、チームの定義か、基盤の設定（アドレスの予約、基盤管理者が変える設定）。
 
 - 申請者の名前と理由は、ポータルの記録にだけ置く。GitHub へは、番号と差分だけを出す（FR-PRT-08）
 - 進み具合は、保存しない。表示のたびに、PR、検査、適用するパイプラインの状態から決める。
@@ -108,12 +108,17 @@ class Request:
     checks: list[Check] = field(default_factory=list)
     platform: bool = False
     """基盤の設定を変える申請か（払い出しを対象にしない）。"""
+    team: str = ""
+    """チームの定義を変える申請の、チームの名前。払い出しの申請では空。"""
     estimate: Estimate | None = None
     """予約の購入の申請の、受け付けたときの概算。出せなかったときは None。"""
 
 
 Pricing = Callable[[str, list[Mapping[str, Any]]], Estimate]
 """払い出しの名前と、新しく買う予約から、概算を出す関数（prices.py の `estimate`）。"""
+
+_TARGETS = {"landing_zone": "この払い出し", "team": "このチーム", "platform": "基盤の設定"}
+"""申請の対象の呼び名（Kind.target から）。"""
 
 
 class Requests:
@@ -128,6 +133,7 @@ class Requests:
         free: Callable[[], Mapping[str, list[str]]] = dict,
         deployed: Callable[[], bool] = lambda: False,
         estimate: Pricing | None = None,
+        unknown: Callable[[list[str]], list[str]] = lambda upns: [],
         remember: float = 10,
         clock: Callable[[], float] = time.time,
     ) -> None:
@@ -142,6 +148,8 @@ class Requests:
         self._deployed = deployed
         """基盤が、いまデプロイされているか。"""
         self._estimate_of = estimate
+        self._unknown = unknown
+        """サインインの名前のうち、テナントにいない人（teams.py の `unknown`）。"""
         self._clock = clock
         # 進み具合は、GitHub に聞いて決める。何人が見ていても、同じ申請を聞くのは 10 秒に 1 回。
         self._remembered = TtlCache(remember)
@@ -151,11 +159,17 @@ class Requests:
 
     # --- フォーム -----------------------------------------------------------
 
-    def form(self, kind_key: str, landing_zone: str = "") -> dict[str, Any]:
-        """申請のフォームのスキーマと、はじめに入れておく値（いまの定義）。"""
+    def form(self, kind_key: str, target: str = "", who: Principal | None = None) -> dict[str, Any]:
+        """申請のフォームのスキーマと、はじめに入れておく値（いまの定義）。
+
+        `target` は、対象の払い出しかチームの名前。新しく作る申請と、基盤の設定では空。
+        """
         kind = _kind(kind_key)
-        current = {} if kind.new else self._existing(kind, landing_zone)[0]
+        current = {} if kind.new else self._existing(kind, target)[0]
         value = self._forms.initial(kind, current)
+        if kind.new and kind.team and who and re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", who.email):
+            # 新しいチームの管理者は、まず、申請する人。
+            value["admins"] = [who.email]
         schema = self._forms.schema(kind)
         if "networks" in kind.fields:
             # 大きさを選ぶところに、いまの空きを書き添える（FR-PRT-28）。
@@ -173,9 +187,9 @@ class Requests:
     # --- 出す ---------------------------------------------------------------
 
     def submit(
-        self, who: Principal, kind_key: str, landing_zone: str, value: Any, reason: str
+        self, who: Principal, kind_key: str, target: str, value: Any, reason: str
     ) -> Request:
-        """申請を、記録して、PR にする。"""
+        """申請を、記録して、PR にする。`target` は、対象の払い出しかチームの名前。"""
         kind = _kind(kind_key)
         # 直すところは、フォームの分と、理由の分を、まとめて知らせる。
         problems = []
@@ -193,18 +207,19 @@ class Requests:
             current: dict[str, Any] | None = None
             sha = None
             if self._current(kind, name)[0] is not None:
-                message = "同じ名前の払い出しが、すでにあります"
+                message = f"同じ名前の{'チーム' if kind.team else '払い出し'}が、すでにあります"
                 raise Invalid([{"location": "/name", "message": message}])
         else:
             # 基盤の設定は、ファイルが 1 つ。対象の名前は、ない。
-            name = "" if kind.platform else landing_zone
+            name = "" if kind.platform else target
             current, sha = self._existing(kind, name)
         if any(
-            row["LandingZone"] == name and not row.get("Decision") and row["Kind"] != INQUIRY
+            _subject(row) == (kind.target, name) and not row.get("Decision")
             for row in self._records.rows(REQUEST)
         ):
-            target = "基盤の設定" if kind.platform else "この払い出し"
-            raise Refused(f"{target}には、進行中の申請があります。終わってから、出してください。")
+            raise Refused(
+                f"{_TARGETS[kind.target]}には、進行中の申請があります。終わってから、出してください。"
+            )
 
         definition = self._forms.merged(kind, current or {}, value)
         if definition == current:
@@ -216,6 +231,8 @@ class Requests:
                 self._no_room(current, definition)
                 + self._taken(current, definition)
                 + self._in_use(current, definition)
+                + _removed_applications(kind, current, definition)
+                + self._strangers(current, definition)
             )
         buying = kind.key == PURCHASE
         estimate = None if problems or not buying else self._estimate(name, current, definition)
@@ -327,6 +344,22 @@ class Requests:
                 problems.append({"location": f"/reservations/{index}/prefix", "message": message})
         return problems
 
+    def _strangers(
+        self, current: Mapping[str, Any] | None, definition: Mapping[str, Any]
+    ) -> list[dict[str, str]]:
+        """新しく書いたチームの管理者のうち、テナントにいない人。いれば、plan が失敗する。"""
+        before = set((current or {}).get("admins", []))
+        wanted = [upn for upn in definition.get("admins", []) if upn not in before]
+        unknown = set(self._unknown(wanted)) if wanted else set()
+        return [
+            {
+                "location": f"/admins/{index}",
+                "message": "このサインインの名前の人は、テナントにいません",
+            }
+            for index, upn in enumerate(definition.get("admins", []))
+            if upn in unknown
+        ]
+
     def _in_use(
         self, current: Mapping[str, Any] | None, definition: Mapping[str, Any]
     ) -> list[dict[str, str]]:
@@ -379,7 +412,8 @@ class Requests:
             "Who": who.name,
             "WhoId": who.object_id,
             "Kind": kind,
-            "LandingZone": name,
+            "LandingZone": "" if kind != INQUIRY and _KINDS[kind].team else name,
+            "Team": name if kind != INQUIRY and _KINDS[kind].team else "",
             "Subject": subject,
             "Reason": reason,
             "Before": json.dumps(before, ensure_ascii=False),
@@ -476,6 +510,7 @@ class Requests:
             changes=changes,
             checks=checks if detail else [],
             platform=kind != INQUIRY and _KINDS[kind].platform,
+            team=row.get("Team", ""),
             estimate=_estimate_from(row.get("Estimate")),
         )
 
@@ -639,13 +674,13 @@ class Requests:
     def _existing(self, kind: Kind, name: str) -> tuple[dict[str, Any], str]:
         definition, sha = self._current(kind, name)
         if definition is None or sha is None:
-            target = "基盤の設定" if kind.platform else "この払い出しの定義"
-            raise Refused(f"{target}が、見つかりません。")
+            raise Refused(f"{_TARGETS[kind.target]}の定義が、見つかりません。")
         return definition, sha
 
     def _current(self, kind: Kind, name: str) -> tuple[dict[str, Any] | None, str | None]:
         """`main` にある、いまの内容と、そのファイルの版。なければ (None, None)。"""
-        if not (kind.platform or re.fullmatch(config.LANDING_ZONE_NAME, name)):
+        pattern = config.TEAM_NAME if kind.team else config.LANDING_ZONE_NAME
+        if not (kind.platform or re.fullmatch(pattern, name)):
             return None, None
         try:
             found = self._github.request(
@@ -663,6 +698,37 @@ def _kind(key: str) -> Kind:
     if key not in _KINDS:
         raise Refused("申請の種類が、見つかりません。")
     return _KINDS[key]
+
+
+def _subject(row: Mapping[str, Any]) -> tuple[str, str]:
+    """記録の申請の、対象の種類と名前。問い合わせは、対象がない。"""
+    if row["Kind"] == INQUIRY:
+        return "", ""
+    kind = _KINDS[row["Kind"]]
+    return kind.target, row.get("Team", "") if kind.team else row["LandingZone"]
+
+
+def _removed_applications(
+    kind: Kind, current: Mapping[str, Any] | None, definition: Mapping[str, Any]
+) -> list[dict[str, str]]:
+    """いまあるアプリの登録を、消す（名前を変える）申請。
+
+    消すと、アプリケーション ID が戻らない。plan の検査も、許可がなければ止める
+    （config/destroy-allowlist.yaml。申請では書けない）。
+    """
+    if not kind.team or "applications" not in kind.fields:
+        return []
+    kept = {item["name"] for item in definition.get("applications", [])}
+    gone = [
+        item["name"] for item in (current or {}).get("applications", []) if item["name"] not in kept
+    ]
+    if not gone:
+        return []
+    message = (
+        f"アプリの登録（{'、'.join(gone)}）は、申請では消せません（名前も変えられません）。"
+        "消すと、アプリケーション ID が戻らないので、基盤管理者に問い合わせてください"
+    )
+    return [{"location": "/applications", "message": message}]
 
 
 def _largest(room: Mapping[str, Any]) -> str:

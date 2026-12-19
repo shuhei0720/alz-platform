@@ -136,6 +136,7 @@ def build(args: argparse.Namespace) -> Services:
             free=addresses.free,
             deployed=directory.deployed,
             estimate=prices.estimate,
+            unknown=teams.unknown,
         )
         diagram = Diagram(
             platform,
@@ -281,6 +282,7 @@ def build(args: argparse.Namespace) -> Services:
             free=addresses.free,
             deployed=directory.deployed,
             estimate=prices.estimate,
+            unknown=teams.unknown,
         )
         costs = Costs(platform, arm, records, directory, landing_zones)
         tools = Tools(

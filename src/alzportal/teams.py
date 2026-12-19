@@ -13,6 +13,8 @@
 
 from __future__ import annotations
 
+import logging
+import re
 import time
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
@@ -21,12 +23,14 @@ from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import quote
 
-from alzkit import naming
+from alzkit import config, naming
 from alzkit.config import Platform
 from alzkit.graph import GRAPH_ENDPOINT, GraphClient, GraphError
 from alzportal.auth import Principal
 from alzportal.cache import TtlCache
 from alzportal.records import Records, newest_first
+
+log = logging.getLogger("alzportal")
 
 PERSON_SELECT = "id,displayName,userPrincipalName,mail"
 CANDIDATES = 10
@@ -155,6 +159,21 @@ class Teams:
             for row in self._records.rows(_partition(name), limit=HISTORY)
         ]
         return replace(team, history=history)
+
+    def may_change(self, who: Principal, name: str) -> bool:
+        """この人が、このチームの定義を変える申請を出せるか（チームの管理者と基盤管理者）。"""
+        if not re.fullmatch(config.TEAM_NAME, name):
+            return False
+        team = self._team(who, name)
+        return team is not None and team.manageable
+
+    def unknown(self, upns: list[str]) -> list[str]:
+        """サインインの名前のうち、テナントにいない人。Graph を読めなければ、分からないので空。"""
+        try:
+            return [upn for upn in upns if not self._admin(upn).id]
+        except GraphError as error:
+            log.warning("テナントの人を確かめられませんでした: %s", error)
+            return []
 
     def candidates(self, who: Principal, name: str, text: str) -> list[Person]:
         """メンバーに足せる人を、名前、サインインの名前、メールの頭で探す。"""

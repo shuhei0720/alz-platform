@@ -442,6 +442,53 @@ def test_requests_need_a_role_on_the_subscription(client: TestClient) -> None:
     assert client.get("/api/requests/form?kind=budget&landing_zone=recruit-site").status_code == 200
 
 
+@pytest.mark.req("FR-IAM-10")
+def test_team_requests_are_for_the_admins_of_the_team(client: TestClient) -> None:
+    # 佐藤は、営業ポータルのチームの管理者。採用サイトのチームは、鈴木が管理する。
+    sign_in(client, "sato")
+    for name, expected in (("sales-portal", 200), ("recruit", 403), ("no-such-team", 403)):
+        for kind in ("team_change", "application"):
+            form = client.get(f"/api/requests/form?kind={kind}&team={name}")
+            assert form.status_code == expected, (kind, name)
+    # 払い出しの名前を渡しても、チームの申請の対象にはならない。
+    assert (
+        client.get("/api/requests/form?kind=application&landing_zone=sales-portal").status_code
+        == 403
+    )
+    # チームの作成は、だれでも。はじめの管理者は、申請する人。
+    sign_in(client, "yamada")
+    form = client.get("/api/requests/form?kind=team")
+    assert form.json()["value"] == {"admins": ["yamada@example.com"]}
+    assert client.get("/api/requests/form?kind=team_change&team=sales-portal").status_code == 403
+    # 基盤管理者は、どのチームについても。
+    sign_in(client, "tanaka")
+    assert client.get("/api/requests/form?kind=team_change&team=recruit").status_code == 200
+
+
+@pytest.mark.req("FR-IAM-10", "FR-PRT-29")
+def test_new_team_gets_its_group_when_the_request_is_applied(
+    client: TestClient, hub: demo.DemoGitHub
+) -> None:
+    sign_in(client, "yamada")
+    value = {"name": "press", "display_name": "広報チーム", "admins": ["yamada@example.com"]}
+    sent = client.post("/api/requests", json={"kind": "team", "value": value, "reason": REASON})
+    assert sent.status_code == 200
+    assert (sent.json()["team"], sent.json()["landing_zone"]) == ("press", "")
+    number = sent.json()["id"]
+
+    _checked(hub)
+    sign_in(client, "tanaka")
+    assert client.post(f"/api/requests/{number}/approve").status_code == 200
+    # マージされたので、チームはある。グループは、適用が終わるまで、まだない。
+    sign_in(client, "yamada")
+    team = client.get("/api/teams/press").json()
+    assert (team["you"], team["group_id"]) == ("team-admin", "")
+
+    _checked(hub)
+    assert client.get(f"/api/requests/{number}").json()["state"] == "done"
+    assert client.get("/api/teams/press").json()["group_id"] != ""
+
+
 @pytest.mark.req("FR-PRT-04", "FR-PRT-05", "FR-PRT-06")
 def test_request_is_approved_by_an_administrator_and_applied(
     client: TestClient, hub: demo.DemoGitHub

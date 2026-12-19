@@ -251,6 +251,7 @@ def requests(
     addresses: Addresses,
     directory: Directory,
     prices: Prices,
+    teams: Teams,
 ) -> Requests:
     # 覚えておく時間を 0 にする。テストが時間を進めたら、すぐに GitHub（の代わり）に聞き直す。
     return Requests(
@@ -262,6 +263,7 @@ def requests(
         free=addresses.free,
         deployed=directory.deployed,
         estimate=prices.estimate,
+        unknown=teams.unknown,
         remember=0,
     )
 

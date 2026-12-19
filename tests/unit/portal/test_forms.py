@@ -33,14 +33,22 @@ def _refs(node: Any) -> list[str]:
 def test_form_is_the_part_of_the_schema_the_request_may_change(
     forms: Forms, repo: RepoPaths
 ) -> None:
-    whole = json.loads((repo.schemas / "landing-zone.schema.json").read_text(encoding="utf-8"))
-    settings = json.loads((repo.schemas / "settings.schema.json").read_text(encoding="utf-8"))
+    def read(name: str) -> dict[str, Any]:
+        found: dict[str, Any] = json.loads((repo.schemas / name).read_text(encoding="utf-8"))
+        return found
+
+    whole = read("landing-zone.schema.json")
+    schemas = {
+        "landing_zone": whole,
+        "platform": read("settings.schema.json"),
+        "team": read("team.schema.json"),
+    }
 
     for kind in KINDS:
         form = forms.schema(kind)
         names = set(form["properties"]) - {"name"}
         assert names == set(kind.fields)
-        assert names <= set((settings if kind.platform else whole)["properties"])
+        assert names <= set(schemas[kind.target]["properties"])
         # 画面は、参照をたどらない。
         assert _refs(form) == []
     budget = forms.schema(KIND["budget"])
@@ -232,3 +240,20 @@ def test_settings_file_is_kept_in_the_form_the_portal_writes(forms: Forms, repo:
     assert forms.render(KIND["settings"], config.read_yaml(file)) == file.read_text(
         encoding="utf-8"
     )
+
+
+@pytest.mark.req("FR-PRT-03")
+def test_one_of_two_ways_is_asked_for_in_words(forms: Forms) -> None:
+    """どちらか一方だけを書く項目（チームか相手の ID か）の問題は、項目の名前で知らせる。"""
+    neither = {"access": [{"role": "owner"}]}
+
+    with pytest.raises(Invalid) as invalid:
+        forms.accepted(KIND["access"], neither)
+
+    assert invalid.value.problems == [
+        {
+            "location": "/access/0",
+            "message": "「チーム」か、「オブジェクト ID」と「相手の種類」の、"
+            "どちらか一方を書いてください",
+        }
+    ]

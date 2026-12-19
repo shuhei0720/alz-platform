@@ -78,7 +78,7 @@ export function closedReason(platform: Session["platform"], settings = false) {
 /** 申請の呼び名。「VNet の払い出しと拡張（営業ポータル）」の形。基盤の設定には、対象の名前がない。 */
 export function nameOf(item: RequestItem) {
   if (item.kind === "inquiry") return item.display_name;
-  const target = item.display_name || item.landing_zone;
+  const target = item.display_name || item.landing_zone || item.team;
   return target ? `${item.title}（${target}）` : item.title;
 }
 

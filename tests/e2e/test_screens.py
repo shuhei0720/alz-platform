@@ -1970,6 +1970,8 @@ def test_narrow_screen_folds_the_menu(page: Page) -> None:
         "/requests/new/toggles",
         "/requests/new/benchmark",
         "/requests/new/reservation",
+        "/requests/new/team",
+        "/requests/new/application?team=sales-portal",
         "/admin/recommendations",
         f"/subscriptions/{DATA_LAB}",
         f"/subscriptions/{SALES}?tab=security",
@@ -2108,6 +2110,8 @@ def test_phone_enlarges_diagrams_to_a_readable_size(page: Page) -> None:
         "/requests/new/toggles",
         "/requests/new/benchmark",
         "/requests/new/reservation",
+        "/requests/new/team",
+        "/requests/new/application?team=sales-portal",
         "/admin/recommendations",
         f"/subscriptions/{SALES}",
         "/costs",
@@ -2384,3 +2388,92 @@ def test_phone_manages_members_without_scrolling_sideways(page: Page) -> None:
 
     assert page.evaluate("document.documentElement.scrollWidth - window.innerWidth") <= 0
     _assert_room_for_fingers(page)
+
+
+def _items(group: Any) -> Any:
+    """フォームの一覧（fieldset）の、じかの項目。中の一覧の項目は含めない。"""
+    return group.locator(":scope > ol > li")
+
+
+@pytest.mark.req("FR-IAM-10", "FR-PRT-29")
+def test_team_admin_registers_an_application_and_gets_its_client_id(
+    page: Page, sign_in: Any, platform_state: Any
+) -> None:
+    platform_state("deployed")
+    sign_in("sato")
+    page.goto("/teams/sales-portal")
+    page.get_by_role("link", name="アプリの登録を申請する").click()
+
+    # 対象のチームは、選んだまま。いまのアプリの登録が、入っている。
+    expect(page.get_by_role("heading", level=1)).to_have_text("アプリの登録")
+    expect(page.get_by_label("対象のチーム")).to_have_value("sales-portal")
+    applications = _items(page.get_by_role("group", name="アプリの登録"))
+    expect(applications).to_have_count(1)
+    page.get_by_role("button", name="アプリの登録を足す").click()
+    added = applications.nth(1)
+    # 欄の名前には、「必須」「任意」が続く。
+    added.get_by_role("textbox", name=re.compile("^名前")).fill("api")
+    added.get_by_role("textbox", name=re.compile("^表示名")).fill("営業ポータルの API")
+    added.get_by_role("button", name="フェデレーション資格情報を足す").click()
+    credential = _items(added.get_by_role("group", name="フェデレーション資格情報")).first
+    credential.get_by_role("textbox", name=re.compile("^名前")).fill("web-app")
+    credential.get_by_label("マネージド ID").fill("12345678-1234-4123-8123-123456789abc")
+    page.get_by_label("申請の理由").fill("API を、別のアプリとして登録したい。")
+    page.get_by_role("button", name="申請を出す").click()
+
+    expect(page.get_by_role("heading", level=1)).to_have_text(
+        "アプリの登録（営業ポータルの開発チーム）"
+    )
+    expect(page.get_by_role("link", name="営業ポータルの開発チーム")).to_be_visible()
+    expect(page.get_by_role("table", name="変わるところ")).to_contain_text("営業ポータルの API")
+    expect(page.get_by_text("承認を待っています")).to_be_visible(timeout=15_000)
+    number = page.url.rsplit("/", 1)[1]
+
+    # 承認されて、適用が終わると、クライアント ID が出る。
+    sign_in("tanaka")
+    approved = page.request.post(f"/api/requests/{number}/approve", headers=REQUEST_MARK)
+    assert approved.ok, approved.text()
+    sign_in("sato")
+    page.reload()
+    expect(page.get_by_text("Entra ID に適用されました")).to_be_visible(timeout=15_000)
+    page.get_by_role("link", name="営業ポータルの開発チーム").click()
+    card = page.get_by_role("article", name="営業ポータルの API")
+    expect(card).not_to_contain_text("まだ作られていません")
+    expect(card).to_contain_text("マネージド ID: 12345678-1234-4123-8123-123456789abc")
+
+
+@pytest.mark.req("FR-IAM-10", "FR-PRT-29")
+def test_person_requests_a_new_team_and_runs_it_once_applied(
+    page: Page, sign_in: Any, platform_state: Any
+) -> None:
+    platform_state("deployed")
+    # 山田さんは、どのチームにも入っていない。チームの作成は、だれでも申請できる。
+    sign_in("yamada")
+    page.goto("/teams")
+    expect(page.get_by_text("入っているチームは、まだありません")).to_be_visible()
+    page.get_by_role("link", name="チームの作成を申請する").click()
+
+    expect(page.get_by_role("heading", level=1)).to_have_text("チームの作成")
+    admin = page.get_by_role("textbox", name="チームの管理者 1")
+    expect(admin).to_have_value("yamada@example.com")
+    page.get_by_label("名前", exact=False).first.fill("press")
+    page.get_by_role("textbox", name=re.compile("^表示名")).fill("広報チーム")
+    page.get_by_label("申請の理由").fill("広報サイトを作るチームを、用意したい。")
+    page.get_by_role("button", name="申請を出す").click()
+
+    expect(page.get_by_role("heading", level=1)).to_have_text("チームの作成（広報チーム）")
+    expect(page.get_by_text("承認を待っています")).to_be_visible(timeout=15_000)
+    number = page.url.rsplit("/", 1)[1]
+
+    sign_in("tanaka")
+    approved = page.request.post(f"/api/requests/{number}/approve", headers=REQUEST_MARK)
+    assert approved.ok, approved.text()
+    sign_in("yamada")
+    page.reload()
+    expect(page.get_by_text("Entra ID に適用されました")).to_be_visible(timeout=15_000)
+    page.get_by_role("link", name="広報チーム").click()
+
+    # 申請した人が、チームの管理者。メンバーを、すぐに足せる。
+    expect(page.get_by_role("heading", level=1)).to_have_text("広報チーム")
+    expect(page.get_by_text("メンバーは、まだいません。")).to_be_visible()
+    expect(page.get_by_role("searchbox", name="名前かサインインの名前")).to_be_visible()
