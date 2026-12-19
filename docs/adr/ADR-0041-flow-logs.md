@@ -73,8 +73,8 @@ VNet を通る通信の記録を取る（[要件定義書](../requirements/REQ-0
   Traffic Analytics（運用ログのワークスペース）で行う。
 - Traffic Analytics を無効にしても、`NWTA-` のデータ収集ルールとエンドポイントは残る（料金は掛からない）。
   基盤を削除すると、運用ログのリソースグループごと消える。
-- Network Security Perimeter を運用ログのワークスペースに使うときは、Traffic Analytics と両立させる方法を、
-  その設計で決める。
+- 運用ログのワークスペースは、Network Security Perimeter で囲まない（Traffic Analytics と両立しない。
+  [ADR-0043](ADR-0043-no-network-security-perimeter.md)）。
 
 ## 検討した案
 

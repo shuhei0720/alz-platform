@@ -310,10 +310,8 @@ class Forms:
             toggles["required"] = list(toggles["properties"])
             required.append("toggles")
             # プロファイルを選び直すと、画面が、そのプロファイルの値を入れ直す。
-            # まだ作っていない部品は、選べる値のままにする。
             properties["profile"]["x-presets"] = {
-                name: {"toggles": self._clamped(profile["toggles"])}
-                for name, profile in self._profiles.items()
+                name: {"toggles": profile["toggles"]} for name, profile in self._profiles.items()
             }
         if "access" in properties and (teams := self._teams()):
             # チームは、定義のあるものだけ。表示名を添える。
@@ -546,11 +544,6 @@ class Forms:
     def _effective(self, settings: Mapping[str, Any]) -> dict[str, Any]:
         """この設定で決まる、切り替え項目の値。"""
         return config.effective_toggles(self._profiles[settings["profile"]], settings)
-
-    def _clamped(self, toggles: Mapping[str, Any]) -> dict[str, Any]:
-        """まだ作っていない部品（x-planned）を、選べる値にした切り替え項目。"""
-        defined = self._schemas[PLATFORM_SCHEMA]["properties"]["toggles"]["properties"]
-        return {key: defined[key].get("x-planned", item) for key, item in toggles.items()}
 
 
 def path(kind: Kind, name: str) -> str:

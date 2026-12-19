@@ -185,38 +185,6 @@ def test_profile_must_set_every_toggle(scratch_repo: RepoPaths) -> None:
     assert any("'firewall' の値がありません" in message for message in _messages(scratch_repo))
 
 
-def _planned(repo: RepoPaths) -> dict:
-    """まだ作っていない部品と、作るまで選べる値。"""
-    definitions = config.read_toggle_definitions(repo.schemas)
-    return {key: item["x-planned"] for key, item in definitions.items() if "x-planned" in item}
-
-
-@pytest.mark.req("FR-PRT-27")
-def test_parts_not_built_yet_cannot_be_chosen(scratch_repo: RepoPaths, edit_platform) -> None:
-    edit_platform(lambda data: data.update(profile="production"))
-    messages = _messages(scratch_repo)
-    assert (
-        "[error] config/settings.yaml:/profile: "
-        "「Network Security Perimeter」は、まだ作っていない部品なので、使えません"
-    ) in messages
-    # 作った部品は選べる。
-    assert not any("「Azure Firewall」は" in m or "「Azure Bastion」は" in m for m in messages)
-
-    # まだない部品を、プロファイルから変える項目で外せば、production も選べる。
-    edit_platform(lambda data: data.update(toggles=_planned(scratch_repo)))
-    assert not has_errors(validate_config(scratch_repo))
-
-    # 変える項目で選んだときは、その項目の位置で知らせる。
-    edit_platform(
-        lambda data: data.update(profile="free", toggles={"network_security_perimeter": True})
-    )
-    assert any(
-        "config/settings.yaml:/toggles/network_security_perimeter: 「Network Security Perimeter」は"
-        in m
-        for m in _messages(scratch_repo)
-    )
-
-
 @pytest.mark.req("FR-PRT-27")
 def test_changed_toggles_follow_the_rules_of_profiles(
     scratch_repo: RepoPaths, edit_platform

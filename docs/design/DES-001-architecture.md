@@ -103,27 +103,26 @@ flowchart TB
 費用のかかる部品なしで試すための構成。何に費用がかかるかは、項目の定義（下の表の右端）に書く。
 
 <!-- generated:toggles:start -->
-| 項目 | キー | free | production | 説明 | 費用がかかるもの | 部品 |
-|:--|:--|:--|:--|:--|:--|:--|
-| Azure Firewall | `firewall` | 無効 | 有効 | ハブに Azure Firewall を置く。無効のときは、corp のスポークはインターネットへの出口を持たない。 | Azure Firewall の時間料金と、通したデータの量 | 済み |
-| Azure Firewall の SKU | `firewall_sku` | Standard | Premium | firewall が有効なときに使う SKU。Premium は、侵入の検知と防止（拒否）も行う。Basic は DNS プロキシがない（スポークの名前解決に使う）ため選べない。 | SKU ごとに、Azure Firewall の時間料金が違う | 済み |
-| Azure Bastion | `bastion` | 無効 | 有効 | ハブに Azure Bastion を置く。 | Azure Bastion の時間料金 | 済み |
-| Azure Bastion の SKU | `bastion_sku` | Standard | Premium | bastion が有効なときに使う SKU。Developer はピアリング先に届かないため選べない。 | SKU ごとに、Azure Bastion の時間料金が違う | 済み |
-| DNS Private Resolver | `dns_private_resolver` | 無効 | 有効 | オンプレミスとの名前解決と、Foundry Agent Service を閉域で使う払い出しに必要。 | エンドポイントごとの月額 | 済み |
-| ExpressRoute ゲートウェイ | `expressroute_gateway` | 無効 | 有効 | ハブに ExpressRoute ゲートウェイを置く。 | ゲートウェイの時間料金 | 済み |
-| VPN ゲートウェイ | `vpn_gateway` | 無効 | 有効 | ハブに VPN ゲートウェイを置く。 | ゲートウェイの時間料金 | 済み |
-| DDoS 保護 | `ddos_protection` | none | network | none: なし / ip: パブリック IP 単位 / network: DDoS ネットワーク保護プラン。 | 保護するパブリック IP ごと、またはプランの月額 | 済み |
-| Microsoft Sentinel | `sentinel` | 無効 | 有効 | セキュリティ用サブスクリプションのワークスペースで Sentinel を有効にする。 | ワークスペースに取り込むログの量 | 済み |
-| Defender for Cloud の有料プラン | `defender_plans` | resource_manager、key_vault | resource_manager、key_vault、servers_p2、storage、app_service、sql、sql_on_vm、open_source_databases、cosmos_db、containers、cspm、ai | 基盤用のサブスクリプションと、払い出したサブスクリプションで、既定で有効にするプラン。書いたものだけを有効にする。費用は、それぞれのサブスクリプションに掛かる。払い出しごとに変えるときは、払い出しの定義に書く。 | プランごとに、サブスクリプションやリソースの数 | 済み |
-| ログのリージョン複製 | `log_replication` | 無効 | 無効 | Log Analytics ワークスペースをもう一方のリージョンに複製する。VM Insights・Container Insights と併用できない。 | 複製するログの量 | 済み |
-| 不変ストレージへのログ書き出し | `log_immutable_export` | 無効 | 有効 | 監査のログ（長期保管するテーブル）を、テーブルの長期保持に加えて、だれにも消せないストレージへ書き出す。書き出し先の保持の設定は、有効にしたときにロックする（取り消せない）。 | 書き出すログの量と、ストレージの保管料 | 済み |
-| リソースの診断ログをすべて集める | `resource_logs_all` | 無効 | 有効 | 有効: すべての種類の診断ログを、ポリシーで自動的に集める。無効: 監査の種類だけを集める。ログの取り込みに費用がかかる。 | 取り込むログの量 | 済み |
-| Network Security Perimeter | `network_security_perimeter` | 無効 | 有効 | 基盤の PaaS（ワークスペース、ストレージ）を Network Security Perimeter で囲む。 | なし | まだ（選べない） |
-| Traffic Analytics | `traffic_analytics` | 無効 | 有効 | VNet フローログを Traffic Analytics で分析する。 | 分析するフローログの量 | 済み |
-| VM Insights | `vm_insights` | 無効 | 有効 | 仮想マシンの性能と依存関係のデータを、ポリシーで自動的に集める。ログの取り込みに費用がかかる。 | 取り込むログの量 | 済み |
-| 変更履歴とインベントリ | `change_tracking` | 無効 | 有効 | 仮想マシンの構成の変更履歴を、ポリシーで自動的に集める。ログの取り込みに費用がかかる。 | 取り込むログの量 | 済み |
-| 仮想マシンの自動バックアップ | `vm_backup` | 無効 | 有効 | バックアップのない仮想マシンに、ポリシーで自動的にバックアップを設定する。バックアップの費用がかかる。 | 保護する仮想マシンの数と、バックアップの保管料 | 済み |
-| サービス別のガードレールの強制 | `guardrails_enforced` | 有効 | 有効 | ALZ ライブラリが、違反を記録するだけの設定で割り当てるガードレール（Enforce-GR-*、Enforce-Encrypt-CMK0、Enforce-Subnet-Private）を、違反を拒否する設定にする。無効にすると、ライブラリの既定（記録だけ）のままになる。すでにリソースのある環境に入れるときに、記録だけから始めるための項目。 | なし | 済み |
+| 項目 | キー | free | production | 説明 | 費用がかかるもの |
+|:--|:--|:--|:--|:--|:--|
+| Azure Firewall | `firewall` | 無効 | 有効 | ハブに Azure Firewall を置く。無効のときは、corp のスポークはインターネットへの出口を持たない。 | Azure Firewall の時間料金と、通したデータの量 |
+| Azure Firewall の SKU | `firewall_sku` | Standard | Premium | firewall が有効なときに使う SKU。Premium は、侵入の検知と防止（拒否）も行う。Basic は DNS プロキシがない（スポークの名前解決に使う）ため選べない。 | SKU ごとに、Azure Firewall の時間料金が違う |
+| Azure Bastion | `bastion` | 無効 | 有効 | ハブに Azure Bastion を置く。 | Azure Bastion の時間料金 |
+| Azure Bastion の SKU | `bastion_sku` | Standard | Premium | bastion が有効なときに使う SKU。Developer はピアリング先に届かないため選べない。 | SKU ごとに、Azure Bastion の時間料金が違う |
+| DNS Private Resolver | `dns_private_resolver` | 無効 | 有効 | オンプレミスとの名前解決と、Foundry Agent Service を閉域で使う払い出しに必要。 | エンドポイントごとの月額 |
+| ExpressRoute ゲートウェイ | `expressroute_gateway` | 無効 | 有効 | ハブに ExpressRoute ゲートウェイを置く。 | ゲートウェイの時間料金 |
+| VPN ゲートウェイ | `vpn_gateway` | 無効 | 有効 | ハブに VPN ゲートウェイを置く。 | ゲートウェイの時間料金 |
+| DDoS 保護 | `ddos_protection` | none | network | none: なし / ip: パブリック IP 単位 / network: DDoS ネットワーク保護プラン。 | 保護するパブリック IP ごと、またはプランの月額 |
+| Microsoft Sentinel | `sentinel` | 無効 | 有効 | セキュリティ用サブスクリプションのワークスペースで Sentinel を有効にする。 | ワークスペースに取り込むログの量 |
+| Defender for Cloud の有料プラン | `defender_plans` | resource_manager、key_vault | resource_manager、key_vault、servers_p2、storage、app_service、sql、sql_on_vm、open_source_databases、cosmos_db、containers、cspm、ai | 基盤用のサブスクリプションと、払い出したサブスクリプションで、既定で有効にするプラン。書いたものだけを有効にする。費用は、それぞれのサブスクリプションに掛かる。払い出しごとに変えるときは、払い出しの定義に書く。 | プランごとに、サブスクリプションやリソースの数 |
+| ログのリージョン複製 | `log_replication` | 無効 | 無効 | Log Analytics ワークスペースをもう一方のリージョンに複製する。VM Insights・Container Insights と併用できない。 | 複製するログの量 |
+| 不変ストレージへのログ書き出し | `log_immutable_export` | 無効 | 有効 | 監査のログ（長期保管するテーブル）を、テーブルの長期保持に加えて、だれにも消せないストレージへ書き出す。書き出し先の保持の設定は、有効にしたときにロックする（取り消せない）。 | 書き出すログの量と、ストレージの保管料 |
+| リソースの診断ログをすべて集める | `resource_logs_all` | 無効 | 有効 | 有効: すべての種類の診断ログを、ポリシーで自動的に集める。無効: 監査の種類だけを集める。ログの取り込みに費用がかかる。 | 取り込むログの量 |
+| Traffic Analytics | `traffic_analytics` | 無効 | 有効 | VNet フローログを Traffic Analytics で分析する。 | 分析するフローログの量 |
+| VM Insights | `vm_insights` | 無効 | 有効 | 仮想マシンの性能と依存関係のデータを、ポリシーで自動的に集める。ログの取り込みに費用がかかる。 | 取り込むログの量 |
+| 変更履歴とインベントリ | `change_tracking` | 無効 | 有効 | 仮想マシンの構成の変更履歴を、ポリシーで自動的に集める。ログの取り込みに費用がかかる。 | 取り込むログの量 |
+| 仮想マシンの自動バックアップ | `vm_backup` | 無効 | 有効 | バックアップのない仮想マシンに、ポリシーで自動的にバックアップを設定する。バックアップの費用がかかる。 | 保護する仮想マシンの数と、バックアップの保管料 |
+| サービス別のガードレールの強制 | `guardrails_enforced` | 有効 | 有効 | ALZ ライブラリが、違反を記録するだけの設定で割り当てるガードレール（Enforce-GR-*、Enforce-Encrypt-CMK0、Enforce-Subnet-Private）を、違反を拒否する設定にする。無効にすると、ライブラリの既定（記録だけ）のままになる。すでにリソースのある環境に入れるときに、記録だけから始めるための項目。 | なし |
 <!-- generated:toggles:end -->
 
 この解決は Terraform（`modules/config`）と Python（`alzkit.config`）の両方に実装がある。

@@ -310,7 +310,8 @@ Private Endpoint の名前解決に使うゾーン（`privatelink.*`）を、1 �
 - 運用ログのワークスペースに、60 分ごとに送る（10 分ごとは 1.5 倍の料金）。
 - Azure が、ワークスペースのリソースグループに、データ収集ルールとデータ収集エンドポイント（名前が `NWTA-` で始まる。タグなし）を作る。
   無効にしても残る（料金は掛からない）。基盤を削除すると、リソースグループごと消える。
-- Network Security Perimeter の中のワークスペースには取り込めない。`network_security_perimeter` と両立させる方法は、その設計で決める。
+- Network Security Perimeter の中のワークスペースには取り込めない。基盤は、運用ログのワークスペースを Network Security Perimeter で囲まない
+  （[ADR-0043](../adr/ADR-0043-no-network-security-perimeter.md)）。
 
 ## 8. production の部品
 

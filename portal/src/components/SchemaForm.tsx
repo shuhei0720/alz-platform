@@ -162,16 +162,9 @@ function Labelled({
   );
 }
 
-/** 切り替え項目（schemas/toggles.schema.json）の、費用と、まだ作っていない部品の知らせ。 */
+/** 切り替え項目（schemas/toggles.schema.json）の、有効にしたときに費用がかかるもの。 */
 function Notes({ schema }: { schema: Schema }) {
-  return (
-    <>
-      {schema["x-cost"] && <p className="form__help">費用がかかる: {schema["x-cost"]}</p>}
-      {schema["x-planned"] !== undefined && (
-        <p className="form__help">まだ作っていない部品なので、選べません。</p>
-      )}
-    </>
-  );
+  return schema["x-cost"] ? <p className="form__help">費用がかかる: {schema["x-cost"]}</p> : null;
 }
 
 function Mark({ required }: { required: boolean }) {
@@ -223,7 +216,6 @@ function Control({ schema, value, onChange, path, required, problems }: FieldPro
     .join(" ");
   const common = {
     id,
-    disabled: schema["x-planned"] !== undefined || undefined,
     "aria-invalid": invalid || undefined,
     "aria-describedby": described || undefined,
     "aria-required": required || undefined,
@@ -317,7 +309,6 @@ function Switch({ schema, value, onChange, path, problems }: FieldProps) {
           id={id}
           type="checkbox"
           checked={value === true}
-          disabled={schema["x-planned"] !== undefined}
           aria-describedby={schema.description ? `${id}-help` : undefined}
           onChange={(event) => onChange(event.target.checked ? true : undefined)}
         />
