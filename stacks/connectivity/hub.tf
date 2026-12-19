@@ -308,7 +308,7 @@ resource "azapi_resource" "gateway" {
         properties = {
           privateIPAllocationMethod = "Dynamic"
           subnet                    = { id = azapi_resource.hub_subnet["${each.value.region}/GatewaySubnet"].id }
-          publicIPAddress           = { id = azapi_resource.public_ip["${each.key}"].id }
+          publicIPAddress           = { id = azapi_resource.public_ip[each.key].id }
         }
       }]
     })
