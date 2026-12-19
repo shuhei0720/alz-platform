@@ -393,6 +393,45 @@ export function useDnsLedger() {
   });
 }
 
+/** 適用除外の台帳の 1 行（FR-PRT-32）。払い出しのものと、基盤全体のもの。 */
+export type ExemptionRow = {
+  kind: "landing_zone" | "platform";
+  name: string;
+  landing_zone: string;
+  display_name: string;
+  subscription_id: string;
+  /** 基盤全体のものの、置いた管理グループ。root は、最上位。 */
+  scope?: string;
+  resource_group: string;
+  resource: string;
+  /** 対象の割り当て（<管理グループ>/<割り当ての名前>）。MCSB のものは空。 */
+  assignment: string;
+  policies: { id: string; title: string }[];
+  mcsb: boolean;
+  category: "waiver" | "mitigated";
+  reason: string;
+  expires: string;
+  /** 期限までの日数。期限がなければ null。過ぎていれば負。 */
+  days_left: number | null;
+  status: "active" | "expiring" | "expired" | "pending" | "stopped";
+  /** request は払い出しの申請。added、design、auto は基盤全体のもの（PlatformExemption と同じ）。 */
+  origin: "request" | PlatformExemption["origin"];
+  can_request: boolean;
+};
+
+export type ExemptionLedger = {
+  exemptions: ExemptionRow[];
+  /** 期限の何日前から知らせるか。 */
+  warn_days: number;
+};
+
+export function useExemptionLedger() {
+  return useQuery({
+    queryKey: ["ledger", "exemptions"],
+    queryFn: () => get<ExemptionLedger>("/api/ledger/exemptions"),
+  });
+}
+
 /** 費用を読めているか。pending は、Azure から読んでいる途中（少し待つと ready になる）。 */
 type NotReady = { state: "pending" | "failed" };
 

@@ -418,6 +418,20 @@ class DemoAzure:
             for zone_id, owner, records, _ in self._private_zones()
         ]
 
+    def landing_zone_exemptions(self) -> list[dict[str, Any]]:
+        """払い出しの適用除外（台帳）。払い出しの定義のうち、いま効かせるもの。"""
+        if not self._has("landing-zones"):
+            return []
+        definitions = {**LANDING_ZONES, **self.applied}
+        today = exemptions.today()
+        return [
+            {"name": name.lower(), "subscription_id": definition["subscription_id"]}
+            for definition in definitions.values()
+            if definition.get("subscription_id")
+            for item in exemptions.active(definition, today)
+            for name in exemptions.names(item)
+        ]
+
     def dns_links(self) -> list[dict[str, Any]]:
         """Private DNS ゾーンのリンク。"""
         return [
@@ -566,12 +580,16 @@ class DemoAzure:
                 ("policy", self.policy),
                 ("private-dns-zones", self.dns_zones),
                 ("private-dns-links", self.dns_links),
+                ("landing-zone-exemptions", self.landing_zone_exemptions),
             ):
                 if f"alzportal:{mark}" in query:
                     return _json({"data": rows()})
             # 費用、セキュリティ、準拠、推奨事項（demo_insights.py）。
             asked = json.loads(request.content)
             mark = _MARK.search(query)
+            if mark and mark.group(1) == "benchmark-exemptions" and not self._has("policy"):
+                # 基盤全体の適用除外は、ポリシーのスタックが作る。
+                return _json({"data": []})
             found = mark and self._insights.graph(mark.group(1), asked.get("subscriptions") or [])
             if found is not None:
                 return _json({"data": found})

@@ -1,4 +1,4 @@
-"""台帳: サブスクリプションの一覧（FR-PRT-30）と、Private DNS ゾーンの一覧（FR-PRT-31）。
+"""台帳: サブスクリプション（FR-PRT-30）、Private DNS ゾーン（FR-PRT-31）、適用除外（FR-PRT-32）。
 
 Azure にあるサブスクリプション（Resource Graph）に、払い出しの定義（`main` の
 config/landing-zones/）、IPAM の割り当て、承認された申請を重ねて、1 行にまとめる。
@@ -19,14 +19,19 @@ Private DNS ゾーンは、Azure にあるもの（Resource Graph）に、払い
 
 カスタムとサービスが作ったものは、その払い出しを見られる人にだけ見せる。基盤管理者には、
 どれにも当てはまらないもの（基盤用のサブスクリプションにあるものなど）も見せる。
+
+適用除外は、払い出しの定義の exemptions（`main`）と、基盤全体の MCSB の適用除外（管理グループに
+置いたもの。alzportal.posture）を並べる。払い出しのものは、Azure にあるか（Resource Graph）と、
+期限から、状態を決める。基盤全体のものは、だれでも見られる（どの払い出しにも掛かる）。
 """
 
 from __future__ import annotations
 
+import datetime
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
-from alzkit import naming
+from alzkit import exemptions, naming
 from alzkit.arm import ArmError
 from alzkit.config import Platform
 from alzportal.auth import Principal
@@ -64,11 +69,30 @@ resources
 | project zone = substring(found, 0, indexof(found, '/virtualnetworklinks/')), name,
           network = tolower(tostring(properties.virtualNetwork.id))"""
 
+# 払い出しのサブスクリプション（とその下）にある、適用除外。
+EXEMPTIONS_QUERY = """// alzportal:landing-zone-exemptions
+policyresources
+| where type == 'microsoft.authorization/policyexemptions'
+| where tolower(id) startswith '/subscriptions/'
+| project name = tolower(name), subscription_id = tolower(subscriptionId)"""
+
+# 適用除外の状態。
+EXPIRING = "expiring"
+"""期限まで、exemptions.WARN_DAYS 日以内。"""
+EXPIRED = "expired"
+"""期限を過ぎた。次の払い出しのパイプラインで消える（定義には残っている）。"""
+STOPPED = "stopped"
+"""廃止した払い出し。作らない（廃止用の管理グループには、元の割り当てが掛からない）。"""
+
 Graph = Callable[[str], list[dict[str, Any]]]
 """Resource Graph の問い合わせの結果を返す関数（alzportal.directory の graph）。"""
 Allocations = Callable[[], list[dict[str, Any]]]
 """IPAM の、VNet への割り当て（alzportal.addresses の allocations）を返す関数。"""
 History = Callable[[Principal], Mapping[str, list[dict[str, Any]]]]
+PlatformExemptions = Callable[[], list[dict[str, Any]]]
+"""基盤全体の適用除外（alzportal.posture の platform_exemptions）を返す関数。"""
+Titles = Callable[[set[str]], dict[str, str]]
+"""ポリシーの定義の名前（GUID）から表示名（alzportal.posture の policy_titles）を返す関数。"""
 """払い出しごとの、承認された申請を返す関数（alzportal.requests の approved）。"""
 
 
@@ -80,12 +104,18 @@ class Ledger:
         allocations: Allocations,
         history: History,
         graph: Graph,
+        platform_exemptions: PlatformExemptions = list,
+        titles: Titles = lambda guids: {guid: guid for guid in guids},
+        today: Callable[[], datetime.date] = exemptions.today,
     ) -> None:
         self._platform = platform
         self._directory = directory
         self._allocations = allocations
         self._history = history
         self._graph = graph
+        self._platform_exemptions = platform_exemptions
+        self._titles = titles
+        self._today = today
 
     def subscriptions(self, principal: Principal) -> list[dict[str, Any]]:
         """台帳の行。見られるサブスクリプションと、基盤管理者には作成待ちの定義。表示名の順。"""
@@ -246,6 +276,124 @@ class Ledger:
             "suffixes": list(self._platform.custom_dns_suffixes),
             "regions": list(hubs),
         }
+
+    def exemptions(self, principal: Principal) -> dict[str, Any]:
+        """適用除外の台帳。見られる払い出しのものと、基盤全体のもの。
+
+        払い出しのものが先（表示名、名前の順）。基盤全体のものは、基盤管理者の申請、基盤の設計、
+        ALZ と重なるものの順。
+        """
+        definitions = self._directory.definitions()
+        mine = {
+            item.landing_zone: item
+            for item in self._directory.visible_to(principal)
+            if item.landing_zone
+        }
+        subscriptions = {
+            item.landing_zone: item.id.lower()
+            for item in self._directory.all()
+            if item.landing_zone
+        }
+        try:
+            made: set[tuple[str, str]] | None = {
+                (row["subscription_id"], row["name"]) for row in self._graph(EXEMPTIONS_QUERY)
+            }
+        except ArmError:
+            # 読めないときは、作成待ちを付けない（ほかは、定義から決まる）。
+            made = None
+        guids = {
+            guid.lower()
+            for definition in definitions.values()
+            for item in definition.get("exemptions", [])
+            for guid in item.get("mcsb", [])
+        }
+        titles = self._titles(guids) if guids else {}
+        today = self._today()
+
+        rows = []
+        for owner, definition in sorted(
+            definitions.items(), key=lambda pair: (pair[1].get("display_name", ""), pair[0])
+        ):
+            if definition.get("removed") or not (principal.admin or owner in mine):
+                continue
+            found = mine.get(owner)
+            subscription = subscriptions.get(owner, "")
+            for item in sorted(definition.get("exemptions", []), key=lambda item: item["name"]):
+                last = exemptions.expires(item)
+                days = (last - today).days if last else None
+                if definition.get("decommissioned"):
+                    status = STOPPED
+                elif days is not None and days < 0:
+                    status = EXPIRED
+                elif made is not None and not any(
+                    (subscription, name.lower()) in made for name in exemptions.names(item)
+                ):
+                    status = PENDING
+                elif days is not None and days <= exemptions.WARN_DAYS:
+                    status = EXPIRING
+                else:
+                    status = ACTIVE
+                rows.append(
+                    {
+                        "kind": "landing_zone",
+                        "name": item["name"],
+                        "landing_zone": owner,
+                        "display_name": definition.get("display_name", owner),
+                        "subscription_id": subscription,
+                        "resource_group": item.get("resource_group", ""),
+                        "resource": item.get("resource", ""),
+                        "assignment": item.get("assignment", ""),
+                        "policies": [
+                            {"id": guid, "title": titles.get(guid.lower(), guid)}
+                            for guid in item.get("mcsb", [])
+                        ]
+                        or [{"id": name, "title": name} for name in item.get("policies", [])],
+                        "mcsb": "mcsb" in item,
+                        "category": item["category"],
+                        "reason": item["reason"],
+                        "expires": item.get("expires", ""),
+                        "days_left": days,
+                        "status": status,
+                        "origin": "request",
+                        # 変える申請は、その払い出しの、申請できる人だけ。
+                        "can_request": bool(
+                            found is not None
+                            and found.can_request
+                            and not definition.get("decommissioned")
+                        ),
+                    }
+                )
+        try:
+            platform = self._platform_exemptions()
+        except ArmError:
+            platform = []
+        for item in platform:
+            if item["scope"] == "canary" or item["scope"].startswith("canary-"):
+                # 検証用の階層のもの。本番の階層と同じ内容なので、出さない。
+                continue
+            rows.append(
+                {
+                    "kind": "platform",
+                    "name": item["name"],
+                    "landing_zone": "",
+                    "display_name": "",
+                    "subscription_id": "",
+                    "scope": item["scope"],
+                    "resource_group": "",
+                    "resource": "",
+                    "assignment": "",
+                    "policies": item["policies"],
+                    "mcsb": True,
+                    "category": item["category"],
+                    "reason": item["reason"],
+                    "expires": "",
+                    "days_left": None,
+                    "status": ACTIVE,
+                    "origin": item["origin"],
+                    "can_request": False,
+                }
+            )
+        return {"exemptions": rows, "warn_days": exemptions.WARN_DAYS}
 
     @staticmethod
     def _zone(

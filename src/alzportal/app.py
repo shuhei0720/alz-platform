@@ -130,6 +130,8 @@ def create_app(services: Services) -> FastAPI:
         services.addresses.allocations,
         services.requests.approved,
         services.directory.graph,
+        services.posture.platform_exemptions,
+        services.posture.policy_titles,
     )
 
     @app.middleware("http")
@@ -433,6 +435,11 @@ def create_app(services: Services) -> FastAPI:
     def subscription_ledger(principal: Signed) -> list[dict[str, Any]]:
         """サブスクリプションの台帳（FR-PRT-30）。見られるものだけ。基盤管理者には、作成待ちも。"""
         return ledger.subscriptions(principal)
+
+    @app.get("/api/ledger/exemptions")
+    def exemption_ledger(principal: Signed) -> dict[str, Any]:
+        """適用除外の台帳。見られる払い出しのものと、基盤全体のもの（FR-PRT-32）。"""
+        return ledger.exemptions(principal)
 
     @app.get("/api/ledger/dns")
     def dns_ledger(principal: Signed) -> dict[str, Any]:

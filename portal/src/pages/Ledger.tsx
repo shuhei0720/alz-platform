@@ -17,6 +17,7 @@ import { Tile } from "../components/Charts";
 import { Empty, ErrorState, Loading } from "../components/States";
 import { count, csvCell, dateName, money, percent } from "../format";
 import { DnsLedger } from "./DnsLedger";
+import { ExemptionLedger } from "./ExemptionLedger";
 import { closedReason } from "./Requests";
 
 const PLACEMENTS: Record<string, string> = {
@@ -52,12 +53,35 @@ const TERMS: Record<string, string> = { P1Y: "1 年", P3Y: "3 年", P5Y: "5 年"
 
 type Filter = { text: string; kind: string; placement: string; status: string };
 
-export type LedgerView = "subscriptions" | "dns";
+export type LedgerView = "subscriptions" | "dns" | "exemptions";
 
 const VIEWS: { key: LedgerView; to: string; label: string }[] = [
   { key: "subscriptions", to: "/ledger", label: "サブスクリプション" },
   { key: "dns", to: "/ledger/dns", label: "Private DNS ゾーン" },
+  { key: "exemptions", to: "/ledger/exemptions", label: "適用除外" },
 ];
+
+/** 台帳の種類ごとの、上の説明。 */
+const INTROS: Record<LedgerView, { admin: string; person: string }> = {
+  subscriptions: {
+    admin:
+      "基盤にあるサブスクリプションの一覧です。払い出しの定義と、Azure の状態を並べています。定義はあるのに、まだ Azure にないもの（作成待ち）も出します。",
+    person:
+      "あなたが Azure のロールを持つサブスクリプションの一覧です。払い出しの定義と、Azure の状態を並べています。",
+  },
+  dns: {
+    admin:
+      "基盤にある Private DNS ゾーンの一覧です。基盤の共有のゾーン、申請で作ったゾーン、サービスがスポークに作ったゾーンを並べています。",
+    person:
+      "基盤の共有の Private DNS ゾーンと、あなたが使う払い出しのゾーン（申請で作ったもの、サービスが作ったもの）の一覧です。",
+  },
+  exemptions: {
+    admin:
+      "ポリシーの適用除外の一覧です。払い出しごとに申請で作ったものと、基盤全体のもの（MCSB）を並べています。期限と、Azure にあるかも確かめています。",
+    person:
+      "あなたが使う払い出しの、ポリシーの適用除外と、どの払い出しにも掛かる基盤全体の適用除外の一覧です。",
+  },
+};
 
 export function LedgerPage({
   session,
@@ -72,15 +96,7 @@ export function LedgerPage({
       <header className="entry">
         <h1 className="entry__title">台帳</h1>
         <div className="entry__body">
-          <p>
-            {view === "dns"
-              ? admin
-                ? "基盤にある Private DNS ゾーンの一覧です。基盤の共有のゾーン、申請で作ったゾーン、サービスがスポークに作ったゾーンを並べています。"
-                : "基盤の共有の Private DNS ゾーンと、あなたが使う払い出しのゾーン（申請で作ったもの、サービスが作ったもの）の一覧です。"
-              : admin
-                ? "基盤にあるサブスクリプションの一覧です。払い出しの定義と、Azure の状態を並べています。定義はあるのに、まだ Azure にないもの（作成待ち）も出します。"
-                : "あなたが Azure のロールを持つサブスクリプションの一覧です。払い出しの定義と、Azure の状態を並べています。"}
-          </p>
+          <p>{admin ? INTROS[view].admin : INTROS[view].person}</p>
           <p className="entry__note">
             ここに書いてあることは、払い出しの定義（GitHub）と Azure
             から読んでいます。変えるときは、申請してください。
@@ -94,7 +110,13 @@ export function LedgerPage({
           </Link>
         ))}
       </nav>
-      {view === "dns" ? <DnsLedger session={session} /> : <Subscriptions session={session} />}
+      {view === "dns" ? (
+        <DnsLedger session={session} />
+      ) : view === "exemptions" ? (
+        <ExemptionLedger session={session} />
+      ) : (
+        <Subscriptions session={session} />
+      )}
     </>
   );
 }
