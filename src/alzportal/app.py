@@ -18,6 +18,8 @@ from alzkit.arm import ArmError
 from alzkit.config import Platform
 from alzportal import demo as demo_data
 from alzportal.addresses import Addresses
+from alzportal.agents.conversations import Agents, Forbidden, Limited, NotFound
+from alzportal.agents.foundry import Crowded, FoundryError, NoProject
 from alzportal.auth import NotSignedIn, Principal, from_sign_in, parse_principal
 from alzportal.costs import Costs
 from alzportal.demo import Demo
@@ -77,6 +79,7 @@ class Services:
     posture: Posture
     addresses: Addresses
     notices: Notices
+    agents: Agents
     static_dir: Path | None = None
     """ビルド済みの画面のファイル。なければ、API だけを返す。"""
     principal_header: Callable[[Request], str | None] = lambda request: from_sign_in(
@@ -161,6 +164,38 @@ def create_app(services: Services) -> FastAPI:
     @app.exception_handler(Refused)
     async def refused(request: Request, error: Refused) -> JSONResponse:
         return JSONResponse({"detail": str(error)}, status_code=409)
+
+    @app.exception_handler(NotFound)
+    async def not_found(request: Request, error: NotFound) -> JSONResponse:
+        return JSONResponse({"detail": str(error)}, status_code=404)
+
+    @app.exception_handler(Forbidden)
+    async def forbidden(request: Request, error: Forbidden) -> JSONResponse:
+        return JSONResponse({"detail": str(error)}, status_code=403)
+
+    @app.exception_handler(Limited)
+    async def limited(request: Request, error: Limited) -> JSONResponse:
+        resets = error.window.resets
+        body = {"detail": str(error), "resets": resets.isoformat() if resets else None}
+        return JSONResponse(body, status_code=429)
+
+    @app.exception_handler(FoundryError)
+    async def foundry_failed(request: Request, error: FoundryError) -> JSONResponse:
+        # 何が起きたかは、foundry.py が記録に書いている。
+        if isinstance(error, Crowded):
+            detail, status = "いま混み合っています。1 分ほど待って、もう一度聞いてください。", 503
+        elif isinstance(error, NoProject):
+            detail = (
+                "このサブスクリプションのエージェントの置き場所が、まだできていません。"
+                "払い出しのパイプラインが作ります。サブスクリプションを選ばずに聞くこともできます。"
+            )
+            status = 409
+        else:
+            detail = (
+                "エージェントから答えをもらえませんでした。少し待って、もう一度聞いてください。"
+            )
+            status = 502
+        return JSONResponse({"detail": detail}, status_code=status)
 
     def operation() -> dict[str, str] | None:
         """いま動いている、基盤のデプロイか削除。"""
@@ -363,6 +398,53 @@ def create_app(services: Services) -> FastAPI:
         if entry is None:
             raise HTTPException(status_code=404, detail="文書が見つかりません")
         return {**entry.summary(), "markdown": entry.body}
+
+    @app.get("/api/agents/usage")
+    def agent_usage(principal: Signed) -> dict[str, Any]:
+        """エージェントを使える量の、2 つの枠（FR-AGT-13）。"""
+        return services.agents.usage(principal)
+
+    @app.get("/api/agents/conversations")
+    def agent_conversations(principal: Signed, agent: str) -> list[dict[str, Any]]:
+        """自分の相談の一覧。"""
+        return services.agents.conversations(principal, agent)
+
+    @app.post("/api/agents/conversations")
+    def start_conversation(principal: Signed, body: dict[str, Any]) -> dict[str, Any]:
+        """新しい相談を始め、最初の質問に答える。答えが出るまで返さない（長いと数分）。"""
+        return services.agents.start(
+            principal,
+            str(body.get("agent", "")),
+            str(body.get("subscription_id") or ""),
+            str(body.get("question", "")),
+        )
+
+    @app.get("/api/agents/conversations/{conversation_id}")
+    def agent_conversation(principal: Signed, conversation_id: str) -> dict[str, Any]:
+        return services.agents.conversation(principal, conversation_id)
+
+    @app.post("/api/agents/conversations/{conversation_id}/questions")
+    def ask_agent(principal: Signed, conversation_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        """相談の続きを聞く。"""
+        question = str(body.get("question", ""))
+        return services.agents.ask(principal, conversation_id, question)
+
+    @app.post("/api/agents/conversations/{conversation_id}/turns/{number}/feedback")
+    def rate_answer(
+        principal: Signed, conversation_id: str, number: int, body: dict[str, Any]
+    ) -> dict[str, Any]:
+        rating = str(body.get("rating", ""))
+        return services.agents.feedback(principal, conversation_id, number, rating)
+
+    @app.get("/api/agents/proposals/{proposal_id}")
+    def agent_proposal(principal: Signed, proposal_id: str) -> dict[str, Any]:
+        """推奨の構成と、払い出しの申請の下書き（FR-AGT-09）。"""
+        return services.agents.proposal(principal, proposal_id)
+
+    @app.get("/api/agents/stats")
+    def agent_stats(principal: Admin) -> dict[str, Any]:
+        """エージェントの利用状況と、モデルの版と廃止の予定（FR-AGT-12）。"""
+        return services.agents.stats()
 
     @app.get("/api/requests/kinds")
     def request_kinds(principal: Signed) -> list[dict[str, Any]]:

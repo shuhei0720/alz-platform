@@ -30,6 +30,7 @@ from alzkit import config, exemptions, naming, roles
 from alzkit.config import Hierarchy, Platform, Stack
 from alzportal.auth import Principal, encode_principal
 from alzportal.demo_addresses import Pools, reservations
+from alzportal.demo_agents import DemoFoundry
 from alzportal.demo_insights import CUSTOM_RBAC, PREVIOUS_NOTICE, Insights, score_history
 from alzportal.forms import PLATFORM_FILE
 from alzportal.notices import Notices
@@ -224,6 +225,8 @@ class DemoAzure:
         """適用された、アドレスの予約。基盤の設定の申請が適用されると、変わる。"""
         self.mails: list[dict[str, str]] = []
         """送ったことにしたメール。宛先と件名。"""
+        self.foundry: DemoFoundry | None = None
+        """見本のエージェント。ログの検索と、モデルの一覧にも答える。"""
         self._insights = Insights(
             platform.root_id,
             {
@@ -399,6 +402,9 @@ class DemoAzure:
 
     def _handle(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
+        agents = self.foundry.arm(request) if self.foundry else None
+        if agents is not None:
+            return agents
         if path == "/providers/Microsoft.ResourceGraph/resources":
             query = json.loads(request.content)["query"]
             if "alzportal:subscriptions" in query:
@@ -1042,6 +1048,7 @@ class DemoTable:
                 "Total": 1,
                 "New": 1,
             },
+            *_agent_usage(),
             {
                 "PartitionKey": "event",
                 "RowKey": "9",
@@ -1090,6 +1097,29 @@ class DemoTable:
             if (row["PartitionKey"], row["RowKey"]) == (partition, key):
                 return row
         return None
+
+
+def _agent_usage() -> list[dict[str, Any]]:
+    """エージェントを使った量（短い枠は 5 時間で 100 円、週の枠は 500 円の設定のとき）。
+
+    佐藤さんは、短い枠の 8 割を超えている。鈴木さんは、短い枠を使い切っていて、2 時間後に戻る。
+    """
+    now = datetime.now(UTC).replace(microsecond=0)
+
+    def row(persona: str, hours_ago: float, used: float, days_ago: float, week: float) -> dict:
+        principal = BY_KEY[persona].principal
+        return {
+            "PartitionKey": "agent-usage",
+            "RowKey": principal.object_id,
+            "Who": principal.name,
+            "Admin": principal.admin,
+            "WindowStart": (now - timedelta(hours=hours_ago)).isoformat(),
+            "WindowYen": used,
+            "WeekStart": (now - timedelta(days=days_ago)).isoformat(),
+            "WeekYen": week,
+        }
+
+    return [row("sato", 1, 86.0, 2, 120.0), row("suzuki", 3, 100.4, 1, 100.4)]
 
 
 def _private_key(key: dict[str, Any]) -> rsa.RSAPrivateKey:

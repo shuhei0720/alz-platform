@@ -751,3 +751,163 @@ export function useDocumentSearch(text: string) {
     placeholderData: (previous) => previous,
   });
 }
+
+// --- エージェント（構成の相談、問い合わせ、調査） --------------------------
+
+/** エージェントの種類。調査は、基盤管理者だけが使える。 */
+export type AgentKind = "consult" | "inquiry" | "investigate";
+
+/** 使える量の枠。`window` は短い枠、`weekly` は 7 日の枠。 */
+export type UsageWindow = {
+  key: "window" | "weekly";
+  hours: number;
+  /** 使った割合（0〜100）。 */
+  percent: number;
+  /** 0 に戻る時刻。枠が始まっていなければ null。 */
+  resets: string | null;
+};
+
+/** 使える量。基盤管理者には上限がない（`limited` が偽）。 */
+export type AgentUsage = { limited: boolean; warn: number; windows: UsageWindow[] };
+
+export function useAgentUsage() {
+  return useQuery({
+    queryKey: ["agents", "usage"],
+    queryFn: () => get<AgentUsage>("/api/agents/usage"),
+    staleTime: 0,
+  });
+}
+
+/** 相談で選んだサブスクリプション。 */
+export type ChosenSubscription = { id: string; landing_zone: string; display_name: string };
+
+export type ConversationSummary = {
+  id: string;
+  agent: AgentKind;
+  title: string;
+  subscription: ChosenSubscription | null;
+  at: string;
+  updated: string;
+  turns: number;
+};
+
+/** エージェントが使ったツール。`server` は、MCP サーバー（azure、learn）か、ポータル（portal）。 */
+export type ToolUse = { name: string; server: string; failed: boolean };
+
+/** 構成の相談のエージェントが出した、推奨の構成。 */
+export type Proposal = {
+  id: string;
+  display_name: string;
+  summary: string;
+  management_group: string;
+  management_group_reason: string;
+  workload: string;
+  region: string;
+  vnet_size: number | null;
+  subnets: { name: string; size: number; purpose: string }[];
+  services: { name: string; sku: string; reason: string }[];
+  rules: string[];
+  monthly_yen: number;
+  references: { title: string; url: string }[];
+  open_questions: string[];
+};
+
+export type Turn = {
+  number: number;
+  at: string;
+  question: string;
+  answer: string;
+  tools: ToolUse[];
+  /** 質問が、コンテンツフィルターで止められたか。 */
+  blocked: boolean;
+  proposal: Proposal | null;
+  feedback: "" | "good" | "bad";
+  model: string;
+  seconds: number;
+};
+
+export type Conversation = {
+  id: string;
+  agent: AgentKind;
+  title: string;
+  subscription: ChosenSubscription | null;
+  at: string;
+  /** 見ている人が始めた相談か。基盤管理者は、ほかの人の相談も読める。 */
+  mine: boolean;
+  who: string;
+  turns: Turn[];
+  /** 続けて質問できるか（本人で、長すぎず、古すぎない）。 */
+  can_continue: boolean;
+};
+
+export function useConversations(agent: AgentKind) {
+  return useQuery({
+    queryKey: ["agents", "conversations", agent],
+    queryFn: () => get<ConversationSummary[]>(`/api/agents/conversations?agent=${agent}`),
+  });
+}
+
+export function useConversation(id: string | undefined) {
+  return useQuery({
+    queryKey: ["agents", "conversation", id],
+    queryFn: () => get<Conversation>(`/api/agents/conversations/${encodeURIComponent(id ?? "")}`),
+    enabled: Boolean(id),
+  });
+}
+
+/** 推奨の構成と、払い出しの申請の下書き（払い出しの定義の項目）。 */
+export type ProposalView = Proposal & {
+  conversation: string;
+  at: string;
+  draft: Record<string, unknown>;
+};
+
+export function useProposal(id: string | null) {
+  return useQuery({
+    queryKey: ["agents", "proposal", id],
+    queryFn: () => get<ProposalView>(`/api/agents/proposals/${encodeURIComponent(id ?? "")}`),
+    enabled: Boolean(id),
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+}
+
+type Tally = { answers: number; tokens: number; yen: number };
+
+/** 使っているモデルの版と、廃止の予定。`known` が偽なら、予定を確かめられなかった。 */
+export type AgentModel = {
+  name: string;
+  version: string;
+  uses: string[];
+  retires: string | null;
+  known: boolean;
+};
+
+/** 今月のエージェントの利用状況（基盤管理者）。 */
+export type AgentStats = {
+  month: string;
+  agents: (Tally & { agent: AgentKind; title: string; model: string })[];
+  users: (Tally & { name: string; admin: boolean })[];
+  /** 最近の相談（全員の分。新しい順）。 */
+  recent: { conversation: string; agent: AgentKind; title: string; who: string; at: string }[];
+  feedback: {
+    good: number;
+    bad: number;
+    bad_recent: {
+      conversation: string;
+      agent: AgentKind;
+      title: string;
+      question: string;
+      who: string;
+      at: string;
+    }[];
+  };
+  models: AgentModel[];
+};
+
+export function useAgentStats(enabled: boolean) {
+  return useQuery({
+    queryKey: ["agents", "stats"],
+    queryFn: () => get<AgentStats>("/api/agents/stats"),
+    enabled,
+  });
+}

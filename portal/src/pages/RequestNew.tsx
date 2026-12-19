@@ -8,12 +8,14 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import {
   ApiError,
   type Problem,
+  type ProposalView,
   post,
   type RequestForm,
   type RequestItem,
   type RequestKind,
   type Schema,
   type Session,
+  useProposal,
   useRequestForm,
   useRequestKinds,
   useSubscriptions,
@@ -216,24 +218,52 @@ function Target({ kind, chosen: asked }: { kind: RequestKind; chosen: string }) 
 }
 
 function Loaded({ kind, landingZone }: { kind: RequestKind; landingZone: string }) {
+  const [params] = useSearchParams();
   const form = useRequestForm(kind.key, landingZone);
-  if (form.isPending) return <Loading label="フォームを読み込んでいます" />;
+  // エージェントが出した推奨の構成から来たとき（`?proposal=<ID>`）は、それを下書きにする（FR-AGT-09）。
+  const proposalId = kind.new ? params.get("proposal") : null;
+  const proposal = useProposal(proposalId);
+  if (form.isPending || (proposalId && proposal.isPending)) {
+    return <Loading label="フォームを読み込んでいます" />;
+  }
   if (form.isError) return <ErrorState error={form.error} onRetry={() => form.refetch()} />;
-  return <Filling kind={kind} landingZone={landingZone} form={form.data} />;
+  return (
+    <>
+      {proposal.isError && (
+        <Callout tone="warn" title="推奨の構成を読み込めませんでした">
+          <p>{proposal.error.message} フォームは、空のまま書けます。</p>
+        </Callout>
+      )}
+      <Filling
+        kind={kind}
+        landingZone={landingZone}
+        form={form.data}
+        proposal={proposal.data ?? null}
+      />
+    </>
+  );
 }
 
 function Filling({
   kind,
   landingZone,
   form,
+  proposal,
 }: {
   kind: RequestKind;
   landingZone: string;
   form: RequestForm;
+  proposal: ProposalView | null;
 }) {
   const [params] = useSearchParams();
-  const [value, setValue] = useState(() => withBenchmark(kind.key, form.value, params.get("mcsb")));
-  const [reason, setReason] = useState("");
+  const [value, setValue] = useState(() =>
+    proposal
+      ? { ...form.value, ...proposal.draft }
+      : withBenchmark(kind.key, form.value, params.get("mcsb")),
+  );
+  const [reason, setReason] = useState(() =>
+    proposal ? `エージェントへの相談で出た推奨の構成です。${proposal.summary}` : "",
+  );
   const sending = useSending(form.schema);
 
   const submit = (event: FormEvent) => {
@@ -247,6 +277,15 @@ function Filling({
         <p className="form__help">
           いまの内容が、入っています。変えたいところだけを、書き換えてください。
         </p>
+      )}
+      {proposal && (
+        <Callout title="エージェントが出した、推奨の構成を入れました">
+          <p>
+            払い出し先、種類、予算（月額の概算の 2 割増し）、VNet
+            とサブネットが入っています。責任者や使う人など、残りを書いてから出してください。
+            <Link to={`/consult/${proposal.conversation}`}>相談に戻る</Link>
+          </p>
+        </Callout>
       )}
       {sending.summary}
       <SchemaForm

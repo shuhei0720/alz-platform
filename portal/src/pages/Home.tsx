@@ -1,4 +1,4 @@
-import { ArrowUpRight, Building2, Layers, PenLine, Sparkles } from "lucide-react";
+import { ArrowUpRight, Building2, Layers, PenLine, Search, Sparkles } from "lucide-react";
 import { Link } from "react-router";
 import {
   type AppState,
@@ -91,7 +91,7 @@ export function Home({ session }: { session: Session }) {
       )}
 
       <OpenRequests admin={user.admin} />
-      {platform.deployed && <Notices />}
+      {platform.deployed && <Notices admin={user.admin} />}
 
       <section className="entry" aria-labelledby="subscriptions-title">
         <h2 className="entry__title" id="subscriptions-title">
@@ -173,7 +173,7 @@ function OpenRequests({ admin }: { admin: boolean }) {
 }
 
 /** 定期通知のお知らせ。担当のサブスクリプションの、リスクの高い項目。前回からの新しいものに印を付ける。 */
-function Notices() {
+function Notices({ admin }: { admin: boolean }) {
   const notices = useNotices(true);
   // まだ一度も確かめていない（定期通知が動いていない）か、読めないときは、出さない。
   if (!notices.data?.checked_at) return null;
@@ -191,14 +191,16 @@ function Notices() {
         {found.length === 0 ? (
           <p>あなたのサブスクリプションに、リスクの高い項目はありません。</p>
         ) : (
-          found.map((notice) => <NoticeCard key={notice.subscription_id} notice={notice} />)
+          found.map((notice) => (
+            <NoticeCard key={notice.subscription_id} notice={notice} admin={admin} />
+          ))
         )}
       </div>
     </section>
   );
 }
 
-function NoticeCard({ notice }: { notice: Notice }) {
+function NoticeCard({ notice, admin }: { notice: Notice; admin: boolean }) {
   const base = `/subscriptions/${notice.subscription_id}`;
   const rest = notice.items.length - NOTICE_ITEMS;
   return (
@@ -227,8 +229,28 @@ function NoticeCard({ notice }: { notice: Notice }) {
         ))}
       </ul>
       {rest > 0 && <p className="notice__more">ほか {rest} 件</p>}
+      {admin && (
+        <p className="notice__more">
+          <Link to={`/admin/investigate?q=${encodeURIComponent(investigation(notice))}`}>
+            <Search size={13} aria-hidden="true" />
+            この件を調査する
+          </Link>
+        </p>
+      )}
     </section>
   );
+}
+
+/** お知らせから開く調査の、はじめの質問（FR-AGT-07）。 */
+function investigation(notice: Notice) {
+  const items = notice.items
+    .slice(0, 10)
+    .map((item) => `- ${item.title}（リソース ${item.total} 件${item.new ? "、新しいもの" : ""}）`);
+  return [
+    `${notice.display_name}（サブスクリプション ${notice.subscription_id}）に、リスクの高い項目が出ています。`,
+    ...items,
+    "いつから出ているか、影響の範囲、考えられる原因、次にやることを調べてください。",
+  ].join("\n");
 }
 
 function Subscriptions({ admin, open }: { admin: boolean; open: boolean }) {

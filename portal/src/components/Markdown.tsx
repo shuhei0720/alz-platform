@@ -82,7 +82,7 @@ export function Markdown({
  * 表。幅の狭い画面では、行を 1 枚の札にして、欄の見出しを値の前に出す（components.css の stack）。
  * そのために、表示したあとで、それぞれの欄に、列の見出しを書いておく。
  */
-function Table({ children }: { children: ReactNode }) {
+export function Table({ children }: { children: ReactNode }) {
   const table = useRef<HTMLTableElement>(null);
   useEffect(() => {
     const heads = Array.from(

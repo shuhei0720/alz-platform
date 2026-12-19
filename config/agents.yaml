@@ -13,15 +13,15 @@ models:
   - name: gpt-6-luna
     version: "2026-09-22"
     capacity: 100
-    price: { input: 15.9095, cached_input: 1.5909, output: 79.5475 }
+    price: { input: 15.9095, cached_input: 1.5909, cache_write: 19.8869, output: 79.5475 }
   - name: gpt-6.1-terra
     version: "2026-10-26"
     capacity: 100
-    price: { input: 159.095, cached_input: 7.9547, output: 795.475 }
+    price: { input: 159.095, cached_input: 7.9547, cache_write: 198.8687, output: 795.475 }
   - name: gpt-6.1-sol
     version: "2026-09-29"
     capacity: 100
-    price: { input: 318.19, cached_input: 15.9095, output: 1590.95 }
+    price: { input: 318.19, cached_input: 15.9095, cache_write: 397.7375, output: 1590.95 }
 
 agents:
   consult: gpt-6.1-terra

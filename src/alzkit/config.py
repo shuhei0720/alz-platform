@@ -321,13 +321,24 @@ class Price:
 
     input: float
     cached_input: float
+    cache_write: float
+    """キャッシュに書いた入力。"""
     output: float
 
-    def yen(self, input_tokens: int, cached_tokens: int, output_tokens: int) -> float:
-        """使った量（円）。`input_tokens` は、キャッシュした分（`cached_tokens`）を含む数。"""
-        fresh = max(input_tokens - cached_tokens, 0)
+    def yen(
+        self, input_tokens: int, cached_tokens: int, cache_write_tokens: int, output_tokens: int
+    ) -> float:
+        """使った量（円）。
+
+        `input_tokens` は、キャッシュから読んだ分（`cached_tokens`）と、キャッシュに書いた分
+        （`cache_write_tokens`）を含む数。残りを、ふつうの入力の単価で数える。
+        """
+        fresh = max(input_tokens - cached_tokens - cache_write_tokens, 0)
         return (
-            fresh * self.input + cached_tokens * self.cached_input + output_tokens * self.output
+            fresh * self.input
+            + cached_tokens * self.cached_input
+            + cache_write_tokens * self.cache_write
+            + output_tokens * self.output
         ) / 1_000_000
 
 
