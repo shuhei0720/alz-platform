@@ -367,7 +367,11 @@ def test_connectivity_identity_has_exactly_the_designed_roles(
     eventually(check)
 
 
-@pytest.mark.req("FR-IAM-03", "FR-VND-02", "FR-GOV-04")
+def _purchasing(stacks: list[Stack]) -> str:
+    return next(stack.identity for stack in stacks if stack.name == "purchases")
+
+
+@pytest.mark.req("FR-IAM-03", "FR-VND-02", "FR-GOV-04", "FR-VND-09")
 def test_vending_identity_has_exactly_the_designed_roles(
     arm: ArmClient,
     platform: Platform,
@@ -440,6 +444,8 @@ def test_vending_identity_has_exactly_the_designed_roles(
         ),
         # 払い出しごとのエージェントのプロジェクトを作る。モデルは呼べない。
         (portal.foundry_id.lower(), portal.agent_projects_role_id.rsplit("/", 1)[-1]),
+        # 予約を買う ID を読む（購入のあるサブスクリプションに、予約の購入者のロールを付けるため）。
+        (naming.cicd_identity_id(platform, _purchasing(stacks)).lower(), roles.READER),
         *((scope.lower(), roles.STORAGE_BLOB_DATA_CONTRIBUTOR) for scope in containers),
     }
     reserved = {

@@ -44,6 +44,7 @@
 | ADR-0034 | [変更用の ID は、main の内容で動く apply のジョブだけを信頼する](adr/ADR-0034-apply-identities-trust-only-main.md) | 作成中 | 2026-12-18 |
 | ADR-0035 | [切り替え項目は、ポータルで項目ごとに変えられるようにする](adr/ADR-0035-toggles-can-be-changed-one-by-one.md) | 作成中 | 2026-12-19 |
 | ADR-0036 | [エージェントは、Foundry のプロジェクトを読む範囲の単位にし、定義とモデルをリポジトリで決める](adr/ADR-0036-agents-on-foundry-projects.md) | 承認済み | 2026-12-19 |
+| ADR-0037 | [予約の購入は、払い出しの定義に書き、承認の後に専用のスタックが買う](adr/ADR-0037-reservation-purchases.md) | 作成中 | 2026-12-19 |
 | DES-001 | [基本設計書（全体方式）](design/DES-001-architecture.md) | 作成中 | 2026-12-19 |
 | DES-002 | [詳細設計書（常設部分の土台）](design/DES-002-control-plane.md) | 作成中 | 2026-12-19 |
 | DES-003 | [詳細設計書（管理グループとポリシー）](design/DES-003-governance.md) | 作成中 | 2026-12-19 |

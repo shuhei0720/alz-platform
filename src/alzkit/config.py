@@ -97,6 +97,16 @@ class AgentLimits:
 
 
 @dataclass(frozen=True)
+class PurchaseLimit:
+    """1 回の申請で新しく買う予約の、合計の上限（config/settings.yaml の purchases）。"""
+
+    currency: str
+    """請求の通貨（ISO 4217）。"""
+    limit: int
+    """総額（期間の全体）の合計の上限。単位は `currency`。"""
+
+
+@dataclass(frozen=True)
 class Platform:
     root_id: str
     root_display_name: str
@@ -116,6 +126,7 @@ class Platform:
     contacts: Mapping[str, list[str]]
     notifications: Notifications
     agent_limits: AgentLimits
+    purchase_limit: PurchaseLimit
     tags: Mapping[str, str]
 
     @property
@@ -157,6 +168,7 @@ def resolve(platform: Mapping[str, Any], profile: Mapping[str, Any]) -> Platform
             email=platform["notifications"]["email"],
         ),
         agent_limits=AgentLimits(**platform["agents"]),
+        purchase_limit=PurchaseLimit(**platform["purchases"]),
         tags=dict(platform["tags"]),
     )
 
@@ -290,6 +302,13 @@ class Stack:
     """このスタックが作成・変更・削除してよい ARM のリソースの種類。"""
     resource_providers: tuple[str, ...] = ()
     """このスタックが、デプロイ先のサブスクリプションに登録するリソースプロバイダー。"""
+    kept: bool = False
+    """基盤を削除しても、このスタックを削除しないか（取り消せないものを持つスタック）。"""
+
+    @property
+    def removable(self) -> bool:
+        """基盤の削除で、削除するスタックか。"""
+        return self.layer == "landing-zone" and not self.kept
 
 
 def load_stacks(config_dir: Path) -> list[Stack]:
@@ -301,6 +320,7 @@ def load_stacks(config_dir: Path) -> list[Stack]:
             layer=stack["layer"],
             resource_types=tuple(stack["resource_types"]),
             resource_providers=tuple(stack.get("resource_providers", ())),
+            kept=stack.get("kept", False),
         )
         for stack in read_yaml(config_dir / "stacks.yaml")["stacks"]
     ]

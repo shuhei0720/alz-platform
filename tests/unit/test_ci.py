@@ -164,6 +164,33 @@ def test_pipeline_handles_defined_landing_zones_and_leftovers(platform: config.P
     assert found == ["new-one", "removed", "sales-portal"]
 
 
+@pytest.mark.req("FR-VND-09")
+def test_purchases_run_only_for_landing_zones_that_buy_something() -> None:
+    """購入のスタックは、定義に購入があるものだけ。定義を消したものは、扱わない（買ったものは残る）。"""
+    definitions = {
+        "shop": {"purchases": [{"name": "web-vm"}]},
+        "blog": {},
+        "lab": {"purchases": [{"name": "db"}]},
+    }
+
+    assert ci.with_purchases(definitions, ["shop", "blog", "removed", "lab"]) == ["lab", "shop"]
+    assert ci.with_purchases(definitions, ["blog"]) == []
+
+
+@pytest.mark.req("FR-VND-10")
+def test_stacks_that_hold_purchases_are_never_destroyed(repo: RepoPaths) -> None:
+    """予約は取り消せないので、購入のスタックは基盤の削除で削除しない（state も残す）。"""
+    stacks = {stack.name: stack for stack in config.load_stacks(repo.config)}
+
+    assert stacks["purchases"].kept and not stacks["purchases"].removable
+    assert stacks[ci.LANDING_ZONES_STACK].removable
+    jobs = _workflow(repo, "landing-zone.yaml")["jobs"]
+    destroying = [
+        job for job in _terraform_calls(jobs).values() if job["with"]["mode"] == "destroy"
+    ]
+    assert "purchases" not in {job["with"]["stack"] for job in destroying}
+
+
 def _git(directory: Path, *arguments: str) -> str:
     identity = ["-c", "user.name=test", "-c", "user.email=test@example.com"]
     return subprocess.run(
@@ -431,7 +458,7 @@ def test_landing_zone_workflow_follows_the_stack_list(repo: RepoPaths) -> None:
         return [(calls[name]["with"]["stack"], calls[name]["with"]["identity"]) for name in order]
 
     expected = [(stack.name, stack.identity) for stack in stacks]
-    removable = [(stack.name, stack.identity) for stack in stacks if stack.layer == "landing-zone"]
+    removable = [(stack.name, stack.identity) for stack in stacks if stack.removable]
     assert described(_chain(jobs, deploy)) == expected
     assert described(_chain(jobs, destroy)) == removable[::-1]
 
@@ -608,17 +635,20 @@ def test_env_command_refuses_an_empty_client_id(
 
 
 @pytest.mark.req("FR-CICD-10", "FR-IAM-03")
-def test_request_pipeline_only_runs_the_landing_zones_stack(repo: RepoPaths) -> None:
-    """払い出しのスタックだけを、払い出し用の ID で実行し、削除の動作を持たないこと。"""
+def test_request_pipeline_runs_only_the_landing_zone_stacks(repo: RepoPaths) -> None:
+    """払い出しと予約の購入のスタックだけを、それぞれの ID で実行し、削除の動作を持たないこと。
+
+    予約の購入は、払い出しのスタック（購入用の ID にロールを付ける）の後に動く。
+    """
     workflow = _workflow(repo, "vending.yaml")
     calls = _terraform_calls(workflow["jobs"])
-    vending = next(
-        stack for stack in config.load_stacks(repo.config) if stack.name == ci.LANDING_ZONES_STACK
-    )
+    stacks = {stack.name: stack for stack in config.load_stacks(repo.config)}
+    expected = [stacks[ci.LANDING_ZONES_STACK], stacks["purchases"]]
 
     assert [(job["with"]["stack"], job["with"]["identity"]) for job in calls.values()] == [
-        (vending.name, vending.identity)
+        (stack.name, stack.identity) for stack in expected
     ]
+    assert "landing-zones" in workflow["jobs"]["purchases"]["needs"]
     assert all("destroy" not in str(job["with"]["mode"]) for job in calls.values())
     assert all(job["strategy"]["fail-fast"] is False for job in calls.values())
     # 申請で動く。定期実行と手動の起動は、基盤のパイプラインが持つ。

@@ -52,6 +52,7 @@ jobs:
     outputs:
       mode: ${{ steps.mode.outputs.mode }}
       landing_zones: ${{ steps.landing-zones.outputs.landing_zones }}
+      purchases: ${{ steps.landing-zones.outputs.purchases }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -100,10 +101,30 @@ jobs:
       identity: vending
       mode: ${{ needs.settings.outputs.mode }}
 
+  # 予約の購入。定義が変わった払い出しのうち、購入のあるものだけ。PR では、新しく買う分の概算を上限と比べる。
+  # マージでは、払い出しのスタックの後に、購入用の ID で買う（買ってあるものには何もしない）。
+  purchases:
+    name: purchases (${{ matrix.name }})
+    needs: [settings, landing-zones]
+    if: needs.settings.outputs.purchases != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        name: ${{ fromJSON(needs.settings.outputs.purchases) }}
+    uses: $/.github/workflows/terraform.yaml
+    permissions:
+      contents: read # リポジトリを読む
+      id-token: write # Azure へ OIDC でサインインする
+    with:
+      stack: purchases
+      instance: ${{ matrix.name }}
+      identity: purchasing
+      mode: ${{ needs.settings.outputs.mode }}
+
   # マージの結果を、Issue で知らせる。正常なら、開いている Issue を閉じる。
   report:
     name: Report
-    needs: [settings, landing-zones]
+    needs: [settings, landing-zones, purchases]
     if: always() && github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 5

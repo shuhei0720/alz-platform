@@ -32,6 +32,7 @@ def _platform(**overrides: object) -> dict:
         "contacts": {"security": ["a@b.jp"]},
         "notifications": {"frequency": "weekly", "policies": [], "email": False},
         "agents": {"window_hours": 5, "window_yen": 100, "weekly_yen": 500},
+        "purchases": {"currency": "JPY", "limit": 300000},
         "tags": {"deployed_by": "terraform"},
         **overrides,
     }
@@ -70,6 +71,13 @@ def test_agent_limits_come_from_the_settings() -> None:
     assert resolved.agent_limits == config.AgentLimits(
         window_hours=5, window_yen=100, weekly_yen=500
     )
+
+
+@pytest.mark.req("FR-VND-10")
+def test_purchase_limit_comes_from_the_settings() -> None:
+    resolved = config.resolve(_platform(), PROFILE)
+
+    assert resolved.purchase_limit == config.PurchaseLimit(currency="JPY", limit=300000)
 
 
 @pytest.mark.req("FR-PRT-17")

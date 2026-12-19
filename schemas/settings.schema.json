@@ -5,7 +5,7 @@
   "description": "基盤全体の入力のうち、運用で変えるもの。config/settings.yaml に置く。ポータルの申請（基盤の設定、アドレスの予約と解放）が、このファイルを書き換える。基盤の構成（プロファイルと、そこから変える切り替え項目）も、ここに置く。種まきで決めるもの（テナント、サブスクリプション、リポジトリなど）は config/platform.yaml に置く。",
   "type": "object",
   "additionalProperties": false,
-  "required": ["regions", "budgets", "contacts", "notifications", "agents", "tags", "profile"],
+  "required": ["regions", "budgets", "contacts", "notifications", "agents", "purchases", "tags", "profile"],
   "properties": {
     "regions": {
       "title": "リージョン",
@@ -139,6 +139,28 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 100000
+        }
+      }
+    },
+    "purchases": {
+      "title": "予約の購入の上限",
+      "description": "1 回の申請で新しく買う予約の、合計の上限。承認の前（PR の plan）は小売価格から概算し、買う直前に Azure の見積もりで、もう一度確かめる。超える申請は、買わずに止まる。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["currency", "limit"],
+      "properties": {
+        "currency": {
+          "title": "通貨",
+          "description": "請求の通貨（ISO 4217 の 3 文字。例: JPY、USD）。Azure の見積もりがこれと違う通貨で返ったら、買わずに止まる。",
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "limit": {
+          "title": "上限（請求の通貨）",
+          "description": "1 回の申請で新しく買う予約の、総額（期間の全体）の合計。",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000000
         }
       }
     },

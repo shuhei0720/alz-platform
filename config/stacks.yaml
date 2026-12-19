@@ -8,6 +8,7 @@
 #                 plan にこれ以外の種類があれば、plan の検査が失敗する
 # resource_providers: このスタックが、デプロイ先のサブスクリプションに登録するリソースプロバイダー。
 #                 plan にこれ以外の登録があれば、plan の検査が失敗する
+# kept:           true なら、基盤の削除で、このスタックを削除しない（取り消せないものを持つスタック）
 #
 # bootstrap スタックが、ここにあるスタックの state の置き場所と ID を作る。
 # スタックを足すときは、ここに足し、stacks/<名前>/ を作り、
@@ -125,11 +126,16 @@ stacks:
     identity: vending
     layer: landing-zone
     # 払い出したサブスクリプションそれぞれに登録する。基盤のポリシーと、ここで作るリソースに要る。
+    # Microsoft.Capacity と Microsoft.BillingBenefits は、予約のカタログを読むのと、予約を買うのに要る。
+    # Microsoft.Sql は、SQL Database の予約のカタログを読むのに要る（登録だけでは費用はかからない）。
     resource_providers:
+      - Microsoft.BillingBenefits
+      - Microsoft.Capacity
       - Microsoft.Insights
       - Microsoft.Network
       - Microsoft.PolicyInsights
       - Microsoft.Security
+      - Microsoft.Sql
     resource_types:
       - Microsoft.Authorization/policyAssignments
       - Microsoft.Authorization/policyExemptions
@@ -150,6 +156,18 @@ stacks:
       - Microsoft.Security/pricings
       - Microsoft.Security/securityContacts
       - Microsoft.Subscription/aliases
+
+  # 予約の購入。払い出しのうち、定義に購入（purchases）があるものごとに 1 回ずつ実行する（state も 1 つずつ）。
+  # 払い出しのスタックより後に置く。購入用の ID のロール（予約の購入者）は、払い出しのスタックが、
+  # 購入のあるサブスクリプションに付ける。買う操作だけを行う。
+  # 予約は取り消せない取引なので、基盤を削除しても、このスタックは削除しない（state も残す）。
+  # 作り直した基盤で、買ってある予約を、新しい購入として扱わないため。
+  - name: purchases
+    identity: purchasing
+    layer: landing-zone
+    kept: true
+    resource_types:
+      - Microsoft.BillingBenefits/reservationOrderAliases
 
   # --- ポータル ---------------------------------------------------------------
   # セルフサービスポータル。基盤を削除しても残す。基盤がなくても動く。

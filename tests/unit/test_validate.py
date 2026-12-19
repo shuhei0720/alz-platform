@@ -829,3 +829,62 @@ def test_agents_use_only_listed_models_with_prices(scratch_repo: RepoPaths) -> N
     del data["models"][0]["price"]
     path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
     assert any("price" in message for message in _messages(scratch_repo))
+
+
+def _purchase(**changes: object) -> dict:
+    item = {
+        "name": "web-vm",
+        "resource_type": "VirtualMachines",
+        "sku": "Standard_D2s_v5",
+        "location": "japaneast",
+        "quantity": 2,
+        "term": "P1Y",
+        "billing": "monthly",
+        "reason": "Web の VM を 1 年は動かし続けるため。",
+    }
+    return {key: value for key, value in {**item, **changes}.items() if value is not None}
+
+
+@pytest.mark.req("FR-VND-09")
+def test_purchases_are_checked(landing_zones) -> None:
+    def found(*items: dict) -> str:
+        return "\n".join(landing_zones(shop__yaml=_zone(purchases=list(items))))
+
+    one = _purchase()
+    assert found(one) == ""
+    assert found(one, _purchase(name="web-vm-2", term="P3Y", billing="upfront")) == ""
+    assert "重複" in found(one, one)
+    # 基盤のリージョンでしか買わない。
+    assert "regions にないリージョン" in found(_purchase(location="eastus"))
+    # 種類、期間、支払い、数、理由は、決めた値だけ。
+    for wrong in (
+        _purchase(resource_type="SavingsPlan"),
+        _purchase(term="P5Y"),
+        _purchase(billing="yearly"),
+        _purchase(quantity=0),
+        _purchase(reason="安いので"),
+        _purchase(reason=None),
+        _purchase(name="Web_VM"),
+    ):
+        assert found(wrong), wrong
+    # 空の一覧は書かない（購入がないなら、項目ごと書かない）。
+    assert found()
+
+
+@pytest.mark.req("FR-VND-09")
+def test_purchases_without_a_region_are_the_global_kinds_only(landing_zones) -> None:
+    """Cosmos DB や Defender for Cloud の事前購入など、リージョンのない予約がある。"""
+
+    def found(*items: dict) -> str:
+        return "\n".join(landing_zones(shop__yaml=_zone(purchases=list(items))))
+
+    defender = _purchase(
+        resource_type="MDC", sku="mdc_25000_mdc_commit_units", location=None, quantity=1
+    )
+    assert found({**defender, "billing": "upfront"}) == ""
+    assert found({**defender, "location": "japaneast"})
+    assert found(_purchase(location=None))
+    # 1 か月の期間（プロビジョニング済みスループット）。
+    # 選べるかは、承認の前の検査がカタログで確かめる。
+    model = _purchase(resource_type="OpenAIPTU", sku="openai_provisioned_managed_global")
+    assert found({**model, "quantity": 15, "term": "P1M", "billing": "upfront"}) == ""

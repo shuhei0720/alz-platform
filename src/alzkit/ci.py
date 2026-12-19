@@ -7,8 +7,9 @@ from __future__ import annotations
 
 import re
 import subprocess
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
+from typing import Any
 
 import httpx
 
@@ -190,6 +191,15 @@ def select_landing_zones(names: Iterable[str], changed: set[str]) -> list[str]:
     すべてを扱う。
     """
     return sorted(name for name in names if not changed or name in changed)
+
+
+def with_purchases(definitions: Mapping[str, Mapping[str, Any]], names: Iterable[str]) -> list[str]:
+    """`names` のうち、定義に予約の購入があるもの。購入のスタックは、これだけを扱う。
+
+    購入の項目は消せないので（plan の検査が断る）、購入のある払い出しから購入が消えることはない。
+    定義を消した払い出しと、取り消した払い出しは、扱わない（買ったものは、そのまま残る）。
+    """
+    return sorted(name for name in names if definitions.get(name, {}).get("purchases"))
 
 
 class Refused(Exception):

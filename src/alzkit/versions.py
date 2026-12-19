@@ -35,6 +35,15 @@ USE_PREVIEW = {
     ),
 }
 
+# azapi が知っている最新の版を、Azure がまだ受け付けない型と、使う版。Azure が受け付けたら外す。
+HELD = {
+    "Microsoft.BillingBenefits/reservationOrderAliases": (
+        "2022-11-01",
+        "2026-06-01 は、Azure が InvalidResourceType で断る（受け付けるのは 2022-11-01 まで。"
+        "2026-12-19、実環境）",
+    ),
+}
+
 
 @dataclass(frozen=True)
 class Tagged:
@@ -99,7 +108,12 @@ Versions = Callable[[str], list[str]]
 
 
 def newest(type_name: str, versions: list[str]) -> str:
-    """使うべき API バージョン。安定版の最新。安定版がない型と `USE_PREVIEW` の型は、全体の最新。"""
+    """使うべき API バージョン。安定版の最新。安定版がない型と `USE_PREVIEW` の型は、全体の最新。
+
+    `HELD` の型は、そこに書いた版。
+    """
+    if type_name in HELD:
+        return HELD[type_name][0]
     stable = [version for version in versions if not version.endswith("-preview")]
     candidates = versions if type_name in USE_PREVIEW or not stable else stable
     # 同じ日付なら、安定版のほうが新しい。

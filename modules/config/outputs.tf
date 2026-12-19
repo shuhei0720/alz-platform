@@ -147,7 +147,7 @@ output "state_container_prefix" {
 }
 
 output "stacks" {
-  description = "スタックの一覧（name、identity、layer、resource_types、resource_providers）。デプロイする順に並んでいる。"
+  description = "スタックの一覧（name、identity、layer、resource_types、resource_providers、kept）。デプロイする順に並んでいる。"
   value       = local.stacks
 }
 

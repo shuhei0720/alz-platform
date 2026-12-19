@@ -126,6 +126,8 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-VND-06 | AI ワークロード用の種別を用意する。/21 以上の VNet、エージェント用と MCP サーバー用のサブネット、DNS Private Resolver のルールセットのリンクを含む |
 | FR-VND-07 | 払い出し 1 件につき、state を 1 つにする。定義で取り消しを指定すると、その払い出しのために作ったものを消す（サブスクリプションそのものは消さない）。取り消しも、定義のファイル 1 つの変更で済む |
 | FR-VND-08 | 廃止は、リソースの削除ではなく、廃止用の管理グループへの移動で行う |
+| FR-VND-09 | 払い出しの定義に、予約の購入を書ける。種類は、仮想マシン、App Service、SQL Database、PostgreSQL、MySQL、Redis、マネージドディスク、専用ホスト、Microsoft Fabric の容量、Foundry のモデルのプロビジョニング済みスループット、Synapse の専用 SQL プール、Data Factory、Blob Storage、Azure Files、Azure NetApp Files、Cosmos DB、Azure Databricks、Data Explorer、Defender for Cloud の事前購入。SKU、リージョン（種類による）、数、期間（1 か月、1 年か 3 年。種類と SKU による）、支払い（月払いか前払い）、理由を書く。予約は、その払い出しのサブスクリプションにだけ効き、そのサブスクリプションに請求する。承認（PR のマージ）の後に、自動で買う。自動更新はしない |
+| FR-VND-10 | 買った予約は、定義から変えることも消すこともできない（取り消せない取引。返品と交換は、基盤管理者が Azure portal で行う）。1 回の申請で新しく買う分の合計に、上限を設ける（基盤の設定）。承認の前は小売価格からの概算で、買う直前に Azure の見積もりで確かめ、超えれば買わない。期間と支払い方法が、その SKU で選べないものは、承認の前に断る。基盤を削除しても、買った予約の記録（state）は残す |
 
 ### 4.7 セルフサービスポータル
 
@@ -290,6 +292,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 - GitHub の「環境の承認者必須」は、無料プランでは公開リポジトリでだけ使える。承認者と、環境を使えるブランチの制限は、リポジトリの設定画面で設定する（手順は運用手順書）。設定しなくてもパイプラインは動く。
 - 請求が Microsoft Customer Agreement のサブスクリプションでは、管理グループ単位の費用の照会ができない。費用はサブスクリプション単位で照会して集計する。
 - Cost Management の配賦ルールは、割合が作成時に固定され、作成に請求アカウントの管理者権限が要る。毎月の費用に比例した配賦には使えない。
+- 予約の見積もりと購入は、請求先のサブスクリプションに直接付いた、組み込みの所有者か予約の購入者のロールでしかできない（上の階層から受け継いだ所有者では断られる）。カスタムのロールでは代替できない。
 - 検証用テナントには Entra ID P1/P2 のライセンスがない。Privileged Identity Management、条件付きアクセス、サインインログの書き出しは使えない。
 
 ## 7. 対象外
@@ -300,6 +303,9 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 - 払い出したサブスクリプションの中のワークロードの構築。
 - オンプレミス側の機器の設定。
 - 費用の社内精算（請求書の発行、振替）。ポータルは配賦後の金額を表示するところまでを行う。
+- 予約の返品、交換、更新。基盤管理者が Azure portal で行う。
+- 節約プランの購入（8 章）。
+- Microsoft Sentinel の事前購入。Sentinel は払い出しではなく基盤（管理用のサブスクリプション）に置くので、払い出しの申請では買わない。
 
 ## 8. 未確認の事項
 
@@ -320,6 +326,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | Container Apps の環境管理料金がかかる条件 | 6 |
 | Azure Policy の API で作った適用除外が、Defender for Cloud の推奨事項とスコアに反映されるか | 6 |
 | 模擬利用者のサインインに、セキュリティの既定値群（多要素認証の登録）がどう影響するか | 7 |
+| 節約プランを、払い出しのサブスクリプションを請求先にして買えるか。購入の事前確認（`Microsoft.BillingBenefits/validate`）が、節約プランの購入者のロールを直接付けても `InvalidSubscriptionId` を返す（2026-12-19、実環境。予約は買える）。買えると分かるまで、申請にしない | 5 |
 | EA の課金アカウントでのサブスクリプションの新規作成（確かめられる環境がない。実装はするが、確認は EA の環境を持つ人に頼る） | 5 |
 
 確認が済んだ事項。
@@ -334,6 +341,9 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | プロジェクトのマネージド ID で Azure Resource Manager の MCP サーバーを使ったとき、読める範囲がその ID のロールで決まるか | 決まる。閲覧者を 1 つのサブスクリプションに付けた ID はそれだけを読め、ロールのない ID は Resource Graph で拒否される（2026-12-19、実環境） |
 | ワークスペースのログを、Azure Resource Manager の経路で検索できるか | `workspaces/query` で検索できる。API の版は 2017-10-01 だけ（2026-12-19、実環境） |
 | Foundry が会話と応答を保存する期間 | 基本の構成では 60 日で自動で消える（公式文書） |
+| 予約の見積もりと購入に要る権限 | 請求先のサブスクリプションに直接付いた、組み込みの所有者か予約の購入者のロールと、`Microsoft.Capacity` と `Microsoft.BillingBenefits` の登録。上の階層から受け継いだ所有者では、見積もり（`calculatePrice`）も断られる（2026-12-19、実環境） |
+| 承認の前に、予約の金額を出せるか | 予約のカタログにある料金メーターの、請求の通貨での小売価格（小売価格の API）に数を掛けると、Azure の見積もりとの差は 0.012% 以内（仮想マシン、SQL Database、Fabric の容量、プロビジョニング済みスループット、Defender for Cloud の事前購入で確認。2026-12-19、実環境）。カタログの定価（米ドル）は、プロビジョニング済みスループットでは仮の値（1 ドル）で、使えない |
+| 予約のカタログが扱う種類 | 種類ごとに、リージョンを指定するもの（仮想マシンなど）と、しないもの（Cosmos DB、Databricks、Data Explorer、Defender for Cloud、Sentinel）がある。SQL Database は、新しい版（2022-11-01）のカタログが扱わず、2019-04-01 の版と `Microsoft.Sql` の登録が要る。知らない種類を指定すると、仮想マシンのカタログが返る（2026-12-19、実環境） |
 
 ## 9. テストとの対応
 
@@ -341,7 +351,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 テストのない要件は、対応するフェーズで実環境テストを先に書いて追加する。
 
 <!-- generated:traceability:start -->
-テストが対応している要件: 114 / 152
+テストが対応している要件: 116 / 154
 
 | 要件 | テスト |
 |:--|:--|
@@ -365,7 +375,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-CICD-05 | `tests/unit/test_ci.py::test_landing_zone_mode`, `tests/unit/test_ci.py::test_scheduled_runs_report_every_stack` |
 | FR-CICD-06 | `tests/unit/portal/test_pipeline.py::test_workflow_titles_its_runs_the_way_the_portal_reads_them`, `tests/unit/test_ci.py::test_control_plane_is_applied_first_and_never_destroyed`, `tests/unit/test_ci.py::test_landing_zone_mode`, `tests/unit/test_ci.py::test_landing_zone_mode_refuses_unsafe_requests`, `tests/unit/test_ci.py::test_landing_zone_workflow_follows_the_stack_list` |
 | FR-CICD-09 | `tests/spec/test_destroyed.py::test_no_budget_is_left`, `tests/spec/test_destroyed.py::test_no_defender_setting_is_left`, `tests/spec/test_destroyed.py::test_no_management_group_is_left_under_the_top`, `tests/spec/test_destroyed.py::test_no_platform_resource_group_is_left`, `tests/spec/test_destroyed.py::test_no_policy_is_left_on_the_top_group`, `tests/spec/test_destroyed.py::test_no_subscription_setting_is_left`, `tests/spec/test_destroyed.py::test_nothing_made_for_a_landing_zone_is_left`, `tests/spec/test_destroyed.py::test_platform_subscriptions_return_to_the_top_group`, `tests/unit/test_ci.py::test_control_plane_is_applied_first_and_never_destroyed` |
-| FR-CICD-10 | `tests/unit/test_ci.py::test_landing_zones_are_always_handled_at_the_newest_commit`, `tests/unit/test_ci.py::test_request_pipeline_finds_the_definitions_a_change_touched`, `tests/unit/test_ci.py::test_request_pipeline_leaves_other_landing_zones_alone`, `tests/unit/test_ci.py::test_request_pipeline_only_runs_the_landing_zones_stack`, `tests/unit/test_ci.py::test_requests_and_platform_changes_start_different_pipelines`, `tests/unit/test_ci.py::test_requests_are_applied_only_while_the_platform_is_deployed` |
+| FR-CICD-10 | `tests/unit/test_ci.py::test_landing_zones_are_always_handled_at_the_newest_commit`, `tests/unit/test_ci.py::test_request_pipeline_finds_the_definitions_a_change_touched`, `tests/unit/test_ci.py::test_request_pipeline_leaves_other_landing_zones_alone`, `tests/unit/test_ci.py::test_request_pipeline_runs_only_the_landing_zone_stacks`, `tests/unit/test_ci.py::test_requests_and_platform_changes_start_different_pipelines`, `tests/unit/test_ci.py::test_requests_are_applied_only_while_the_platform_is_deployed` |
 | FR-CICD-11 | `tests/unit/test_ci.py::test_control_plane_is_applied_first_and_never_destroyed`, `tests/unit/test_ci.py::test_control_plane_is_applied_whether_or_not_the_platform_is_deployed`, `tests/unit/test_ci.py::test_landing_zone_workflow_follows_the_stack_list`, `tests/unit/test_ci.py::test_landing_zones_are_always_handled_at_the_newest_commit` |
 | FR-CICD-12 | `tests/e2e/test_deployed.py`, `tests/unit/test_ci.py::test_portal_changes_do_not_start_the_other_pipelines`, `tests/unit/test_ci.py::test_portal_workflow_deploys_what_the_screen_tests_checked`, `tests/unit/test_ci.py::test_release_is_put_in_storage_before_apply`, `tests/unit/test_release.py` |
 | FR-DOC-02 | `tests/unit/test_docs.py::test_repository_documents_pass` |
@@ -382,7 +392,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-GOV-10 | `tests/spec/policy_checks.py::test_network_guardrails_need_only_what_the_platform_has`, `tests/spec/policy_checks.py::test_service_guardrails_follow_the_profile`, `tests/spec/test_landing_zones.py::test_people_in_the_definition_cannot_exempt_policies_themselves`, `tests/spec/test_landing_zones.py::test_what_the_platform_made_passes_the_enforced_guardrails`, `tests/spec/test_policy.py::test_platform_resources_pass_the_enforced_guardrails` |
 | FR-IAM-01 | `tests/spec/test_bootstrap.py::test_identities_trust_only_their_own_github_environment`, `tests/unit/test_ci.py::test_sign_in_environment_uses_oidc_and_carries_no_secret`, `tests/unit/test_seed.py::test_identities_trust_only_their_own_github_environment` |
 | FR-IAM-02 | `tests/spec/test_bootstrap.py::test_plan_identity_cannot_change_anything`, `tests/unit/test_seed.py::test_plan_identity_can_only_read` |
-| FR-IAM-03 | `tests/spec/test_bootstrap.py::test_connectivity_identity_has_exactly_the_designed_roles`, `tests/spec/test_bootstrap.py::test_governance_identity_has_exactly_the_designed_roles`, `tests/spec/test_bootstrap.py::test_management_identity_has_exactly_the_designed_roles`, `tests/spec/test_bootstrap.py::test_portal_identities_have_exactly_the_designed_roles`, `tests/spec/test_bootstrap.py::test_vending_identity_has_exactly_the_designed_roles`, `tests/unit/test_ci.py::test_landing_zone_workflow_follows_the_stack_list`, `tests/unit/test_ci.py::test_portal_workflow_deploys_what_the_screen_tests_checked`, `tests/unit/test_ci.py::test_request_pipeline_only_runs_the_landing_zones_stack` |
+| FR-IAM-03 | `tests/spec/test_bootstrap.py::test_connectivity_identity_has_exactly_the_designed_roles`, `tests/spec/test_bootstrap.py::test_governance_identity_has_exactly_the_designed_roles`, `tests/spec/test_bootstrap.py::test_management_identity_has_exactly_the_designed_roles`, `tests/spec/test_bootstrap.py::test_portal_identities_have_exactly_the_designed_roles`, `tests/spec/test_bootstrap.py::test_vending_identity_has_exactly_the_designed_roles`, `tests/unit/test_ci.py::test_landing_zone_workflow_follows_the_stack_list`, `tests/unit/test_ci.py::test_portal_workflow_deploys_what_the_screen_tests_checked`, `tests/unit/test_ci.py::test_request_pipeline_runs_only_the_landing_zone_stacks` |
 | FR-IAM-04 | `tests/plan/test_resource_types.py::test_stack_touches_only_the_resource_types_it_declares`, `tests/plan/test_role_assignments.py::test_cicd_identities_do_not_get_owner_like_roles`, `tests/plan/test_role_assignments.py::test_created_roles_list_their_actions_one_by_one`, `tests/plan/test_role_assignments.py::test_policy_identities_get_only_allowed_roles`, `tests/plan/test_role_assignments.py::test_policy_roles_go_only_to_service_principals`, `tests/plan/test_role_assignments.py::test_role_delegation_is_always_conditional`, `tests/spec/policy_checks.py::test_remediation_identities_hold_only_allowed_roles`, `tests/spec/test_bootstrap.py::test_anchor_management_groups_sit_under_the_tenant_root`, `tests/spec/test_bootstrap.py::test_control_plane_subscription_stays_outside_the_hierarchy`, `tests/spec/test_bootstrap.py::test_role_delegation_is_limited_by_condition`, `tests/spec/test_bootstrap.py::test_seeded_identities_have_exactly_the_designed_roles`, `tests/spec/test_management_groups.py::test_only_the_bootstrap_identity_owns_the_groups_it_created`, `tests/unit/test_plan.py::test_changes_outside_the_declared_resource_types_are_reported`, `tests/unit/test_plan.py::test_created_roles_must_list_their_actions_one_by_one`, `tests/unit/test_plan.py::test_only_declared_resource_providers_can_be_registered`, `tests/unit/test_plan.py::test_principal_type_must_be_spelled_out`, `tests/unit/test_plan.py::test_role_assignment_rules`, `tests/unit/test_plan.py::test_role_assignments_are_read_from_the_plan`, `tests/unit/test_seed.py::test_bootstrap_identity_holds_only_the_documented_roles`, `tests/unit/test_seed.py::test_the_person_who_seeds_becomes_the_first_admin_and_no_app_can` |
 | FR-IAM-05 | `tests/spec/test_bootstrap.py::test_identities_trust_only_their_own_github_environment`, `tests/unit/test_ci.py::test_landing_zone_mode_refuses_unsafe_requests`, `tests/unit/test_seed.py::test_identities_trust_only_their_own_github_environment` |
 | FR-IAM-06 | `tests/spec/test_bootstrap.py::test_seeded_identities_have_exactly_the_designed_roles`, `tests/unit/test_seed.py::test_apply_is_idempotent`, `tests/unit/test_seed.py::test_plan_reads_only_and_lists_everything_to_create` |
@@ -437,6 +447,8 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-VND-04 | `tests/spec/test_landing_zones.py::test_networks_take_their_address_from_the_landing_zone_pool`, `tests/spec/test_landing_zones.py::test_platform_made_subnets_are_private_and_filtered`, `tests/spec/test_landing_zones.py::test_what_the_platform_made_passes_the_enforced_guardrails`, `tests/unit/test_naming.py::test_landing_zone_names_follow_the_convention`, `tests/unit/test_validate.py::test_landing_zone_networks_are_checked`, `tests/unit/test_validate.py::test_subnets_are_packed_like_cidrsubnets` |
 | FR-VND-07 | `tests/spec/test_destroyed.py::test_no_subscription_setting_is_left`, `tests/spec/test_destroyed.py::test_nothing_made_for_a_landing_zone_is_left`, `tests/spec/test_landing_zones.py::test_removed_landing_zone_keeps_no_subscription_setting`, `tests/spec/test_landing_zones.py::test_removed_landing_zone_leaves_nothing`, `tests/unit/test_ci.py::test_each_landing_zone_keeps_its_own_state`, `tests/unit/test_ci.py::test_pipeline_handles_defined_landing_zones_and_leftovers`, `tests/unit/test_config.py::test_removed_landing_zone_counts_as_not_defined`, `tests/unit/test_plan.py::test_landing_zone_allowance_applies_to_that_landing_zone_only`, `tests/unit/test_validate.py::test_removed_landing_zone_frees_its_subscription` |
 | FR-VND-08 | `tests/spec/test_landing_zones.py::test_subscription_sits_in_its_management_group`, `tests/unit/test_exemptions.py::test_decommissioned_landing_zone_keeps_no_exemption`, `tests/unit/test_naming.py::test_decommissioned_landing_zone_moves_and_nothing_else_changes` |
+| FR-VND-09 | `tests/spec/test_bootstrap.py::test_vending_identity_has_exactly_the_designed_roles`, `tests/spec/test_purchases.py::test_purchasing_identity_can_buy_only_where_a_definition_buys`, `tests/spec/test_purchases.py::test_subscription_that_buys_can_see_the_reservation_catalog`, `tests/unit/test_ci.py::test_purchases_run_only_for_landing_zones_that_buy_something`, `tests/unit/test_validate.py::test_purchases_are_checked`, `tests/unit/test_validate.py::test_purchases_without_a_region_are_the_global_kinds_only` |
+| FR-VND-10 | `tests/plan/test_purchases.py::test_new_purchases_stay_within_the_limit`, `tests/plan/test_purchases.py::test_purchases_are_never_changed_or_removed`, `tests/unit/test_ci.py::test_stacks_that_hold_purchases_are_never_destroyed`, `tests/unit/test_config.py::test_purchase_limit_comes_from_the_settings`, `tests/unit/test_purchases.py::test_estimate_refuses_what_the_catalog_does_not_sell`, `tests/unit/test_purchases.py::test_estimate_uses_the_retail_price_of_the_catalog_meter`, `tests/unit/test_purchases.py::test_quote_asks_azure_with_the_same_contents_as_the_purchase`, `tests/unit/test_purchases.py::test_quote_in_another_currency_is_refused`, `tests/unit/test_purchases.py::test_total_waits_until_the_purchasing_role_takes_effect`, `tests/unit/test_purchases.py::test_total_without_the_purchasing_identity_estimates_from_retail_prices` |
 | NFR-CST-01 | `tests/spec/policy_checks.py::test_assignments_the_platform_does_not_use_are_absent`, `tests/spec/policy_checks.py::test_costly_assignments_follow_the_profile`, `tests/spec/policy_checks.py::test_network_guardrails_need_only_what_the_platform_has`, `tests/spec/test_connectivity.py::test_parts_that_are_switched_off_do_not_exist`, `tests/spec/test_management.py::test_data_collection_rules_follow_the_profile`, `tests/spec/test_management.py::test_replication_follows_the_profile`, `tests/spec/test_policy.py::test_policy_leaves_the_defender_settings_alone`, `tests/unit/test_config.py::test_costly_policies_are_assigned_only_when_their_toggle_is_on`, `tests/unit/test_naming.py::test_defender_plans_of_each_profile` |
 | NFR-CST-04 | `tests/spec/test_management.py::test_workspace_sits_in_the_management_subscription_and_bills_by_usage` |
 | NFR-CST-05 | `tests/spec/test_portal.py::test_notifications_run_on_the_configured_schedule_as_the_portal`, `tests/spec/test_portal.py::test_portal_costs_nothing_while_unused`, `tests/unit/test_release.py::test_upload_uses_entra_id_and_keeps_only_recent_releases`, `tests/unit/test_seed.py::test_portal_environment_has_no_fixed_cost`, `tests/unit/test_seed.py::test_portal_storage_accepts_only_entra_id_and_is_protected_from_deletion`, `tests/unit/test_seed.py::test_portal_vault_is_opened_by_roles_only_and_cannot_be_purged` |

@@ -162,13 +162,19 @@ locals {
   # （所有者なので付けられる。docs/adr/ADR-0036）。
   # 払い出すサブスクリプションの所有者には、作成者としてなる（新しく作るとき）か、前もって人が割り当てる
   # （既存のものを使うとき）。ここでは与えない。
+  # 予約の購入のある払い出しでは、購入用の ID に、予約の購入者のロールを付ける。そのために、
+  # 購入用の ID だけを読める（オブジェクト ID を知るため。docs/adr/ADR-0037）。
   vending_assignments = [
     { scope_key = "root", scope = local.anchors["root"], role = "management_group_contributor", condition = null },
     { scope_key = "root", scope = local.anchors["root"], role = "policy_exemption", condition = null },
     { scope_key = "connectivity", scope = "/subscriptions/${module.config.subscriptions.connectivity}", role = "vending_network", condition = null },
     { scope_key = "management", scope = "/subscriptions/${module.config.subscriptions.management}", role = "log_destination", condition = null },
     { scope_key = "foundry", scope = local.portal.foundry_id, role = "agent_projects", condition = null },
+    { scope_key = "purchasing", scope = "${local.control.cicd_identity_id_prefix}${local.purchasing_identity}", role = "reader", condition = null },
   ]
+
+  # 予約の購入のスタックを apply する ID の名前（config/stacks.yaml）。
+  purchasing_identity = local.stacks["purchases"]
 
   # portal は、ポータルの配布物をストレージに置き、Container App と定期通知のジョブを作り直す。
   # メールでも送る設定のときは、送信の窓口（Communication Services）も作る。
@@ -298,7 +304,8 @@ resource "azapi_resource" "role_assignment" {
     )
   }
 
-  depends_on = [azapi_resource.state_container, azapi_resource.role_definition]
+  # 範囲が CI 用の ID のものもある（購入用の ID）。
+  depends_on = [azapi_resource.state_container, azapi_resource.role_definition, azapi_resource.identity]
 
   # 割り当て先は更新できない。ID を作り直したときは、割り当ても作り直す。
   replace_triggers_refs = ["properties.principalId"]

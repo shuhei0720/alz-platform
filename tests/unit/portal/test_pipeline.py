@@ -55,6 +55,11 @@ def _names(repo: RepoPaths, layer: str | None = None) -> list[str]:
     return [stack.name for stack in stacks if layer is None or stack.layer == layer]
 
 
+def _removable(repo: RepoPaths) -> list[str]:
+    """基盤の削除で削除するスタック（取り消せないものを持つスタックは残す）。"""
+    return [stack.name for stack in config.load_stacks(repo.config) if stack.removable]
+
+
 def test_history_tells_what_ran_and_who_started_it(pipeline: Pipeline) -> None:
     daily, change, deploy = pipeline.runs()
 
@@ -126,7 +131,7 @@ def test_progress_follows_the_stacks_in_order(
 def test_destroy_goes_bottom_up_and_ends_with_the_check(
     pipeline: Pipeline, repo: RepoPaths, later: Any
 ) -> None:
-    removable = _names(repo, "landing-zone")
+    removable = _removable(repo)
     pipeline.start(TANAKA, DESTROY, "alz")
 
     later(1.5)
@@ -490,7 +495,7 @@ def test_activity_follows_a_destroy_from_the_bottom(
 
     # 削除が終わったスタックには、何も起きていない（もう、ない）。
     later(3)
-    assert _states(pipeline.activity()[0]) == {(_names(repo, "landing-zone")[-2], ""): DESTROYING}
+    assert _states(pipeline.activity()[0]) == {(_removable(repo)[-2], ""): DESTROYING}
 
 
 def _activity(canned: Canned, repo: RepoPaths, records: Records) -> dict[tuple[str, str], str]:

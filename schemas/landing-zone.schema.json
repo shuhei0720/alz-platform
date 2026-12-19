@@ -123,6 +123,15 @@
         "$ref": "#/$defs/exemption"
       }
     },
+    "purchases": {
+      "title": "予約の購入",
+      "description": "このサブスクリプションで使う予約（期間の分を前もって買い、従量課金より安くする）。承認されると、購入用の ID が 1 回だけ買う。予約は、このサブスクリプションにだけ効き、このサブスクリプションに請求する。買ったものは取り消せないので、書いた項目は、変えることも消すこともできない。買い足すときは、新しい項目を足す。",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/purchase"
+      }
+    },
     "decommissioned": {
       "title": "廃止",
       "description": "使い終えたサブスクリプションを、廃止用の管理グループへ移す。リソースは消さない。新しいリソースは作れなくなる。",
@@ -188,6 +197,126 @@
           }
         }
       }
+    },
+    "purchase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "resource_type",
+        "sku",
+        "quantity",
+        "term",
+        "billing",
+        "reason"
+      ],
+      "properties": {
+        "name": {
+          "title": "名前",
+          "description": "この払い出しの中で重ならない名前。Azure での予約の名前は、<root_id>-<払い出しの名前>-<この名前> になる。",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{1,18}[a-z0-9]$"
+        },
+        "resource_type": {
+          "title": "リソースの種類",
+          "description": "予約するものの種類。リージョンを書く種類: VirtualMachines（仮想マシン）、AppService（App Service）、SqlDatabases（SQL Database と SQL Managed Instance）、PostgreSql（Azure Database for PostgreSQL）、MySql（Azure Database for MySQL）、RedisCache（Azure Cache for Redis と Azure Managed Redis）、ManagedDisk（マネージドディスク）、DedicatedHost（専用ホスト）、FabricCapacity（Microsoft Fabric の容量）、OpenAIPTU（Foundry のモデルのプロビジョニング済みスループット）、SqlDataWarehouse（Synapse の専用 SQL プール）、DataFactory（Data Factory のデータフロー）、BlockBlob（Blob Storage の容量）、AzureFiles（Azure Files の容量）、NetAppStorage（Azure NetApp Files）。リージョンを書かない種類: CosmosDb（Cosmos DB）、Databricks（Azure Databricks の事前購入）、AzureDataExplorer（Data Explorer のマークアップ）、MDC（Defender for Cloud の事前購入）。",
+          "enum": [
+            "VirtualMachines",
+            "AppService",
+            "SqlDatabases",
+            "PostgreSql",
+            "MySql",
+            "RedisCache",
+            "ManagedDisk",
+            "DedicatedHost",
+            "FabricCapacity",
+            "OpenAIPTU",
+            "SqlDataWarehouse",
+            "DataFactory",
+            "BlockBlob",
+            "AzureFiles",
+            "NetAppStorage",
+            "CosmosDb",
+            "Databricks",
+            "AzureDataExplorer",
+            "MDC"
+          ]
+        },
+        "sku": {
+          "title": "SKU",
+          "description": "予約する SKU の名前（例: 仮想マシンなら Standard_D2s_v5）。Azure の予約のカタログにある名前を、そのまま書く。ポータルの申請では、選べる SKU が出る。",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$"
+        },
+        "location": {
+          "title": "リージョン",
+          "description": "予約を使うリージョン。基盤のリージョン（config/settings.yaml の regions）の location のどれか。リージョンを書かない種類（Cosmos DB、Databricks、Data Explorer、Defender for Cloud）では書かない。",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]{1,40}$"
+        },
+        "quantity": {
+          "title": "数",
+          "description": "予約する数。単位は種類による（仮想マシンは台数、SQL Database は仮想コア数、Fabric は CU 数、プロビジョニング済みスループットは PTU 数、事前購入は 1）。",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "term": {
+          "title": "期間",
+          "description": "P1M: 1 か月（プロビジョニング済みスループットだけ）。P1Y: 1 年。P3Y: 3 年。長いほど安いが、途中で使わなくなっても払い続ける。種類と SKU によって、選べる期間が違う（承認の前の検査が確かめる）。",
+          "enum": [
+            "P1M",
+            "P1Y",
+            "P3Y"
+          ]
+        },
+        "billing": {
+          "title": "支払い方法",
+          "description": "monthly: 毎月払う（総額は一括払いと同じ）。upfront: 購入のときに、まとめて払う。種類と SKU によって、選べる支払い方法が違う（事前購入と 1 か月の期間は、upfront だけ）。",
+          "enum": [
+            "monthly",
+            "upfront"
+          ]
+        },
+        "reason": {
+          "title": "理由",
+          "description": "何に使うのか。期間のあいだ使い続けると言えるわけも書く。承認する人が読む。",
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 500
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "resource_type": {
+                "enum": [
+                  "CosmosDb",
+                  "Databricks",
+                  "AzureDataExplorer",
+                  "MDC"
+                ]
+              }
+            },
+            "required": [
+              "resource_type"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "location"
+              ]
+            }
+          },
+          "else": {
+            "required": [
+              "location"
+            ]
+          }
+        }
+      ]
     },
     "exemption": {
       "type": "object",

@@ -588,7 +588,7 @@ class DemoGitHub:
             },
         }
         self._stacks = [stack.name for stack in stacks if stack.layer != "portal"]
-        self._removable = [stack.name for stack in stacks if stack.layer == "landing-zone"]
+        self._removable = [stack.name for stack in stacks if stack.removable]
         self.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         """App の秘密鍵。GitHub が作り、App を作った人に 1 回だけ渡す。"""
         self.exists = False

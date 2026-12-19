@@ -31,12 +31,20 @@ TAGS = {
             ["2016-09-01", "2021-05-01-preview"],
             "2021-05-01-preview",
         ),
+        (
+            "Microsoft.BillingBenefits/reservationOrderAliases",
+            ["2022-11-01", "2026-06-01"],
+            "2022-11-01",
+        ),
     ],
 )
 def test_newest_is_the_latest_stable_version(
     type_name: str, known: list[str], expected: str
 ) -> None:
-    """安定版の最新を選ぶ。安定版がない型と、理由を書いた型だけ、プレビュー版を選ぶ。"""
+    """安定版の最新を選ぶ。安定版がない型と、理由を書いた型だけ、プレビュー版を選ぶ。
+
+    Azure がまだ受け付けない版は、理由を書いた型だけ、受け付ける版に留める。
+    """
     assert versions.newest(type_name, known) == expected
 
 

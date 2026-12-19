@@ -44,6 +44,7 @@ SETTINGS = (
     "contacts",
     "notifications",
     "agents",
+    "purchases",
     "tags",
     "profile",
     "toggles",

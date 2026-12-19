@@ -136,6 +136,7 @@ def _ci(paths: RepoPaths, args: argparse.Namespace) -> int:
             changed = ci.changed_landing_zones(paths.root, args.changed_from)
             names = ci.select_landing_zones(names, changed)
         print(f"landing_zones={json.dumps(names)}")
+        print(f"purchases={json.dumps(ci.with_purchases(defined, names))}")
         return 0
 
     with ArmClient(credential) as arm:
