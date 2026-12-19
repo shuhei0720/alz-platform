@@ -428,6 +428,14 @@ def test_agents_read_the_ledgers_the_person_sees(tools: Tools, client: TestClien
     )
     assert "vnet-alz-hub-jpe" in custom["linked_networks"]
     assert zones["suffixes"]
+    # 権限は、だれが付けたものかまで読める。基盤のもの（管理グループ）は、利用者には出ない。
+    access = _ask(tools, "sato", "ledger", view="access")["assignments"]
+    manual = {(row["who"], row["scope"]) for row in access if row["origin"] == "manual"}
+    assert ("高橋 健", f"subscription:{DATA_LAB}") in manual
+    assert not [row for row in access if row["scope"].startswith("management_group:")]
+    assert _ask(tools, "tanaka", "ledger", view="access")["assignments"][-1]["scope"].startswith(
+        "management_group:"
+    )
     # 適用除外は、期限と状態まで読める。
     found = _ask(tools, "sato", "ledger", view="exemptions")["exemptions"]
     assert {row["name"] for row in found if row["kind"] == "landing_zone"} >= {
@@ -470,6 +478,7 @@ def test_lists_through_an_agent_leave_out_another_teams_data(
         ("ledger", {"view": "subscriptions"}),
         ("ledger", {"view": "dns"}),
         ("ledger", {"view": "exemptions"}),
+        ("ledger", {"view": "access"}),
     ):
         text = tools.run(Asker(demo.BY_KEY["sato"].principal, None, lambda _: ""), name, arguments)
         assert RECRUIT not in text and "採用サイト" not in text and "recruit-site" not in text, name

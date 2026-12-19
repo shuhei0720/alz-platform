@@ -16,6 +16,7 @@ from alzkit.config import Platform
 from alzkit.graph import GraphClient
 from alzkit.paths import RepoPaths
 from alzportal import demo
+from alzportal.access import Access, Principals
 from alzportal.accounts import Accounts
 from alzportal.addresses import Addresses
 from alzportal.agents.conversations import Agents
@@ -338,7 +339,9 @@ def ledger(
     addresses: Addresses,
     requests: Requests,
     posture: Posture,
+    graph: demo.DemoGraph,
 ) -> Ledger:
+    people = Principals(GraphClient(demo.DemoCredential(), transport=graph.transport()))
     return Ledger(
         platform,
         directory,
@@ -347,6 +350,7 @@ def ledger(
         directory.graph,
         posture.platform_exemptions,
         posture.policy_titles,
+        access=Access(platform, directory, directory.graph, people.describe).ledger,
     )
 
 

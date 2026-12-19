@@ -37,6 +37,7 @@ from alzkit.arm import ArmClient, ArmWriter
 from alzkit.graph import GraphClient
 from alzkit.paths import RepoPaths, find_repo_root
 from alzportal import demo
+from alzportal.access import Access, Principals
 from alzportal.accounts import Accounts
 from alzportal.addresses import Addresses
 from alzportal.agents.conversations import Agents
@@ -182,6 +183,12 @@ def build(args: argparse.Namespace) -> Services:
             directory.graph,
             posture.platform_exemptions,
             posture.policy_titles,
+            access=Access(
+                platform,
+                directory,
+                directory.graph,
+                Principals(graph_client, remember=quick).describe,
+            ).ledger,
         )
         tools = Tools(
             repo,
@@ -305,6 +312,13 @@ def build(args: argparse.Namespace) -> Services:
             directory.graph,
             posture.platform_exemptions,
             posture.policy_titles,
+            access=Access(
+                platform,
+                directory,
+                directory.graph,
+                Principals(graph_client).describe,
+                tenant_graph=lambda query: arm.graph(query),
+            ).ledger,
         )
         tools = Tools(
             repo,

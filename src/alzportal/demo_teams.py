@@ -20,6 +20,7 @@ import httpx
 
 from alzkit import naming
 from alzkit.config import Platform
+from alzportal import demo_access
 
 # チームの定義（config/teams/ に当たるもの）。見本の GitHub の `main` に、はじめからある。
 TEAMS: dict[str, dict[str, Any]] = {
@@ -82,6 +83,7 @@ _UNIQUE = re.compile(r"^(groups|applications)\(uniqueName='([^']+)'\)$")
 _MEMBERS = re.compile(r"^groups/([0-9a-f-]+)/members(?:/([0-9a-f-]+))?(/\$ref)?$")
 _STARTS = re.compile(r"startswith\((\w+),'((?:[^']|'')*)'\)")
 _EQUALS = re.compile(r"^(\w+) eq '((?:[^']|'')*)'$")
+_IDS = re.compile(r"^id in \((.*)\)$")
 _FIELDS = ("displayName", "userPrincipalName", "mail")
 _TAKEN = "Another object with the same value for property userPrincipalName already exists."
 
@@ -135,6 +137,10 @@ class DemoGraph:
     def team_members(self, team: str) -> set[str]:
         return set(self.members.get(team, []))
 
+    def team_groups(self) -> dict[str, str]:
+        """あるチームのグループ。チームの名前から、オブジェクト ID。"""
+        return {team: group_id for group_id, team in self._groups().items()}
+
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self._handle)
 
@@ -154,12 +160,31 @@ class DemoGraph:
             return self._member(request, found[1], found[2], bool(found[3]))
         if path == "users" and request.method == "POST":
             return self._create(json.loads(request.content))
+        found = _IDS.fullmatch(request.url.params.get("$filter", ""))
+        if found and path in ("users", "groups", "servicePrincipals"):
+            wanted = set(re.findall(r"'([0-9a-f-]+)'", found[1]))
+            return _json({"value": [item for item in self._all(path) if item["id"] in wanted]})
         if path == "users":
             return _json({"value": self._search(request.url.params)})
         if path.startswith("users/"):
             person = self._person(path.removeprefix("users/"))
             return _json(person) if person else _missing()
         return _missing()
+
+    def _all(self, collection: str) -> list[dict[str, Any]]:
+        """`id in (...)` で引ける、人、グループ、サービスプリンシパル（権限の台帳が使う）。"""
+        if collection == "users":
+            return self.people
+        if collection == "groups":
+            return [
+                {
+                    "id": group_id,
+                    "displayName": naming.team_group_name(self._platform, team),
+                    "uniqueName": naming.team_group_name(self._platform, team),
+                }
+                for group_id, team in self._groups().items()
+            ]
+        return demo_access.service_principals(self._platform)
 
     def _by_unique_name(self, collection: str, unique: str) -> httpx.Response:
         if collection == "groups":

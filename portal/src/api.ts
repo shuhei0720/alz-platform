@@ -425,6 +425,64 @@ export type ExemptionLedger = {
   warn_days: number;
 };
 
+/** 権限の台帳の 1 行（FR-PRT-33）。Azure のロールの割り当て 1 つか、定義にあってまだないもの。 */
+export type AccessRow = {
+  kind: "landing_zone" | "platform";
+  landing_zone: string;
+  display_name: string;
+  subscription_id: string;
+  can_request: boolean;
+  scope: string;
+  scope_kind: "subscription" | "resource_group" | "resource" | "management_group" | "root";
+  scope_name: string;
+  resource_group?: string;
+  resource_type?: string;
+  name: string;
+  role_id: string;
+  role: string;
+  custom_role: boolean;
+  principal: {
+    id: string;
+    type: string;
+    display_name?: string;
+    /** ユーザーの、サインインの名前。 */
+    detail?: string;
+    /** チームのグループなら、チームの名前。 */
+    team?: string;
+    service_type?: string;
+    microsoft?: boolean;
+    /** マネージド ID の、元のリソース。 */
+    resource?: string;
+  };
+  conditioned: boolean;
+  created: string;
+  /** 払い出しの定義の、使う人の書き方。定義から作ったものだけ。 */
+  entry: {
+    team: string;
+    principal_id: string;
+    principal_type: string;
+    role: string;
+    zone: string;
+  } | null;
+  origin: "definition" | "platform" | "azure" | "manual";
+  status: "active" | "orphaned" | "pending";
+};
+
+export type AccessLedger = {
+  assignments: AccessRow[];
+  /** Azure（Resource Graph）から読めたか。 */
+  available: boolean;
+  /** 相手の名前を、Entra ID から読めたか。 */
+  named: boolean;
+};
+
+export function useAccessLedger() {
+  return useQuery({
+    queryKey: ["ledger", "access"],
+    queryFn: () => get<AccessLedger>("/api/ledger/access"),
+  });
+}
+
 export function useExemptionLedger() {
   return useQuery({
     queryKey: ["ledger", "exemptions"],

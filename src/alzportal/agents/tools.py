@@ -72,7 +72,7 @@ NOT_VISIBLE = (
     "ほかのチームのものは読めません"
 )
 NO_POSTURE = {"score": None, "high": 0, "noncompliant": 0, "advisor": 0}
-LEDGERS = ("subscriptions", "dns", "exemptions")
+LEDGERS = ("subscriptions", "dns", "exemptions", "access")
 HISTORY = 5
 """台帳のサブスクリプションごとに返す、承認された申請の数（新しい分）。"""
 
@@ -207,6 +207,8 @@ class Tools:
                     "（カスタムのもの、サービスが作ったもの、共有のもの。リンク先）と、"
                     "カスタムのゾーンの名前の決まり。exemptions はポリシーの適用除外"
                     "（払い出しのものと基盤全体のもの。範囲、理由、期限、状態）。"
+                    "access は Azure のロールの割り当て（相手、ロール、スコープ、付けたもの: "
+                    "払い出しの定義、基盤の IaC、Azure のサービス、IaC の外。状態）。"
                     "質問した人が見られる分だけ。",
                     {
                         "view": {
@@ -501,6 +503,10 @@ class Tools:
             return {**found, "zones": [_zone(row) for row in found["zones"]]}
         if view == "exemptions":
             return self._ledger.exemptions(asker.principal)
+        if view == "access":
+            # 基盤管理者には、基盤のもの（ポリシーの ID など）が 200 を超える。1 行を短くする。
+            found = self._ledger.access(asker.principal)
+            return {**found, "assignments": [_assignment(row) for row in found["assignments"]]}
         if view != "subscriptions":
             raise _Refused(f"ない台帳です: {view}（{'、'.join(LEDGERS)} のどれか）")
         rows = self._ledger.subscriptions(asker.principal)
@@ -719,6 +725,22 @@ def _proposal(regions: list[str]) -> dict[str, Any]:
             "items": text,
             "description": "決まっていないこと、確かめること",
         },
+    }
+
+
+def _assignment(row: dict[str, Any]) -> dict[str, Any]:
+    """権限の台帳の 1 行を、エージェント向けに短くする（名前と、判断に要るものだけ）。"""
+    principal = row["principal"]
+    who = principal.get("team") and f"team:{principal['team']}"
+    return {
+        "who": who or principal.get("display_name") or principal["id"],
+        "type": principal.get("service_type") or principal["type"],
+        **({"sign_in": principal["detail"]} if principal.get("detail") else {}),
+        "role": row["role"],
+        "landing_zone": row["landing_zone"],
+        "scope": f"{row['scope_kind']}:{row['scope_name']}",
+        "origin": row["origin"],
+        "status": row["status"],
     }
 
 
