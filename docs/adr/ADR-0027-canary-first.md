@@ -26,7 +26,7 @@ updated: 2026-12-18
 | 段 | スタック（上から順） |
 |:--|:--|
 | 検証用 | `management-groups-canary` → `policy-canary` |
-| 本番 | `management-groups` → `management` → `connectivity` → `policy` → `landing-zones` |
+| 本番 | `management-groups` → `log-archive` → `management` → `connectivity` → `policy` → `entra` → `landing-zones` → `purchases` |
 
 - スタックごとに、plan、plan の検査、apply、実環境テストを実行する。どれかが失敗すると、後ろのスタックは動かない。
   検証用で失敗した変更は、本番に届かない。

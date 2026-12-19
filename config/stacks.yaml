@@ -53,6 +53,16 @@ stacks:
     layer: landing-zone
     resource_types: *hierarchy_resource_types
 
+  # 不変ストレージへのログの書き出し先（ADR-0042）。書き出したログは、保持の期間が過ぎるまで消せないので、
+  # 基盤を削除しても、このスタックは削除しない。書き出しのルールは、ワークスペースと一緒に、管理のスタックが持つ。
+  # 管理のスタックより先に置く（書き出しのルールは、書き出し先がないと作れない）。
+  - name: log-archive
+    identity: management
+    layer: landing-zone
+    kept: true
+    resource_types:
+      - Microsoft.Resources/resourceGroups
+
   # 運用ログの保存先、仮想マシンの監視に使うデータ収集ルール、基盤管理者への通知、予算、
   # 管理用とセキュリティ用のサブスクリプションの共通の設定（Defender for Cloud、アクティビティログの送信、
   # サービス正常性の通知）。Microsoft Sentinel のワークスペース（セキュリティ用サブスクリプション）。

@@ -231,6 +231,30 @@ def test_flow_logs_go_to_a_storage_account_per_region(repo: RepoPaths) -> None:
     )
 
 
+@pytest.mark.req("FR-MGT-02")
+def test_log_archive_has_its_own_group_in_the_management_subscription(repo: RepoPaths) -> None:
+    """ログの書き出し先は、運用ログとは別のリソースグループに置く（基盤を削除しても残すため）。
+
+    ストレージの名前は全世界で一意で、24 文字に収まる。
+    """
+    platform = _platform(repo)
+    resources = naming.platform_resources(platform)
+    management = platform.subscriptions["management"]
+    group = resources["log_archive_resource_group_id"]
+    name = resources["log_archive_storage_account_name"]
+
+    assert group == f"/subscriptions/{management}/resourceGroups/rg-alz-archive-jpe"
+    assert group != resources["logs_resource_group_id"]
+    assert name.startswith("stalzlajpe") and len(name) <= 24 and name.isalnum(), name
+    assert resources["log_archive_storage_account_id"] == (
+        f"{group}/providers/Microsoft.Storage/storageAccounts/{name}"
+    )
+    flow_logs = {
+        region["flow_log_storage_account_name"] for region in resources["network_regions"].values()
+    }
+    assert name not in flow_logs
+
+
 @pytest.mark.req("FR-PRT-28")
 def test_reservations_go_to_the_narrowest_pool_that_holds_them(repo: RepoPaths) -> None:
     """アドレスの予約は、範囲を含むプールのうち、いちばん狭いものの下に作る。"""

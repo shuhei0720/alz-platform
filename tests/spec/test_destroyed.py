@@ -117,6 +117,13 @@ def test_no_platform_resource_group_is_left(
     eventually(check)
 
 
+@pytest.mark.req("FR-CICD-09", "FR-MGT-02")
+def test_log_archive_is_kept(arm: ArmClient, platform: Platform) -> None:
+    """ログの書き出し先は残っていること。書き出したログは、保持の期間が過ぎるまで消せない（ADR-0042）。"""
+    group = naming.platform_resources(platform)["log_archive_resource_group_id"]
+    assert arm.get_or_none(group, "2021-04-01") is not None
+
+
 @pytest.mark.req("FR-CICD-09", "FR-NET-13")
 def test_no_hub_flow_log_is_left(arm: ArmClient, platform: Platform) -> None:
     """ハブのフローログが残っていないこと。Network Watcher は Azure のものなので、残ってよい。"""
