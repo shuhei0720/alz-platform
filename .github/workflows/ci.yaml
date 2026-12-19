@@ -29,8 +29,8 @@ jobs:
           persist-credentials: false
           fetch-depth: 0 # 下の検査が、main との差分を見る
 
-      # ポータル（GitHub App）が関わった変更は、払い出しの定義（config/landing-zones/）と、
-      # 運用で変える設定（config/settings.yaml）だけに限る。
+      # ポータル（GitHub App）が関わった変更は、払い出しの定義（config/landing-zones/）、
+      # チームの定義（config/teams/）、運用で変える設定（config/settings.yaml）だけに限る。
       # ポータルが乗っ取られても、コードや権限の定義、信頼するリポジトリ（config/platform.yaml）を
       # main に入れられないようにする（docs/adr/ADR-0009-portal-requests-become-pull-requests.md）。
       # 変更の側から書き換えられないように、リポジトリのコードを動かす前に、ここに直接書く。
@@ -51,9 +51,9 @@ jobs:
           done
           if [ "${#apps[@]}" -eq 0 ]; then exit 0; fi
           changed="$(git diff --name-only --no-renames origin/main...HEAD)"
-          outside="$(grep -v -e '^config/landing-zones/' -e '^config/settings\.yaml$' <<< "$changed" || true)"
+          outside="$(grep -v -e '^config/landing-zones/' -e '^config/teams/' -e '^config/settings\.yaml$' <<< "$changed" || true)"
           if [ -n "$outside" ]; then
-            echo "::error::${apps[0]} が、払い出しの定義（config/landing-zones/）と config/settings.yaml のほかを変えています。"
+            echo "::error::${apps[0]} が、払い出しとチームの定義（config/landing-zones/、config/teams/）と config/settings.yaml のほかを変えています。"
             echo "$outside"
             exit 1
           fi

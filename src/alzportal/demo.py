@@ -914,7 +914,10 @@ class DemoGitHub:
         elapsed = (self.clock() - pull["at"]) / PACE
         jobs = []
         for path in pull["changed"]:
-            name = path.rsplit("/", 1)[1].removesuffix(".yaml")
+            # チームの定義は、entra スタックが適用する。
+            name = (
+                "entra" if path.startswith(_TEAMS) else path.rsplit("/", 1)[1].removesuffix(".yaml")
+            )
             for phase, start, end in (("Plan", 0, 1), ("Apply", 1, 4), ("Live spec", 4, 4)):
                 if elapsed < start:
                     break
@@ -1263,8 +1266,12 @@ class Demo:
         self._notices.run("schedule")
 
     def _applied(self, path: str, definition: dict[str, Any]) -> None:
-        """申請が適用された。見本の Azure に映す（権限、サブスクリプション、アドレスの予約）。"""
-        self._azure.apply(path, definition)
+        """申請が適用された。見本の Azure（権限、サブスクリプション、アドレスの予約）か、
+        見本の Entra ID（チームのグループ）に映す。"""
+        if path.startswith(_TEAMS):
+            self._graph.applied(path.removeprefix(_TEAMS).removesuffix(".yaml"), definition)
+        else:
+            self._azure.apply(path, definition)
         self._forget()
 
     def _show(self, state: str) -> None:

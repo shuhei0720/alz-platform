@@ -89,6 +89,15 @@ export function RequestDetail({ session }: { session: Session }) {
                 </dd>
               </>
             )}
+            {item.team && (
+              <>
+                <dt>対象</dt>
+                <dd>
+                  <Link to={`/teams/${item.team}`}>{item.display_name || item.team}</Link>{" "}
+                  <span className="mono">{item.team}</span>
+                </dd>
+              </>
+            )}
             {item.platform && (
               <>
                 <dt>対象</dt>
@@ -221,12 +230,14 @@ function Guide({ item, admin }: { item: RequestItem; admin: boolean }) {
       );
     case "applying":
       return (
-        <Callout title="Azure に適用しています">
+        <Callout title={item.team ? "Entra ID に適用しています" : "Azure に適用しています"}>
           <p>
             {item.decided_by} が承認しました。
             {item.platform
               ? "基盤のパイプラインが、適用しています。変わるところが多いと、30 分ほどかかります。"
-              : "払い出しのパイプラインが、適用しています。数分から十数分かかります。"}
+              : item.team
+                ? "払い出しのパイプラインが、チームのグループとアプリの登録を作っています。数分かかります。"
+                : "払い出しのパイプラインが、適用しています。数分から十数分かかります。"}
           </p>
         </Callout>
       );
@@ -237,7 +248,9 @@ function Guide({ item, admin }: { item: RequestItem; admin: boolean }) {
             {item.decided_by} が承認し、
             {item.platform
               ? "基盤の設定が変わりました。基盤がデプロイされていれば、Azure にも適用されています（されていなければ、次のデプロイで反映されます）。"
-              : "Azure に適用されました。"}
+              : item.team
+                ? "Entra ID に適用されました。チームの画面で確かめられます。"
+                : "Azure に適用されました。"}
             {admin && github}
           </p>
         </Callout>

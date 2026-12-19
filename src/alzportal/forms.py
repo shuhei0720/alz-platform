@@ -1,9 +1,9 @@
 """申請のフォームと、設定ファイルの読み書き。
 
-申請は、設定ファイルのうち、種類ごとに決まった項目だけを変える。変えるファイルは 2 つ。
-払い出しの定義（config/landing-zones/<名前>.yaml）と、基盤の設定（config/settings.yaml）。
-種まきで決める設定（config/platform.yaml）は、申請では変えない。CI も、ポータルが出した PR が
-この 2 つのほかを変えていたら、通さない。
+申請は、設定ファイルのうち、種類ごとに決まった項目だけを変える。変えるファイルは 3 種類。
+払い出しの定義（config/landing-zones/<名前>.yaml）、チームの定義（config/teams/<名前>.yaml）、
+基盤の設定（config/settings.yaml）。種まきで決める設定（config/platform.yaml）は、申請では変えない。
+CI も、ポータルが出した PR が、これらのほかを変えていたら、通さない。
 
 - フォームは、CI が検証に使うスキーマ（schemas/*.schema.json）から作る（FR-PRT-03、FR-PRT-27）
 - 申請の値を、いまの内容に重ねて、CI と同じ検証をする（alzkit.validate）
@@ -30,9 +30,12 @@ from alzkit.paths import RepoPaths
 
 SCHEMA = "landing-zone.schema.json"
 PLATFORM_SCHEMA = "settings.schema.json"
+TEAM_SCHEMA = "team.schema.json"
 PLATFORM_FILE = f"config/{config.SETTINGS_FILE}"
 _FOLDER = "config/landing-zones/"
+_TEAM_FOLDER = f"config/{config.TEAMS_DIR}/"
 _HEADER = "# 払い出しの定義。ポータルの申請で書いた。書き方: docs/design/DES-006-vending.md\n"
+_TEAM_HEADER = "# チームの定義。ポータルの申請で書いた。書き方: docs/design/DES-008-teams.md\n"
 _PLATFORM_HEADER = (
     "# 基盤全体の入力のうち、運用で変えるもの。ポータルの申請（「基盤の設定」、\n"
     "# 「基盤の構成」、「アドレスの予約と解放」）が、このファイルを書き換える。\n"
@@ -55,6 +58,8 @@ class Kind:
     """新しい払い出しを作る申請か。"""
     platform: bool = False
     """払い出しの定義ではなく、基盤の設定（config/settings.yaml）を変える申請か。"""
+    team: bool = False
+    """払い出しの定義ではなく、チームの定義（config/teams/<名前>.yaml）を変える申請か。"""
     admin: bool = False
     """基盤管理者だけが出せる申請か。"""
     append: bool = False
@@ -62,7 +67,12 @@ class Kind:
 
     @property
     def schema(self) -> str:
-        return PLATFORM_SCHEMA if self.platform else SCHEMA
+        return PLATFORM_SCHEMA if self.platform else TEAM_SCHEMA if self.team else SCHEMA
+
+    @property
+    def target(self) -> str:
+        """申請の対象の種類。`landing_zone`（払い出し）、`team`（チーム）、`platform`（基盤）。"""
+        return "platform" if self.platform else "team" if self.team else "landing_zone"
 
 
 KINDS = [
@@ -110,6 +120,30 @@ KINDS = [
         "サブスクリプションの廃止",
         "使い終えたサブスクリプションを、廃止用の場所へ移す。リソースは消えない。",
         ("decommissioned",),
+    ),
+    Kind(
+        "team",
+        "チームの作成",
+        "チーム（Entra ID のセキュリティグループ）を作る。払い出しの権限をチームに付けると、"
+        "メンバー全員に効く。メンバーは、チームの管理者が、申請なしで足し引きする。",
+        ("display_name", "description", "admins", "applications"),
+        new=True,
+        team=True,
+    ),
+    Kind(
+        "team_change",
+        "チームの変更",
+        "チームの表示名、説明、チームの管理者を変える。",
+        ("display_name", "description", "admins"),
+        team=True,
+    ),
+    Kind(
+        "application",
+        "アプリの登録",
+        "チームのアプリの登録（Entra ID）を足す、変える。シークレットは作らず、"
+        "GitHub Actions かマネージド ID で、アプリとして動く。",
+        ("applications",),
+        team=True,
     ),
     Kind(
         "reservation",
@@ -180,7 +214,9 @@ class Forms:
         # チームは、`main` にあるもの。本物では、配布物の設定と同じ（設定が変わると、配り直す）。
         self._teams: Teams = teams or (lambda: config.read_teams(repo.config))
         schemas = schema.load_schemas(repo.schemas)
-        self._schemas = {name: _resolved(schemas, name) for name in (SCHEMA, PLATFORM_SCHEMA)}
+        self._schemas = {
+            name: _resolved(schemas, name) for name in (SCHEMA, PLATFORM_SCHEMA, TEAM_SCHEMA)
+        }
         self._profiles = {
             path.stem: config.read_yaml(path)
             for path in sorted((repo.config / "profiles").glob("*.yaml"))
@@ -233,16 +269,26 @@ class Forms:
                 "出す前に「概算を出す」で、金額を確かめられる。"
             )
         if kind.new:
-            name = {
-                "title": "名前",
-                "description": "払い出しの名前。英小文字で始まる 3〜30 文字（英小文字、数字、"
-                "ハイフン）。リソースの名前に使うので、後から変えられない。",
-                "type": "string",
-                "pattern": config.LANDING_ZONE_NAME,
-            }
+            name = (
+                {
+                    "title": "名前",
+                    "description": "チームの名前。英小文字で始まる 3〜20 文字（英小文字、数字、"
+                    "ハイフン）。グループの名前に使うので、後から変えられない。",
+                    "type": "string",
+                    "pattern": config.TEAM_NAME,
+                }
+                if kind.team
+                else {
+                    "title": "名前",
+                    "description": "払い出しの名前。英小文字で始まる 3〜30 文字（英小文字、数字、"
+                    "ハイフン）。リソースの名前に使うので、後から変えられない。",
+                    "type": "string",
+                    "pattern": config.LANDING_ZONE_NAME,
+                }
+            )
             properties = {"name": name, **properties}
             required = ["name", *required]
-            if self._platform.billing_scope is None:
+            if not kind.team and self._platform.billing_scope is None:
                 # 課金の設定がない基盤では、サブスクリプションを新しく作れない。
                 properties["subscription_id"]["description"] = (
                     "使うサブスクリプションの ID。この基盤では、サブスクリプションを"
@@ -343,7 +389,8 @@ class Forms:
         # ほかのファイルで見つかった問題（サブスクリプションの重なり、なくしたリージョンを
         # 使っている払い出しなど）には、ファイルの名前を付ける。
         # 基盤の設定は、設定のどのファイルにも響く。払い出しの定義は、払い出しどうしだけ。
-        scope = "config/" if kind.platform else _FOLDER
+        # チームの定義は、払い出しの定義の `access` にも響く。
+        scope = _FOLDER if kind.target == "landing_zone" else "config/"
         problems = [
             {"location": problem.location, "message": problem.message}
             if problem.source == source
@@ -361,7 +408,7 @@ class Forms:
 
     def render(self, kind: Kind, definition: Mapping[str, Any]) -> str:
         """設定を、ファイルの中身にする。"""
-        header = _PLATFORM_HEADER if kind.platform else _HEADER
+        header = {"platform": _PLATFORM_HEADER, "team": _TEAM_HEADER}.get(kind.target, _HEADER)
         return header + yaml.safe_dump(
             dict(definition), allow_unicode=True, sort_keys=False, width=1000
         )
@@ -394,7 +441,9 @@ class Forms:
 
 def path(kind: Kind, name: str) -> str:
     """申請が変えるファイルの、リポジトリの中での場所。"""
-    return PLATFORM_FILE if kind.platform else f"{_FOLDER}{name}.yaml"
+    if kind.platform:
+        return PLATFORM_FILE
+    return f"{_TEAM_FOLDER if kind.team else _FOLDER}{name}.yaml"
 
 
 def _shifted(location: str, offsets: Mapping[str, int]) -> str:
@@ -425,7 +474,18 @@ def _form_problems(form: Mapping[str, Any], value: Any) -> list[dict[str, str]]:
     problems = []
     for error in Draft202012Validator(form).iter_errors(value):
         location = "".join(f"/{part}" for part in error.absolute_path)
-        if error.validator == "not" and set(error.validator_value) == {"required"}:
+        if error.validator == "oneOf":
+            # どちらか一方だけを書く項目（チームか相手の ID か、GitHub かマネージド ID か）。
+            titles = error.schema.get("properties", {})
+            choices = [
+                "と".join(
+                    f"「{titles.get(name, {}).get('title', name)}」" for name in choice["required"]
+                )
+                for choice in error.validator_value
+            ]
+            message = f"{'か、'.join(choices)}の、どちらか一方を書いてください"
+            problems.append({"location": location, "message": message})
+        elif error.validator == "not" and set(error.validator_value) == {"required"}:
             # 書いてはいけない項目（リージョンを書かない種類の、リージョン）。
             problems += [
                 {"location": f"{location}/{name}", "message": "この種類では、書けません"}

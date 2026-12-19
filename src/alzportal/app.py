@@ -260,17 +260,23 @@ def create_app(services: Services) -> FastAPI:
         if operation():
             raise Refused("基盤のデプロイか削除が動いている間は、申請を受け付けられません。")
 
-    def may_request(principal: Principal, kind: str, landing_zone: str) -> None:
-        """この人が、この申請を出せるか（FR-PRT-07）。
+    def may_request(principal: Principal, kind: str, target: str) -> None:
+        """この人が、この申請を出せるか（FR-PRT-07）。`target` は、対象の払い出しかチームの名前。
 
-        新しい払い出しと、アドレスの予約は、だれでも。基盤の設定は、基盤管理者だけ。
-        ほかは、その払い出しの所有者か共同作成者。
+        新しい払い出し、新しいチーム、アドレスの予約は、だれでも。基盤の設定は、基盤管理者だけ。
+        チームの変更は、そのチームの管理者と基盤管理者。ほかは、その払い出しの所有者か共同作成者。
         """
         found = next((item for item in KINDS if item.key == kind), None)
         if found and found.admin and not principal.admin:
             raise HTTPException(status_code=403, detail="基盤管理者だけが、出せる申請です。")
         if found and (found.new or found.platform):
             return
+        if found and found.team:
+            if services.teams.may_change(principal, target):
+                return
+            detail = "このチームについて申請できるのは、チームの管理者と基盤管理者だけです。"
+            raise HTTPException(status_code=403, detail=detail)
+        landing_zone = target
         for subscription in services.directory.visible_to(principal):
             if subscription.landing_zone == landing_zone and subscription.can_request:
                 return
@@ -534,17 +540,26 @@ def create_app(services: Services) -> FastAPI:
                 "summary": kind.summary,
                 "new": kind.new,
                 "platform": kind.platform,
+                "team": kind.team,
             }
             for kind in KINDS
             if principal.admin or not kind.admin
         ]
 
+    def target_of(kind: str, landing_zone: str, team: str) -> str:
+        """申請の対象の名前。チームの申請はチーム、ほかは払い出し。"""
+        found = next((item for item in KINDS if item.key == kind), None)
+        return team if found and found.team else landing_zone
+
     @app.get("/api/requests/form")
-    def request_form(principal: Signed, kind: str, landing_zone: str = "") -> dict[str, Any]:
+    def request_form(
+        principal: Signed, kind: str, landing_zone: str = "", team: str = ""
+    ) -> dict[str, Any]:
         """申請のフォーム（スキーマ）と、いまの値。"""
+        target = target_of(kind, landing_zone, team)
         open_for_requests(kind)
-        may_request(principal, kind, landing_zone)
-        return services.requests.form(kind, landing_zone)
+        may_request(principal, kind, target)
+        return services.requests.form(kind, target, principal)
 
     @app.get("/api/requests")
     def list_requests(principal: Signed) -> list[dict[str, Any]]:
@@ -557,10 +572,10 @@ def create_app(services: Services) -> FastAPI:
             # 問い合わせは、基盤がなくても受け付ける。
             subject = str(body.get("subject", ""))
             return described(principal, services.requests.ask(principal, subject, reason))
-        landing_zone = str(body.get("landing_zone", ""))
+        target = target_of(kind, str(body.get("landing_zone", "")), str(body.get("team", "")))
         open_for_requests(kind)
-        may_request(principal, kind, landing_zone)
-        found = services.requests.submit(principal, kind, landing_zone, body.get("value"), reason)
+        may_request(principal, kind, target)
+        found = services.requests.submit(principal, kind, target, body.get("value"), reason)
         return described(principal, found)
 
     @app.get("/api/purchases/skus")

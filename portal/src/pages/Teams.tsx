@@ -1,7 +1,7 @@
 // チーム。一覧と、チーム 1 つの画面（メンバー、使えるサブスクリプション、アプリの登録、変更の履歴）。
 // メンバーの追加と削除は、チームの管理者と基盤管理者が、申請なしで行う。
 import { useQueryClient } from "@tanstack/react-query";
-import { Crown, Search, ShieldCheck, UserMinus, UserPlus, Users } from "lucide-react";
+import { Crown, PenLine, Search, ShieldCheck, UserMinus, UserPlus, Users } from "lucide-react";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 import {
@@ -62,6 +62,12 @@ export function TeamsPage() {
           </p>
           <p>チームを作ること、チームの管理者やアプリの登録を変えることは、申請で行います。</p>
         </div>
+        <p className="entry__foot">
+          <Link to="/requests/new/team">
+            <PenLine size={13} aria-hidden="true" style={{ verticalAlign: "-2px" }} />{" "}
+            チームの作成を申請する
+          </Link>
+        </p>
       </header>
       {teams.isPending ? (
         <Loading label="チームを読み込んでいます" />
@@ -163,6 +169,18 @@ export function TeamPage() {
             </dd>
           </dl>
         </div>
+        {found.manageable && (
+          <p className="entry__foot">
+            <Link to={`/requests/new/team_change?team=${found.name}`}>
+              <PenLine size={13} aria-hidden="true" style={{ verticalAlign: "-2px" }} />{" "}
+              チームの変更を申請する
+            </Link>
+            <Link to={`/requests/new/application?team=${found.name}`}>
+              <PenLine size={13} aria-hidden="true" style={{ verticalAlign: "-2px" }} />{" "}
+              アプリの登録を申請する
+            </Link>
+          </p>
+        )}
       </header>
 
       {!found.group_id && (
@@ -392,7 +410,9 @@ function Applications({ team }: { team: Team }) {
       <h2 className="entry__title" id="applications-title">
         アプリの登録
       </h2>
-      <p className="entry__note">シークレットのないアプリの登録。変えるのは申請</p>
+      <p className="entry__note">
+        シークレットのないアプリの登録。足す、変えるのは申請（チームの管理者と基盤管理者）
+      </p>
       <div className="entry__body">
         {team.applications.length === 0 ? (
           <p>ありません。</p>

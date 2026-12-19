@@ -1,6 +1,6 @@
-// 新しい申請。種類を選び、対象の払い出しを選び、フォームを書いて、出す。
+// 新しい申請。種類を選び、対象の払い出し（チームの申請では、チーム）を選び、フォームを書いて、出す。
 // フォームは、設定のスキーマから作る。はじめに入っているのは、いまの内容。
-// 基盤の設定を変える申請（アドレスの予約、基盤の設定）には、対象の払い出しがない。
+// 基盤の設定を変える申請（アドレスの予約、基盤の設定）と、新しく作る申請には、対象がない。
 import { useQueryClient } from "@tanstack/react-query";
 import { Send } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
@@ -19,6 +19,7 @@ import {
   useRequestForm,
   useRequestKinds,
   useSubscriptions,
+  useTeams,
 } from "../api";
 import { Callout } from "../components/Callout";
 import { fieldId, labelOf, SchemaForm } from "../components/SchemaForm";
@@ -36,10 +37,15 @@ export function RequestNew({ session }: { session: Session }) {
   const { kind } = useParams();
   const [params] = useSearchParams();
   const landingZone = params.get("landing_zone") ?? "";
+  const team = params.get("team") ?? "";
 
-  if (!kind) return <KindPicker platform={session.platform} landingZone={landingZone} />;
+  if (!kind) {
+    return <KindPicker platform={session.platform} landingZone={landingZone} team={team} />;
+  }
   if (kind === INQUIRY.key) return <Inquiry />;
-  return <Definition platform={session.platform} kindKey={kind} landingZone={landingZone} />;
+  return (
+    <Definition platform={session.platform} kindKey={kind} landingZone={landingZone} team={team} />
+  );
 }
 
 function Page({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
@@ -62,12 +68,19 @@ function Page({ title, note, children }: { title: string; note?: string; childre
 function KindPicker({
   platform,
   landingZone,
+  team,
 }: {
   platform: Session["platform"];
   landingZone: string;
+  team: string;
 }) {
   const kinds = useRequestKinds();
-  const target = landingZone ? `?landing_zone=${encodeURIComponent(landingZone)}` : "";
+  // 払い出しやチームの画面から来たときは、対象を選んだままにする。
+  const targetOf = (kind: RequestKind) => {
+    if (kind.new || kind.platform) return "";
+    if (kind.team) return team ? `?team=${encodeURIComponent(team)}` : "";
+    return landingZone ? `?landing_zone=${encodeURIComponent(landingZone)}` : "";
+  };
   const closed = closedReason(platform);
   // 基盤がない間も、基盤の設定を変える申請は、出せる。
   const open = (kinds.data ?? []).filter((kind) => !closedReason(platform, kind.platform));
@@ -90,10 +103,7 @@ function KindPicker({
           {kinds.data.map((kind) => (
             <li key={kind.key}>
               {open.includes(kind) ? (
-                <Link
-                  className="kinds__title"
-                  to={`/requests/new/${kind.key}${kind.new || kind.platform ? "" : target}`}
-                >
+                <Link className="kinds__title" to={`/requests/new/${kind.key}${targetOf(kind)}`}>
                   {kind.title}
                 </Link>
               ) : (
@@ -123,10 +133,12 @@ function Definition({
   platform,
   kindKey,
   landingZone,
+  team,
 }: {
   platform: Session["platform"];
   kindKey: string;
   landingZone: string;
+  team: string;
 }) {
   const kinds = useRequestKinds();
   if (kinds.isPending) return <Loading label="申請の種類を読み込んでいます" />;
@@ -153,7 +165,9 @@ function Definition({
           </p>
         </Callout>
       ) : kind.new || kind.platform ? (
-        <Loaded kind={kind} landingZone="" />
+        <Loaded kind={kind} />
+      ) : kind.team ? (
+        <TeamTarget kind={kind} chosen={team} />
       ) : (
         <Target kind={kind} chosen={landingZone} />
       )}
@@ -218,9 +232,68 @@ function Target({ kind, chosen: asked }: { kind: RequestKind; chosen: string }) 
   );
 }
 
-function Loaded({ kind, landingZone }: { kind: RequestKind; landingZone: string }) {
+/** 対象のチームを選ぶ。申請できるのは、チームの管理者と基盤管理者だけ。 */
+function TeamTarget({ kind, chosen: asked }: { kind: RequestKind; chosen: string }) {
+  const teams = useTeams();
+  const [, setParams] = useSearchParams();
+  const targets = (teams.data ?? []).filter((item) => item.manageable);
+  const chosen = targets.some((item) => item.name === asked) ? asked : "";
+  const only = targets.length === 1 ? (targets[0]?.name ?? "") : "";
+
+  useEffect(() => {
+    if (!chosen && only) setParams({ team: only }, { replace: true });
+  }, [chosen, only, setParams]);
+
+  if (teams.isPending) return <Loading label="チームを読み込んでいます" />;
+  if (teams.isError) return <ErrorState error={teams.error} onRetry={() => teams.refetch()} />;
+  if (targets.length === 0) {
+    return (
+      <Empty title="申請できるチームがありません">
+        <p>
+          この申請は、チームの管理者と基盤管理者が出せます。新しく作るときは、
+          <Link to="/requests/new/team">チームの作成</Link>
+          を申請してください。
+        </p>
+      </Empty>
+    );
+  }
+  return (
+    <>
+      <div className="form__field">
+        <label className="form__label" htmlFor="target">
+          対象のチーム
+        </label>
+        <span className="form__input">
+          <select
+            id="target"
+            value={chosen}
+            onChange={(event) => setParams({ team: event.target.value }, { replace: true })}
+          >
+            {!chosen && <option value="">選んでください</option>}
+            {targets.map((item) => (
+              <option key={item.name} value={item.name}>
+                {item.display_name}（{item.name}）
+              </option>
+            ))}
+          </select>
+        </span>
+      </div>
+      {chosen && <Loaded key={chosen} kind={kind} team={chosen} />}
+    </>
+  );
+}
+
+function Loaded({
+  kind,
+  landingZone = "",
+  team = "",
+}: {
+  kind: RequestKind;
+  landingZone?: string;
+  team?: string;
+}) {
   const [params] = useSearchParams();
-  const form = useRequestForm(kind.key, landingZone);
+  const form = useRequestForm(kind.key, landingZone, team);
   // エージェントが出した推奨の構成から来たとき（`?proposal=<ID>`）は、それを下書きにする（FR-AGT-09）。
   const proposalId = kind.new ? params.get("proposal") : null;
   const proposal = useProposal(proposalId);
@@ -238,6 +311,7 @@ function Loaded({ kind, landingZone }: { kind: RequestKind; landingZone: string 
       <Filling
         kind={kind}
         landingZone={landingZone}
+        team={team}
         form={form.data}
         proposal={proposal.data ?? null}
       />
@@ -248,11 +322,13 @@ function Loaded({ kind, landingZone }: { kind: RequestKind; landingZone: string 
 function Filling({
   kind,
   landingZone,
+  team,
   form,
   proposal,
 }: {
   kind: RequestKind;
   landingZone: string;
+  team: string;
   form: RequestForm;
   proposal: ProposalView | null;
 }) {
@@ -269,7 +345,7 @@ function Filling({
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    sending.send({ kind: kind.key, landing_zone: landingZone, value, reason });
+    sending.send({ kind: kind.key, landing_zone: landingZone, team, value, reason });
   };
 
   const purchase = kind.key === "purchase";

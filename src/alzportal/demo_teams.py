@@ -94,16 +94,34 @@ class DemoGraph:
         self._teams = teams
         self.members: dict[str, list[str]] = {}
         """チームのグループのメンバー。チームの名前から、オブジェクト ID。"""
+        self.created: set[str] = set()
+        """グループを作ったチーム。はじめからあるチームと、申請が適用されたチーム。"""
+        self.registered: set[str] = set()
+        """作ったアプリの登録（一意な名前）。はじめからあるものと、申請が適用されたもの。"""
         self.not_created: set[str] = set()
-        """定義はあるが、グループがまだない（申請が適用されていない）チーム。"""
+        """定義はあるが、グループがまだない（申請が適用されていない）チーム。テストが使う。"""
         self.not_owned: set[str] = set()
         """ポータルの ID が所有者でないグループのチーム。メンバーを変えようとすると、断る。"""
         self.reset()
 
     def reset(self) -> None:
         self.members = {name: list(ids) for name, ids in MEMBERS.items()}
+        self.created = set(TEAMS)
+        self.registered = {
+            naming.application_unique_name(self._platform, team, application["name"])
+            for team, definition in TEAMS.items()
+            for application in definition.get("applications", [])
+        }
         self.not_created = set()
         self.not_owned = set()
+
+    def applied(self, team: str, definition: Mapping[str, Any]) -> None:
+        """チームの定義の申請が、適用された（entra スタックが、グループとアプリの登録を作った）。"""
+        self.created.add(team)
+        self.registered |= {
+            naming.application_unique_name(self._platform, team, application["name"])
+            for application in definition.get("applications", [])
+        }
 
     def team_members(self, team: str) -> set[str]:
         return set(self.members.get(team, []))
@@ -114,7 +132,9 @@ class DemoGraph:
     def _groups(self) -> dict[str, str]:
         """あるグループ。オブジェクト ID から、チームの名前。"""
         return {
-            object_id("group", name): name for name in self._teams() if name not in self.not_created
+            object_id("group", name): name
+            for name in self._teams()
+            if name in self.created and name not in self.not_created
         }
 
     def _handle(self, request: httpx.Request) -> httpx.Response:
@@ -139,7 +159,7 @@ class DemoGraph:
         for team, definition in self._teams().items():
             for application in definition.get("applications", []):
                 name = naming.application_unique_name(self._platform, team, application["name"])
-                if name == unique:
+                if name == unique and name in self.registered:
                     return _json({"appId": object_id("application", name)})
         return _missing()
 

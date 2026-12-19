@@ -120,6 +120,8 @@ export type RequestKind = {
   summary: string;
   new: boolean;
   platform: boolean;
+  /** チームの定義を変える申請か。対象は、払い出しではなくチーム。 */
+  team: boolean;
 };
 
 /** 申請で変わるところ。 */
@@ -152,6 +154,8 @@ export type RequestItem = {
   checks: Check[];
   /** 基盤の設定を変える申請か（払い出しを対象にしない）。 */
   platform: boolean;
+  /** チームの定義を変える申請の、チームの名前。払い出しの申請では空。 */
+  team: string;
   /** 予約の購入の申請の、受け付けたときの概算。出せなかったときは null。 */
   estimate: Estimate | null;
 };
@@ -632,10 +636,10 @@ export function useRequestKinds() {
 }
 
 /** 申請のフォームと、いまの値。開くたびに、読み直す（ほかの申請で変わっているかもしれない）。 */
-export function useRequestForm(kind: string | undefined, landingZone: string) {
-  const query = new URLSearchParams({ kind: kind ?? "", landing_zone: landingZone });
+export function useRequestForm(kind: string | undefined, landingZone: string, team = "") {
+  const query = new URLSearchParams({ kind: kind ?? "", landing_zone: landingZone, team });
   return useQuery({
-    queryKey: ["requests", "form", kind, landingZone],
+    queryKey: ["requests", "form", kind, landingZone, team],
     queryFn: () => get<RequestForm>(`/api/requests/form?${query}`),
     enabled: Boolean(kind),
     staleTime: 0,

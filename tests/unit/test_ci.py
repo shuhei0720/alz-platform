@@ -722,8 +722,9 @@ def test_failed_requests_are_reported(repo: RepoPaths) -> None:
     [
         # 人の PR は、何を変えてもよい。
         ("alice", "alice", "alice", "code", True),
-        # ポータルの PR は、払い出しの定義と、運用で変える設定だけ。
+        # ポータルの PR は、払い出しとチームの定義と、運用で変える設定だけ。
         ("alz-portal[bot]", "alz-portal[bot]", "alz-portal[bot]", "definition", True),
+        ("alz-portal[bot]", "alz-portal[bot]", "alz-portal[bot]", "team", True),
         ("alz-portal[bot]", "alz-portal[bot]", "alz-portal[bot]", "settings", True),
         # 種まきで決める設定（信頼するリポジトリなど）は、変えられない。
         ("alz-portal[bot]", "alz-portal[bot]", "alz-portal[bot]", "platform", False),
@@ -750,7 +751,8 @@ def test_portal_changes_are_limited_to_definitions_and_settings(
 ) -> None:
     """ポータル（GitHub App）が関わった変更は、決まった場所のほかを変えていると、失敗すること。
 
-    変えてよいのは、払い出しの定義（config/landing-zones/）と、config/settings.yaml だけ。
+    変えてよいのは、払い出しの定義（config/landing-zones/）、チームの定義（config/teams/）、
+    config/settings.yaml だけ。
 
     検査は、リポジトリのコードを動かす前に、ワークフローに直接書いてある（変更の側から書き換えられない）。
     """
@@ -763,9 +765,11 @@ def test_portal_changes_are_limited_to_definitions_and_settings(
 
     _git(tmp_path, "init", "--initial-branch", "main")
     (tmp_path / "config" / "landing-zones").mkdir(parents=True)
+    (tmp_path / "config" / "teams").mkdir()
     (tmp_path / "src").mkdir()
     edited = {
         "code": "src/code.py",
+        "team": "config/teams/sales.yaml",
         "settings": "config/settings.yaml",
         "platform": "config/platform.yaml",
     }
