@@ -29,7 +29,6 @@ toggles:
   log_replication: false
   log_immutable_export: true
   resource_logs_all: true
-  network_security_perimeter: true
   traffic_analytics: true
   vm_insights: true
   change_tracking: true

@@ -1425,13 +1425,10 @@ def test_administrator_chooses_the_composition_of_the_platform(
     expect(plans.get_by_role("checkbox", name="key_vault")).to_be_checked()
     expect(plans.get_by_role("checkbox", name="cspm")).not_to_be_checked()
 
-    # 費用のかかる項目には、何に費用がかかるかが出る。まだ作っていない部品は、選べない。
-    planned = toggles.get_by_role("checkbox", name="Network Security Perimeter", exact=True)
-    expect(planned).to_be_disabled()
+    # 費用のかかる項目には、何に費用がかかるかが出る。
     expect(toggles).to_contain_text("費用がかかる: Azure Firewall の時間料金と、通したデータの量")
-    expect(toggles).to_contain_text("まだ作っていない部品なので、選べません。")
 
-    # プロファイルを選び直すと、そのプロファイルの値が入る。まだない部品は、置かないまま。
+    # プロファイルを選び直すと、そのプロファイルの値が入る。
     profile.select_option("production")
     expect(plans.get_by_role("checkbox", name="cspm")).to_be_checked()
     expect(toggles.get_by_role("checkbox", name="VM Insights")).to_be_checked()
@@ -1441,7 +1438,6 @@ def test_administrator_chooses_the_composition_of_the_platform(
     expect(
         toggles.get_by_role("checkbox", name="不変ストレージへのログ書き出し", exact=True)
     ).to_be_checked()
-    expect(planned).not_to_be_checked()
 
     # 項目ごとに変える。
     toggles.get_by_role("checkbox", name="仮想マシンの自動バックアップ").uncheck()

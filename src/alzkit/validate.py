@@ -49,8 +49,7 @@ def validate_config(paths: RepoPaths, *, strict: bool = False) -> list[Problem]:
     problems = schema.validate(platform, "platform.schema.json", paths.schemas, platform_source)
     problems += schema.validate(settings, "settings.schema.json", paths.schemas, settings_source)
 
-    toggle_definitions = config.read_toggle_definitions(paths.schemas)
-    toggle_keys = list(toggle_definitions)
+    toggle_keys = list(config.read_toggle_definitions(paths.schemas))
     profiles: dict[str, Any] = {}
     for profile_path in sorted((paths.config / "profiles").glob("*.yaml")):
         profile = config.read_yaml(profile_path)
@@ -74,9 +73,7 @@ def validate_config(paths: RepoPaths, *, strict: bool = False) -> list[Problem]:
             )
         )
         return problems
-    problems += _check_toggles(
-        profiles[settings["profile"]]["toggles"], settings, settings_source, toggle_definitions
-    )
+    problems += _check_toggles(profiles[settings["profile"]]["toggles"], settings, settings_source)
 
     region_problems = _check_regions(settings, settings_source)
     region_problems += _check_control_plane_region(paths, settings, settings_source)
@@ -856,13 +853,11 @@ def _check_toggles(
     profile: Mapping[str, Any],
     settings: Mapping[str, Any],
     source: str,
-    definitions: Mapping[str, Any],
 ) -> list[Problem]:
     """基盤の構成（プロファイルの値に、基盤の設定で変えた項目を重ねたもの）。
 
     プロファイルのファイルそのものは、`_check_profile` が確かめる。
     ここでは、選んだ組み合わせを見る。
-    まだ作っていない部品（x-planned）は、作るまでは、決まった値しか選べない。
     """
     changed = settings.get("toggles", {})
     toggles = {**profile, **changed}
@@ -871,13 +866,6 @@ def _check_toggles(
         return f"/toggles/{key}" if key in changed else "/profile"
 
     problems = []
-    for key, definition in definitions.items():
-        planned = definition.get("x-planned")
-        if planned is None or toggles[key] == planned:
-            continue
-        allowed = "使えません" if isinstance(planned, bool) else f"{planned} のほかは選べません"
-        message = f"「{definition['title']}」は、まだ作っていない部品なので、{allowed}"
-        problems.append(Problem(source, where(key), message))
     if {"log_replication", "vm_insights"} & changed.keys() and (
         toggles["log_replication"] and toggles["vm_insights"]
     ):

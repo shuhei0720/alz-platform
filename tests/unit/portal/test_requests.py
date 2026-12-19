@@ -797,19 +797,12 @@ def test_composition_writes_only_what_differs_from_the_profile(
     assert form["value"]["profile"] == "free"
     assert form["value"]["toggles"]["defender_plans"] == ["resource_manager", "key_vault"]
     assert form["value"]["toggles"]["firewall"] is False
-    # プロファイルを選び直したときの値。まだ作っていない部品は、選べる値にしてある。
+    # プロファイルを選び直したときの値。
     production = form["schema"]["properties"]["profile"]["x-presets"]["production"]["toggles"]
-    assert production["network_security_perimeter"] is False
     assert production["log_immutable_export"] is True
     assert production["sentinel"] is True
     assert production["firewall"] is True
     assert production["vm_insights"] is True
-    assert (
-        form["schema"]["properties"]["toggles"]["properties"]["network_security_perimeter"][
-            "x-planned"
-        ]
-        is False
-    )
 
     # 画面は、しないにした項目（vm_backup）を送らない。
     toggles = {key: item for key, item in production.items() if key != "vm_backup"}
@@ -823,10 +816,7 @@ def test_composition_writes_only_what_differs_from_the_profile(
     after = config.parse_yaml(pull["changed"][SETTINGS_FILE])
     assert after["profile"] == "production"
     # 書くのは、production の値から変えたものだけ。
-    assert after["toggles"] == {
-        "network_security_perimeter": False,
-        "vm_backup": False,
-    }
+    assert after["toggles"] == {"vm_backup": False}
     # 何が変わるかは、どの値になるかで出す。
     changes = [(change.label, change.before, change.after) for change in found.changes]
     assert ("プロファイル", "free", "production") in changes
@@ -840,7 +830,7 @@ def test_composition_writes_only_what_differs_from_the_profile(
 
 
 @pytest.mark.req("FR-PRT-27")
-def test_composition_refuses_parts_not_built_yet(requests: Requests) -> None:
+def test_composition_refuses_no_change_and_broken_rules(requests: Requests) -> None:
     form = requests.form("toggles")
     toggles = form["value"]["toggles"]
 
@@ -857,13 +847,19 @@ def test_composition_refuses_parts_not_built_yet(requests: Requests) -> None:
             TANAKA,
             "toggles",
             "",
-            {"profile": "free", "toggles": {**toggles, "network_security_perimeter": True}},
-            "セキュリティのログを分析したい。",
+            {
+                "profile": "free",
+                "toggles": {**toggles, "log_replication": True, "vm_insights": True},
+            },
+            "ログを別のリージョンにも残したい。",
         )
     assert raised.value.problems == [
         {
-            "location": "/toggles/network_security_perimeter",
-            "message": ("「Network Security Perimeter」は、まだ作っていない部品なので、使えません"),
+            "location": "/toggles/log_replication",
+            "message": (
+                "log_replication と vm_insights は併用できません"
+                "（複製先のワークスペースが VM Insights に対応していない）"
+            ),
         }
     ]
 

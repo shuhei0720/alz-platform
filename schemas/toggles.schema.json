@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "toggles.schema.json",
   "title": "切り替え項目",
-  "description": "高額な部品や任意の機能を有効・無効にする項目。項目の定義はこのファイルだけに置き、Terraform と Python の両方がここから読む。プロファイル（config/profiles/*.yaml）は、すべての項目に値を書く。x-cost は、有効にしたときに何に費用がかかるか。x-cost のない項目は費用がかからないので、free と production で同じ値にする。x-planned は、まだ作っていない部品。作るまでは、その値しか選べない（検証で止める）。",
+  "description": "高額な部品や任意の機能を有効・無効にする項目。項目の定義はこのファイルだけに置き、Terraform と Python の両方がここから読む。プロファイル（config/profiles/*.yaml）は、すべての項目に値を書く。x-cost は、有効にしたときに何に費用がかかるか。x-cost のない項目は費用がかからないので、free と production で同じ値にする。",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -98,12 +98,6 @@
       "description": "有効: すべての種類の診断ログを、ポリシーで自動的に集める。無効: 監査の種類だけを集める。ログの取り込みに費用がかかる。",
       "x-cost": "取り込むログの量",
       "type": "boolean"
-    },
-    "network_security_perimeter": {
-      "title": "Network Security Perimeter",
-      "description": "基盤の PaaS（ワークスペース、ストレージ）を Network Security Perimeter で囲む。",
-      "type": "boolean",
-      "x-planned": false
     },
     "traffic_analytics": {
       "title": "Traffic Analytics",

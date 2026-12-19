@@ -200,8 +200,6 @@ export type Schema = {
   pattern?: string;
   /** 有効にしたときに、何に費用がかかるか（切り替え項目）。 */
   "x-cost"?: string;
-  /** まだ作っていない部品（切り替え項目）。作るまでは、この値しか選べない。 */
-  "x-planned"?: unknown;
   /** 選んだ値ごとの、ほかの項目の値（プロファイルを選ぶと、切り替え項目の値が決まる）。 */
   "x-presets"?: Record<string, Record<string, unknown>>;
   /** 選択肢の、画面に出す名前（チームの表示名など）。ないものは、値のまま出す。 */
