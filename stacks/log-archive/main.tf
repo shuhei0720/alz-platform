@@ -158,10 +158,13 @@ resource "azapi_resource" "archive_container" {
 # 保持の設定（時間ベースの保持）。期間が過ぎるまで、BLOB の上書きと削除を拒否する。
 # 書き出しは追加 BLOB に書き足すので、書き足しだけは許す。
 #
+# コンテナーを作ると、Azure は、設定のない状態（状態 Deleted、期間 0 日）を返す。作るのではなく、
+# その上に書く（azapi_update_resource）。Terraform から消しても、Azure の設定は残る。
+#
 # 期間は、最初に設定した後は変えない（ignore_changes）。ロックした後は、延ばすことしかできず、
 # 延ばせる回数にも限りがあるので、運用の手順で人が延ばす（docs/operations/OPS-003-operations.md）。
 # 実環境テストが、設定ファイルと実際の期間が同じことを確かめる。
-resource "azapi_resource" "archive_retention" {
+resource "azapi_update_resource" "archive_retention" {
   for_each = azapi_resource.archive_container
 
   type      = "Microsoft.Storage/storageAccounts/blobServices/containers/immutabilityPolicies@2026-09-01"
@@ -187,7 +190,7 @@ resource "azapi_resource" "archive_retention" {
 # 書き出しを無効にした後に、また有効にすると、この操作がもう一度作られる。そのときは、
 # ロック済みなので、読むだけにする（ロック済みの設定は、もう一度ロックできない）。
 resource "azapi_resource_action" "archive_lock" {
-  for_each = { for table, policy in azapi_resource.archive_retention : table => policy if local.lock }
+  for_each = { for table, policy in azapi_update_resource.archive_retention : table => policy if local.lock }
 
   type        = "Microsoft.Storage/storageAccounts/blobServices/containers/immutabilityPolicies@2026-09-01"
   resource_id = each.value.id
