@@ -390,15 +390,16 @@ def test_connectivity_identity_has_exactly_the_designed_roles(
     # ゾーンの置き場所で、vending に権限を渡すときだけ
     # （条件は test_role_delegation_is_limited_by_condition）。
     # vending のオブジェクト ID を読む。
-    # 管理用サブスクリプションでは、ワークスペースをログの送り先に指定できるだけ。
+    # 管理用とセキュリティ用のサブスクリプションでは、ワークスペース（運用ログと Sentinel）を
+    # ログの送り先に指定できるだけ。
     expected = {
         (connectivity, roles.CONTRIBUTOR),
         (connectivity, roles.RBAC_ADMINISTRATOR),
         (naming.cicd_identity_id(platform, "vending").lower(), roles.READER),
         (root.lower(), scope_role["name"].lower()),
-        (
-            f"/subscriptions/{platform.subscriptions['management']}".lower(),
-            log_role["name"].lower(),
+        *(
+            (f"/subscriptions/{platform.subscriptions[name]}".lower(), log_role["name"].lower())
+            for name in ("management", "security")
         ),
         *((scope.lower(), roles.STORAGE_BLOB_DATA_CONTRIBUTOR) for scope in containers),
     }
@@ -437,23 +438,31 @@ def test_vending_identity_has_exactly_the_designed_roles(
         **{"$filter": f"roleName eq '{platform.root_id}-vending-network'"},
     )
     # 払い出した VNet を、共有のリソースに結び付ける操作だけのロール。
-    # アドレスのプール、ネットワークグループ、Private DNS ゾーンのほかには、何も触れない。
+    # アドレスのプール、ネットワークグループ、Private DNS ゾーン、ファイアウォールの
+    # 払い出しごとのルール（ルールのまとまりと IP グループ）、GatewaySubnet の経路表の経路の
+    # ほかには、何も触れない。
+    # ファイアウォール、そのポリシー、経路表そのものは、読むだけ。
     (permissions,) = network_role["properties"]["permissions"]
     assert network_role["properties"]["assignableScopes"] == [root]
     assert permissions["notActions"] == permissions["dataActions"] == []
     assert permissions["actions"]
     for action in permissions["actions"]:
         assert "*" not in action
-        assert (
-            action.startswith(
-                (
-                    "Microsoft.Network/networkManagers/ipamPools/",
-                    "Microsoft.Network/networkManagers/networkGroups/",
-                    "Microsoft.Network/privateDnsZones/virtualNetworkLinks/",
-                )
+        assert action.startswith(
+            (
+                "Microsoft.Network/networkManagers/ipamPools/",
+                "Microsoft.Network/networkManagers/networkGroups/",
+                "Microsoft.Network/privateDnsZones/virtualNetworkLinks/",
+                "Microsoft.Network/firewallPolicies/ruleCollectionGroups/",
+                "Microsoft.Network/ipGroups/",
+                "Microsoft.Network/routeTables/routes/",
             )
-            or action == "Microsoft.Network/virtualNetworks/join/action"
-        ), action
+        ) or action in {
+            "Microsoft.Network/azureFirewalls/read",
+            "Microsoft.Network/firewallPolicies/read",
+            "Microsoft.Network/routeTables/read",
+            "Microsoft.Network/virtualNetworks/join/action",
+        }, action
     custom_roles = naming.custom_role_ids(platform)
     # カスタムの Private DNS ゾーンを作るロール（置き場所のリソースグループだけで持つ）と、
     # 使う人に渡す、レコードの登録だけのロール。どちらも Private DNS のほかには触れない。
@@ -515,9 +524,9 @@ def test_vending_identity_has_exactly_the_designed_roles(
             f"/subscriptions/{platform.subscriptions['connectivity']}".lower(),
             network_role["name"].lower(),
         ),
-        (
-            f"/subscriptions/{platform.subscriptions['management']}".lower(),
-            log_role["name"].lower(),
+        *(
+            (f"/subscriptions/{platform.subscriptions[name]}".lower(), log_role["name"].lower())
+            for name in ("management", "security")
         ),
         # 払い出しごとのエージェントのプロジェクトを作る。モデルは呼べない。
         (portal.foundry_id.lower(), portal.agent_projects_role_id.rsplit("/", 1)[-1]),
