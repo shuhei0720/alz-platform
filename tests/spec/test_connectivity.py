@@ -14,7 +14,7 @@ import defender_checks
 import pytest
 import subscription_checks
 
-from alzkit import config, naming
+from alzkit import config, naming, roles
 from alzkit.arm import ArmClient
 from alzkit.config import Platform
 from alzkit.paths import RepoPaths
@@ -22,6 +22,7 @@ from alzkit.paths import RepoPaths
 NETWORK_API = "2026-03-01"
 DNS_ZONE_API = "2024-06-01"
 RESOURCES_API = "2025-04-01"
+IDENTITY_API = "2024-11-30"
 PATHS = RepoPaths(Path(__file__).resolve().parents[2])
 
 # 切り替え項目が無効なら、接続用サブスクリプションに 1 つもあってはいけない種類。
@@ -277,6 +278,36 @@ def test_custom_dns_zones_belong_to_landing_zones(
         assert {
             item["name"].lower(): (item.get("tags") or {}).get("landing_zone") for item in found
         } == expected
+
+    eventually(check)
+
+
+@pytest.mark.req("FR-NET-17", "FR-IAM-03")
+def test_vending_identity_manages_only_the_custom_dns_zones(
+    arm: ArmClient,
+    platform: Platform,
+    resources: dict[str, Any],
+    granted: Callable[[str], list[Any]],
+    eventually: Callable[..., Any],
+) -> None:
+    """払い出しの ID が、カスタムのゾーンの置き場所で、ゾーンを作り、レコードの登録を渡せること。
+
+    持つのは、このスタックが与える 2 つ（ゾーンを作るロールと、条件つきのロールの割り当て）だけ。
+    割り当ててよいのは、レコードの登録のロールと閲覧者だけ（所有者は渡せない）。
+    """
+    group = resources["custom_dns_resource_group_id"].lower()
+    custom_roles = naming.custom_role_ids(platform)
+    vending = arm.get(naming.cicd_identity_id(platform, "vending"), IDENTITY_API)
+    principal_id = vending["properties"]["principalId"]
+
+    def check() -> None:
+        found = {item.role: item for item in granted(principal_id) if item.scope.lower() == group}
+        assert set(found) == {custom_roles["vending_dns"], roles.RBAC_ADMINISTRATOR}
+        assert not found[custom_roles["vending_dns"]].condition
+        condition = found[roles.RBAC_ADMINISTRATOR].condition or ""
+        assert custom_roles["dns_records"] in condition
+        assert roles.READER in condition
+        assert roles.OWNER not in condition
 
     eventually(check)
 

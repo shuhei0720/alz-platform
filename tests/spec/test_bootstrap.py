@@ -523,11 +523,14 @@ def test_vending_identity_has_exactly_the_designed_roles(
         (portal.foundry_id.lower(), portal.agent_projects_role_id.rsplit("/", 1)[-1]),
         # 予約を買う ID を読む（購入のあるサブスクリプションに、予約の購入者のロールを付けるため）。
         (naming.cicd_identity_id(platform, _purchasing(stacks)).lower(), roles.READER),
-        # カスタムの Private DNS ゾーンの置き場所で、ゾーンを作り、使う人にレコードの登録を渡す。
-        # 接続のスタックが与える。
+        *((scope.lower(), roles.STORAGE_BLOB_DATA_CONTRIBUTOR) for scope in containers),
+    }
+    # カスタムの Private DNS ゾーンの置き場所で、ゾーンを作り、使う人にレコードの登録を渡す。
+    # 与えるのは接続のスタックで、このテストの後に動くので、あってもなくてもよい
+    # （あることは、接続のスタックの仕様 test_connectivity.py が確かめる）。
+    delegated = {
         (custom_dns, custom_roles["vending_dns"]),
         (custom_dns, roles.RBAC_ADMINISTRATOR),
-        *((scope.lower(), roles.STORAGE_BLOB_DATA_CONTRIBUTOR) for scope in containers),
     }
     reserved = {
         f"/subscriptions/{subscription_id}".lower()
@@ -543,7 +546,7 @@ def test_vending_identity_has_exactly_the_designed_roles(
         # ほかに持つのは、払い出したサブスクリプションの所有者だけ
         # （作成者として得るか、人が割り当てる）。
         # 基盤用と常設部分のサブスクリプションには、持たない。
-        for scope, role in found - expected:
+        for scope, role in found - expected - delegated:
             assert role == roles.OWNER, (scope, role)
             assert scope.count("/") == 2 and scope.startswith("/subscriptions/"), scope
             assert scope not in reserved, scope
