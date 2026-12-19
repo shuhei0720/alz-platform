@@ -113,7 +113,7 @@ flowchart TB
 | ExpressRoute ゲートウェイ | `expressroute_gateway` | 無効 | 有効 | ハブに ExpressRoute ゲートウェイを置く。 | ゲートウェイの時間料金 | 済み |
 | VPN ゲートウェイ | `vpn_gateway` | 無効 | 有効 | ハブに VPN ゲートウェイを置く。 | ゲートウェイの時間料金 | 済み |
 | DDoS 保護 | `ddos_protection` | none | network | none: なし / ip: パブリック IP 単位 / network: DDoS ネットワーク保護プラン。 | 保護するパブリック IP ごと、またはプランの月額 | 済み |
-| Microsoft Sentinel | `sentinel` | 無効 | 有効 | セキュリティ用サブスクリプションのワークスペースで Sentinel を有効にする。 | ワークスペースに取り込むログの量 | まだ（選べない） |
+| Microsoft Sentinel | `sentinel` | 無効 | 有効 | セキュリティ用サブスクリプションのワークスペースで Sentinel を有効にする。 | ワークスペースに取り込むログの量 | 済み |
 | Defender for Cloud の有料プラン | `defender_plans` | resource_manager、key_vault | resource_manager、key_vault、servers_p2、storage、app_service、sql、sql_on_vm、open_source_databases、cosmos_db、containers、cspm、ai | 基盤用のサブスクリプションと、払い出したサブスクリプションで、既定で有効にするプラン。書いたものだけを有効にする。費用は、それぞれのサブスクリプションに掛かる。払い出しごとに変えるときは、払い出しの定義に書く。 | プランごとに、サブスクリプションやリソースの数 | 済み |
 | ログのリージョン複製 | `log_replication` | 無効 | 無効 | Log Analytics ワークスペースをもう一方のリージョンに複製する。VM Insights・Container Insights と併用できない。 | 複製するログの量 | 済み |
 | 不変ストレージへのログ書き出し | `log_immutable_export` | 無効 | 有効 | テーブルの長期保持に加えて、不変ストレージへ書き出す。 | 書き出すログの量と、ストレージの保管料 | まだ（選べない） |
@@ -220,7 +220,7 @@ plan にそれ以外があれば、検査が失敗する。詳細は [DES-002](D
 
 | 項目 | 方式 |
 |:--|:--|
-| ワークスペース | 運用ログ用（管理用サブスクリプション）。Sentinel 用（セキュリティ用サブスクリプション）は `production` だけの部品で、まだ作っていない |
+| ワークスペース | 運用ログ用（管理用サブスクリプション）。Sentinel 用（セキュリティ用サブスクリプション。`sentinel` が有効なとき。[ADR-0040](../adr/ADR-0040-sentinel.md)） |
 | 集めるログ | アクティビティログは全サブスクリプションから集める（取り込み無料。送る設定は Terraform が置く）。リソースの診断ログは監査のカテゴリだけを既定にする |
 | ログの量 | 分析用の保持は 30 日。1 日あたりの取り込み上限は設けない（達するとログが失われる）。費用の増加には、予算の通知で気づく（[DES-004](DES-004-management.md)） |
 | 長期保管 | テーブルの合計保持期間。不変ストレージへの書き出しは切り替え項目 |

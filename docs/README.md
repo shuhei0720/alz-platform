@@ -47,6 +47,7 @@
 | ADR-0037 | [予約の購入は、払い出しの定義に書き、承認の後に専用のスタックが買う](adr/ADR-0037-reservation-purchases.md) | 作成中 | 2026-12-19 |
 | ADR-0038 | [チームとアプリの登録は、定義から msgraph プロバイダーで作り、メンバーはチームの管理者がポータルで変える](adr/ADR-0038-teams-in-entra.md) | 作成中 | 2026-12-19 |
 | ADR-0039 | [利用者のサブスクリプションには、サービスが作る Private DNS ゾーンだけを置き、ほかのゾーンは基盤が接続用サブスクリプションに作る](adr/ADR-0039-private-dns-zones-in-landing-zones.md) | 作成中 | 2026-12-19 |
+| ADR-0040 | [Microsoft Sentinel は、セキュリティ用サブスクリプションの専用のワークスペースで有効にし、費用の掛からないログと Entra ID のログだけを入れる](adr/ADR-0040-sentinel.md) | 作成中 | 2026-12-19 |
 | DES-001 | [基本設計書（全体方式）](design/DES-001-architecture.md) | 作成中 | 2026-12-19 |
 | DES-002 | [詳細設計書（常設部分の土台）](design/DES-002-control-plane.md) | 作成中 | 2026-12-19 |
 | DES-003 | [詳細設計書（管理グループとポリシー）](design/DES-003-governance.md) | 作成中 | 2026-12-19 |

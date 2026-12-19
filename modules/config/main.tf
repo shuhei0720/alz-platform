@@ -236,6 +236,9 @@ locals {
 
   logs_resource_group    = "rg-${local.root_id}-logs-${local.primary_short}"
   logs_resource_group_id = "${local.management_subscription}/resourceGroups/${local.logs_resource_group}"
+  security_group         = "rg-${local.root_id}-security-${local.primary_short}"
+  security_group_id      = "/subscriptions/${local.platform.subscriptions.security}/resourceGroups/${local.security_group}"
+  sentinel_workspace     = "law-${local.root_id}-sentinel-${local.primary_short}"
   dns_resource_group     = "rg-${local.root_id}-dns-${local.primary_short}"
   custom_dns_group       = "rg-${local.root_id}-dns-custom-${local.primary_short}"
   network_resource_group = "rg-${local.root_id}-network-${local.primary_short}"
@@ -277,6 +280,11 @@ locals {
     logs_resource_group_id       = local.logs_resource_group_id
     log_analytics_workspace_name = "law-${local.root_id}-${local.primary_short}"
     log_analytics_workspace_id   = "${local.logs_resource_group_id}/providers/Microsoft.OperationalInsights/workspaces/law-${local.root_id}-${local.primary_short}"
+    # Microsoft Sentinel のワークスペース（セキュリティ用サブスクリプション。sentinel が有効なときだけ作る）
+    security_resource_group_name = local.security_group
+    security_resource_group_id   = local.security_group_id
+    sentinel_workspace_name      = local.sentinel_workspace
+    sentinel_workspace_id        = "${local.security_group_id}/providers/Microsoft.OperationalInsights/workspaces/${local.sentinel_workspace}"
     # Azure Monitor エージェント用の ID と、データ収集ルール
     monitor_agent_identity_name = "id-${local.root_id}-ama-${local.primary_short}"
     monitor_agent_identity_id   = "${local.logs_resource_group_id}/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-${local.root_id}-ama-${local.primary_short}"
@@ -331,6 +339,7 @@ locals {
     # サブスクリプションごとに 1 つずつ置く設定（modules/subscription-settings）。名前は、どのサブスクリプションでも同じ
     subscription_settings = {
       activity_log_setting_name          = "to-law-${local.root_id}-${local.primary_short}"
+      sentinel_setting_name              = "to-${local.sentinel_workspace}"
       service_health_resource_group_name = "rg-${local.root_id}-service-health-${local.primary_short}"
       service_health_action_group_name   = "ag-${local.root_id}-service-health"
       service_health_alert_name          = "alert-${local.root_id}-service-health"

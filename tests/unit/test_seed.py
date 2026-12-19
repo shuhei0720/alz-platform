@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import json
 from pathlib import Path
 
@@ -694,6 +695,36 @@ def test_entra_id_logs_are_repaired_and_other_settings_to_the_workspace_are_remo
     assert f"{settings}/to-siem" in fake_arm.resources
     again = seed.run(platform, arm_writer, graph, apply=False, entra_id_logs=ENTRA_ID_LOGS)
     assert again.pending == []
+
+
+@pytest.mark.req("FR-SEC-01")
+def test_entra_id_logs_also_go_to_sentinel_while_it_is_enabled(
+    platform: config.Platform, arm_writer: ArmWriter, graph: GraphClient, fake_arm
+) -> None:
+    production = dataclasses.replace(platform, toggles={**platform.toggles, "sentinel": True})
+    sentinel = seed.entra_logs_setting(production, ENTRA_ID_LOGS, sentinel=True)
+    _deploy_workspace(production, fake_arm)
+
+    # Sentinel のワークスペースは、management スタックが作るまでない。デプロイの後の実行を促す。
+    before = seed.run(production, arm_writer, graph, apply=True, entra_id_logs=ENTRA_ID_LOGS)
+    assert sentinel.title in [change.title for change in before.after_deploy]
+
+    workspace = naming.platform_resources(production)["sentinel_workspace_id"]
+    fake_arm.resources[workspace.lower()] = {"id": workspace, "properties": {}}
+    after = seed.run(production, arm_writer, graph, apply=True, entra_id_logs=ENTRA_ID_LOGS)
+
+    assert after.after_deploy == []
+    properties = fake_arm.resources[sentinel.path.lower()]["properties"]
+    assert properties["workspaceId"] == workspace
+    assert [log["category"] for log in properties["logs"]] == ENTRA_ID_LOGS
+    # 運用ログのワークスペースへ送る設定は、そのまま。
+    assert _entra_setting(production) in fake_arm.resources
+
+    # sentinel を無効にすると、Sentinel へ送る設定を消す。
+    off = seed.run(platform, arm_writer, graph, apply=True, entra_id_logs=ENTRA_ID_LOGS)
+    assert (seed.DELETE, sentinel.path) in [(change.action, change.path) for change in off.pending]
+    assert sentinel.path.lower() not in fake_arm.resources
+    assert _entra_setting(platform) in fake_arm.resources
 
 
 def test_entra_id_logs_are_left_alone_unless_asked(

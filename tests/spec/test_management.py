@@ -193,3 +193,50 @@ def test_resources_carry_the_common_tags(
 def test_replication_follows_the_profile(platform: Platform, workspace: dict[str, Any]) -> None:
     replication = workspace["properties"].get("replication") or {}
     assert bool(replication.get("enabled")) is platform.toggles["log_replication"]
+
+
+SENTINEL_API = "2025-09-01"
+
+
+@pytest.mark.req("FR-SEC-01", "NFR-CST-01")
+def test_sentinel_follows_the_profile(
+    arm: ArmClient,
+    platform: Platform,
+    hierarchies: dict[str, dict[str, Any]],
+    resources: dict[str, Any],
+) -> None:
+    """Sentinel は、セキュリティ用サブスクリプションの専用のワークスペースに置く（有効なとき）。"""
+    workspace = arm.get_or_none(resources["sentinel_workspace_id"], WORKSPACE_API)
+    if not platform.toggles["sentinel"]:
+        assert workspace is None
+        return
+
+    assert workspace is not None
+    properties = workspace["properties"]
+    # 90 日までは、Sentinel を有効にしたワークスペースの保持に費用が掛からない。
+    assert properties["retentionInDays"] == 90
+    assert properties["sku"]["name"].lower() == "pergb2018"
+    assert properties["features"]["disableLocalAuth"] is True
+    onboarding = f"{resources['sentinel_workspace_id']}/providers/Microsoft.SecurityInsights"
+    assert arm.get(f"{onboarding}/onboardingStates/default", SENTINEL_API)
+    # Azure が入れるソリューション（SecurityInsights）にも、共通のタグを付け直してある。
+    group = resources["security_resource_group_id"]
+    found = list(arm.list(f"{group}/resources", RESOURCE_GROUP_API))
+    untagged = [
+        item["id"] for item in found if not platform.tags.items() <= item.get("tags", {}).items()
+    ]
+    assert untagged == []
+
+    # 管理グループでの操作の記録も、Sentinel へ送る。
+    root = hierarchies["root"]
+    groups = [root["top_resource_id"]] + [group["resource_id"] for group in root["groups"].values()]
+    name = resources["subscription_settings"]["sentinel_setting_name"]
+    missing = [
+        group
+        for group in groups
+        if arm.get_or_none(
+            f"{group}/providers/Microsoft.Insights/diagnosticSettings/{name}", GROUP_DIAGNOSTIC_API
+        )
+        is None
+    ]
+    assert missing == []

@@ -55,7 +55,7 @@ stacks:
 
   # 運用ログの保存先、仮想マシンの監視に使うデータ収集ルール、基盤管理者への通知、予算、
   # 管理用とセキュリティ用のサブスクリプションの共通の設定（Defender for Cloud、アクティビティログの送信、
-  # サービス正常性の通知）。
+  # サービス正常性の通知）。Microsoft Sentinel のワークスペース（セキュリティ用サブスクリプション）。
   # ポリシーより先に置く。ポリシーは、ここで作るリソースを参照し、削除から守る。
   - name: management
     identity: management
@@ -67,6 +67,7 @@ stacks:
       - Microsoft.OperationalInsights
       - Microsoft.OperationsManagement
       - Microsoft.Security
+      - Microsoft.SecurityInsights
     resource_types:
       - Microsoft.Consumption/budgets
       - Microsoft.Insights/actionGroups
@@ -81,6 +82,7 @@ stacks:
       - Microsoft.Resources/resourceGroups
       - Microsoft.Security/pricings
       - Microsoft.Security/securityContacts
+      - Microsoft.SecurityInsights/onboardingStates
 
   # ネットワークの土台。ネットワークの管理（AVNM）、アドレスのプール、ハブ VNet、Private DNS ゾーン。
   # 接続用サブスクリプションの共通の設定。

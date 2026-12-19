@@ -101,7 +101,7 @@ ALZ のライブラリは、プランと通知先を、ポリシーの修復で�
   置き直すには、`modules/subscription-settings/main.tf` の置き直しの番号（`placement`）を 1 つ上げる
   （[ADR-0029](ADR-0029-subscription-settings-by-terraform.md)）。
 - 警告をログの保存先へ書き出す設定は、置かない。警告は、Defender for Cloud の画面とメールで見る。
-  Sentinel を使う構成での取り込みは、`production` の見直しで決める。
+  Sentinel を使う構成では、警告は Defender ポータルの統合で Sentinel に届く（[ADR-0040](ADR-0040-sentinel.md)）。
 - 仮想マシン上の SQL Server のプラン（`sql_on_vm`）が、エージェントやリソースを自動で作るかは、確かめていない。
   `production` の見直しで確かめる。
 - Microsoft は、適用除外を Defender for Cloud の画面から作ることを勧めている。

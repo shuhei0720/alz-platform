@@ -799,10 +799,14 @@ def test_composition_writes_only_what_differs_from_the_profile(
     assert form["value"]["toggles"]["firewall"] is False
     # プロファイルを選び直したときの値。まだ作っていない部品は、選べる値にしてある。
     production = form["schema"]["properties"]["profile"]["x-presets"]["production"]["toggles"]
-    assert production["sentinel"] is False
+    assert production["log_immutable_export"] is False
+    assert production["sentinel"] is True
     assert production["firewall"] is True
     assert production["vm_insights"] is True
-    assert form["schema"]["properties"]["toggles"]["properties"]["sentinel"]["x-planned"] is False
+    assert (
+        form["schema"]["properties"]["toggles"]["properties"]["log_immutable_export"]["x-planned"]
+        is False
+    )
 
     # 画面は、しないにした項目（vm_backup）を送らない。
     toggles = {key: item for key, item in production.items() if key != "vm_backup"}
@@ -817,7 +821,6 @@ def test_composition_writes_only_what_differs_from_the_profile(
     assert after["profile"] == "production"
     # 書くのは、production の値から変えたものだけ。
     assert after["toggles"] == {
-        "sentinel": False,
         "log_immutable_export": False,
         "network_security_perimeter": False,
         "traffic_analytics": False,
@@ -828,8 +831,9 @@ def test_composition_writes_only_what_differs_from_the_profile(
     assert ("プロファイル", "free", "production") in changes
     assert ("切り替え項目 › VM Insights", "しない", "する") in changes
     assert ("切り替え項目 › Azure Firewall", "しない", "する") in changes
-    # 変わらないもの（Microsoft Sentinel は、どちらも置かない）は出さない。
-    assert [label for label, _, _ in changes if label.endswith("Microsoft Sentinel")] == []
+    assert ("切り替え項目 › Microsoft Sentinel", "しない", "する") in changes
+    # 変わらないもの（ガードレールの強制は、どちらもする）は出さない。
+    assert [label for label, _, _ in changes if label.endswith("ガードレールの強制")] == []
 
 
 @pytest.mark.req("FR-PRT-27")
@@ -850,13 +854,15 @@ def test_composition_refuses_parts_not_built_yet(requests: Requests) -> None:
             TANAKA,
             "toggles",
             "",
-            {"profile": "free", "toggles": {**toggles, "sentinel": True}},
+            {"profile": "free", "toggles": {**toggles, "log_immutable_export": True}},
             "セキュリティのログを分析したい。",
         )
     assert raised.value.problems == [
         {
-            "location": "/toggles/sentinel",
-            "message": "「Microsoft Sentinel」は、まだ作っていない部品なので、使えません",
+            "location": "/toggles/log_immutable_export",
+            "message": (
+                "「不変ストレージへのログ書き出し」は、まだ作っていない部品なので、使えません"
+            ),
         }
     ]
 

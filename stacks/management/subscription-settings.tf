@@ -10,10 +10,15 @@ locals {
   }
 }
 
-# セキュリティ用サブスクリプションには、このスタックはほかにリソースを置かない。
-# 共通の設定に要る登録だけを行う（管理用は、main.tf でまとめて登録する）。
+# セキュリティ用サブスクリプションに要る登録（管理用は、main.tf でまとめて登録する）。
+# 共通の設定に要るものと、Sentinel を有効にするときは、そのワークスペース（sentinel.tf）に要るもの。
+# Sentinel を有効にすると、Azure がワークスペースにソリューションを入れるので、
+# Microsoft.OperationsManagement も要る（ないと有効にできない。実環境で確かめた）。
 resource "azapi_resource_action" "security_provider" {
-  for_each = toset(["Microsoft.Insights", "Microsoft.Security"])
+  for_each = toset(concat(
+    ["Microsoft.Insights", "Microsoft.Security"],
+    local.sentinel ? ["Microsoft.OperationalInsights", "Microsoft.OperationsManagement", "Microsoft.SecurityInsights"] : [],
+  ))
 
   type        = "Microsoft.Resources/subscriptions@2021-04-01"
   resource_id = local.subscriptions["security"]
@@ -29,10 +34,11 @@ module "subscription_settings" {
   subscription_id = each.value
   retry_errors    = local.retry_not_ready
 
-  # アクティビティログの送り先は、このスタックが作るワークスペース。
+  # アクティビティログの送り先は、このスタックが作るワークスペース（運用ログと Sentinel）。
   depends_on = [
     azapi_resource_action.provider,
     azapi_resource_action.security_provider,
     azapi_resource.workspace,
+    azapi_resource.sentinel,
   ]
 }

@@ -136,6 +136,7 @@ def test_management_group_ids_stay_within_the_azure_limit(repo: RepoPaths) -> No
     assert len(longest) <= 90
 
 
+@pytest.mark.req("FR-SEC-01")
 def test_platform_resources_are_named_by_convention(repo: RepoPaths) -> None:
     platform = _platform(repo)
     resources = naming.platform_resources(platform)
@@ -145,6 +146,12 @@ def test_platform_resources_are_named_by_convention(repo: RepoPaths) -> None:
     assert resources["log_analytics_workspace_id"] == (
         f"{management}/resourceGroups/rg-alz-logs-jpe"
         "/providers/Microsoft.OperationalInsights/workspaces/law-alz-jpe"
+    )
+    # Sentinel のワークスペースは、セキュリティ用サブスクリプションに、運用ログとは別に置く。
+    security = f"/subscriptions/{platform.subscriptions['security']}"
+    assert resources["sentinel_workspace_id"] == (
+        f"{security}/resourceGroups/rg-alz-security-jpe"
+        "/providers/Microsoft.OperationalInsights/workspaces/law-alz-sentinel-jpe"
     )
     assert resources["monitor_agent_identity_name"] == "id-alz-ama-jpe"
     assert set(resources["data_collection_rule_ids"]) == {"vminsights", "changetracking"}
@@ -378,6 +385,10 @@ def test_subscription_settings_are_named_by_convention(repo: RepoPaths) -> None:
     assert settings == {
         "activity_log_setting_id": (
             f"{subscription}/providers/Microsoft.Insights/diagnosticSettings/to-law-alz-jpe"
+        ),
+        "sentinel_setting_id": (
+            f"{subscription}/providers/Microsoft.Insights/diagnosticSettings/"
+            "to-law-alz-sentinel-jpe"
         ),
         "service_health_resource_group_id": group,
         "service_health_action_group_id": (
