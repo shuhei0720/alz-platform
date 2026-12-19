@@ -7,6 +7,9 @@
   もう変わらない結果（完了、GitHub の側で閉じられた）だけは、記録に書いておく
 - 承認は、PR のマージ。差し戻しと取り下げは、PR を閉じる。ポータルは、Azure を変えない（FR-PRT-04）
 - 問い合わせは、PR にしない。記録に置き、基盤管理者が答える
+- アカウントの作成も、PR にしない（名前を、リポジトリに出さない）。記録に置き、承認のあと、
+  申請した人が受け取るときに、ポータルが Entra ID に作る（accounts.py）。はじめのパスワードは、
+  その応答で 1 回だけ返す
 
 フォームと、定義の読み書きは、forms.py にある。
 """
@@ -29,13 +32,16 @@ import httpx
 
 from alzkit import config, naming
 from alzkit.arm import ArmError
+from alzkit.graph import GraphError
 from alzportal import forms
+from alzportal.accounts import Accounts, conflict, refusal
 from alzportal.auth import Principal
 from alzportal.cache import TtlCache
-from alzportal.forms import KINDS, Change, Forms, Invalid, Kind
+from alzportal.forms import ACCOUNT, KINDS, Change, Forms, Invalid, Kind
 from alzportal.github import GitHubApp, GitHubError
 from alzportal.prices import Estimate, Priced
 from alzportal.records import REQUEST, Records
+from alzportal.teams import Person
 
 log = logging.getLogger("alzportal")
 
@@ -57,6 +63,8 @@ WAITING = "waiting"
 """検査に通った。基盤管理者の承認を待っている。"""
 APPLYING = "applying"
 """承認された。払い出しのパイプラインが、適用している。"""
+READY = "ready"
+"""アカウントの申請が、承認された。申請した人が、受け取る（作って、はじめのパスワードを見る）。"""
 DONE = "done"
 APPLY_FAILED = "apply_failed"
 REJECTED = "rejected"
@@ -70,6 +78,8 @@ ANSWERED = "answered"
 APPROVED = "approved"
 _ID = re.compile(r"\d{6}-[0-9a-f]{4}")
 _PASSED = ("success", "skipped", "neutral")
+CREATING_FOR = 60
+"""アカウントを作っている間（秒）。この間は、もう一度は作らない。"""
 
 
 class Refused(Exception):
@@ -112,6 +122,8 @@ class Request:
     """チームの定義を変える申請の、チームの名前。払い出しの申請では空。"""
     estimate: Estimate | None = None
     """予約の購入の申請の、受け付けたときの概算。出せなかったときは None。"""
+    joined: bool | None = None
+    """アカウントの作成の申請で、作った人を、チームに入れられたか。まだ作っていなければ None。"""
 
 
 Pricing = Callable[[str, list[Mapping[str, Any]]], Estimate]
@@ -134,6 +146,8 @@ class Requests:
         deployed: Callable[[], bool] = lambda: False,
         estimate: Pricing | None = None,
         unknown: Callable[[list[str]], list[str]] = lambda upns: [],
+        accounts: Accounts | None = None,
+        enroll: Callable[[Principal, str, Person], bool] = lambda who, team, person: False,
         remember: float = 10,
         clock: Callable[[], float] = time.time,
     ) -> None:
@@ -150,6 +164,9 @@ class Requests:
         self._estimate_of = estimate
         self._unknown = unknown
         """サインインの名前のうち、テナントにいない人（teams.py の `unknown`）。"""
+        self._accounts = accounts
+        self._enroll = enroll
+        """作った人を、チームに入れる（teams.py の `enroll`）。"""
         self._clock = clock
         # 進み具合は、GitHub に聞いて決める。何人が見ていても、同じ申請を聞くのは 10 秒に 1 回。
         self._remembered = TtlCache(remember)
@@ -165,6 +182,10 @@ class Requests:
         `target` は、対象の払い出しかチームの名前。新しく作る申請と、基盤の設定では空。
         """
         kind = _kind(kind_key)
+        if kind.account:
+            self._existing(kind, target)
+            self._can_create(kind)
+            return {"schema": self._forms.schema(kind), "value": {}}
         current = {} if kind.new else self._existing(kind, target)[0]
         value = self._forms.initial(kind, current)
         if kind.new and kind.team and who and re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", who.email):
@@ -201,6 +222,8 @@ class Requests:
             problems.append({"location": "/reason", "message": "10〜2000 文字で書いてください"})
         if problems:
             raise Invalid(problems)
+        if kind.account:
+            return self._ask_for_account(who, kind, target, value, reason.strip())
 
         if kind.new:
             name = value.pop("name")
@@ -395,6 +418,34 @@ class Requests:
         row = self._record(who, INQUIRY, "", body.strip(), None, None, subject=subject.strip())
         return self._describe(row, detail=True)
 
+    def _ask_for_account(
+        self, who: Principal, kind: Kind, team: str, value: dict[str, Any], reason: str
+    ) -> Request:
+        """アカウントの作成。記録だけに置く。"""
+        self._existing(kind, team)
+        accounts = self._can_create(kind)
+        upn = f"{value['name']}@{self._forms.domain}"
+        if accounts.taken(upn):
+            message = "このサインインの名前は、もう使われています"
+            raise Invalid([{"location": "/name", "message": message}])
+        if any(
+            _subject(row) == ("account", upn) and _open(row) for row in self._records.rows(REQUEST)
+        ):
+            raise Refused("同じ人の申請が、進んでいます。終わってから、出してください。")
+        after = {"display_name": value["display_name"], "upn": upn}
+        row = self._record(who, kind.key, team, reason, None, after)
+        return self._describe(row, detail=True)
+
+    def _can_create(self, kind: Kind) -> Accounts:
+        if self._accounts is None:
+            raise Refused("この基盤では、アカウントの作成の申請を受け付けていません。")
+        if not self._forms.domain:
+            raise Refused(
+                "アカウントのドメインが決まっていないので、アカウントの作成の申請は出せません。"
+                "基盤管理者が、基盤の設定（config/platform.yaml）に user_domain を書きます。"
+            )
+        return self._accounts
+
     def _record(
         self,
         who: Principal,
@@ -512,6 +563,7 @@ class Requests:
             platform=kind != INQUIRY and _KINDS[kind].platform,
             team=row.get("Team", ""),
             estimate=_estimate_from(row.get("Estimate")),
+            joined=row.get("Joined"),
         )
 
     # --- 進み具合 -----------------------------------------------------------
@@ -526,6 +578,10 @@ class Requests:
             return decision, [], url
         if row.get("Result") == DONE:
             return DONE, [], url
+        if _KINDS[row["Kind"]].account:
+            if row.get("Result") == APPLY_FAILED:
+                return APPLY_FAILED, [], ""
+            return (READY if decision == APPROVED else WAITING), [], ""
         if not row.get("Pull"):
             # 記録を書いてから、PR ができるまでの間。
             return CHECKING, [], ""
@@ -576,6 +632,10 @@ class Requests:
         self._remembered.clear()
         if self._progress(row)[0] != WAITING:
             raise Refused("検査に通った申請だけ、承認できます。")
+        if _KINDS[row["Kind"]].account:
+            # アカウントは、申請した人が受け取るときに作る（パスワードを、その人にだけ見せる）。
+            self._decide(who, number, APPROVED)
+            return self._after(who, number)
         pull = self._github.request("GET", f"/pulls/{row['Pull']}")
         # 先に、だれが承認したかを記録する。記録を残せないなら、マージしない。
         self._decide(who, number, APPROVED)
@@ -600,6 +660,50 @@ class Requests:
             raise
         self._tidy(number, close=False)
         return self._after(who, number)
+
+    def receive(self, who: Principal, number: str) -> tuple[Request, str]:
+        """承認されたアカウントを作り、はじめのパスワードを返す。パスワードは、どこにも残さない。
+
+        受け取れるのは、申請した人だけ。1 回しか受け取れない（作った後は、作り直せない）。
+        """
+        row = self._row(number)
+        if row is None or row["Kind"] != ACCOUNT or row["WhoId"] != who.object_id:
+            raise Refused("アカウントを受け取れるのは、アカウントの作成を申請した人だけです。")
+        if self._progress(row)[0] != READY:
+            raise Refused(
+                "承認された申請だけ、アカウントを受け取れます。"
+                "受け取ったあとは、パスワードは、もう出せません。"
+            )
+        now = self._clock()
+        if now - float(row.get("Creating") or 0) < CREATING_FOR:
+            raise Refused("アカウントを作っています。少し待って、読み込み直してください。")
+        self._records.merge(REQUEST, number, {"Creating": now})
+        after = json.loads(row["After"])
+        try:
+            person, password = self._can_create(_KINDS[ACCOUNT]).create(
+                after["display_name"], after["upn"]
+            )
+        except GraphError as error:
+            self._records.merge(REQUEST, number, {"Creating": 0})
+            if not conflict(error):
+                raise Refused(refusal(error, "アカウントを作成")) from None
+            if (self._row(number) or {}).get("Result") == DONE:
+                raise Refused("このアカウントは、もう受け取っています。") from None
+            # 作ったのに、応答を受け取れなかったか、申請のあとに、だれかが同じ名前で作った。
+            note = (
+                "このサインインの名前のアカウントが、もうあります。"
+                "パスワードを受け取れなかったなら、基盤管理者に問い合わせてください"
+                "（Entra 管理センターで、パスワードをリセットする）。"
+            )
+            self._records.merge(REQUEST, number, {"Result": APPLY_FAILED, "Note": note})
+            raise Refused(note) from None
+        joined = self._enroll(who, row["Team"], person)
+        self._records.merge(
+            REQUEST,
+            number,
+            {"Result": DONE, "PersonId": person.id, "Joined": joined, "Creating": 0},
+        )
+        return self._after(who, number), password
 
     def reject(self, who: Principal, number: str, note: str) -> Request:
         """差し戻す。理由を記録して、PR を閉じる。"""
@@ -646,6 +750,9 @@ class Requests:
     def _tidy(self, number: str, *, close: bool = True) -> None:
         """PR を閉じて、ブランチを消す。記録は済んでいるので、失敗しても、決めたことは残る。"""
         row = self._row(number) or {}
+        if row.get("Kind") in _KINDS and _KINDS[row["Kind"]].account:
+            # PR にしていない。
+            return
         try:
             if close and row.get("Pull"):
                 pull = self._github.request(
@@ -705,7 +812,18 @@ def _subject(row: Mapping[str, Any]) -> tuple[str, str]:
     if row["Kind"] == INQUIRY:
         return "", ""
     kind = _KINDS[row["Kind"]]
+    if kind.account:
+        # 作る人。チームの定義の申請とは、重ならない。
+        return "account", json.loads(row["After"])["upn"]
     return kind.target, row.get("Team", "") if kind.team else row["LandingZone"]
+
+
+def _open(row: Mapping[str, Any]) -> bool:
+    """アカウントの作成の申請が、まだ終わっていないか（承認か、受け取りを待っている）。"""
+    return row.get("Decision", "") in ("", APPROVED) and row.get("Result") not in (
+        DONE,
+        APPLY_FAILED,
+    )
 
 
 def _removed_applications(

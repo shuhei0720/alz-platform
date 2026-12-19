@@ -102,6 +102,7 @@ export type RequestState =
   | "check_failed"
   | "waiting"
   | "applying"
+  | "ready"
   | "done"
   | "apply_failed"
   | "rejected"
@@ -122,6 +123,8 @@ export type RequestKind = {
   platform: boolean;
   /** チームの定義を変える申請か。対象は、払い出しではなくチーム。 */
   team: boolean;
+  /** チームに入る人のアカウントを作る申請か。PR にしない。 */
+  account: boolean;
 };
 
 /** 申請で変わるところ。 */
@@ -158,7 +161,12 @@ export type RequestItem = {
   team: string;
   /** 予約の購入の申請の、受け付けたときの概算。出せなかったときは null。 */
   estimate: Estimate | null;
+  /** アカウントの作成の申請で、作った人を、チームに入れられたか。まだ作っていなければ null。 */
+  joined: boolean | null;
 };
+
+/** 受け取ったアカウント。パスワードは、この応答にだけ載る。 */
+export type Received = RequestItem & { password: string };
 
 /** 予約の購入の概算（小売価格から。期間の全体の総額）。 */
 export type Estimate = {

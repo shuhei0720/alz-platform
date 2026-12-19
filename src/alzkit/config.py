@@ -123,6 +123,8 @@ class Platform:
     """基盤用サブスクリプションごとの、1 か月の予算（請求の通貨）。"""
     billing_scope: str | None
     """サブスクリプションを新しく作るときの請求先。設定していなければ None。"""
+    user_domain: str | None
+    """ポータルの申請で作るアカウントのドメイン（サインインの名前の @ のあと）。なければ None。"""
     contacts: Mapping[str, list[str]]
     notifications: Notifications
     agent_limits: AgentLimits
@@ -161,6 +163,7 @@ def resolve(platform: Mapping[str, Any], profile: Mapping[str, Any]) -> Platform
         reservations=[dict(item) for item in platform.get("reservations", [])],
         budgets=dict(platform["budgets"]),
         billing_scope=platform.get("billing", {}).get("scope"),
+        user_domain=platform.get("user_domain"),
         contacts={name: list(emails) for name, emails in platform["contacts"].items()},
         notifications=Notifications(
             frequency=platform["notifications"]["frequency"],

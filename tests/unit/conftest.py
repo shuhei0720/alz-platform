@@ -205,10 +205,12 @@ class FakeGraph:
         self.app_role_assignments: dict[str, list[dict[str, Any]]] = {}
         self.grants: list[dict[str, Any]] = []
         # 作ったばかりのテナントの既定（だれでも、グループやアプリの登録を作れる）。
+        # beta にしかない項目があるので、beta でだけ答える。
         self.authorization_policy: dict[str, Any] = {
             "id": "authorizationPolicy",
             "allowInvitesFrom": "everyone",
             "defaultUserRolePermissions": {
+                "allowedToCreateAgentIdentityBlueprints": True,
                 "allowedToCreateApps": True,
                 "allowedToCreateSecurityGroups": True,
                 "allowedToCreateTenants": True,
@@ -267,7 +269,7 @@ class FakeGraph:
                 held[:] = [item for item in held if item["id"] != match[2]]
                 return httpx.Response(204)
             return httpx.Response(200, json={"value": held})
-        if path == "/policies/authorizationPolicy":
+        if request.url.path == "/beta/policies/authorizationPolicy/authorizationPolicy":
             if request.method == "PATCH":
                 _merge(self.authorization_policy, body)
                 return httpx.Response(204)

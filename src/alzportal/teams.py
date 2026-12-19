@@ -39,6 +39,9 @@ SHOWN_FOR = 180.0
 """ポータルが書いた変更を、Graph の読みに重ねて見せる時間（秒）。"""
 HISTORY = 20
 """チームの画面に出す、変更の履歴の数。"""
+ENROLL_TRIES = 5
+ENROLL_WAIT = 5.0
+"""作ったばかりの人は、10 秒ほど Graph が見つけられない。チームに入れるのを、5 秒おきに繰り返す。"""
 
 Definitions = Callable[[], Mapping[str, Mapping[str, Any]]]
 """定義を返す関数。キーは名前。チーム（config/teams/）と、払い出し（config/landing-zones/）。"""
@@ -126,6 +129,7 @@ class Teams:
         remember: float = 60.0,
         clock: Callable[[], float] = time.monotonic,
         wall: Callable[[], float] = time.time,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self._platform = platform
         self._graph = graph
@@ -134,6 +138,7 @@ class Teams:
         self._records = records
         self._clock = clock
         self._wall = wall
+        self._sleep = sleep
         self._cache = TtlCache(remember, clock=clock)
         # グループ → 人 → (いつまで重ねるか, いるか, 人)。ポータルが書いた変更。
         self._written: dict[str, dict[str, tuple[float, bool, Person]]] = {}
@@ -322,6 +327,30 @@ class Teams:
             raise _refused(error) from error
         self._wrote(who, name, team.group_id, found, present=False)
         return self.get(who, name)
+
+    def enroll(self, who: Principal, name: str, person: Person) -> bool:
+        """申請で作った人を、チームに入れる。`who` は、履歴に残す人（受け取った人か、承認した人）。
+
+        入れられなければ False（チームの管理者が、チームの画面から足せる）。
+        """
+        group_id = self._group_id(name)
+        if not group_id:
+            return False
+        body = {"@odata.id": f"{GRAPH_ENDPOINT}/directoryObjects/{person.id}"}
+        for attempt in range(1, ENROLL_TRIES + 1):
+            try:
+                self._graph.post(f"groups/{group_id}/members/$ref", body)
+            except GraphError as error:
+                if _already_member(error):
+                    break
+                if error.status_code in (400, 404) and attempt < ENROLL_TRIES:
+                    self._sleep(ENROLL_WAIT)
+                    continue
+                log.warning("作った人を、チーム %s に入れられませんでした: %s", name, error)
+                return False
+            break
+        self._wrote(who, name, group_id, person, present=True)
+        return True
 
     def _manageable(self, who: Principal, name: str) -> Team:
         team = self._team(who, name)

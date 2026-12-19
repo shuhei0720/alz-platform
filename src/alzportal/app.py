@@ -30,7 +30,7 @@ from alzportal.directory import Directory, Subscription
 from alzportal.documents import Library
 from alzportal.entra_logs import DAYS as ENTRA_LOG_DAYS
 from alzportal.entra_logs import EntraLogs
-from alzportal.forms import KINDS, Invalid
+from alzportal.forms import ACCOUNT, KINDS, Invalid
 from alzportal.github import (
     INSTALLED,
     LOST,
@@ -264,7 +264,8 @@ def create_app(services: Services) -> FastAPI:
         """この人が、この申請を出せるか（FR-PRT-07）。`target` は、対象の払い出しかチームの名前。
 
         新しい払い出し、新しいチーム、アドレスの予約は、だれでも。基盤の設定は、基盤管理者だけ。
-        チームの変更は、そのチームの管理者と基盤管理者。ほかは、その払い出しの所有者か共同作成者。
+        チームの変更、アプリの登録、アカウントの作成は、そのチームの管理者と
+        基盤管理者。ほかは、その払い出しの所有者か共同作成者。
         """
         found = next((item for item in KINDS if item.key == kind), None)
         if found and found.admin and not principal.admin:
@@ -532,7 +533,10 @@ def create_app(services: Services) -> FastAPI:
 
     @app.get("/api/requests/kinds")
     def request_kinds(principal: Signed) -> list[dict[str, Any]]:
-        """この人が出せる申請の種類。基盤管理者だけのものは、ほかの人には出さない。"""
+        """この人が出せる申請の種類。基盤管理者だけのものは、ほかの人には出さない。
+
+        アカウントのドメインが決まっていない基盤では、アカウントの作成を出さない。
+        """
         return [
             {
                 "key": kind.key,
@@ -541,9 +545,11 @@ def create_app(services: Services) -> FastAPI:
                 "new": kind.new,
                 "platform": kind.platform,
                 "team": kind.team,
+                "account": kind.account,
             }
             for kind in KINDS
-            if principal.admin or not kind.admin
+            if (principal.admin or not kind.admin)
+            and (kind.key != ACCOUNT or services.platform.user_domain)
         ]
 
     def target_of(kind: str, landing_zone: str, team: str) -> str:
@@ -619,6 +625,13 @@ def create_app(services: Services) -> FastAPI:
             raise HTTPException(status_code=404, detail="申請が見つかりません")
         open_for_requests(found.kind)
         return described(principal, services.requests.approve(principal, number))
+
+    @app.post("/api/requests/{number}/account")
+    def receive_account(principal: Signed, number: str, response: Response) -> dict[str, Any]:
+        """承認されたアカウントを作り、はじめのパスワードを返す。この応答だけに載る。"""
+        found, password = services.requests.receive(principal, number)
+        response.headers["Cache-Control"] = "no-store"
+        return {**described(principal, found), "password": password}
 
     @app.post("/api/requests/{number}/reject")
     def reject_request(principal: Admin, number: str, body: dict[str, str]) -> dict[str, Any]:

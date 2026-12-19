@@ -337,7 +337,7 @@ function AddMember({ team, onAdded }: { team: Team; onAdded: (team: Team) => voi
             {candidates.error.message}
           </p>
         ) : candidates.data.length === 0 ? (
-          <p className="muted">見つかりません。Entra ID にいない人は、先にアカウントが要ります。</p>
+          <p className="muted">見つかりません。テナントにいない人は、下から申請してください。</p>
         ) : (
           <ul className="team-search__results" aria-label="見つかった人">
             {candidates.data.map((person) => (
@@ -365,6 +365,11 @@ function AddMember({ team, onAdded }: { team: Team; onAdded: (team: Team) => voi
             ))}
           </ul>
         ))}
+      <p className="muted">
+        テナントにいない人は、
+        <Link to={`/requests/new/account?team=${team.name}`}>アカウントの作成</Link>
+        を申請します。承認されると、申請した人がはじめのパスワードを受け取り、その人はチームに入ります。
+      </p>
     </search>
   );
 }

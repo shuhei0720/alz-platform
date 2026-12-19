@@ -783,7 +783,7 @@ def test_graph_permissions_wait_for_a_new_identity_to_appear(
 
 
 @pytest.mark.req("FR-IAM-09")
-def test_tenant_defaults_keep_users_from_creating_groups_apps_and_tenants(
+def test_tenant_defaults_keep_users_from_creating_groups_apps_tenants_and_blueprints(
     platform: config.Platform, arm_writer: ArmWriter, graph: GraphClient, fake_graph
 ) -> None:
     planned = seed.run(platform, arm_writer, graph, apply=False)
@@ -795,6 +795,7 @@ def test_tenant_defaults_keep_users_from_creating_groups_apps_and_tenants(
     policy = fake_graph.authorization_policy
     assert policy["allowInvitesFrom"] == "adminsAndGuestInviters"
     assert policy["defaultUserRolePermissions"] == {
+        "allowedToCreateAgentIdentityBlueprints": False,
         "allowedToCreateApps": False,
         "allowedToCreateSecurityGroups": False,
         "allowedToCreateTenants": False,

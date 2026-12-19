@@ -2,7 +2,8 @@
 
 Microsoft Graph の代わりに、グループ、人、アプリの登録に答える。
 
-人は、見本の役（demo.PERSONAS）に、チームのメンバー役の何人かを足したもの。
+人は、見本の役（demo.PERSONAS）に、チームのメンバー役の何人かを足したもの。申請で作った
+アカウントも足す。
 グループとアプリの登録は、見本の GitHub の `main` にあるチームの定義から、あるものとして答える
 （本物では、`entra` スタックが作る）。
 """
@@ -80,7 +81,9 @@ MEMBERS = {
 _UNIQUE = re.compile(r"^(groups|applications)\(uniqueName='([^']+)'\)$")
 _MEMBERS = re.compile(r"^groups/([0-9a-f-]+)/members(?:/([0-9a-f-]+))?(/\$ref)?$")
 _STARTS = re.compile(r"startswith\((\w+),'((?:[^']|'')*)'\)")
-_FIELDS = {"displayName": 1, "userPrincipalName": 2, "mail": 2}
+_EQUALS = re.compile(r"^(\w+) eq '((?:[^']|'')*)'$")
+_FIELDS = ("displayName", "userPrincipalName", "mail")
+_TAKEN = "Another object with the same value for property userPrincipalName already exists."
 
 
 def object_id(kind: str, name: str) -> str:
@@ -102,6 +105,10 @@ class DemoGraph:
         """定義はあるが、グループがまだない（申請が適用されていない）チーム。テストが使う。"""
         self.not_owned: set[str] = set()
         """ポータルの ID が所有者でないグループのチーム。メンバーを変えようとすると、断る。"""
+        self.people: list[dict[str, Any]] = []
+        """テナントにいる人。はじめの人と、申請で作った人。"""
+        self.lag = 0
+        """メンバーを足すのを、あと何回、見つからないとして断るか（作った直後の人）。テストが使う。"""
         self.reset()
 
     def reset(self) -> None:
@@ -114,6 +121,8 @@ class DemoGraph:
         }
         self.not_created = set()
         self.not_owned = set()
+        self.people = [_user(*person) for person in PEOPLE]
+        self.lag = 0
 
     def applied(self, team: str, definition: Mapping[str, Any]) -> None:
         """チームの定義の申請が、適用された（entra スタックが、グループとアプリの登録を作った）。"""
@@ -143,6 +152,8 @@ class DemoGraph:
             return self._by_unique_name(found[1], found[2])
         if found := _MEMBERS.fullmatch(path):
             return self._member(request, found[1], found[2], bool(found[3]))
+        if path == "users" and request.method == "POST":
+            return self._create(json.loads(request.content))
         if path == "users":
             return _json({"value": self._search(request.url.params)})
         if path.startswith("users/"):
@@ -181,6 +192,9 @@ class DemoGraph:
             return _json({"value": [person for person in people if person]})
         if request.method == "POST" and person_id is None and ref:
             added = json.loads(request.content)["@odata.id"].rsplit("/", 1)[1]
+            if self.lag:
+                self.lag -= 1
+                return _error(400, "Request_BadRequest", f"Resource '{added}' does not exist.")
             if added in members:
                 return _error(
                     400,
@@ -198,23 +212,38 @@ class DemoGraph:
         return _error(405, "Request_BadRequest", "対応していない操作")
 
     def _person(self, key: str) -> dict[str, Any] | None:
-        for person_id, name, upn in PEOPLE:
-            if key.lower() in (person_id, upn):
-                return _user(person_id, name, upn)
+        for person in self.people:
+            if key.lower() in (person["id"], person["userPrincipalName"].lower()):
+                return person
         return None
 
     def _search(self, params: httpx.QueryParams) -> list[dict[str, Any]]:
-        terms = [
-            (_FIELDS[field], text.replace("''", "'").lower())
-            for field, text in _STARTS.findall(params.get("$filter", ""))
-            if field in _FIELDS
-        ]
-        found = [
-            _user(*person)
-            for person in PEOPLE
-            if any(person[index].lower().startswith(text) for index, text in terms)
-        ]
-        return found[: int(params.get("$top", "100"))]
+        query = params.get("$filter", "")
+        if found := _EQUALS.fullmatch(query):
+            value = found[2].replace("''", "'").lower()
+            people = [
+                person for person in self.people if str(person[found[1]] or "").lower() == value
+            ]
+        else:
+            terms = [
+                (field, text.replace("''", "'").lower())
+                for field, text in _STARTS.findall(query)
+                if field in _FIELDS
+            ]
+            people = [
+                person
+                for person in self.people
+                if any(str(person[field] or "").lower().startswith(text) for field, text in terms)
+            ]
+        return people[: int(params.get("$top", "100"))]
+
+    def _create(self, body: Mapping[str, Any]) -> httpx.Response:
+        upn = str(body["userPrincipalName"])
+        if self._person(upn):
+            return _error(400, "Request_BadRequest", _TAKEN)
+        person = _user(object_id("user", upn), str(body["displayName"]), upn)
+        self.people.append(person)
+        return httpx.Response(201, json=person)
 
 
 def _user(person_id: str, name: str, upn: str) -> dict[str, Any]:
