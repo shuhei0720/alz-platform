@@ -301,9 +301,9 @@ class Posture:
         """
 
         def load() -> dict[str, Any]:
-            queries = (PLATFORM_SECURITY_QUERY, BENCHMARK_EXEMPTIONS_QUERY)
-            with ThreadPoolExecutor(max_workers=len(queries)) as pool:
-                rows, exempted = pool.map(self._graph, queries)
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                exempted = pool.submit(self.platform_exemptions)
+                rows = self._graph(PLATFORM_SECURITY_QUERY)
             texts = self._texts({row["key"] for row in rows})
             benchmark = self._benchmark()
             found = []
@@ -328,7 +328,7 @@ class Posture:
                     -item["resources"],
                 )
             )
-            return {"recommendations": found, "exemptions": self._benchmark_exemptions(exempted)}
+            return {"recommendations": found, "exemptions": exempted.result()}
 
         found = self._remembered.get("platform-security", load)
         names = {item.id: item.display_name for item in subscriptions}
@@ -484,6 +484,18 @@ class Posture:
             return {row["id"]: row for row in self._graph(ASSIGNMENTS_QUERY)}
 
         return self._remembered.get("assignments", load)
+
+    def platform_exemptions(self) -> list[dict[str, Any]]:
+        """基盤全体の、MCSB の適用除外（管理グループに置いたもの）。台帳と、管理者の画面で使う。"""
+        return self._remembered.get(
+            "platform-exemptions",
+            lambda: self._benchmark_exemptions(self._graph(BENCHMARK_EXEMPTIONS_QUERY)),
+        )
+
+    def policy_titles(self, guids: set[str]) -> dict[str, str]:
+        """ポリシーの定義の名前（GUID）から、表示名。読めないものは、GUID のまま。"""
+        found = self._names({_definition_id(guid) for guid in guids})
+        return {guid: found[_definition_id(guid)]["title"] or guid for guid in guids}
 
     def _names(self, definition_ids: set[str]) -> dict[str, dict[str, str]]:
         """ポリシーの定義の、表示名と説明。"""

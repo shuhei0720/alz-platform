@@ -47,6 +47,12 @@
   text-decoration: underline;
 }
 
+/* 長い名前（Private DNS ゾーン、適用除外）は、狭い画面で、どこでも折り返す。 */
+.ledger__toggle .mono {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .ledger__sub {
   display: block;
   margin-left: 19px;

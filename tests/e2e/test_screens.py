@@ -1982,6 +1982,8 @@ def test_narrow_screen_folds_the_menu(page: Page) -> None:
         "/costs",
         "/addresses",
         "/ledger",
+        "/ledger/dns",
+        "/ledger/exemptions",
         "/consult",
         "/consult?agent=inquiry",
         "/admin/investigate",
@@ -2121,6 +2123,8 @@ def test_phone_enlarges_diagrams_to_a_readable_size(page: Page) -> None:
         "/costs",
         "/addresses",
         "/ledger",
+        "/ledger/dns",
+        "/ledger/exemptions",
         "/consult",
         "/consult?agent=inquiry",
         "/admin/investigate",
@@ -2290,6 +2294,8 @@ def test_every_screen_has_one_main_heading_and_a_title(page: Page, sign_in: Any)
         "/costs",
         "/addresses",
         "/ledger",
+        "/ledger/dns",
+        "/ledger/exemptions",
         "/consult",
         "/admin/investigate",
         "/teams",
@@ -2738,5 +2744,74 @@ def test_phone_reads_the_dns_ledger_as_cards(page: Page, sign_in: Any) -> None:
     assert zones.locator("thead").is_hidden()
     zones.get_by_role("button", name=SALES_ZONE, exact=True).tap()
     expect(zones.get_by_role("link", name="Azure ポータルで開く")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth - window.innerWidth") <= 0
+    _assert_room_for_fingers(page)
+
+
+# --- 台帳: 適用除外 ---------------------------------------------------------
+
+
+def _exemptions(page: Page) -> Any:
+    return page.get_by_role("table", name="適用除外の台帳")
+
+
+@pytest.mark.req("FR-PRT-32")
+def test_administrator_reads_every_exemption(page: Page, sign_in: Any) -> None:
+    sign_in("tanaka")
+    page.goto("/ledger")
+    page.get_by_role("navigation", name="台帳の種類").get_by_role("link", name="適用除外").click()
+    expect(page).to_have_url(re.compile(r"/ledger/exemptions$"))
+
+    table = _exemptions(page)
+    disks = table.get_by_role("row").filter(has_text="disks-without-customer-key")
+    expect(disks).to_contain_text("営業ポータル")
+    expect(disks).to_contain_text("landingzones/Enforce-Encrypt-CMK0")
+    expect(disks).to_contain_text("有効")
+    expect(disks).to_contain_text("あと 180 日")
+    # 基盤全体のもの（MCSB）も、同じ表に出る。
+    expect(table.get_by_role("button", name="alz-overlap", exact=True)).to_be_visible()
+
+    page.get_by_role("combobox", name="範囲").select_option(label="基盤全体のもの")
+    expect(table.get_by_role("button", name="disks-without-customer-key")).to_have_count(0)
+    overlap = table.get_by_role("button", name="alz-overlap", exact=True)
+    overlap.click()
+    expect(overlap).to_have_attribute("aria-expanded", "true")
+    expect(table.get_by_text("ALZ の割り当てと重なるもの")).to_be_visible()
+    # 基盤全体のものは、利用者の申請では変えない。
+    expect(table.get_by_role("link", name="変える・外す・期限を延ばす")).to_have_count(0)
+
+
+@pytest.mark.req("FR-PRT-32", "FR-PRT-18")
+def test_person_changes_an_exemption_from_the_ledger(page: Page, sign_in: Any) -> None:
+    sign_in("sato")
+    page.goto("/ledger/exemptions")
+    table = _exemptions(page)
+    table.get_by_role("button", name="gateway-subnet-without-nsg").click()
+    expect(table.get_by_text("rg-sales-network")).to_be_visible()
+
+    table.get_by_role("link", name="変える・外す・期限を延ばす").click()
+    expect(page).to_have_url(re.compile(r"/requests/new/exemption\?landing_zone=sales-portal$"))
+    expect(page.get_by_label("対象の払い出し")).to_have_value("sales-portal")
+
+    # 営業ポータルに権限のない人には、営業ポータルの適用除外は出ない。
+    sign_in("suzuki")
+    page.goto("/ledger/exemptions")
+    expect(_exemptions(page).get_by_role("button", name="alz-overlap", exact=True)).to_be_visible()
+    expect(
+        _exemptions(page).get_by_role("button", name="disks-without-customer-key")
+    ).to_have_count(0)
+
+
+@pytest.mark.req("FR-PRT-32", "FR-PRT-19")
+@pytest.mark.browser_context_args(**PHONE)
+def test_phone_reads_the_exemption_ledger_as_cards(page: Page, sign_in: Any) -> None:
+    sign_in("sato")
+    page.goto("/ledger/exemptions")
+
+    table = _exemptions(page)
+    expect(table).to_be_visible()
+    assert table.locator("thead").is_hidden()
+    table.get_by_role("button", name="disks-without-customer-key").tap()
+    expect(table.get_by_role("link", name="変える・外す・期限を延ばす")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth - window.innerWidth") <= 0
     _assert_room_for_fingers(page)
