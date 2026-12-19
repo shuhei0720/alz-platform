@@ -173,7 +173,8 @@ def test_generated_toggles_table_follows_schema_and_profiles(scratch_repo: RepoP
     assert cells["`guardrails_enforced`"] == ["なし", "済み"]
     assert cells["`firewall`"][0] not in ("", "なし")
     # まだ作っていない部品は、そう書く（選べない）。
-    assert cells["`firewall`"][1] == "まだ（選べない）"
+    assert cells["`firewall`"][1] == "済み"
+    assert cells["`sentinel`"][1] == "まだ（選べない）"
     assert any(
         line.startswith("| DDoS 保護 | `ddos_protection` | none | network |")
         for line in table.splitlines()

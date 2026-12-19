@@ -10,8 +10,7 @@
       "title": "Azure Firewall",
       "description": "ハブに Azure Firewall を置く。無効のときは、corp のスポークはインターネットへの出口を持たない。",
       "x-cost": "Azure Firewall の時間料金と、通したデータの量",
-      "type": "boolean",
-      "x-planned": false
+      "type": "boolean"
     },
     "firewall_sku": {
       "title": "Azure Firewall の SKU",

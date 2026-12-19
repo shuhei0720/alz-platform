@@ -4,6 +4,7 @@
 # - corp と online の VNet は、それぞれのネットワークグループに入れる。
 #   corp は AVNM がハブにつなぐ。組織共通の拒否ルールは、どちらにも掛かる
 # - ファイアウォールの DNS プロキシがない構成では、corp の VNet を Private DNS ゾーンに直接リンクする
+# - ファイアウォールがある構成の部品（経路表、DNS、GatewaySubnet の経路、ルール）は firewall.tf
 #
 # VNet の中（サブネットの追加など）は、利用者が自分で変えてよい。作ったあとの VNet 本体は、差分の対象にしない。
 
@@ -115,12 +116,16 @@ resource "azapi_resource" "subnet" {
   name      = each.value.name
 
   body = {
-    properties = {
-      addressPrefix = each.value.prefix
-      # 既定の送信アクセス（暗黙の送信元 IP）を使わない。
-      defaultOutboundAccess = false
-      networkSecurityGroup  = { id = azapi_resource.security_group[each.value.region].id }
-    }
+    properties = merge(
+      {
+        addressPrefix = each.value.prefix
+        # 既定の送信アクセス（暗黙の送信元 IP）を使わない。
+        defaultOutboundAccess = false
+        networkSecurityGroup  = { id = azapi_resource.security_group[each.value.region].id }
+      },
+      # ファイアウォールがある構成では、経路表を付ける（firewall.tf）。
+      local.toggles.firewall ? { routeTable = { id = azapi_resource.route_table[each.value.region].id } } : {},
+    )
   }
 
   # 同じ VNet への変更は、同時に 1 つだけ。
@@ -148,7 +153,7 @@ resource "azapi_resource" "member" {
 
   # VNet の中を作り終えてから入れる。サブネットの作成と同時に入れると、AVNM が VNet を変更できず、
   # 所属が失敗の状態になる（実環境で確認）。
-  depends_on = [azapi_resource.subnet, azapi_resource.dns_link]
+  depends_on = [azapi_resource.subnet, azapi_resource.dns_link, azapi_update_resource.dns_servers]
 }
 
 resource "azapi_resource" "dns_link" {

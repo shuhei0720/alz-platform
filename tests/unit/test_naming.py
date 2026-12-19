@@ -251,6 +251,7 @@ def test_landing_zone_names_follow_the_convention(repo: RepoPaths) -> None:
     )
     assert network["virtual_network_id"].endswith("/virtualNetworks/vnet-sales-portal-jpe")
     assert network["security_group_id"].endswith("/networkSecurityGroups/nsg-sales-portal-jpe")
+    assert network["route_table_id"].endswith("/routeTables/rt-sales-portal-jpe")
     assert network["pool"] == shared["ipam_pools"]["landingzones"]
     assert network["member_id"] == (
         f"{shared['network_group_ids']['corp']}/staticMembers/sales-portal-jpe"

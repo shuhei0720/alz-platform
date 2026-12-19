@@ -625,6 +625,48 @@ def test_corp_networks_resolve_private_link_names(
             assert properties["resolutionPolicy"] == "NxDomainRedirect"
 
 
+@pytest.mark.req("FR-NET-05", "FR-NET-10")
+def test_corp_networks_go_through_the_firewall_when_there_is_one(
+    arm: ArmClient,
+    platform: Platform,
+    definition: dict,
+    zone: dict[str, Any],
+    eventually: Callable[..., Any],
+) -> None:
+    """corp の VNet の DNS は、ファイアウォールがあればその DNS プロキシ、なければ Azure の既定。
+
+    ファイアウォールがあれば、払い出しのサブネットに経路表が付き、既定の経路がファイアウォールを向くこと
+    （経路は AVNM のルーティング構成が足す）。
+    """
+    if definition["management_group"] != "corp" or not zone["networks"]:
+        pytest.skip("ハブにつながる corp の VNet だけが対象")
+    shared = naming.platform_resources(platform)["network_regions"]
+    for region, network in zone["networks"].items():
+        live = arm.get(network["virtual_network_id"], NETWORK_API)["properties"]
+        servers = (live.get("dhcpOptions") or {}).get("dnsServers", [])
+        if not platform.toggles["firewall"]:
+            assert servers == [], region
+            continue
+        firewall = arm.get(shared[region]["firewall_id"], NETWORK_API)["properties"]
+        address = firewall["ipConfigurations"][0]["properties"]["privateIPAddress"]
+        assert servers == [address], region
+        vended = {subnet["name"] for subnet in definition["networks"][region].get("subnets", [])}
+        for subnet in live.get("subnets", []):
+            if subnet["name"] in vended:
+                table = subnet["properties"]["routeTable"]["id"]
+                assert table.lower() == network["route_table_id"].lower(), subnet["name"]
+
+        def default_route(network: dict[str, Any] = network, address: str = address) -> None:
+            table = arm.get(network["route_table_id"], NETWORK_API)["properties"]
+            hops = {
+                route["properties"]["addressPrefix"]: route["properties"].get("nextHopIpAddress")
+                for route in table.get("routes", [])
+            }
+            assert hops.get("0.0.0.0/0") == address, hops
+
+        eventually(default_route)
+
+
 @pytest.mark.req("FR-NET-17")
 def test_custom_dns_zones_are_linked_and_shared_with_the_people(
     arm: ArmClient,
