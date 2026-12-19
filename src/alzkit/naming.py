@@ -430,6 +430,14 @@ def _network_region(
         "hub_virtual_network_id": (
             f"{group_id}/providers/Microsoft.Network/virtualNetworks/vnet-{root}-hub-{short}"
         ),
+        # production だけの部品（firewall が有効なときだけ作る）
+        "firewall_id": f"{group_id}/providers/Microsoft.Network/azureFirewalls/afw-{root}-{short}",
+        "firewall_policy_id": (
+            f"{group_id}/providers/Microsoft.Network/firewallPolicies/afwp-{root}-{short}"
+        ),
+        "gateway_route_table_id": (
+            f"{group_id}/providers/Microsoft.Network/routeTables/rt-{root}-gateway-{short}"
+        ),
         "ipam_pools": {
             purpose: {
                 "id": (

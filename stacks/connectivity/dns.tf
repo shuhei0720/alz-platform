@@ -2,8 +2,9 @@
 #
 # - corp に作った Private Endpoint のレコードは、ポリシー（Deploy-Private-DNS-Zones）がここに登録する。
 #   ゾーンの一覧は、そのポリシーが登録先にするものと同じにする（実環境テストが、一致を確かめる）。
-# - スポークからの名前解決は、払い出しがゾーンをスポークの VNet にリンクして行う。
-#   ファイアウォールの DNS プロキシを使う構成（production）は、まだ作っていない。
+# - スポークからの名前解決は、構成で変わる。ファイアウォールがあれば、ゾーンをハブの VNet にリンクし、
+#   スポークの DNS をファイアウォールの DNS プロキシに向ける（払い出しが向ける）。なければ、払い出しが、
+#   ゾーンをスポークの VNet に直接リンクする。どちらのリンクも、ゾーンにない名前はインターネットの DNS に問い合わせる。
 
 locals {
   # ゾーンの一覧は config/private-dns-zones.yaml にある（払い出しのスタックも、同じ一覧でスポークにリンクする）。
@@ -32,6 +33,31 @@ resource "azapi_resource" "zone" {
   # 作った直後のゾーンは、読み取りが「見つからない」になることがある。待ってやり直す。
   # やり直さないと、ゾーンはあるのに state に入らず、次の apply が「すでにある」で止まる。
   retry = { error_message_regex = concat(local.retry_not_ready, ["ResourceNotFound"]) }
+}
+
+# ファイアウォールの DNS プロキシ（と DNS Private Resolver）は、ハブの VNet で名前を引く。
+resource "azapi_resource" "hub_zone_link" {
+  for_each = local.toggles.firewall ? merge([
+    for region, short in local.short : {
+      for zone in local.zones : "${region}/${zone}" => { region = region, zone = zone, short = short }
+    }
+  ]...) : {}
+
+  type      = "Microsoft.Network/privateDnsZones/virtualNetworkLinks@2024-06-01"
+  parent_id = azapi_resource.zone[each.value.zone].id
+  name      = "hub-${each.value.short}"
+  location  = "global"
+  tags      = local.tags
+
+  body = {
+    properties = {
+      registrationEnabled = false
+      resolutionPolicy    = "NxDomainRedirect"
+      virtualNetwork      = { id = azapi_resource.hub[each.value.region].id }
+    }
+  }
+
+  retry = { error_message_regex = ["ResourceNotFound"] }
 }
 
 # --- カスタムの Private DNS ゾーンの置き場所 -------------------------------------

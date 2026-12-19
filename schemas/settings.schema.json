@@ -202,6 +202,52 @@
       "title": "プロファイルから変える項目",
       "description": "プロファイルの値のうち、この基盤だけ変える切り替え項目。書いた項目だけが、プロファイルの値に替わる。",
       "$ref": "toggles.schema.json"
+    },
+    "firewall_rules": {
+      "title": "ファイアウォールの共通ルール",
+      "description": "すべての払い出しのスポークに共通で通す通信。production（firewall が有効）で、リージョンごとの Azure Firewall のポリシーに入る。払い出しごとのルールは、払い出しの定義に書く（申請）。共通ルールを変えられるのは基盤管理者だけ。",
+      "$ref": "firewall-rules.schema.json"
+    },
+    "dns_forwarding_rules": {
+      "title": "DNS の転送ルール",
+      "description": "DNS Private Resolver（dns_private_resolver が有効なとき）が、オンプレミスなどの DNS サーバーへ転送する名前。すべてのハブに同じ内容で置く。",
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "domain",
+          "servers"
+        ],
+        "properties": {
+          "name": {
+            "title": "名前",
+            "description": "転送ルールの名前。英小文字で始まる 3〜40 文字（英小文字、数字、ハイフン）。例: onprem-corp",
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,38}[a-z0-9]$"
+          },
+          "domain": {
+            "title": "ドメイン",
+            "description": "転送する名前（例: corp.example.com）。この名前と、その下の名前を転送する。",
+            "type": "string",
+            "pattern": "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$"
+          },
+          "servers": {
+            "title": "転送先の DNS サーバー",
+            "description": "IP アドレス。ポートは 53。",
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 6,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[0-9]{1,3}(\\.[0-9]{1,3}){3}$"
+            }
+          }
+        }
+      }
     }
   },
   "$defs": {

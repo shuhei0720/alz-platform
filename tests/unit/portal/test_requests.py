@@ -734,6 +734,7 @@ def test_settings_change_only_what_the_form_offers(
         "purchases",
         "tags",
         "profile",
+        "firewall_rules",
     ]
     assert after["reservations"] == before["reservations"]
     assert after["profile"] == before["profile"]
@@ -799,7 +800,7 @@ def test_composition_writes_only_what_differs_from_the_profile(
     # プロファイルを選び直したときの値。まだ作っていない部品は、選べる値にしてある。
     production = form["schema"]["properties"]["profile"]["x-presets"]["production"]["toggles"]
     assert production["firewall"] is False
-    assert production["ddos_protection"] == "none"
+    assert production["bastion"] is True
     assert production["vm_insights"] is True
     assert form["schema"]["properties"]["toggles"]["properties"]["firewall"]["x-planned"] is False
 
@@ -817,11 +818,6 @@ def test_composition_writes_only_what_differs_from_the_profile(
     # 書くのは、production の値から変えたものだけ。
     assert after["toggles"] == {
         "firewall": False,
-        "bastion": False,
-        "dns_private_resolver": False,
-        "expressroute_gateway": False,
-        "vpn_gateway": False,
-        "ddos_protection": "none",
         "sentinel": False,
         "log_immutable_export": False,
         "network_security_perimeter": False,
@@ -854,13 +850,13 @@ def test_composition_refuses_parts_not_built_yet(requests: Requests) -> None:
             TANAKA,
             "toggles",
             "",
-            {"profile": "free", "toggles": {**toggles, "bastion": True}},
-            "踏み台で仮想マシンに入りたい。",
+            {"profile": "free", "toggles": {**toggles, "firewall": True}},
+            "スポークからインターネットに出たい。",
         )
     assert raised.value.problems == [
         {
-            "location": "/toggles/bastion",
-            "message": "「Azure Bastion」は、まだ作っていない部品なので、使えません",
+            "location": "/toggles/firewall",
+            "message": "「Azure Firewall」は、まだ作っていない部品なので、使えません",
         }
     ]
 

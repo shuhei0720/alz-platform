@@ -259,3 +259,13 @@ output "billing_scope" {
   description = "サブスクリプションを新しく作るときの請求先。設定していなければ null。"
   value       = try(local.platform.billing.scope, null)
 }
+
+output "firewall_rules" {
+  description = "ファイアウォールの共通ルール（config/settings.yaml の firewall_rules）。形は schemas/firewall-rules.schema.json。"
+  value       = try(local.platform.firewall_rules, [])
+}
+
+output "dns_forwarding_rules" {
+  description = "DNS Private Resolver の転送ルール（config/settings.yaml の dns_forwarding_rules）。"
+  value       = try(local.platform.dns_forwarding_rules, [])
+}

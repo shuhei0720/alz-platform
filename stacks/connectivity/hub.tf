@@ -1,0 +1,493 @@
+# ハブに置く、production だけの部品。どれも切り替え項目（config/profiles/*.yaml の toggles）で置くかを決める。
+#
+# - Azure Firewall（firewall）: ゾーン冗長、管理 NIC、DNS プロキシ。ポリシーはリージョンごとに 1 つで、
+#   共通ルール（config/settings.yaml の firewall_rules）を同じ定義から入れる。払い出しごとのルールは、
+#   払い出しのスタックが、同じポリシーにルールのまとまりとして足す
+# - ExpressRoute ゲートウェイ、VPN ゲートウェイ（expressroute_gateway、vpn_gateway）。GatewaySubnet に経路表を付け、
+#   払い出しのスタックが、スポークごとの正確なプレフィックスで、ファイアウォールへの経路を足す
+# - DNS Private Resolver（dns_private_resolver）: 受け口と送り口、転送ルール（config/settings.yaml の dns_forwarding_rules）。
+#   ファイアウォールがあれば、DNS プロキシの問い合わせ先にする
+# - Azure Bastion（bastion）
+# - DDoS ネットワーク保護プラン（ddos_protection が network）。VNet への関連付けはポリシーが行う
+#
+# サブネットの範囲は、ハブに割り当てられた範囲（/22）から、決まった位置で切り出す。部品を足しても外しても、
+# ほかのサブネットの範囲は動かない。
+#
+# 同じ VNet への操作は、Azure が 1 つずつしか受け付けない。サブネット、DNS Private Resolver、ファイアウォール、
+# ExpressRoute、VPN、Bastion の順に、depends_on で並べる。
+
+locals {
+  gateway = local.toggles.expressroute_gateway || local.toggles.vpn_gateway
+
+  # サブネットの位置。cidrsubnet(ハブの範囲, newbits, index)。
+  hub_subnet_layout = {
+    AzureFirewallSubnet           = { newbits = 4, index = 0, enabled = local.toggles.firewall, delegation = null }
+    AzureFirewallManagementSubnet = { newbits = 4, index = 1, enabled = local.toggles.firewall, delegation = null }
+    GatewaySubnet                 = { newbits = 4, index = 2, enabled = local.gateway, delegation = null }
+    AzureBastionSubnet            = { newbits = 4, index = 3, enabled = local.toggles.bastion, delegation = null }
+    snet-dns-in                   = { newbits = 6, index = 16, enabled = local.toggles.dns_private_resolver, delegation = "Microsoft.Network/dnsResolvers" }
+    snet-dns-out                  = { newbits = 6, index = 17, enabled = local.toggles.dns_private_resolver, delegation = "Microsoft.Network/dnsResolvers" }
+  }
+  hub_subnets = merge([
+    for region in keys(local.regions) : {
+      for name, layout in local.hub_subnet_layout : "${region}/${name}" => merge(layout, {
+        region = region
+        name   = name
+        prefix = cidrsubnet(azapi_resource.hub[region].output.properties.addressSpace.addressPrefixes[0], layout.newbits, layout.index)
+      })
+      if layout.enabled
+    }
+  ]...)
+
+  short = { for region in keys(local.regions) : region => module.config.regions[region].short_name }
+  hub_regions = {
+    firewall = local.toggles.firewall ? local.short : {}
+    gateway  = local.gateway ? local.short : {}
+    bastion  = local.toggles.bastion ? local.short : {}
+    resolver = local.toggles.dns_private_resolver ? local.short : {}
+  }
+
+  # 外から来る通信を受けるパブリック IP。
+  public_ips = merge([
+    for part, enabled in {
+      afw      = local.toggles.firewall
+      afw-mgmt = local.toggles.firewall
+      er       = local.toggles.expressroute_gateway
+      vpn      = local.toggles.vpn_gateway
+      bas      = local.toggles.bastion
+      } : {
+      for region, short in local.short : "${region}/${part}" => { region = region, name = "pip-${local.root_id}-${part}-${short}" }
+    }
+    if enabled
+  ]...)
+
+  # ゾーンのあるリージョンでは、ゾーン冗長にする。ゾーンの有無は、Azure に問い合わせる。
+  availability_zones = {
+    for region in keys(local.regions) : region => (
+      length(try(one([for item in data.azapi_resource_action.locations.output.value : item if item.name == region]).availabilityZoneMappings, [])) > 0
+      ? ["1", "2", "3"] : []
+    )
+  }
+  zoned = { for region, zones in local.availability_zones : region => length(zones) > 0 ? { zones = zones } : {} }
+
+  # ファイアウォールのプライベート IP。ルーティング構成と、払い出し（スポークの DNS）が使う。
+  firewall_private_ip = {
+    for region in keys(local.hub_regions.firewall) :
+    region => azapi_resource.firewall[region].output.properties.ipConfigurations[0].properties.privateIPAddress
+  }
+
+  # ファイアウォールのポリシーとルールのまとまりは、同時に 1 つしか変えられない。待ってやり直す。
+  retry_policy_busy = ["FirewallPolicyUpdateNotAllowed", "FirewallPolicyRuleCollectionGroupUpdateNotAllowed", "AnotherOperationInProgress"]
+}
+
+data "azapi_resource_action" "locations" {
+  type                   = "Microsoft.Resources/subscriptions@2022-12-01"
+  resource_id            = local.subscription_id
+  action                 = "locations"
+  method                 = "GET"
+  response_export_values = ["value"]
+}
+
+# --- サブネット -----------------------------------------------------------------
+
+resource "azapi_resource" "hub_subnet" {
+  for_each = local.hub_subnets
+
+  type      = "Microsoft.Network/virtualNetworks/subnets@2026-03-01"
+  parent_id = azapi_resource.hub[each.value.region].id
+  name      = each.value.name
+
+  body = {
+    properties = merge(
+      { addressPrefix = each.value.prefix },
+      each.value.name == "GatewaySubnet" && local.toggles.firewall ? { routeTable = { id = azapi_resource.gateway_routes[each.value.region].id } } : {},
+      each.value.delegation == null ? {} : {
+        delegations = [{ name = "resolver", properties = { serviceName = each.value.delegation } }]
+      },
+    )
+  }
+
+  # 同じ VNet への変更は、同時に 1 つだけ。
+  locks = [azapi_resource.hub[each.value.region].id]
+  retry = { error_message_regex = ["AnotherOperationInProgress", "InUseSubnetCannotBeUpdated"] }
+}
+
+# GatewaySubnet の経路表。オンプレミスからスポークへの通信を、ファイアウォールに通す。
+# 経路は、払い出しのスタックが、スポークごとに足す（このスタックは、経路表だけを持つ）。
+resource "azapi_resource" "gateway_routes" {
+  for_each = local.toggles.firewall ? local.hub_regions.gateway : {}
+
+  type      = "Microsoft.Network/routeTables@2026-03-01"
+  parent_id = azapi_resource.network_group[each.key].id
+  name      = basename(local.regions[each.key].gateway_route_table_id)
+  location  = each.key
+  tags      = local.tags
+
+  body = {
+    properties = {
+      # ゲートウェイが学んだ経路は、そのまま使う。
+      disableBgpRoutePropagation = false
+    }
+  }
+
+  # 経路は、払い出しのスタックが子として足す。ここで本体を書き直すと、経路が消える。
+  lifecycle {
+    ignore_changes = [body, tags]
+  }
+}
+
+resource "azapi_resource" "public_ip" {
+  for_each = local.public_ips
+
+  type      = "Microsoft.Network/publicIPAddresses@2026-03-01"
+  parent_id = azapi_resource.network_group[each.value.region].id
+  name      = each.value.name
+  location  = each.value.region
+  tags      = local.tags
+
+  body = merge(local.zoned[each.value.region], {
+    sku = { name = "Standard", tier = "Regional" }
+    properties = merge(
+      { publicIPAllocationMethod = "Static", publicIPAddressVersion = "IPv4" },
+      # DDoS IP 保護（パブリック IP 単位）。network のときは、VNet のプランに入る。
+      local.toggles.ddos_protection == "ip" ? { ddosSettings = { protectionMode = "Enabled" } } : {},
+    )
+  })
+}
+
+# --- Azure Firewall ---------------------------------------------------------------
+
+resource "azapi_resource" "firewall_policy" {
+  for_each = local.hub_regions.firewall
+
+  type      = "Microsoft.Network/firewallPolicies@2026-03-01"
+  parent_id = azapi_resource.network_group[each.key].id
+  name      = basename(local.regions[each.key].firewall_policy_id)
+  location  = each.key
+  tags      = local.tags
+
+  body = {
+    properties = merge(
+      {
+        sku = { tier = local.toggles.firewall_sku }
+        # 脅威インテリジェンスで既知の悪い宛先は、拒否する。
+        threatIntelMode = "Deny"
+        # スポークの DNS は、ファイアウォールに向ける。ハブにリンクした Private DNS ゾーンを引き、
+        # network のルールで名前（FQDN）を使えるようにする。DNS Private Resolver があれば、そこへ問い合わせる。
+        dnsSettings = {
+          enableProxy = true
+          servers     = local.toggles.dns_private_resolver ? [azapi_resource.resolver_inbound[each.key].output.properties.ipConfigurations[0].privateIpAddress] : []
+        }
+      },
+      # 侵入の検知と防止（Premium だけ）。検知したら拒否する。
+      local.toggles.firewall_sku == "Premium" ? { intrusionDetection = { mode = "Deny" } } : {},
+    )
+  }
+
+  retry = { error_message_regex = local.retry_policy_busy }
+}
+
+module "common_firewall_rules" {
+  source   = "../../modules/firewall-rules"
+  for_each = local.hub_regions.firewall
+
+  rules = module.config.firewall_rules
+  # 送信元を書いていない共通ルールは、そのリージョンのすべてのスポーク（払い出し用のプール）から。
+  sources = { addresses = [local.regions[each.key].ipam_pools.landingzones.address_prefix] }
+}
+
+resource "azapi_resource" "common_firewall_rules" {
+  for_each = { for region, short in local.hub_regions.firewall : region => short if length(module.config.firewall_rules) > 0 }
+
+  type      = "Microsoft.Network/firewallPolicies/ruleCollectionGroups@2026-03-01"
+  parent_id = azapi_resource.firewall_policy[each.key].id
+  name      = "rcg-${local.root_id}-common"
+
+  body = {
+    properties = {
+      # 払い出しごとのルール（優先度 20000）より先に評価する。どれも許可のルールなので、順番で結果は変わらない。
+      priority        = 200
+      ruleCollections = module.common_firewall_rules[each.key].rule_collections
+    }
+  }
+
+  retry = { error_message_regex = local.retry_policy_busy }
+}
+
+resource "azapi_resource" "firewall" {
+  for_each = local.hub_regions.firewall
+
+  type      = "Microsoft.Network/azureFirewalls@2026-03-01"
+  parent_id = azapi_resource.network_group[each.key].id
+  name      = basename(local.regions[each.key].firewall_id)
+  location  = each.key
+  tags      = local.tags
+
+  body = merge(local.zoned[each.key], {
+    properties = {
+      sku            = { name = "AZFW_VNet", tier = local.toggles.firewall_sku }
+      firewallPolicy = { id = azapi_resource.firewall_policy[each.key].id }
+      ipConfigurations = [{
+        name = "default"
+        properties = {
+          subnet          = { id = azapi_resource.hub_subnet["${each.key}/AzureFirewallSubnet"].id }
+          publicIPAddress = { id = azapi_resource.public_ip["${each.key}/afw"].id }
+        }
+      }]
+      # 管理用の NIC。強制トンネリング（既定の経路をオンプレミスへ向ける）と、管理の通信を分けるのに要る。
+      # 作るときにしか有効にできない。
+      managementIpConfiguration = {
+        name = "management"
+        properties = {
+          subnet          = { id = azapi_resource.hub_subnet["${each.key}/AzureFirewallManagementSubnet"].id }
+          publicIPAddress = { id = azapi_resource.public_ip["${each.key}/afw-mgmt"].id }
+        }
+      }
+    }
+  })
+
+  response_export_values = ["properties.ipConfigurations"]
+
+  retry = { error_message_regex = concat(local.retry_policy_busy, ["InUseSubnetCannotBeUpdated"]) }
+
+  timeouts {
+    create = "90m"
+    update = "90m"
+    delete = "90m"
+  }
+
+  depends_on = [azapi_resource.resolver_inbound, azapi_resource.resolver_outbound, azapi_resource.common_firewall_rules]
+}
+
+# --- ゲートウェイ -----------------------------------------------------------------
+
+locals {
+  # ゾーンのないリージョンでは、ゾーン冗長でない SKU にする。
+  gateways = merge(
+    local.toggles.expressroute_gateway ? {
+      for region in keys(local.short) : "${region}/er" => {
+        region = region
+        name   = "vgw-${local.root_id}-er-${local.short[region]}"
+        properties = {
+          gatewayType = "ExpressRoute"
+          sku         = { for key in ["name", "tier"] : key => length(local.availability_zones[region]) > 0 ? "ErGw1AZ" : "Standard" }
+        }
+      }
+    } : {},
+    local.toggles.vpn_gateway ? {
+      for region in keys(local.short) : "${region}/vpn" => {
+        region = region
+        name   = "vgw-${local.root_id}-vpn-${local.short[region]}"
+        properties = {
+          gatewayType          = "Vpn"
+          vpnType              = "RouteBased"
+          vpnGatewayGeneration = "Generation2"
+          sku                  = { for key in ["name", "tier"] : key => length(local.availability_zones[region]) > 0 ? "VpnGw2AZ" : "VpnGw2" }
+          activeActive         = false
+          enableBgp            = true
+        }
+      }
+    } : {},
+  )
+}
+
+# 接続（オンプレミスの機器、ExpressRoute の回線）は、このスタックでは作らない。基盤管理者が作る（OPS-003）。
+resource "azapi_resource" "gateway" {
+  for_each = local.gateways
+
+  type      = "Microsoft.Network/virtualNetworkGateways@2026-03-01"
+  parent_id = azapi_resource.network_group[each.value.region].id
+  name      = each.value.name
+  location  = each.value.region
+  tags      = local.tags
+
+  body = {
+    properties = merge(each.value.properties, {
+      ipConfigurations = [{
+        name = "default"
+        properties = {
+          privateIPAllocationMethod = "Dynamic"
+          subnet                    = { id = azapi_resource.hub_subnet["${each.value.region}/GatewaySubnet"].id }
+          publicIPAddress           = { id = azapi_resource.public_ip[each.key].id }
+        }
+      }]
+    })
+  }
+
+  retry = { error_message_regex = ["AnotherOperationInProgress", "InUseSubnetCannotBeUpdated"] }
+
+  timeouts {
+    create = "120m"
+    update = "120m"
+    delete = "120m"
+  }
+
+  depends_on = [azapi_resource.firewall]
+}
+
+# --- DNS Private Resolver ---------------------------------------------------------
+
+resource "azapi_resource" "resolver" {
+  for_each = local.hub_regions.resolver
+
+  type      = "Microsoft.Network/dnsResolvers@2022-07-01"
+  parent_id = azapi_resource.network_group[each.key].id
+  name      = "dnspr-${local.root_id}-${each.value}"
+  location  = each.key
+  tags      = local.tags
+
+  body = {
+    properties = {
+      virtualNetwork = { id = azapi_resource.hub[each.key].id }
+    }
+  }
+
+  depends_on = [azapi_resource.hub_subnet]
+}
+
+# 受け口。オンプレミスとファイアウォールの DNS プロキシが、ここへ問い合わせる。
+resource "azapi_resource" "resolver_inbound" {
+  for_each = local.hub_regions.resolver
+
+  type      = "Microsoft.Network/dnsResolvers/inboundEndpoints@2022-07-01"
+  parent_id = azapi_resource.resolver[each.key].id
+  name      = "in"
+  location  = each.key
+  tags      = local.tags
+
+  body = {
+    properties = {
+      ipConfigurations = [{
+        privateIpAllocationMethod = "Dynamic"
+        subnet                    = { id = azapi_resource.hub_subnet["${each.key}/snet-dns-in"].id }
+      }]
+    }
+  }
+
+  response_export_values = ["properties.ipConfigurations"]
+}
+
+# 送り口。転送ルールに当てはまる名前を、オンプレミスなどの DNS サーバーへ送る。
+resource "azapi_resource" "resolver_outbound" {
+  for_each = local.hub_regions.resolver
+
+  type      = "Microsoft.Network/dnsResolvers/outboundEndpoints@2022-07-01"
+  parent_id = azapi_resource.resolver[each.key].id
+  name      = "out"
+  location  = each.key
+  tags      = local.tags
+
+  body = {
+    properties = {
+      subnet = { id = azapi_resource.hub_subnet["${each.key}/snet-dns-out"].id }
+    }
+  }
+
+  depends_on = [azapi_resource.resolver_inbound]
+}
+
+resource "azapi_resource" "forwarding_ruleset" {
+  for_each = local.hub_regions.resolver
+
+  type      = "Microsoft.Network/dnsForwardingRulesets@2022-07-01"
+  parent_id = azapi_resource.network_group[each.key].id
+  name      = "dnsfrs-${local.root_id}-${each.value}"
+  location  = each.key
+  tags      = local.tags
+
+  body = {
+    properties = {
+      dnsResolverOutboundEndpoints = [{ id = azapi_resource.resolver_outbound[each.key].id }]
+    }
+  }
+}
+
+resource "azapi_resource" "forwarding_rule" {
+  for_each = merge([
+    for region in keys(local.hub_regions.resolver) : {
+      for rule in module.config.dns_forwarding_rules : "${region}/${rule.name}" => merge(rule, { region = region })
+    }
+  ]...)
+
+  type      = "Microsoft.Network/dnsForwardingRulesets/forwardingRules@2022-07-01"
+  parent_id = azapi_resource.forwarding_ruleset[each.value.region].id
+  name      = each.value.name
+
+  body = {
+    properties = {
+      # 名前は、末尾に . を付けて渡す。
+      domainName          = "${each.value.domain}."
+      targetDnsServers    = [for server in each.value.servers : { ipAddress = server, port = 53 }]
+      forwardingRuleState = "Enabled"
+    }
+  }
+}
+
+# ハブの VNet にリンクする。受け口に来た問い合わせに、転送ルールが効く。
+resource "azapi_resource" "forwarding_link" {
+  for_each = local.hub_regions.resolver
+
+  type      = "Microsoft.Network/dnsForwardingRulesets/virtualNetworkLinks@2022-07-01"
+  parent_id = azapi_resource.forwarding_ruleset[each.key].id
+  name      = "hub-${each.value}"
+
+  body = {
+    properties = {
+      virtualNetwork = { id = azapi_resource.hub[each.key].id }
+    }
+  }
+}
+
+# --- Azure Bastion ----------------------------------------------------------------
+
+resource "azapi_resource" "bastion" {
+  for_each = local.hub_regions.bastion
+
+  type      = "Microsoft.Network/bastionHosts@2026-03-01"
+  parent_id = azapi_resource.network_group[each.key].id
+  name      = "bas-${local.root_id}-${each.value}"
+  location  = each.key
+  tags      = local.tags
+
+  body = {
+    sku = { name = local.toggles.bastion_sku }
+    properties = merge(
+      {
+        ipConfigurations = [{
+          name = "default"
+          properties = {
+            subnet          = { id = azapi_resource.hub_subnet["${each.key}/AzureBastionSubnet"].id }
+            publicIPAddress = { id = azapi_resource.public_ip["${each.key}/bas"].id }
+          }
+        }]
+      },
+      # 手元の SSH や RDP の道具から、Bastion 経由でつなげるようにする（Standard 以上）。
+      local.toggles.bastion_sku == "Basic" ? {} : { enableTunneling = true },
+    )
+  }
+
+  retry = { error_message_regex = ["AnotherOperationInProgress", "InUseSubnetCannotBeUpdated"] }
+
+  timeouts {
+    create = "60m"
+    delete = "60m"
+  }
+
+  depends_on = [azapi_resource.gateway]
+}
+
+# --- DDoS 保護 --------------------------------------------------------------------
+
+# プランは 1 つで、すべてのリージョンの VNet を守る。VNet への関連付けは、ポリシー（Enable-DDoS-VNET と
+# Enforce-GR-Network0）が行う。
+resource "azapi_resource" "ddos_plan" {
+  count = local.toggles.ddos_protection == "network" ? 1 : 0
+
+  type      = "Microsoft.Network/ddosProtectionPlans@2026-03-01"
+  parent_id = azapi_resource.network_group[local.location].id
+  name      = basename(local.resources.ddos_protection_plan_id)
+  location  = local.location
+  tags      = local.tags
+
+  body = {}
+}

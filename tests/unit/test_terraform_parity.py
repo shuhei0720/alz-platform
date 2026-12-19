@@ -64,7 +64,11 @@ def test_terraform_and_python_resolve_the_same_values(
         {"name": "onprem-dc", "prefix": "10.20.64.0/20", "description": "データセンター"},
     ]
     # プロファイルから変える項目は、そのプロファイルの値に重ねる。
-    toggles = {"vm_backup": True, "firewall_sku": "Basic", "defender_plans": ["resource_manager"]}
+    toggles = {
+        "vm_backup": True,
+        "firewall_sku": "Standard",
+        "defender_plans": ["resource_manager"],
+    }
     # 基盤管理者が足した、基盤全体の適用除外は、基盤の設計で決めたものの後ろに並ぶ。
     added = [
         {
@@ -108,6 +112,8 @@ def test_terraform_and_python_resolve_the_same_values(
     for key in ("root_id", "tenant_id", "subscriptions", "budgets", "contacts", "tags"):
         assert from_terraform[key] == getattr(from_python, key), key
     assert from_terraform["billing_scope"] == from_python.billing_scope
+    assert from_terraform["firewall_rules"] == list(from_python.firewall_rules)
+    assert from_terraform["dns_forwarding_rules"] == list(from_python.dns_forwarding_rules)
     notifications = from_python.notifications
     assert from_terraform["notifications"] == {
         **asdict(notifications),

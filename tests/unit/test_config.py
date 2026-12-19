@@ -48,9 +48,9 @@ def test_toggles_come_from_the_profile() -> None:
 
 @pytest.mark.req("FR-PRT-27")
 def test_settings_replace_only_the_toggles_they_name() -> None:
-    resolved = config.resolve(_platform(toggles={"firewall_sku": "Basic"}), PROFILE)
+    resolved = config.resolve(_platform(toggles={"firewall_sku": "Premium"}), PROFILE)
 
-    assert resolved.toggles == {**PROFILE["toggles"], "firewall_sku": "Basic"}
+    assert resolved.toggles == {**PROFILE["toggles"], "firewall_sku": "Premium"}
 
 
 @pytest.mark.req("FR-AGT-13")

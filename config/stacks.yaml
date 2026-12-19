@@ -97,16 +97,35 @@ stacks:
       - Microsoft.Insights/actionGroups
       - Microsoft.Insights/activityLogAlerts
       - Microsoft.Insights/diagnosticSettings
+      - Microsoft.Network/azureFirewalls
+      - Microsoft.Network/bastionHosts
+      - Microsoft.Network/ddosProtectionPlans
+      - Microsoft.Network/dnsForwardingRulesets
+      - Microsoft.Network/dnsForwardingRulesets/forwardingRules
+      - Microsoft.Network/dnsForwardingRulesets/virtualNetworkLinks
+      - Microsoft.Network/dnsResolvers
+      - Microsoft.Network/dnsResolvers/inboundEndpoints
+      - Microsoft.Network/dnsResolvers/outboundEndpoints
+      - Microsoft.Network/firewallPolicies
+      - Microsoft.Network/firewallPolicies/ruleCollectionGroups
       - Microsoft.Network/networkManagers
       - Microsoft.Network/networkManagers/connectivityConfigurations
       - Microsoft.Network/networkManagers/ipamPools
       - Microsoft.Network/networkManagers/ipamPools/staticCidrs
       - Microsoft.Network/networkManagers/networkGroups
+      - Microsoft.Network/networkManagers/routingConfigurations
+      - Microsoft.Network/networkManagers/routingConfigurations/ruleCollections
+      - Microsoft.Network/networkManagers/routingConfigurations/ruleCollections/rules
       - Microsoft.Network/networkManagers/securityAdminConfigurations
       - Microsoft.Network/networkManagers/securityAdminConfigurations/ruleCollections
       - Microsoft.Network/networkManagers/securityAdminConfigurations/ruleCollections/rules
       - Microsoft.Network/privateDnsZones
+      - Microsoft.Network/privateDnsZones/virtualNetworkLinks
+      - Microsoft.Network/publicIPAddresses
+      - Microsoft.Network/routeTables
+      - Microsoft.Network/virtualNetworkGateways
       - Microsoft.Network/virtualNetworks
+      - Microsoft.Network/virtualNetworks/subnets
       - Microsoft.Resources/resourceGroups
       - Microsoft.Security/pricings
       - Microsoft.Security/securityContacts
