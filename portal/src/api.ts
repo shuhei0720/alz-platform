@@ -110,8 +110,17 @@ export type RequestState =
   | "open"
   | "answered";
 
-/** 申請の種類。`new` は、新しい払い出しを作る申請（対象を選ばない）。 */
-export type RequestKind = { key: string; title: string; summary: string; new: boolean };
+/**
+ * 申請の種類。`new` は、新しい払い出しを作る申請。`platform` は、基盤の設定を変える申請。
+ * どちらも、対象の払い出しを選ばない。
+ */
+export type RequestKind = {
+  key: string;
+  title: string;
+  summary: string;
+  new: boolean;
+  platform: boolean;
+};
 
 /** 申請で変わるところ。 */
 export type Change = { label: string; before: string; after: string };
@@ -141,16 +150,24 @@ export type RequestItem = {
   url: string;
   changes: Change[];
   checks: Check[];
+  /** 基盤の設定を変える申請か（払い出しを対象にしない）。 */
+  platform: boolean;
 };
 
-/** フォームに使う、JSON Schema のうち、払い出しの定義に出てくる部分。 */
+/** フォームに使う、JSON Schema のうち、払い出しの定義と、基盤の設定に出てくる部分。 */
 export type Schema = {
   title?: string;
   description?: string;
   type?: "object" | "array" | "string" | "integer" | "boolean";
   enum?: string[];
+  /** 決まった値。変えられない。 */
+  const?: string;
   default?: unknown;
   properties?: Record<string, Schema>;
+  /** 名前から値への対応（リージョン、タグ）の、値の形。 */
+  additionalProperties?: Schema | boolean;
+  /** 対応の、名前の形。 */
+  propertyNames?: { pattern?: string };
   required?: string[];
   items?: Schema;
   minItems?: number;

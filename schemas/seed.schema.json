@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "seed.schema.json",
   "title": "種まきの結果",
-  "description": "`alzkit seed apply` が config/seed.yaml に書く。パイプラインとポータルが使う ID とホスト名。どれも秘密ではない。ポータルの 2 項目は、ポータルに対応する前の種まきが書いたファイルにはない（種まきをやり直すと入る）。",
+  "description": "`alzkit seed apply` が config/seed.yaml に書く。パイプラインとポータルが使う ID とホスト名、常設部分の場所。どれも秘密ではない。plan_client_id のほかは、古い種まきが書いたファイルにはない（種まきをやり直すと入る）。",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -26,6 +26,18 @@
       "description": "Container Apps の環境ごとに決まる。サインイン用のアプリ登録に、この URL を登録してある。",
       "type": "string",
       "pattern": "^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$"
+    },
+    "region": {
+      "title": "常設部分を置いたリージョン",
+      "description": "種まきのときの主リージョン。ポータルと state の置き場所がここにある。これがあると、検証（alzkit validate）は、config/settings.yaml の主リージョンがこのままかを確かめる。",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]+$"
+    },
+    "region_short_name": {
+      "title": "そのリージョンの短縮名",
+      "description": "常設部分の名前に入っている。",
+      "type": "string",
+      "pattern": "^[a-z]{3,4}$"
     }
   }
 }

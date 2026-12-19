@@ -1,6 +1,6 @@
 # 基盤管理者への通知と、ログの取り込み量の見張り。
 
-# 通知先。メールアドレスは config/platform.yaml の contacts.platform_alerts。
+# 通知先。メールアドレスは config/settings.yaml の contacts.platform_alerts。
 resource "azapi_resource" "action_group" {
   type      = "Microsoft.Insights/actionGroups@2023-01-01"
   parent_id = azapi_resource.logs_group.id

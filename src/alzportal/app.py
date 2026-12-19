@@ -176,24 +176,36 @@ def create_app(services: Services) -> FastAPI:
         except Busy as busy:
             raise HTTPException(status_code=409, detail=str(busy)) from None
 
-    def open_for_requests() -> None:
-        """申請を受け付けられる状態か。受け付けられなければ、理由を付けて断る（FR-PRT-11）。"""
+    def open_for_requests(kind: str) -> None:
+        """申請を受け付けられる状態か。受け付けられなければ、理由を付けて断る（FR-PRT-11）。
+
+        基盤の設定は、基盤をデプロイする前にも変えられる（決めてから、デプロイする）。
+        """
         if services.github.status().state != INSTALLED:
             raise Refused("初期設定が済むまで、申請は受け付けられません。")
-        if not services.directory.deployed():
+        if not (kind in platform_kinds or services.directory.deployed()):
             raise Refused("基盤がデプロイされていない間は、申請を受け付けられません。")
         if operation():
             raise Refused("基盤のデプロイか削除が動いている間は、申請を受け付けられません。")
 
     def may_request(principal: Principal, kind: str, landing_zone: str) -> None:
-        """この人が、この払い出しについて申請できるか（FR-PRT-07）。新しい払い出しは、だれでも。"""
-        if any(item.key == kind and item.new for item in KINDS):
+        """この人が、この申請を出せるか（FR-PRT-07）。
+
+        新しい払い出しと、アドレスの予約は、だれでも。基盤の設定は、基盤管理者だけ。
+        ほかは、その払い出しの所有者か共同作成者。
+        """
+        found = next((item for item in KINDS if item.key == kind), None)
+        if found and found.admin and not principal.admin:
+            raise HTTPException(status_code=403, detail="基盤管理者だけが、出せる申請です。")
+        if found and (found.new or found.platform):
             return
         for subscription in services.directory.visible_to(principal):
             if subscription.landing_zone == landing_zone and subscription.can_request:
                 return
         detail = "この払い出しについて、申請できる権限がありません。"
         raise HTTPException(status_code=403, detail=detail)
+
+    platform_kinds = {kind.key for kind in KINDS if kind.platform}
 
     def described(principal: Principal, found: Any) -> dict[str, Any]:
         """申請を、画面に返す形にする。申請した人の ID は返さず、見ている人のものかどうかを返す。"""
@@ -306,15 +318,23 @@ def create_app(services: Services) -> FastAPI:
 
     @app.get("/api/requests/kinds")
     def request_kinds(principal: Signed) -> list[dict[str, Any]]:
+        """この人が出せる申請の種類。基盤管理者だけのものは、ほかの人には出さない。"""
         return [
-            {"key": kind.key, "title": kind.title, "summary": kind.summary, "new": kind.new}
+            {
+                "key": kind.key,
+                "title": kind.title,
+                "summary": kind.summary,
+                "new": kind.new,
+                "platform": kind.platform,
+            }
             for kind in KINDS
+            if principal.admin or not kind.admin
         ]
 
     @app.get("/api/requests/form")
     def request_form(principal: Signed, kind: str, landing_zone: str = "") -> dict[str, Any]:
         """申請のフォーム（スキーマ）と、いまの値。"""
-        open_for_requests()
+        open_for_requests(kind)
         may_request(principal, kind, landing_zone)
         return services.requests.form(kind, landing_zone)
 
@@ -330,7 +350,7 @@ def create_app(services: Services) -> FastAPI:
             subject = str(body.get("subject", ""))
             return described(principal, services.requests.ask(principal, subject, reason))
         landing_zone = str(body.get("landing_zone", ""))
-        open_for_requests()
+        open_for_requests(kind)
         may_request(principal, kind, landing_zone)
         found = services.requests.submit(principal, kind, landing_zone, body.get("value"), reason)
         return described(principal, found)
@@ -344,8 +364,11 @@ def create_app(services: Services) -> FastAPI:
 
     @app.post("/api/requests/{number}/approve")
     def approve_request(principal: Admin, number: str) -> dict[str, Any]:
-        # 承認すると、払い出しのパイプラインが適用する。基盤がない間は、適用できない。
-        open_for_requests()
+        # 承認すると、パイプラインが適用する。払い出しの定義は、基盤がない間は、適用できない。
+        found = services.requests.get(principal, number)
+        if found is None:
+            raise HTTPException(status_code=404, detail="申請が見つかりません")
+        open_for_requests(found.kind)
         return described(principal, services.requests.approve(principal, number))
 
     @app.post("/api/requests/{number}/reject")

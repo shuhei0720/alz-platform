@@ -14,7 +14,6 @@ from dataclasses import asdict
 from pathlib import Path
 
 import pytest
-import yaml
 
 from alzkit import config, naming
 from alzkit.paths import RepoPaths
@@ -51,17 +50,20 @@ def _terraform_outputs(module_dir: Path, config_dir: Path, work_dir: Path) -> di
 @pytest.mark.req("NFR-TST-04")
 @pytest.mark.parametrize("profile", PROFILES)
 def test_terraform_and_python_resolve_the_same_values(
-    profile: str, repo: RepoPaths, scratch_repo: RepoPaths, tmp_path: Path
+    profile: str, repo: RepoPaths, scratch_repo: RepoPaths, edit_platform, tmp_path: Path
 ) -> None:
     if TERRAFORM is None:
         if os.environ.get("CI"):
             pytest.fail("CI では terraform が必要です")
         pytest.skip("terraform が見つかりません")
 
-    platform_path = scratch_repo.config / "platform.yaml"
-    platform = yaml.safe_load(platform_path.read_text(encoding="utf-8"))
-    platform["profile"] = profile
-    platform_path.write_text(yaml.safe_dump(platform, allow_unicode=True), encoding="utf-8")
+    # アドレスの予約を入れるプールは、範囲から決まる。払い出し用、基盤用、どちらでもない残り。
+    reservations = [
+        {"name": "onprem-osaka", "prefix": "10.10.252.0/22", "description": "大阪の事業所"},
+        {"name": "onprem-lab", "prefix": "10.10.8.0/24", "description": "検証室"},
+        {"name": "onprem-dc", "prefix": "10.20.64.0/20", "description": "データセンター"},
+    ]
+    edit_platform(lambda data: data.update(profile=profile, reservations=reservations))
 
     # 取り消した払い出しは、どちらの実装でも、定義がないものとして扱う。
     (scratch_repo.config / "landing-zones" / "gone.yaml").write_text(

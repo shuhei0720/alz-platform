@@ -485,7 +485,7 @@ def test_requests_are_offered_only_where_the_person_has_a_role(page: Page) -> No
 def test_requests_close_while_there_is_no_platform(page: Page, platform_state: Any) -> None:
     platform_state("none")
 
-    # 一覧は、開ける。新しく出せるのは、問い合わせだけ。
+    # 一覧は、開ける。新しく出せるのは、問い合わせと、基盤の設定を変える申請だけ。
     page.goto("/requests")
     expect(page.get_by_text("いまは、申請を受け付けていません")).to_be_visible()
     expect(page.get_by_role("heading", name="あなたの申請")).to_be_visible()
@@ -493,6 +493,8 @@ def test_requests_close_while_there_is_no_platform(page: Page, platform_state: A
     expect(page.get_by_text("VNet の払い出しと拡張")).to_be_visible()
     expect(page.get_by_role("link", name="VNet の払い出しと拡張")).to_have_count(0)
     expect(page.get_by_role("link", name="問い合わせ")).to_be_visible()
+    expect(page.get_by_text("アドレスの予約と解放も、申請できます。")).to_be_visible()
+    expect(page.get_by_role("link", name="アドレスの予約と解放")).to_be_visible()
     page.goto("/requests/new/budget?landing_zone=sales-portal")
     expect(page.get_by_text("基盤がデプロイされていません。")).to_be_visible()
     expect(page.get_by_role("button", name="申請を出す")).to_have_count(0)
@@ -970,6 +972,190 @@ def test_phone_reads_addresses_without_scrolling_sideways(page: Page) -> None:
     _assert_room_for_fingers(page)
 
 
+# --- 基盤の設定と、アドレスの予約 -------------------------------------------
+
+
+def _approve(page: Page) -> None:
+    """開いている申請を、基盤管理者として承認する。検査が終わるのを待つ。"""
+    main = page.get_by_role("main")
+    expect(main.get_by_text("検査に通りました。")).to_be_visible(timeout=15_000)
+    page.get_by_role("button", name="承認する").click()
+    page.get_by_role("dialog", name="この申請を承認しますか").get_by_role(
+        "button", name="承認する"
+    ).click()
+    expect(main.get_by_text("基盤のパイプラインが、適用しています。")).to_be_visible()
+    expect(main.get_by_text("適用が終わりました")).to_be_visible(timeout=15_000)
+
+
+@pytest.mark.req("FR-PRT-28", "FR-PRT-05", "FR-PRT-06")
+def test_person_reserves_a_range_and_an_administrator_approves_it(
+    page: Page, sign_in: Any, platform_state: Any, browser_errors: list[str]
+) -> None:
+    platform_state("deployed")
+    # 山田さんは、サブスクリプションを持っていない。アドレスの予約は、だれでも申請できる。
+    sign_in("yamada")
+    page.goto("/addresses")
+    main = page.get_by_role("main")
+    main.get_by_role("link", name="アドレスの予約と解放").click()
+
+    # 対象の払い出しは、選ばない。フォームには、いまの予約が入っている。
+    expect(page.get_by_role("heading", level=1)).to_have_text("アドレスの予約と解放")
+    expect(page.get_by_label("対象の払い出し")).to_have_count(0)
+    reservations = page.get_by_role("group", name="アドレスの予約").get_by_role("listitem")
+    expect(reservations).to_have_count(1)
+    expect(reservations.nth(0).get_by_label("名前")).to_have_value("onprem-osaka")
+
+    # VNet が使っている範囲は、予約できない。どこを直すかが、その欄と、上のまとめに出る。
+    page.get_by_role("button", name="アドレスの予約を足す").click()
+    added = reservations.nth(1)
+    added.get_by_label("名前").fill("onprem-nagoya")
+    added.get_by_label("範囲").fill("10.10.128.0/23")
+    added.get_by_label("使いみち").fill("名古屋の事業所で使っている範囲")
+    page.get_by_label("申請の理由").fill("名古屋の事業所とつなぐ前に、範囲を空けておきたい。")
+    page.get_by_role("button", name="申請を出す").click()
+    summary = page.get_by_role("alert")
+    expect(summary).to_contain_text(
+        "アドレスの予約 › 2 つ目 › 範囲: この範囲は、もう使われています。"
+    )
+    expect(added.get_by_label("範囲")).to_have_attribute("aria-invalid", "true")
+    assert any("422" in error for error in browser_errors)
+    browser_errors.clear()
+
+    # 空いている範囲に直して出す。申請は、基盤の設定の変更になる。
+    added.get_by_label("範囲").fill("10.20.200.0/22")
+    page.get_by_role("button", name="申請を出す").click()
+    expect(page.get_by_role("heading", level=1)).to_have_text("アドレスの予約と解放")
+    expect(main.get_by_role("definition").filter(has_text="基盤の設定")).to_be_visible()
+    changes = page.get_by_role("table", name="変わるところ")
+    expect(changes.get_by_role("row").nth(1)).to_contain_text(
+        "名前: onprem-nagoya、範囲: 10.20.200.0/22"
+    )
+    request = page.url
+
+    # 基盤管理者が承認すると、基盤のパイプラインが適用する。終わると、予約に出る。
+    sign_in("tanaka")
+    page.goto(request)
+    _approve(page)
+    page.goto("/addresses")
+    nagoya = page.get_by_role("table", name="予約した範囲").get_by_role(
+        "row", name=re.compile("onprem-nagoya")
+    )
+    expect(nagoya).to_contain_text("10.20.200.0/22")
+    expect(nagoya).to_contain_text("名古屋の事業所で使っている範囲")
+    expect(nagoya).to_contain_text("japanwest の払い出し用（スポーク）")
+
+
+@pytest.mark.req("FR-PRT-27")
+def test_administrator_changes_the_platform_settings(
+    page: Page, sign_in: Any, platform_state: Any, browser_errors: list[str]
+) -> None:
+    platform_state("deployed")
+    sign_in("tanaka")
+    page.goto("/admin")
+    page.get_by_role("link", name="基盤の設定を変える").click()
+
+    # フォームには、いまの設定が入っている。
+    expect(page.get_by_role("heading", level=1)).to_have_text("基盤の設定")
+    budgets = page.get_by_role("group", name="月ごとの予算")
+    expect(budgets.get_by_label("管理用")).to_have_value("3000")
+    regions = page.get_by_role("group", name="リージョン").get_by_role("listitem")
+    expect(regions).to_have_count(2)
+    expect(regions.nth(1)).to_contain_text("japanwest")
+    tags = page.get_by_role("group", name="共通タグ")
+    expect(tags).to_contain_text("terraform（決まった値。変えられません）")
+
+    # 名前を決めて、タグを足す。同じ名前は、足せない。
+    name = tags.get_by_label("足す共通タグの名前")
+    name.fill("deployed_by")
+    expect(tags.get_by_text("同じ名前が、もうあります")).to_be_visible()
+    expect(tags.get_by_role("button", name="共通タグを足す")).to_be_disabled()
+    name.fill("cost_center")
+    tags.get_by_role("button", name="共通タグを足す").click()
+    tags.get_by_label("cost_center", exact=True).fill("it-001")
+    budgets.get_by_label("管理用").fill("4000")
+
+    # デプロイ済みのリージョンの、アドレス空間は、変えられない。
+    regions.nth(1).get_by_label("アドレス空間").fill("10.30.0.0/16")
+    page.get_by_label("申請の理由").fill("ログの量が増えたので、予算を見直す。")
+    page.get_by_role("button", name="申請を出す").click()
+    summary = page.get_by_role("alert")
+    expect(summary).to_contain_text("リージョン › japanwest: デプロイ済みのリージョンの、")
+    assert any("422" in error for error in browser_errors)
+    browser_errors.clear()
+    regions.nth(1).get_by_label("アドレス空間").fill("10.20.0.0/16")
+    page.get_by_role("button", name="申請を出す").click()
+
+    # 変わるところだけが、申請になる。承認すると、基盤のパイプラインが適用する。
+    expect(page.get_by_role("heading", level=1)).to_have_text("基盤の設定")
+    changes = page.get_by_role("table", name="変わるところ").get_by_role("row")
+    expect(changes).to_have_count(3)
+    expect(changes.nth(1)).to_contain_text("月ごとの予算 › 管理用")
+    expect(changes.nth(2)).to_contain_text("共通タグ › cost_center")
+    _approve(page)
+    expect(page.get_by_role("main").get_by_text("基盤の設定が変わりました。")).to_be_visible()
+
+    # 次に開くと、変わった後の内容が入っている。
+    page.goto("/requests/new/settings")
+    expect(page.get_by_role("group", name="月ごとの予算").get_by_label("管理用")).to_have_value(
+        "4000"
+    )
+    expect(
+        page.get_by_role("group", name="共通タグ").get_by_label("cost_center", exact=True)
+    ).to_have_value("it-001")
+
+
+@pytest.mark.req("FR-PRT-27", "FR-PRT-07")
+def test_platform_settings_are_for_administrators(page: Page) -> None:
+    page.goto("/requests/new")
+
+    expect(page.get_by_role("link", name="アドレスの予約と解放")).to_be_visible()
+    expect(page.get_by_role("link", name="基盤の設定")).to_have_count(0)
+    page.goto("/requests/new/settings")
+    expect(page.get_by_text("この種類の申請は、ありません")).to_be_visible()
+
+
+@pytest.mark.req("FR-PRT-27", "FR-PRT-11")
+def test_platform_settings_are_decided_before_the_deploy(
+    page: Page, sign_in: Any, platform_state: Any
+) -> None:
+    sign_in("tanaka")
+    platform_state("none")
+    page.goto("/requests/new")
+    page.get_by_role("link", name="基盤の設定").click()
+
+    # 基盤がない間は、いまあるリージョンのアドレス空間も、決め直せる。
+    regions = page.get_by_role("group", name="リージョン").get_by_role("listitem")
+    regions.nth(1).get_by_label("アドレス空間").fill("10.30.0.0/16")
+    page.get_by_label("申請の理由").fill("デプロイの前に、アドレス空間を決め直す。")
+    page.get_by_role("button", name="申請を出す").click()
+
+    expect(page.get_by_role("heading", level=1)).to_have_text("基盤の設定")
+    changes = page.get_by_role("table", name="変わるところ").get_by_role("row")
+    expect(changes.nth(1)).to_contain_text("リージョン › japanwest › アドレス空間")
+    expect(changes.nth(1)).to_contain_text("10.30.0.0/16")
+
+
+@pytest.mark.req("FR-PRT-19", "FR-PRT-27")
+@pytest.mark.browser_context_args(**PHONE)
+def test_phone_fills_the_settings_without_scrolling_sideways(page: Page, sign_in: Any) -> None:
+    sign_in("tanaka")
+    page.goto("/requests/new/settings")
+    tags = page.get_by_role("group", name="共通タグ")
+
+    # 名前を決めて足す欄も、指で使える。
+    tags.get_by_label("足す共通タグの名前").fill("cost_center")
+    tags.get_by_role("button", name="共通タグを足す").tap()
+    expect(tags.get_by_label("cost_center", exact=True)).to_be_visible()
+    page.get_by_role("group", name="リージョン").get_by_label("足すリージョンの名前").fill(
+        "southeastasia"
+    )
+    page.get_by_role("button", name="リージョンを足す").tap()
+    expect(page.get_by_role("group", name="リージョン").get_by_role("listitem")).to_have_count(3)
+
+    assert page.evaluate("document.documentElement.scrollWidth - window.innerWidth") <= 0
+    _assert_room_for_fingers(page)
+
+
 # --- 文書 -------------------------------------------------------------------
 
 
@@ -996,7 +1182,8 @@ def test_documents_are_grouped_and_readable(page: Page) -> None:
 def test_links_between_documents_stay_in_the_portal(page: Page) -> None:
     page.goto("/docs/GUIDE-001")
 
-    page.get_by_role("article").get_by_role("link", name="OPS-001").click()
+    # 同じ文書へのリンクは、いくつあってもよい。どれも、ポータルの中で開く。
+    page.get_by_role("article").get_by_role("link", name="OPS-001").first.click()
 
     expect(page).to_have_url(re.compile("/docs/OPS-001$"))
     expect(page.get_by_role("heading", level=1)).to_contain_text("初期構築の手順")
@@ -1147,6 +1334,8 @@ def test_narrow_screen_folds_the_menu(page: Page) -> None:
         "/requests/new/network?landing_zone=sales-portal",
         "/requests/new/exemption?landing_zone=sales-portal",
         "/requests/new/retire?landing_zone=sales-portal",
+        "/requests/new/settings",
+        "/requests/new/reservation",
         f"/subscriptions/{DATA_LAB}",
         f"/subscriptions/{SALES}?tab=security",
         f"/subscriptions/{SALES}?tab=compliance",
@@ -1275,6 +1464,8 @@ def test_phone_enlarges_diagrams_to_a_readable_size(page: Page) -> None:
         "/requests/new/network?landing_zone=sales-portal",
         "/requests/new/defender?landing_zone=sales-portal",
         "/requests/new/retire?landing_zone=sales-portal",
+        "/requests/new/settings",
+        "/requests/new/reservation",
         f"/subscriptions/{SALES}",
         "/costs",
         "/addresses",
@@ -1436,6 +1627,7 @@ def test_every_screen_has_one_main_heading_and_a_title(page: Page, sign_in: Any)
         "/admin",
         "/requests",
         "/requests/new",
+        "/requests/new/settings",
         f"/subscriptions/{SALES}",
         f"/subscriptions/{SALES}?tab=compliance",
         "/costs",

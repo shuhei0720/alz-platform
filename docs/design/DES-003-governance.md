@@ -100,7 +100,7 @@ flowchart LR
   L[ALZ ライブラリ<br>版を固定] --> P[alz プロバイダーの<br>データソース]
   A --> P
   C[lib/ の独自の定義] --> P
-  S[config/platform.yaml<br>config/policy.yaml] --> M[modules/policy]
+  S[config/platform.yaml<br>config/settings.yaml<br>config/policy.yaml] --> M[modules/policy]
   P --> M
   M -->|azapi| AZ[定義、イニシアティブ、<br>割り当て、ロール割り当て]
 ```

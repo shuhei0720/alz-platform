@@ -1,5 +1,6 @@
-// 基盤管理者の画面。基盤のデプロイと削除、初期設定（GitHub との連携）。
+// 基盤管理者の画面。基盤のデプロイと削除、基盤の設定、初期設定（GitHub との連携）。
 
+import { SlidersHorizontal } from "lucide-react";
 import { Link } from "react-router";
 import type { Session } from "../api";
 import { Empty } from "../components/States";
@@ -28,13 +29,48 @@ export function Admin({ session }: { session: Session }) {
         <h1 className="entry__title">管理</h1>
         <div className="entry__body">
           <p>
-            基盤管理者のための画面です。基盤のデプロイと削除を起動し、進み具合を確かめられます。
+            基盤管理者のための画面です。基盤のデプロイと削除を起動し、進み具合を確かめられます。基盤の設定も、ここから変えます。
           </p>
         </div>
       </header>
       {!ready && <SetupSection platform={platform} />}
       <PlatformSection platform={platform} />
+      <SettingsSection />
       {ready && <SetupSection platform={platform} />}
     </>
+  );
+}
+
+/** 基盤の設定。変えるのは、申請として（検査、承認、パイプラインでの適用は、ほかの申請と同じ）。 */
+function SettingsSection() {
+  return (
+    <section className="entry" aria-labelledby="settings-title">
+      <h2 className="entry__title" id="settings-title">
+        基盤の設定
+      </h2>
+      <p className="entry__note">リージョンとアドレス空間、予算、通知先、共通タグ</p>
+      <div className="entry__body">
+        <p>
+          基盤全体の設定は、申請として変えます。検査に通ったあと、承認すると、基盤のパイプラインが
+          Azure に適用します。基盤をデプロイする前にも、変えられます（決めてから、デプロイする）。
+        </p>
+        <p className="steps__actions">
+          <Link className="button" to="/requests/new/settings">
+            <SlidersHorizontal size={15} aria-hidden="true" />
+            基盤の設定を変える
+          </Link>
+          <Link className="button button--ghost" to="/requests/new/reservation">
+            アドレスの予約を変える
+          </Link>
+        </p>
+        <p className="entry__note">
+          最上位の管理グループ、テナント、基盤用のサブスクリプション、リポジトリ、請求先、プロファイル（free
+          /
+          production）は、種まきで決めるもので、ここからは変えられません。変えるときは、リポジトリの
+          config/platform.yaml
+          を変えて、種まきをやり直します。主リージョンも、種まきの後は変えられません。
+        </p>
+      </div>
+    </section>
   );
 }

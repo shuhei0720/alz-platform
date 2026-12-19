@@ -13,6 +13,7 @@ import pytest
 from alzkit import config
 from alzkit.arm import ArmError
 from alzportal import demo
+from alzportal.addresses import Addresses
 from alzportal.forms import Forms, Invalid
 from alzportal.github import GitHubApp, GitHubError
 from alzportal.records import REQUEST, Records
@@ -166,7 +167,7 @@ def test_progress_follows_the_checks_the_approval_and_the_apply(
     requests: Requests, hub: demo.DemoGitHub, table: demo.DemoTable, later: Any
 ) -> None:
     applied: list[str] = []
-    hub.on_applied = lambda name, definition: applied.append(name)
+    hub.on_applied = lambda path, definition: applied.append(path)
     number = _grow(requests)
 
     checking = requests.get(SATO, number)
@@ -198,7 +199,7 @@ def test_progress_follows_the_checks_the_approval_and_the_apply(
     done = requests.get(SATO, number)
     assert done is not None
     assert done.state == DONE
-    assert applied == ["sales-portal"]
+    assert applied == ["config/landing-zones/sales-portal.yaml"]
     # 終わったことは、記録に書く。次からは、GitHub に聞かない。
     assert table.rows[-1]["Result"] == DONE
     hub.installed = False
@@ -584,3 +585,175 @@ def test_request_goes_on_when_the_free_room_cannot_be_read(requests: Requests) -
     assert "いま払い出せるのは" not in size["description"]
     # 空きが足りるかは、パイプラインが確かめる。
     assert found.url
+
+
+# --- 基盤の設定（アドレスの予約、基盤管理者が変える設定） ---------------------
+
+SETTINGS_FILE = "config/settings.yaml"
+NAGOYA = {
+    "name": "onprem-nagoya",
+    "prefix": "10.20.200.0/22",
+    "description": "名古屋の事業所で使っている範囲",
+}
+RESERVE_REASON = "名古屋の事業所とつなぐ前に、使っている範囲を空けておきたい。"
+
+
+def _reserve(requests: Requests, *more: dict[str, str]) -> Any:
+    """いまの予約に足して、申請する。山田さんは、サブスクリプションを持っていない。"""
+    current = requests.form("reservation")["value"]["reservations"]
+    wanted = {"reservations": [*current, *more]}
+    return requests.submit(YAMADA, "reservation", "", wanted, RESERVE_REASON)
+
+
+@pytest.mark.req("FR-PRT-28")
+def test_reservation_is_a_change_to_the_platform_settings(
+    requests: Requests,
+    hub: demo.DemoGitHub,
+    azure: demo.DemoAzure,
+    addresses: Addresses,
+    later: Any,
+) -> None:
+    hub.on_applied = azure.apply
+    before = config.parse_yaml(hub.files[SETTINGS_FILE])
+
+    found = _reserve(requests, NAGOYA)
+
+    # 変わるのは、基盤の設定の、予約のところだけ。払い出しの名前は、ない。
+    (pull,) = hub.pulls.values()
+    assert list(pull["changed"]) == [SETTINGS_FILE]
+    after = config.parse_yaml(pull["changed"][SETTINGS_FILE])
+    assert after == {**before, "reservations": [*before["reservations"], NAGOYA]}
+    assert list(after) == list(before)
+    assert pull["title"] == f"申請 {found.id}: アドレスの予約と解放"
+    assert (found.landing_zone, found.display_name) == ("", "")
+    assert [(change.label, change.before, change.after) for change in found.changes] == [
+        (
+            "アドレスの予約",
+            "",
+            "名前: onprem-nagoya、範囲: 10.20.200.0/22、使いみち: 名古屋の事業所で使っている範囲",
+        )
+    ]
+
+    # 適用するのは、基盤のパイプライン。終わると、IPAM に予約がある。
+    later(5)
+    assert requests.approve(TANAKA, found.id).state == APPLYING
+    assert [row["name"] for row in addresses.view(TANAKA)["reservations"]] == ["onprem-osaka"]
+    later(5)
+    done = requests.get(YAMADA, found.id)
+    assert done is not None
+    assert done.state == DONE
+    reserved = {row["name"]: row for row in addresses.view(TANAKA)["reservations"]}
+    assert reserved["onprem-nagoya"]["prefixes"] == ["10.20.200.0/22"]
+    assert reserved["onprem-nagoya"]["pool"] == "ipam-alz-jpw-landingzones"
+
+    # 外すのも、同じ申請。空にすると、項目ごと消える。
+    released = requests.submit(TANAKA, "reservation", "", {"reservations": []}, RESERVE_REASON)
+    (_, second) = hub.pulls.values()
+    assert "reservations" not in config.parse_yaml(second["changed"][SETTINGS_FILE])
+    assert {change.before.split("、")[0] for change in released.changes} == {
+        "名前: onprem-osaka",
+        "名前: onprem-nagoya",
+    }
+
+
+@pytest.mark.req("FR-PRT-28")
+def test_reservation_must_be_free_and_inside_a_pool(
+    requests: Requests, hub: demo.DemoGitHub
+) -> None:
+    def refused(prefix: str) -> list[dict[str, str]]:
+        with pytest.raises(Invalid) as caught:
+            _reserve(requests, {**NAGOYA, "prefix": prefix})
+        return caught.value.problems
+
+    # 営業ポータルの VNet が使っている範囲。IPAM に聞いて、PR にする前に断る。
+    (taken,) = refused("10.10.128.0/23")
+    assert taken["location"] == "/reservations/1/prefix"
+    assert taken["message"].startswith("この範囲は、もう使われています。")
+    # ほかの予約との重なりと、基盤が管理していない範囲は、CI と同じ検証が見つける。
+    (overlap,) = refused("10.10.254.0/23")
+    assert overlap == {
+        "location": "/reservations/1/prefix",
+        "message": "予約 'onprem-osaka' の範囲と重なっています",
+    }
+    assert (
+        "どのリージョンのアドレス空間にも収まっていません"
+        in refused("192.168.0.0/24")[0]["message"]
+    )
+    assert hub.pulls == {}
+
+    # IPAM を読めないときは、進める（パイプラインが確かめる）。
+    def broken() -> dict[str, list[str]]:
+        asked = httpx.Request("POST", "https://management.azure.com/x/getPoolUsage")
+        raise ArmError(httpx.Response(403, json={"error": {"code": "Denied"}}, request=asked))
+
+    requests._free_of = broken
+    assert _reserve(requests, {**NAGOYA, "prefix": "10.10.128.0/23"}).url
+
+
+@pytest.mark.req("FR-PRT-27")
+def test_settings_change_only_what_the_form_offers(
+    requests: Requests, hub: demo.DemoGitHub
+) -> None:
+    before = config.parse_yaml(hub.files[SETTINGS_FILE])
+    form = requests.form("settings")
+    assert list(form["value"]) == ["regions", "budgets", "contacts", "tags"]
+    assert list(form["schema"]["properties"]) == ["regions", "budgets", "contacts", "tags"]
+    wanted = {
+        **form["value"],
+        "budgets": {**before["budgets"], "management": 4000},
+        "tags": {**before["tags"], "cost_center": "it-001"},
+    }
+
+    found = requests.submit(TANAKA, "settings", "", wanted, "ログの量が増えたので、予算を見直す。")
+
+    (pull,) = hub.pulls.values()
+    after = config.parse_yaml(pull["changed"][SETTINGS_FILE])
+    # 種まきで決めた項目と、プロファイルは、別のファイル（config/platform.yaml）にある。
+    assert list(pull["changed"]) == [SETTINGS_FILE]
+    assert list(after) == ["regions", "reservations", "budgets", "contacts", "tags"]
+    assert after["reservations"] == before["reservations"]
+    assert [(change.label, change.before, change.after) for change in found.changes] == [
+        ("月ごとの予算 › 管理用", "3000", "4000"),
+        ("共通タグ › cost_center", "", "it-001"),
+    ]
+    # 基盤の設定は、ファイルが 1 つ。進行中の申請がある間は、次を出せない。
+    with pytest.raises(Refused, match="基盤の設定には、進行中の申請があります"):
+        _reserve(requests, NAGOYA)
+
+
+@pytest.mark.req("FR-PRT-27")
+def test_regions_in_use_keep_their_names_and_addresses(
+    requests: Requests, hub: demo.DemoGitHub
+) -> None:
+    current = requests.form("settings")["value"]
+
+    def changed(region: str, **fields: str) -> dict[str, Any]:
+        regions = {**current["regions"], region: {**current["regions"][region], **fields}}
+        return {**current, "regions": regions}
+
+    def refused(value: dict[str, Any]) -> list[dict[str, str]]:
+        with pytest.raises(Invalid) as caught:
+            requests.submit(TANAKA, "settings", "", value, "リージョンの設定を見直す。")
+        return caught.value.problems
+
+    # 主リージョンと、その短縮名は、常設部分の名前に入っている。
+    (seeded,) = refused(changed("japaneast", short_name="east"))
+    assert seeded["location"] == "/regions"
+    assert seeded["message"].startswith("主リージョン（japaneast）と、その短縮名（jpe）は、")
+    # デプロイ済みのリージョンの、アドレス空間は、変えられない。
+    (in_use,) = refused(changed("japanwest", address_space="10.30.0.0/16"))
+    assert in_use["location"] == "/regions/japanwest"
+    assert in_use["message"].startswith("デプロイ済みのリージョンの、短縮名とアドレス空間は、")
+    # CI と同じ検証も通す（重なるアドレス空間）。
+    assert refused(changed("japanwest", address_space="10.10.0.0/17"))
+    assert hub.pulls == {}
+
+    # 基盤がない間は、変えられる。リージョンを足すのは、デプロイ済みでもできる。
+    requests._deployed = lambda: False
+    assert requests.submit(
+        TANAKA,
+        "settings",
+        "",
+        changed("japanwest", address_space="10.30.0.0/16"),
+        "デプロイの前に、アドレス空間を決め直す。",
+    ).url

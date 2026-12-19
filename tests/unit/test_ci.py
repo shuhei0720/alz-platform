@@ -657,8 +657,11 @@ def test_failed_requests_are_reported(repo: RepoPaths) -> None:
     [
         # 人の PR は、何を変えてもよい。
         ("alice", "alice", "alice", "code", True),
-        # ポータルの PR は、払い出しの定義だけ。
+        # ポータルの PR は、払い出しの定義と、運用で変える設定だけ。
         ("alz-portal[bot]", "alz-portal[bot]", "alz-portal[bot]", "definition", True),
+        ("alz-portal[bot]", "alz-portal[bot]", "alz-portal[bot]", "settings", True),
+        # 種まきで決める設定（信頼するリポジトリなど）は、変えられない。
+        ("alz-portal[bot]", "alz-portal[bot]", "alz-portal[bot]", "platform", False),
         ("alz-portal[bot]", "alz-portal[bot]", "alz-portal[bot]", "code", False),
         ("alz-portal[bot]", "alz-portal[bot]", "alz-portal[bot]", "moved", False),
         # 人の PR に、ポータルがコミットを足した。ポータルが、検査をやり直した。
@@ -671,7 +674,7 @@ def test_failed_requests_are_reported(repo: RepoPaths) -> None:
         ("dependabot[bot]", "alz-portal[bot]", "alz-portal[bot]", "code", False),
     ],
 )
-def test_portal_changes_are_limited_to_landing_zone_definitions(
+def test_portal_changes_are_limited_to_definitions_and_settings(
     repo: RepoPaths,
     tmp_path: Path,
     author: str,
@@ -680,7 +683,9 @@ def test_portal_changes_are_limited_to_landing_zone_definitions(
     change: str,
     allowed: bool,
 ) -> None:
-    """ポータル（GitHub App）が関わった変更は、払い出しの定義のほかを変えていると、失敗すること。
+    """ポータル（GitHub App）が関わった変更は、決まった場所のほかを変えていると、失敗すること。
+
+    変えてよいのは、払い出しの定義（config/landing-zones/）と、config/settings.yaml だけ。
 
     検査は、リポジトリのコードを動かす前に、ワークフローに直接書いてある（変更の側から書き換えられない）。
     """
@@ -694,7 +699,13 @@ def test_portal_changes_are_limited_to_landing_zone_definitions(
     _git(tmp_path, "init", "--initial-branch", "main")
     (tmp_path / "config" / "landing-zones").mkdir(parents=True)
     (tmp_path / "src").mkdir()
-    (tmp_path / "src" / "code.py").write_text("print()\n", encoding="utf-8")
+    edited = {
+        "code": "src/code.py",
+        "settings": "config/settings.yaml",
+        "platform": "config/platform.yaml",
+    }
+    for path in edited.values():
+        (tmp_path / path).write_text("a: 1\n", encoding="utf-8")
     _git(tmp_path, "add", ".")
     _git(tmp_path, "commit", "-m", "main")
     _git(tmp_path, "update-ref", "refs/remotes/origin/main", "HEAD")
@@ -704,8 +715,8 @@ def test_portal_changes_are_limited_to_landing_zone_definitions(
         (tmp_path / "src" / "code.py").rename(definition)
     else:
         definition.write_text("name: sales\n", encoding="utf-8")
-    if change == "code":
-        (tmp_path / "src" / "code.py").write_text("print(1)\n", encoding="utf-8")
+    if change in edited:
+        (tmp_path / edited[change]).write_text("a: 2\n", encoding="utf-8")
     _git(tmp_path, "add", ".")
     _git(tmp_path, "commit", "-m", "change")
 
@@ -725,7 +736,7 @@ def test_portal_changes_are_limited_to_landing_zone_definitions(
 
     assert (result.returncode == 0) is allowed, result.stdout + result.stderr
     if not allowed:
-        assert "src/code.py" in result.stdout
+        assert edited.get(change, "src/code.py") in result.stdout
 
 
 def test_portal_change_check_fails_when_it_cannot_compare(repo: RepoPaths, tmp_path: Path) -> None:

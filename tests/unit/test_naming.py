@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import json
 
 import pytest
@@ -192,6 +193,42 @@ def test_network_resources_are_named_by_convention(repo: RepoPaths) -> None:
     west = resources["network_regions"]["japanwest"]
     assert west["resource_group_id"].endswith("/resourceGroups/rg-alz-network-jpw")
     assert west["ipam_pools"]["region"]["id"] == f"{manager}/ipamPools/ipam-alz-jpw"
+
+
+@pytest.mark.req("FR-PRT-28")
+def test_reservations_go_to_the_narrowest_pool_that_holds_them(repo: RepoPaths) -> None:
+    """アドレスの予約は、範囲を含むプールのうち、いちばん狭いものの下に作る。"""
+    reservations = [
+        {"name": "onprem-osaka", "prefix": "10.10.252.0/22", "description": "大阪の事業所"},
+        {"name": "onprem-lab", "prefix": "10.10.8.0/24", "description": "検証室"},
+        {"name": "onprem-dc", "prefix": "10.20.64.0/20", "description": "データセンター"},
+    ]
+    platform = dataclasses.replace(_platform(repo), reservations=reservations)
+    resources = naming.platform_resources(platform)
+    manager = resources["network_manager_id"]
+
+    assert resources["reservations"] == {
+        "onprem-osaka": {
+            "id": f"{manager}/ipamPools/ipam-alz-jpe-landingzones/staticCidrs/onprem-osaka",
+            "pool_id": f"{manager}/ipamPools/ipam-alz-jpe-landingzones",
+            "address_prefix": "10.10.252.0/22",
+            "description": "大阪の事業所",
+        },
+        "onprem-lab": {
+            "id": f"{manager}/ipamPools/ipam-alz-jpe-platform/staticCidrs/onprem-lab",
+            "pool_id": f"{manager}/ipamPools/ipam-alz-jpe-platform",
+            "address_prefix": "10.10.8.0/24",
+            "description": "検証室",
+        },
+        # 基盤用でも払い出し用でもない残りは、リージョンのプールに置く。
+        "onprem-dc": {
+            "id": f"{manager}/ipamPools/ipam-alz-jpw/staticCidrs/onprem-dc",
+            "pool_id": f"{manager}/ipamPools/ipam-alz-jpw",
+            "address_prefix": "10.20.64.0/20",
+            "description": "データセンター",
+        },
+    }
+    assert naming.reservation_pool("192.168.0.0/24", {"japaneast": "10.10.0.0/16"}) is None
 
 
 @pytest.mark.req("FR-VND-03", "FR-VND-04")

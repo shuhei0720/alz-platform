@@ -18,15 +18,32 @@ updated: 2026-12-18
 | Entra ID で、アプリ登録を作り、テナント全体の同意を与えられるロール（グローバル管理者、または特権ロール管理者） | Entra ID の「ロールと管理者」 |
 | 設定に書いたサブスクリプション（基盤用と常設部分）が有効 | `uv run pytest tests/spec/test_tenant.py --live` |
 | `uv`、Azure CLI | `uv --version`、`az version` |
-| `config/platform.yaml` に実際の値が入っている | `uv run alzkit validate --strict` |
+| `config/platform.yaml` と `config/settings.yaml` に実際の値が入っている（下の「設定を書く」） | `uv run alzkit validate --strict` |
 
 グローバル管理者は、Entra ID の「プロパティ」→「Azure リソースのアクセス管理」を有効にすると、
 テナントルートのユーザー アクセス管理者になれる。種まきが終わったら無効に戻してよい。
 
+### 設定を書く
+
+基盤全体の入力は、2 つのファイルに書く。
+
+| ファイル | 書くこと | 後から変えるには |
+|:--|:--|:--|
+| `config/platform.yaml` | 最上位の管理グループ、テナント、基盤用と常設部分用のサブスクリプション、リポジトリ、請求先、プロファイル | PR で変えて、種まきをやり直す |
+| `config/settings.yaml` | リージョンとアドレス空間、アドレスの予約、予算、通知先、共通タグ | ポータルの「管理」→「基盤の設定」（申請になる）。PR でも変えられる |
+
+このリポジトリをフォークして、自分の環境で使うときは、2 つのファイルを自分の値に書き換え、元の環境のものを消す。
+
+- `config/seed.yaml`（元の環境の種まきの結果。種まきが作り直す）
+- `config/landing-zones/` の中の払い出しの定義（元の環境のサブスクリプション）
+
+主リージョン（`role: primary`）と、その短縮名は、種まきの前に決める。常設部分（ポータル、state の置き場所）の場所と
+名前に入るので、種まきの後は変えられない（検証が、`config/seed.yaml` の記録と違う設定を通さない）。
+
 ### サブスクリプションの数
 
 最小は 4 つ（常設部分用、管理用、接続用、セキュリティ用）。ID 用（ドメインコントローラーなど、ID の基盤を置く）は、
-置くものがなければ省略できる。省略するときは、`config/platform.yaml` の `subscriptions` と `budgets`、
+置くものがなければ省略できる。省略するときは、`config/platform.yaml` の `subscriptions`、`config/settings.yaml` の `budgets`、
 `config/management-groups.yaml` の `subscriptions: [identity]` を書かない。
 
 課金アカウントには、持てるサブスクリプションの数の上限がある（契約の種類によって違う。この基盤を検証した
@@ -69,8 +86,8 @@ uv run alzkit seed apply
 
 ### 4. 結果をコミットする
 
-`config/seed.yaml` ができる。plan 用の ID のクライアント ID、ポータルのアプリ登録の ID、ポータルのホスト名が
-入っている。どれも秘密ではない。PR を出して `main` にマージする。
+`config/seed.yaml` ができる。plan 用の ID のクライアント ID、ポータルのアプリ登録の ID、ポータルのホスト名、
+常設部分を置いたリージョン（主リージョン）が入っている。どれも秘密ではない。PR を出して `main` にマージする。
 
 ### 5. パイプラインを動かす
 
@@ -150,7 +167,8 @@ uv run pytest --live tests/spec/test_tenant.py tests/spec/test_bootstrap.py
 種まきは何度実行してもよい。手で変えられた設定は、あるべき値に戻る。
 次のときは、もう一度実行する。
 
-- `config/platform.yaml` のサブスクリプションやリポジトリを変えた。
+- `config/platform.yaml`（サブスクリプション、リポジトリ、請求先など）を変えた。
+  `config/settings.yaml` の変更では、要らない（パイプラインが反映する）。
 - 種まきが作るものが変わった（`src/alzkit/seed.py` の変更）。`seed plan` が差分を出す。
   新しいものを作ってから、要らなくなったものを消す。`main` にマージする前に実行する
   （マージ後のパイプラインが、新しい権限を前提に動くため）。

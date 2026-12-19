@@ -14,6 +14,7 @@ import httpx
 import pytest
 import yaml
 
+from alzkit import config
 from alzkit.arm import ArmWriter
 from alzkit.graph import GraphClient
 from alzkit.paths import RepoPaths
@@ -36,15 +37,25 @@ def scratch_repo(tmp_path: Path) -> RepoPaths:
     return RepoPaths(tmp_path)
 
 
+SETTINGS = ("regions", "reservations", "budgets", "contacts", "tags")
+"""基盤全体の入力のうち、settings.yaml に置く項目。ほかは platform.yaml。"""
+
+
 @pytest.fixture
 def edit_platform(scratch_repo: RepoPaths) -> Callable[[Callable[[dict[str, Any]], None]], None]:
-    """作業用リポジトリの platform.yaml を書き換える。"""
+    """作業用リポジトリの、基盤全体の入力を書き換える。
+
+    書き換える側には、2 つのファイル（platform.yaml と settings.yaml）を合わせたものを渡す。
+    """
 
     def edit(change: Callable[[dict[str, Any]], None]) -> None:
-        path = scratch_repo.config / "platform.yaml"
-        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        platform_path = scratch_repo.config / config.PLATFORM_FILE
+        settings_path = scratch_repo.config / config.SETTINGS_FILE
+        data = config.read_yaml(platform_path) | config.read_yaml(settings_path)
         change(data)
-        path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+        settings = {key: data.pop(key) for key in SETTINGS if key in data}
+        platform_path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+        settings_path.write_text(yaml.safe_dump(settings, allow_unicode=True), encoding="utf-8")
 
     return edit
 

@@ -44,7 +44,7 @@ resource "azapi_resource" "network_manager" {
 
 # --- アドレスのプール -----------------------------------------------------------
 #
-# 全体 → リージョン → 用途（基盤用、払い出し用）の 3 段。範囲は config/platform.yaml の
+# 全体 → リージョン → 用途（基盤用、払い出し用）の 3 段。範囲は config/settings.yaml の
 # regions.<名前>.address_space から決まる（modules/config）。
 
 resource "azapi_resource" "root_pool" {
@@ -105,6 +105,31 @@ resource "azapi_resource" "purpose_pool" {
   }
 
   retry = { error_message_regex = local.retry_pool_busy }
+}
+
+# --- アドレスの予約 -------------------------------------------------------------
+#
+# Azure の外（事業所など）で使っている範囲を、VNet に割り当てないように、プールに予約する
+# （config/settings.yaml の reservations。ポータルの申請で足す、外す）。入れるプールは、範囲から決まる（modules/config）。
+
+resource "azapi_resource" "reservation" {
+  for_each = local.resources.reservations
+
+  type      = "Microsoft.Network/networkManagers/ipamPools/staticCidrs@2026-03-01"
+  parent_id = each.value.pool_id
+  name      = each.key
+
+  body = {
+    properties = {
+      description     = each.value.description
+      addressPrefixes = [each.value.address_prefix]
+    }
+  }
+
+  retry = { error_message_regex = local.retry_pool_busy }
+
+  # プールは、命名規則から組み立てた ID で指す。作る順と消す順を、ここで決める。
+  depends_on = [azapi_resource.region_pool, azapi_resource.purpose_pool]
 }
 
 # --- スポークを入れるグループ ---------------------------------------------------

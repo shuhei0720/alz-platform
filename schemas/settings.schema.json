@@ -1,0 +1,136 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "settings.schema.json",
+  "title": "基盤の設定",
+  "description": "基盤全体の入力のうち、運用で変えるもの。config/settings.yaml に置く。ポータルの申請（基盤の設定、アドレスの予約と解放）が、このファイルを書き換える。種まきで決めるもの（テナント、サブスクリプション、リポジトリなど）は config/platform.yaml に置く。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["regions", "budgets", "contacts", "tags"],
+  "properties": {
+    "regions": {
+      "title": "リージョン",
+      "description": "名前は、Azure のリージョン名（例: japaneast）。役割が primary のリージョンを、ちょうど 1 つにする。主リージョンと、その短縮名は、種まきの後は変えられない。デプロイ済みのリージョンの、短縮名とアドレス空間も、変えられない。",
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "pattern": "^[a-z][a-z0-9]+$" },
+      "additionalProperties": { "$ref": "#/$defs/region" }
+    },
+    "reservations": {
+      "title": "アドレスの予約",
+      "description": "Azure の外（事業所、データセンターなど）で使っている範囲。VNet に割り当てないように、アドレスのプールに予約する。リージョンのアドレス空間の中の範囲だけを書く。外すと、その範囲は、また VNet に割り当てられるようになる。",
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "prefix", "description"],
+        "properties": {
+          "name": {
+            "title": "名前",
+            "description": "予約の名前。英小文字で始まる 3〜40 文字（英小文字、数字、ハイフン）。例: onprem-osaka",
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,38}[a-z0-9]$"
+          },
+          "prefix": {
+            "title": "範囲",
+            "description": "予約する範囲（CIDR。例: 10.10.252.0/22）。基盤用のプール、払い出し用のプール、そのどちらでもない残りの、どれか 1 つに収まる範囲にする。",
+            "type": "string",
+            "pattern": "^[0-9]{1,3}(\\.[0-9]{1,3}){3}/[0-9]{1,2}$"
+          },
+          "description": {
+            "title": "使いみち",
+            "description": "どこで、何に使っている範囲か。ポータルの「IP アドレス」に出る。",
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 100
+          }
+        }
+      }
+    },
+    "budgets": {
+      "title": "月ごとの予算",
+      "description": "基盤用サブスクリプションごとの、1 か月の予算。単位は請求の通貨。実際の費用か月末の見込みが超えると、基盤アラートの通知先に通知する。課金は止まらない。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["management", "connectivity", "security"],
+      "properties": {
+        "management": { "title": "管理用", "$ref": "#/$defs/amount" },
+        "connectivity": { "title": "接続用", "$ref": "#/$defs/amount" },
+        "identity": {
+          "title": "ID 用",
+          "description": "ID 用のサブスクリプションを置いている基盤だけ、書く。",
+          "$ref": "#/$defs/amount"
+        },
+        "security": { "title": "セキュリティ用", "$ref": "#/$defs/amount" }
+      }
+    },
+    "contacts": {
+      "title": "通知先",
+      "description": "メールアドレス。リポジトリを公開しているなら、だれでも読める。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["security", "platform_alerts"],
+      "properties": {
+        "security": {
+          "title": "セキュリティ連絡先",
+          "description": "Defender for Cloud の通知先。",
+          "$ref": "#/$defs/emails"
+        },
+        "platform_alerts": {
+          "title": "基盤アラートの通知先",
+          "description": "予算の超過、サービス正常性、基盤のアラートの通知先。",
+          "$ref": "#/$defs/emails"
+        }
+      }
+    },
+    "tags": {
+      "title": "共通タグ",
+      "description": "全リソースに付けるタグ。deployed_by は IaC 管理外のリソースを検出するために使う。",
+      "type": "object",
+      "required": ["deployed_by"],
+      "maxProperties": 15,
+      "properties": {
+        "deployed_by": { "const": "terraform" }
+      },
+      "additionalProperties": { "type": "string", "maxLength": 256 }
+    }
+  },
+  "$defs": {
+    "amount": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "emails": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+      }
+    },
+    "region": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["role", "short_name", "address_space"],
+      "properties": {
+        "role": {
+          "title": "役割",
+          "enum": ["primary", "secondary"]
+        },
+        "short_name": {
+          "title": "短縮名",
+          "description": "リソース名に使う短い名前（例: jpe）。",
+          "type": "string",
+          "pattern": "^[a-z]{3,4}$"
+        },
+        "address_space": {
+          "title": "アドレス空間",
+          "description": "このリージョンの VNet に割り当てるプライベートアドレスの範囲（CIDR、/8〜/20）。リージョンどうしで重ならないようにする。先頭の 16 分の 1 を基盤用、後ろ半分を払い出し用のプールにする。",
+          "type": "string",
+          "pattern": "^[0-9]{1,3}(\\.[0-9]{1,3}){3}/[0-9]{1,2}$"
+        }
+      }
+    }
+  }
+}

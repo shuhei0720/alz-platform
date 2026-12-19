@@ -76,7 +76,7 @@ updated: 2026-12-18
 
 最初に 1 回だけ行うこと。
 
-1. `config/platform.yaml` に、請求先を書く。
+1. `config/platform.yaml` に、請求先を書く（PR にする。ポータルからは変えられない）。
 
    ```yaml
    billing:

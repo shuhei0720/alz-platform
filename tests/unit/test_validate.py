@@ -6,7 +6,7 @@ from collections.abc import Callable
 import pytest
 import yaml
 
-from alzkit import exemptions
+from alzkit import config, exemptions
 from alzkit.paths import RepoPaths
 from alzkit.problems import has_errors
 from alzkit.validate import fits, is_placeholder_email, validate_config
@@ -106,6 +106,51 @@ def test_region_address_spaces_are_private_large_enough_and_distinct(
     assert any(expected in message for message in _messages(scratch_repo))
 
 
+def _reserve(*items: tuple[str, str]) -> Callable[[dict], None]:
+    def change(data: dict) -> None:
+        data["reservations"] = [
+            {"name": name, "prefix": prefix, "description": "事業所で使っている範囲"}
+            for name, prefix in items
+        ]
+
+    return change
+
+
+@pytest.mark.req("FR-PRT-28")
+def test_reservations_inside_one_pool_pass(scratch_repo: RepoPaths, edit_platform) -> None:
+    # 払い出し用、基盤用、どちらでもない残り。
+    edit_platform(
+        _reserve(
+            ("onprem-a", "10.10.252.0/22"),
+            ("onprem-b", "10.10.8.0/24"),
+            ("onprem-c", "10.20.64.0/20"),
+        )
+    )
+    assert not has_errors(validate_config(scratch_repo))
+
+
+@pytest.mark.req("FR-PRT-28")
+@pytest.mark.parametrize(
+    ("items", "expected"),
+    [
+        ([("onprem", "192.168.0.0/24")], "どのリージョンのアドレス空間にも収まっていません"),
+        ([("onprem", "10.10.0.0/16")], "プールを含んでいます"),
+        ([("onprem", "10.10.0.0/19")], "プールを含んでいます"),
+        ([("onprem", "10.10.252.1/22")], "CIDR として読めません"),
+        (
+            [("one", "10.10.252.0/22"), ("two", "10.10.254.0/24")],
+            "予約 'one' の範囲と重なっています",
+        ),
+        ([("same", "10.10.252.0/22"), ("same", "10.20.252.0/22")], "同じ名前の予約があります"),
+    ],
+)
+def test_reservations_that_cannot_be_placed_are_refused(
+    scratch_repo: RepoPaths, edit_platform, items: list[tuple[str, str]], expected: str
+) -> None:
+    edit_platform(_reserve(*items))
+    assert any(expected in message for message in _messages(scratch_repo))
+
+
 def test_subscription_ids_are_distinct(scratch_repo: RepoPaths, edit_platform) -> None:
     def duplicate(data: dict) -> None:
         _fill_real_values(data)
@@ -158,9 +203,55 @@ def test_broken_profile_is_reported_even_if_not_selected(scratch_repo: RepoPaths
     assert problems[0].source == "config/profiles/production.yaml"
 
 
-def test_missing_platform_file(scratch_repo: RepoPaths) -> None:
-    (scratch_repo.config / "platform.yaml").unlink()
-    assert has_errors(validate_config(scratch_repo))
+@pytest.mark.parametrize("name", ["platform.yaml", "settings.yaml"])
+def test_missing_platform_file(scratch_repo: RepoPaths, name: str) -> None:
+    (scratch_repo.config / name).unlink()
+
+    problems = validate_config(scratch_repo)
+
+    assert [(problem.source, problem.message) for problem in problems] == [
+        (f"config/{name}", "ファイルがありません")
+    ]
+
+
+@pytest.mark.req("FR-PRT-27", "NFR-SEC-05")
+def test_primary_region_stays_where_the_control_plane_was_seeded(
+    scratch_repo: RepoPaths, edit_platform
+) -> None:
+    """主リージョンと、その短縮名は、種まきの後は変えられないこと。
+
+    常設部分（ポータル、state の置き場所）の場所と名前に入っている。
+    ポータルの申請（config/settings.yaml を変える PR）も、この検証を通る。
+    """
+    assert config.load_seed(scratch_repo.config)["region"] == "japaneast"
+
+    expected = "主リージョン（japaneast）と、その短縮名（jpe）は、変えられません"
+
+    def roles(primary: str, secondary: str) -> Callable[[dict], None]:
+        def change(data: dict) -> None:
+            data["regions"][primary]["role"] = "primary"
+            data["regions"][secondary]["role"] = "secondary"
+
+        return change
+
+    edit_platform(roles("japanwest", "japaneast"))
+    assert any(expected in message for message in _messages(scratch_repo))
+
+    edit_platform(roles("japaneast", "japanwest"))
+    edit_platform(lambda data: data["regions"]["japaneast"].update(short_name="jpx"))
+    assert any(expected in message for message in _messages(scratch_repo))
+
+    # アドレス空間と、ほかのリージョンは、変えられる。
+    edit_platform(lambda data: data["regions"]["japaneast"].update(short_name="jpe"))
+    edit_platform(lambda data: data["regions"]["japaneast"].update(address_space="10.30.0.0/16"))
+    edit_platform(lambda data: data.pop("reservations", None))
+    edit_platform(lambda data: data["regions"].pop("japanwest"))
+    assert not any("主リージョン" in message for message in _messages(scratch_repo))
+
+    # 種まきの前（記録がない）は、確かめない。
+    (scratch_repo.config / "seed.yaml").unlink()
+    edit_platform(lambda data: data["regions"]["japaneast"].update(short_name="jpx"))
+    assert not any("主リージョン" in message for message in _messages(scratch_repo))
 
 
 @pytest.mark.parametrize(

@@ -1,7 +1,12 @@
-"""申請のフォームと、払い出しの定義（config/landing-zones/<名前>.yaml）の読み書き。
+"""申請のフォームと、設定ファイルの読み書き。
 
-- フォームは、CI が検証に使うスキーマ（schemas/landing-zone.schema.json）から作る（FR-PRT-03）
-- 申請の値を、いまの定義に重ねて、CI と同じ検証をする（alzkit.validate）
+申請は、設定ファイルのうち、種類ごとに決まった項目だけを変える。変えるファイルは 2 つ。
+払い出しの定義（config/landing-zones/<名前>.yaml）と、基盤の設定（config/settings.yaml）。
+種まきで決める設定（config/platform.yaml）は、申請では変えない。CI も、ポータルが出した PR が
+この 2 つのほかを変えていたら、通さない。
+
+- フォームは、CI が検証に使うスキーマ（schemas/*.schema.json）から作る（FR-PRT-03、FR-PRT-27）
+- 申請の値を、いまの内容に重ねて、CI と同じ検証をする（alzkit.validate）
 - 何が変わるかを、人が読める形にする
 """
 
@@ -23,8 +28,18 @@ from alzkit.config import Platform
 from alzkit.paths import RepoPaths
 
 SCHEMA = "landing-zone.schema.json"
+PLATFORM_SCHEMA = "settings.schema.json"
+PLATFORM_FILE = f"config/{config.SETTINGS_FILE}"
 _FOLDER = "config/landing-zones/"
 _HEADER = "# 払い出しの定義。ポータルの申請で書いた。書き方: docs/design/DES-006-vending.md\n"
+_PLATFORM_HEADER = (
+    "# 基盤全体の入力のうち、運用で変えるもの。ポータルの申請（「基盤の設定」と\n"
+    "# 「アドレスの予約と解放」）が、このファイルを書き換える。コメントは残らない。\n"
+    "# 項目の意味と制約は schemas/settings.schema.json にある。\n"
+    "# 手で変えるときは、PR にする。検証: uv run alzkit validate --strict\n"
+    "#\n"
+    "# リポジトリを公開しているなら、ここに書いたメールアドレスは誰でも読める。\n\n"
+)
 
 
 @dataclass(frozen=True)
@@ -36,6 +51,14 @@ class Kind:
     """払い出しの定義のうち、この申請で変えられる項目。"""
     new: bool = False
     """新しい払い出しを作る申請か。"""
+    platform: bool = False
+    """払い出しの定義ではなく、基盤の設定（config/settings.yaml）を変える申請か。"""
+    admin: bool = False
+    """基盤管理者だけが出せる申請か。"""
+
+    @property
+    def schema(self) -> str:
+        return PLATFORM_SCHEMA if self.platform else SCHEMA
 
 
 KINDS = [
@@ -76,6 +99,25 @@ KINDS = [
         "使い終えたサブスクリプションを、廃止用の場所へ移す。リソースは消えない。",
         ("decommissioned",),
     ),
+    Kind(
+        "reservation",
+        "アドレスの予約と解放",
+        "Azure の外（事業所など）で使っている範囲を、VNet に割り当てないように予約する。"
+        "予約を外す。",
+        ("reservations",),
+        platform=True,
+    ),
+    # 種まきで決める項目（config/platform.yaml。テナント、基盤のサブスクリプション、リポジトリ、
+    # 請求先、プロファイルなど）は、申請では変えない。
+    Kind(
+        "settings",
+        "基盤の設定",
+        "リージョンとアドレス空間、予算、通知先、共通タグを変える。"
+        "リポジトリを公開しているなら、ここに書いた内容は、だれでも読める。",
+        ("regions", "budgets", "contacts", "tags"),
+        platform=True,
+        admin=True,
+    ),
 ]
 
 
@@ -100,12 +142,14 @@ class Forms:
     def __init__(self, repo: RepoPaths, platform: Platform) -> None:
         self._repo = repo
         self._platform = platform
-        self._schema = _resolved(schema.load_schemas(repo.schemas))
+        schemas = schema.load_schemas(repo.schemas)
+        self._schemas = {name: _resolved(schemas, name) for name in (SCHEMA, PLATFORM_SCHEMA)}
 
     def schema(self, kind: Kind) -> dict[str, Any]:
-        """この種類の申請のフォーム。払い出しのスキーマから、変えられる項目だけを取り出す。"""
-        properties = {name: copy.deepcopy(self._schema["properties"][name]) for name in kind.fields}
-        required = [name for name in self._schema["required"] if name in kind.fields]
+        """この種類の申請のフォーム。スキーマから、変えられる項目だけを取り出す。"""
+        whole = self._schemas[kind.schema]
+        properties = {name: copy.deepcopy(whole["properties"][name]) for name in kind.fields}
+        required = [name for name in whole["required"] if name in kind.fields]
         if "networks" in properties:
             # リージョンは、基盤にあるものだけ。項目として並べる。
             network = properties["networks"].pop("additionalProperties")
@@ -155,35 +199,42 @@ class Forms:
         return value
 
     def merged(self, kind: Kind, current: dict[str, Any], value: dict[str, Any]) -> dict[str, Any]:
-        """いまの定義の、この申請で変えられる項目だけを、申請の値に置き換える。"""
+        """いまの内容の、この申請で変えられる項目だけを、申請の値に置き換える。"""
         definition = {name: item for name, item in current.items() if name not in kind.fields}
         definition.update({name: value[name] for name in kind.fields if name in value})
-        order = list(self._schema["properties"])
+        if kind.platform:
+            # 基盤の設定では、空の一覧（予約がない）は、書かないのと同じ。
+            definition = {name: item for name, item in definition.items() if item != []}
+        order = list(self._schemas[kind.schema]["properties"])
         return dict(sorted(definition.items(), key=lambda item: order.index(item[0])))
 
-    def problems(self, name: str, definition: dict[str, Any]) -> list[dict[str, str]]:
-        """CI と同じ検証。配布物に入っている設定に、この定義を置いて、確かめる。"""
-        source = path(name)
+    def problems(self, kind: Kind, name: str, definition: dict[str, Any]) -> list[dict[str, str]]:
+        """CI と同じ検証。配布物に入っている設定に、この内容を置いて、確かめる。"""
+        source = path(kind, name)
         with tempfile.TemporaryDirectory() as scratch:
             root = Path(scratch)
             shutil.copytree(self._repo.config, root / "config")
             shutil.copytree(self._repo.schemas, root / "schemas")
-            (root / source).write_text(self.render(definition), encoding="utf-8")
+            (root / source).write_text(self.render(kind, definition), encoding="utf-8")
             found = validate.validate_config(RepoPaths(root))
-        # 配布物の払い出しの定義は、CI を通っている。ここで見つかる問題は、この定義が起こしたもの。
-        # ほかの払い出しで見つかった問題（サブスクリプションの重なりなど）には、
-        # ファイルの名前を付ける。
-        return [
+        # 配布物の設定は、CI を通っている。ここで見つかる問題は、この内容が起こしたもの。
+        # ほかのファイルで見つかった問題（サブスクリプションの重なり、なくしたリージョンを
+        # 使っている払い出しなど）には、ファイルの名前を付ける。
+        # 基盤の設定は、設定のどのファイルにも響く。払い出しの定義は、払い出しどうしだけ。
+        scope = "config/" if kind.platform else _FOLDER
+        problems = [
             {"location": problem.location, "message": problem.message}
             if problem.source == source
             else {"location": "", "message": f"{problem.source}: {problem.message}"}
             for problem in found
-            if problem.level == "error" and problem.source.startswith(_FOLDER)
+            if problem.level == "error" and problem.source.startswith(scope)
         ]
+        return problems
 
-    def render(self, definition: Mapping[str, Any]) -> str:
-        """定義を、ファイルの中身にする。"""
-        return _HEADER + yaml.safe_dump(
+    def render(self, kind: Kind, definition: Mapping[str, Any]) -> str:
+        """設定を、ファイルの中身にする。"""
+        header = _PLATFORM_HEADER if kind.platform else _HEADER
+        return header + yaml.safe_dump(
             dict(definition), allow_unicode=True, sort_keys=False, width=1000
         )
 
@@ -192,15 +243,15 @@ class Forms:
     ) -> list[Change]:
         """この申請で、何が変わるか。"""
         return _changes(
-            {name: self._schema["properties"][name] for name in kind.fields},
+            {name: self._schemas[kind.schema]["properties"][name] for name in kind.fields},
             {name: (before or {}).get(name) for name in kind.fields},
             {name: after.get(name) for name in kind.fields},
         )
 
 
-def path(name: str) -> str:
-    """払い出しの定義の、リポジトリの中での場所。"""
-    return f"{_FOLDER}{name}.yaml"
+def path(kind: Kind, name: str) -> str:
+    """申請が変えるファイルの、リポジトリの中での場所。"""
+    return PLATFORM_FILE if kind.platform else f"{_FOLDER}{name}.yaml"
 
 
 # フォームの検査で見つけた問題の、画面に出す文。画面も同じことを先に確かめるので、ふつうは出ない。
@@ -240,8 +291,8 @@ def _form_problems(form: Mapping[str, Any], value: Any) -> list[dict[str, str]]:
     return problems
 
 
-def _resolved(schemas: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
-    """払い出しのスキーマの、ほかの場所への参照（$ref）を、中身に置き換える。画面は、参照をたどらない。"""
+def _resolved(schemas: Mapping[str, Mapping[str, Any]], name: str) -> dict[str, Any]:
+    """スキーマの、ほかの場所への参照（$ref）を、中身に置き換える。画面は、参照をたどらない。"""
 
     def resolve(node: Any, home: str) -> Any:
         if isinstance(node, list):
@@ -257,7 +308,7 @@ def _resolved(schemas: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
             return {**resolve(target, file or home), **resolve(rest, home)}
         return {key: resolve(value, home) for key, value in node.items() if key != "$defs"}
 
-    found: dict[str, Any] = resolve(schemas[SCHEMA], SCHEMA)
+    found: dict[str, Any] = resolve(schemas[name], name)
     return found
 
 
@@ -292,14 +343,13 @@ def _changes(schemas: Mapping[str, Any], before: Any, after: Any, label: str = "
         old, new = (before or {}).get(name), (after or {}).get(name)
         if old == new:
             continue
-        nested = node.get("properties")
+        nested = node.get("properties", {})
         each = node.get("additionalProperties")
-        if nested:
-            found += _changes(nested, old, new, title)
-        elif isinstance(each, dict):
-            # 名前からまとまりへの対応（リージョンごとのネットワーク）。名前ごとに比べる。
-            names = dict.fromkeys([*(old or {}), *(new or {})])
-            found += _changes({key: {**each, "title": key} for key in names}, old, new, title)
+        if nested or isinstance(each, dict):
+            # 決まった項目と、名前から値への対応（リージョン、タグ）。対応は、名前ごとに比べる。
+            names = dict.fromkeys([*(old or {}), *(new or {})]) if isinstance(each, dict) else {}
+            named = {key: {**each, "title": key} for key in names if key not in nested}
+            found += _changes({**nested, **named}, old, new, title)
         elif isinstance(old, list) or isinstance(new, list):
             removed = [item for item in old or [] if item not in (new or [])]
             added = [item for item in new or [] if item not in (old or [])]

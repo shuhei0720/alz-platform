@@ -1,4 +1,4 @@
-# 基盤用サブスクリプションの予算。金額は config/platform.yaml の budgets（請求の通貨）。
+# 基盤用サブスクリプションの予算。金額は config/settings.yaml の budgets（請求の通貨）。
 # 予算は通知するだけで、課金は止めない。
 
 locals {

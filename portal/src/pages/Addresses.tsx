@@ -150,6 +150,11 @@ function View({ view, admin }: { view: AddressView; admin: boolean }) {
           ) : (
             <Reservations items={view.reservations} pools={view.pools} />
           )}
+          <p>
+            範囲を予約する、予約を外すときは、
+            <Link to="/requests/new/reservation">アドレスの予約と解放</Link>
+            を申請します。
+          </p>
         </div>
       </section>
     </>
