@@ -49,7 +49,7 @@ flowchart TB
 | 管理グループでの操作の記録 | このスタックの診断設定。ポリシーでは設定できない | 取り込みは無料（アクティビティログと同じテーブル） |
 | リソースの診断ログ | ポリシー。`free` は監査の種類だけ、`production` はすべて（切り替え項目 `resource_logs_all`） | 取り込んだ量に応じてかかる |
 | 仮想マシンの性能と構成 | ポリシーが、5 章のデータ収集ルールを仮想マシンに関連付ける | `free` は関連付けない |
-| Entra ID の監査ログ | 基盤管理者が 1 回だけ設定する（[OPS-002](../operations/OPS-002-landing-zone-lifecycle.md)）。テナント全体の管理者の権限が要るので、CI の ID には持たせない | 取り込んだ量に応じてかかる |
+| Entra ID の監査ログとサインインログ | テナント全体の診断設定 1 つ。送る種類は `config/logging.yaml` の `entra_id_logs`。テナントの管理者の権限が要るので、CI の ID には持たせず、種まきが、最初のデプロイの後の実行で置く（[OPS-002](../operations/OPS-002-landing-zone-lifecycle.md)）。届いているかは、ポータルの「管理」で見る | 取り込んだ量に応じてかかる。検証用テナントで 1 日 6 MB ほどで、無料枠に収まる |
 
 利用者のサブスクリプションからも、同じ仕組みで、同じワークスペースに集める（FR-MGT-09）。
 
@@ -114,9 +114,13 @@ flowchart TB
 |:--|:--|:--|
 | `AzureActivity` | 365 日 | サブスクリプションと管理グループでの操作の記録 |
 | `AuditLogs` | 365 日 | Entra ID の監査ログ |
+| `SigninLogs` | 365 日 | Entra ID の、人のサインイン |
+| `AADNonInteractiveUserSignInLogs` | 365 日 | Entra ID の、人のサインインのうち、操作のいらないもの（トークンの更新） |
+| `AADServicePrincipalSignInLogs` | 365 日 | Entra ID の、アプリのサインイン |
+| `AADManagedIdentitySignInLogs` | 365 日 | Entra ID の、マネージド ID のサインイン |
 
 - テーブルは Azure が用意している。Terraform は、設定（合計の保持期間）だけを変える。
-- 送り元の設定（アクティビティログはサブスクリプションごとの診断設定、Entra ID の診断設定は基盤管理者が 1 回だけ行う設定）ができるまでは、テーブルは空のまま。
+- 送り元の設定（アクティビティログはサブスクリプションごとの診断設定、Entra ID の診断設定は、最初のデプロイの後に種まきが置く設定）ができるまでは、テーブルは空のまま。
 - 不変ストレージへの書き出し（`log_immutable_export`）は、`production` 向けの追加の手段。フェーズ 3 の続きで作る。
 
 ## 4. 取り込み量

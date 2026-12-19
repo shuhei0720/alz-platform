@@ -2,11 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "logging.schema.json",
   "title": "ログの保存先の設定",
-  "description": "config/logging.yaml に置く。運用ログ用の Log Analytics ワークスペースの、保持の設定。",
+  "description": "config/logging.yaml に置く。運用ログ用の Log Analytics ワークスペースの、保持の設定と、Entra ID から送るログの種類。",
   "type": "object",
   "additionalProperties": false,
   "required": [
     "workspace",
+    "entra_id_logs",
     "long_term_retention"
   ],
   "properties": {
@@ -26,6 +27,28 @@
           "maximum": 730
         }
       }
+    },
+    "entra_id_logs": {
+      "title": "Entra ID から送るログの種類",
+      "description": "Entra ID の診断設定の種類。テナントの管理者が種まきで設定する。AuditLogs と、サインインの 4 つ（SignInLogs など）は、ライセンスがなくても送れる。MicrosoftGraphActivityLogs は Entra ID P1 以上、リスクの 4 つ（RiskyUsers など）は P2 が要る。",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "AuditLogs",
+          "SignInLogs",
+          "NonInteractiveUserSignInLogs",
+          "ServicePrincipalSignInLogs",
+          "ManagedIdentitySignInLogs",
+          "ProvisioningLogs",
+          "MicrosoftGraphActivityLogs",
+          "RiskyUsers",
+          "UserRiskEvents",
+          "RiskyServicePrincipals",
+          "ServicePrincipalRiskEvents"
+        ]
+      },
+      "minItems": 1
     },
     "long_term_retention": {
       "title": "長期保管するテーブル",

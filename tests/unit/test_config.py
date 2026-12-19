@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 from pathlib import Path
 
 import pytest
@@ -310,3 +311,18 @@ def test_removed_landing_zone_counts_as_not_defined(tmp_path: Path) -> None:
 
     assert sorted(config.read_landing_zones(tmp_path)) == ["back", "shop"]
     assert sorted(config.read_landing_zone_files(tmp_path)) == ["back", "gone", "shop"]
+
+
+@pytest.mark.req("FR-MGT-04")
+def test_entra_id_logs_are_known_and_kept_as_long_as_other_audit_logs(repo: RepoPaths) -> None:
+    logging = config.load_logging(repo.config)
+    allowed = json.loads((repo.schemas / "logging.schema.json").read_text(encoding="utf-8"))[
+        "properties"
+    ]["entra_id_logs"]
+
+    # スキーマで選べる種類と、テーブル名がわかる種類は、同じ。
+    assert allowed["items"]["enum"] == list(config.ENTRA_ID_LOG_TABLES)
+    # 監査ログもサインインログも、アクティビティログと同じだけ長期保管する。
+    kept = logging.long_term_retention
+    for category in logging.entra_id_logs:
+        assert kept[config.ENTRA_ID_LOG_TABLES[category]] == kept["AzureActivity"], category

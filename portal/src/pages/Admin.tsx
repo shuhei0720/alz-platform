@@ -1,11 +1,12 @@
-// 基盤管理者の画面。基盤のデプロイと削除、基盤の設定、推奨事項、調査、定期通知、エージェントの利用状況、
-// 初期設定（GitHub との連携）。
+// 基盤管理者の画面。基盤のデプロイと削除、基盤の設定、推奨事項、調査、定期通知、Entra ID のログ、
+// エージェントの利用状況、初期設定（GitHub との連携）。
 
 import { Blocks, ShieldCheck, SlidersHorizontal } from "lucide-react";
 import { Link } from "react-router";
 import type { Session } from "../api";
 import { Empty } from "../components/States";
 import { AgentStatsSection, InvestigateSection } from "./AdminAgents";
+import { EntraLogsSection } from "./AdminEntraLogs";
 import { NotificationsSection } from "./AdminNotifications";
 import { PlatformSection } from "./AdminPlatform";
 import { SetupSection } from "./AdminSetup";
@@ -32,7 +33,8 @@ export function Admin({ session }: { session: Session }) {
         <h1 className="entry__title">管理</h1>
         <div className="entry__body">
           <p>
-            基盤管理者のための画面です。基盤のデプロイと削除を起動し、進み具合を確かめられます。基盤の設定、基盤全体の推奨事項、調査のエージェント、定期通知、エージェントの利用状況も、ここから扱います。
+            基盤管理者のための画面です。基盤のデプロイと削除を起動し、進み具合を確かめられます。基盤の設定、基盤全体の推奨事項、調査のエージェント、定期通知、Entra
+            ID のログ、エージェントの利用状況も、ここから扱います。
           </p>
         </div>
       </header>
@@ -42,6 +44,7 @@ export function Admin({ session }: { session: Session }) {
       <RecommendationsSection />
       <InvestigateSection />
       <NotificationsSection deployed={platform.deployed} />
+      <EntraLogsSection deployed={platform.deployed} />
       <AgentStatsSection />
       {ready && <SetupSection platform={platform} />}
     </>

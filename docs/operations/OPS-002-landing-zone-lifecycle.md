@@ -2,7 +2,7 @@
 id: OPS-002
 title: 基盤のデプロイと削除の手順
 status: draft
-updated: 2026-12-18
+updated: 2026-12-19
 ---
 
 # 基盤のデプロイと削除の手順
@@ -93,21 +93,38 @@ gh workflow run landing-zone.yaml --ref main -f action=destroy -f confirm=<root_
 確認の入力が合っていない場合は、ポータルが起動を断る。GitHub から起動して `confirm` が合っていない、
 または `main` 以外から実行した場合は、最初のジョブで止まり、何も削除しない。
 
-## Entra ID の監査ログを送る（1 回だけ）
+## Entra ID のログを送る（最初のデプロイの後に 1 回）
 
-Entra ID の監査ログ（ユーザーやグループ、アプリの変更の記録）を、ログの保存先へ送る。
-テナント全体の管理者（グローバル管理者かセキュリティ管理者）の権限が要るので、パイプラインではなく、
-基盤管理者が、最初のデプロイの後に 1 回だけ実行する。基盤を削除しても設定は残り、次のデプロイでまた送られる。
+Entra ID の監査ログ（ユーザー、グループ、アプリ、ロールの変更の記録）とサインインログを、運用ログの
+ワークスペースへ送り、365 日保管する。送る種類は `config/logging.yaml` の `entra_id_logs` で決める。
+テナント全体の設定で、テナントの管理者（グローバル管理者かセキュリティ管理者）の権限が要るので、
+パイプラインではなく、種まきが作る。送り先のワークスペースは最初のデプロイで作るので、初期構築の
+種まきでは作れない（`… デプロイ後` と出る）。
+
+最初のデプロイが終わったら、種まきを実行した人が、もう一度実行する。
 
 ```bash
-workspace=$(az resource show --ids "/subscriptions/<管理用サブスクリプション ID>/resourceGroups/rg-<root_id>-logs-<リージョンの短縮名>/providers/Microsoft.OperationalInsights/workspaces/law-<root_id>-<リージョンの短縮名>" --query id -o tsv)
-az rest --method put \
-  --url "https://management.azure.com/providers/microsoft.aadiam/diagnosticSettings/to-law?api-version=2017-04-01" \
-  --body "{\"properties\": {\"workspaceId\": \"$workspace\", \"logs\": [{\"category\": \"AuditLogs\", \"enabled\": true}]}}"
+uv run alzkit seed apply
 ```
 
-サインインのログ（`SignInLogs` など）は、Entra ID P1 以上のライセンスがあるときだけ送れる。量が多いので、
-送る前に費用を見積もる。
+届いているかは、ポータルの「管理」→「Entra ID のログ」で確かめる。届き始めるまで、15 分ほどかかる。
+
+- 同じワークスペースへ送る、ほかの Entra ID の診断設定（手で作ったものなど）は、種まきが消す。
+  同じログを二重に取り込まないため。
+- 基盤を削除しても、設定は残る（常設部分と同じ）。デプロイし直したら、ポータルで届いているかを確かめる。
+  届いていなければ、設定を消してから、種まきをもう一度実行する。
+
+  ```bash
+  az rest --method delete \
+    --url "https://management.azure.com/providers/microsoft.aadiam/diagnosticSettings/to-law-<root_id>-<リージョンの短縮名>?api-version=2017-04-01"
+  ```
+
+- 監査ログと、人とマネージド ID のサインインログは、Entra ID のライセンスがないテナントでも届く
+  （2026-12-19、検証用テナントで確かめた）。アプリのサインインは、シークレットか証明書でサインインする
+  アプリがなければ、ない。Microsoft Graph の呼び出しの記録（P1 以上）と、リスクの検出（P2）は、
+  ライセンスがあるときに `entra_id_logs` に足す。
+- 量は、検証用テナントで 1 日 6 MB ほど（多いのはマネージド ID のサインイン）。取り込みの無料枠
+  （毎月 5 GB）に収まる。
 
 ## 確かめる
 

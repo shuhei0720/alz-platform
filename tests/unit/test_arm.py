@@ -369,3 +369,30 @@ def test_register_provider_waits_until_registered() -> None:
     assert posted == ["/subscriptions/sub/providers/Microsoft.Storage/register"]
     assert states == []
     assert len(sleeps) == 2
+
+
+def test_error_not_wrapped_in_error_is_read_too() -> None:
+    # Entra ID の診断設定の API は、エラーを error で包まずに返す。
+    unwrapped = httpx.Response(409, json={"code": "Conflict", "message": "Data sink used"})
+    with pytest.raises(ArmError) as raised:
+        _client(lambda request: unwrapped).get("/x", "2020-01-01")
+    assert (raised.value.code, raised.value.message) == ("Conflict", "Data sink used")
+
+
+def test_put_when_free_waits_only_while_azure_says_busy() -> None:
+    busy = httpx.Response(409, json={"code": "Conflict", "message": "Data sink used"})
+    other = httpx.Response(409, json={"error": {"code": "Conflict", "message": "Something else"}})
+    done = httpx.Response(200, json={"id": "/x"})
+    responses = [busy, busy, done, done]
+    sleeps: list[float] = []
+    writer = _writer(lambda request: responses.pop(0), sleeps, poll_interval=3.0)
+
+    def still_used(error: ArmError) -> bool:
+        return "Data sink" in error.message
+
+    assert writer.put_when_free("/x", "2020-01-01", {}, still_used) == {"id": "/x"}
+    assert sleeps == [3.0, 3.0]
+
+    responses[:] = [other]
+    with pytest.raises(ArmError, match="Something else"):
+        writer.put_when_free("/x", "2020-01-01", {}, still_used)

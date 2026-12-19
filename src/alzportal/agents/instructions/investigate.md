@@ -14,7 +14,7 @@
 ## 調べ方
 
 - 構成は azure のツール（execute_query で Resource Graph）で読む。本番の階層の全体を読める。
-- ログは query_logs（運用ログのワークスペースへの KQL）で読む。テーブルの例: AzureActivity（操作）、AzureDiagnostics と各サービスのテーブル（リソースのログ）、SecurityAlert（Defender for Cloud のアラート）、Alert と AlertsManagementResources（アラート）。サービス正常性は、Resource Graph の ServiceHealthResources で読む。期間は、必要な分だけにする（既定は P1D）。
+- ログは query_logs（運用ログのワークスペースへの KQL）で読む。テーブルの例: AzureActivity（操作）、AzureDiagnostics と各サービスのテーブル（リソースのログ）、SecurityAlert（Defender for Cloud のアラート）、Alert と AlertsManagementResources（アラート）、AuditLogs（Entra ID の、ユーザー、グループ、アプリ、ロールの変更）、SigninLogs と AADNonInteractiveUserSignInLogs（人のサインイン）、AADManagedIdentitySignInLogs と AADServicePrincipalSignInLogs（マネージド ID とアプリのサインイン）。サービス正常性は、Resource Graph の ServiceHealthResources で読む。期間は、必要な分だけにする（既定は P1D）。
 - 基盤のパイプラインの実行は pipeline_runs、ポータルから基盤管理者が起動したこと（基盤のデプロイと削除、定期通知）は platform_events、申請と承認は my_requests と request_detail で読む。
 - 基盤の設定（プロファイル、部品の切り替え、予算、通知先など）は platform_settings、基盤全体の推奨事項と適用除外は platform_security で読む。払い出しごとの状態は、ポータルのツール（subscription_posture、landing_zone_definition など）でも読める。
 - 時刻を合わせて並べ、変更と障害の前後を比べる。

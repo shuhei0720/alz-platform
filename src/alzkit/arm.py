@@ -39,10 +39,12 @@ class ArmError(Exception):
         self.text = response.text
         """応答の本文。入れ子になった原因（ポリシーによる拒否など）を調べるときに使う。"""
         try:
-            error = response.json()["error"]
+            body = response.json()
+            # ほとんどの API は error で包む。包まずに返す API もある（Entra ID の診断設定など）。
+            error = body.get("error", body)
             self.code = error["code"]
             self.message = error.get("message", "")
-        except (ValueError, KeyError, TypeError):
+        except (ValueError, KeyError, TypeError, AttributeError):
             self.code = ""
             self.message = ""
         super().__init__(
@@ -269,6 +271,27 @@ class ArmWriter(ArmClient):
         response = self._request("PUT", path, params={"api-version": api_version}, json=body)
         self._wait(response)
         return self.get(path, api_version)
+
+    def put_when_free(
+        self,
+        path: str,
+        api_version: str,
+        body: dict[str, Any],
+        busy: Callable[[ArmError], bool],
+    ) -> dict[str, Any]:
+        """`put` と同じ。ただし `busy` に当たる断りの間は、間隔をあけてやり直す。
+
+        消したばかりのものを、Azure がしばらく使用中と扱うとき（Entra ID の診断設定の送り先など）。
+        """
+        waited = 0.0
+        while True:
+            try:
+                return self.put(path, api_version, body)
+            except ArmError as error:
+                if not busy(error) or waited >= self._poll_timeout:
+                    raise
+            self._sleep(self._poll_interval)
+            waited += self._poll_interval
 
     def post(
         self, path: str, api_version: str, body: dict[str, Any] | None = None, **params: str

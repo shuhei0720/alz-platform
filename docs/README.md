@@ -54,8 +54,8 @@
 | DES-007 | [詳細設計書（ポータル）](design/DES-007-portal.md) | 作成中 | 2026-12-19 |
 | GUIDE-001 | [ポータルの使い方](guide/GUIDE-001-portal.md) | 作成中 | 2026-12-19 |
 | GUIDE-002 | [基盤の決まり（ガードレール）と適用除外](guide/GUIDE-002-guardrails.md) | 作成中 | 2026-12-19 |
-| OPS-001 | [初期構築の手順（種まき）](operations/OPS-001-initial-setup.md) | 作成中 | 2026-12-18 |
-| OPS-002 | [基盤のデプロイと削除の手順](operations/OPS-002-landing-zone-lifecycle.md) | 作成中 | 2026-12-18 |
+| OPS-001 | [初期構築の手順（種まき）](operations/OPS-001-initial-setup.md) | 作成中 | 2026-12-19 |
+| OPS-002 | [基盤のデプロイと削除の手順](operations/OPS-002-landing-zone-lifecycle.md) | 作成中 | 2026-12-19 |
 | OPS-003 | [運用設計](operations/OPS-003-operations.md) | 作成中 | 2026-12-19 |
 | OPS-004 | [払い出しの手順](operations/OPS-004-vending.md) | 作成中 | 2026-12-19 |
 | REQ-001 | [要件定義書](requirements/REQ-001-requirements.md) | 作成中 | 2026-12-19 |

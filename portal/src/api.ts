@@ -465,6 +465,24 @@ export function usePlatformSecurity(enabled: boolean) {
   });
 }
 
+/** Entra ID のログの種類ごとの、届き方（FR-MGT-04）。 */
+export type EntraLog = {
+  category: string;
+  table: string;
+  title: string;
+  /** 直近 `days` 日に届いた行の数。 */
+  rows: number;
+  /** 最後に届いた時刻。届いていなければ null。 */
+  last: string | null;
+};
+
+export function useEntraLogs() {
+  return useQuery({
+    queryKey: ["entra-logs"],
+    queryFn: () => get<{ days: number; logs: EntraLog[] }>("/api/platform/entra-logs"),
+  });
+}
+
 export type ComplianceItem = {
   /** 割り当ての中での、ポリシーの名前。適用除外の申請に書く。 */
   reference: string;

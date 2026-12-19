@@ -470,6 +470,11 @@ h2.entry__title {
   white-space: normal;
 }
 
+/* 欄の中の長い名前（ログのテーブル名など）は、どこででも折り返す。スマホの幅を超えないように。 */
+.plain td code {
+  overflow-wrap: anywhere;
+}
+
 /* 進み具合。実行の題、棒、スタックごとの行。 */
 .progress,
 .progress + section {
