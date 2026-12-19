@@ -20,9 +20,12 @@ from typing import Any
 from alzkit import roles
 from alzkit.config import read_yaml
 
-# 削除・作り直しを既定で禁止する ARM のリソース種類。
+# 削除・作り直しを既定で禁止するリソースの種類（ARM と Microsoft Graph）。
+# チームのグループは消すとメンバーが失われ、アプリの登録は作り直すとアプリケーション ID が変わる。
 PROTECTED_TYPES = frozenset(
     {
+        "Microsoft.Graph/applications",
+        "Microsoft.Graph/groups",
         "Microsoft.KeyVault/vaults",
         "Microsoft.ManagedIdentity/userAssignedIdentities",
         "Microsoft.Management/managementGroups",
@@ -64,6 +67,15 @@ def graph_type(url: str) -> str:
 
 # リソースを作らずに、操作（POST）だけを行うリソース。
 ACTION_RESOURCE = "azapi_resource_action"
+# state から外れても、Azure や Entra の側では何も消えないリソース（操作と、既存のものの更新）。
+STATE_ONLY_RESOURCES = frozenset(
+    {
+        ACTION_RESOURCE,
+        "azapi_update_resource",
+        "msgraph_resource_action",
+        "msgraph_update_resource",
+    }
+)
 SUBSCRIPTION_TYPE = "Microsoft.Resources/subscriptions"
 _REGISTRATION = re.compile(r"providers/([A-Za-z.]+)/register")
 
@@ -180,7 +192,7 @@ def unexpected_destroys(
     """保護対象の削除・作り直しのうち、有効な許可がないもの。
 
     `landing_zone` は、払い出しのスタックの plan なら、その払い出しの名前。
-    操作だけを行うリソース（azapi_resource_action）は、state から外れても何も消えないので対象外。
+    操作と更新だけのリソース（`STATE_ONLY_RESOURCES`）は、state から外れても何も消えないので対象外。
     """
     allowed = {
         entry.address
@@ -191,7 +203,7 @@ def unexpected_destroys(
         change
         for change in changes
         if change.destroys
-        and change.terraform_type != ACTION_RESOURCE
+        and change.terraform_type not in STATE_ONLY_RESOURCES
         and change.arm_type in PROTECTED_TYPES
         and change.address not in allowed
     ]

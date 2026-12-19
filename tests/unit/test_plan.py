@@ -405,6 +405,49 @@ def test_graph_objects_are_typed_by_their_url() -> None:
     assert _addresses(found) == ["user"]
 
 
+@pytest.mark.req("FR-IAM-07", "NFR-OPS-03")
+def test_removing_a_team_or_an_application_needs_an_allowance() -> None:
+    """チームのグループ（メンバーが失われる）とアプリの登録（ID が変わる）の削除を止める。
+
+    更新と操作だけのリソースは、state から外れても Entra では何も消えないので止めない。
+    """
+
+    def removed(address: str, url: str, terraform_type: str = "msgraph_resource") -> dict:
+        change = _graph(address, url, terraform_type)
+        key = "resource_url" if terraform_type == "msgraph_resource_action" else "url"
+        change["change"] = {"actions": ["delete"], "before": {key: url, "body": {}}, "after": None}
+        return change
+
+    changes = plan.read_changes(
+        {
+            "resource_changes": [
+                removed('msgraph_resource.team["sales"]', "groups"),
+                removed(
+                    'msgraph_update_resource.team_properties["sales"]',
+                    "groups(uniqueName='alz-team-sales')",
+                    "msgraph_update_resource",
+                ),
+                removed('msgraph_resource.application["sales/web"]', "applications"),
+                removed('msgraph_resource.service_principal["sales/web"]', "servicePrincipals"),
+                removed(
+                    'msgraph_resource_action.purge_deleted_application["sales/web"]',
+                    "directory/deletedItems/microsoft.graph.application",
+                    "msgraph_resource_action",
+                ),
+            ]
+        }
+    )
+
+    assert _addresses(plan.unexpected_destroys(changes, [], TODAY)) == [
+        'msgraph_resource.team["sales"]',
+        'msgraph_resource.application["sales/web"]',
+    ]
+    allowed = [plan.Allowance('msgraph_resource.team["sales"]', TODAY, "チームをやめる")]
+    assert _addresses(plan.unexpected_destroys(changes, allowed, TODAY)) == [
+        'msgraph_resource.application["sales/web"]'
+    ]
+
+
 def _action(address: str, arm_type: str, action: str, method: str = "POST") -> dict:
     return {
         "address": address,
