@@ -43,6 +43,15 @@ PROTECTED_TYPES = frozenset(
     }
 )
 
+# 保護対象のうち、切り替え項目で置くかどうかが決まるもの（Terraform のアドレス、添字を除く）。
+# その切り替え項目が無効なら、削除は意図したもの（free に戻す）なので止めない。作り直しは止める。
+TOGGLED_RESOURCES = {
+    "azapi_resource.amba_identity": "amba",
+    "azapi_resource.firewall": "firewall",
+    "azapi_resource.sentinel_workspace": "sentinel",
+}
+_INDEX = re.compile(r"\[[^\]]*\]$")
+
 
 # Microsoft Graph のオブジェクトを作る、変える、操作するリソース（msgraph プロバイダー）。
 GRAPH_RESOURCES = frozenset(
@@ -191,11 +200,13 @@ def unexpected_destroys(
     allowlist: list[Allowance],
     today: datetime.date,
     landing_zone: str | None = None,
+    toggles: Mapping[str, Any] | None = None,
 ) -> list[Change]:
     """保護対象の削除・作り直しのうち、有効な許可がないもの。
 
     `landing_zone` は、払い出しのスタックの plan なら、その払い出しの名前。
     操作と更新だけのリソース（`STATE_ONLY_RESOURCES`）は、state から外れても何も消えないので対象外。
+    `toggles` は、いまの切り替え項目の値。無効にした部品の削除（`TOGGLED_RESOURCES`）は止めない。
     """
     allowed = {
         entry.address
@@ -209,7 +220,14 @@ def unexpected_destroys(
         and change.terraform_type not in STATE_ONLY_RESOURCES
         and change.arm_type in PROTECTED_TYPES
         and change.address not in allowed
+        and not _toggled_off(change, toggles or {})
     ]
+
+
+def _toggled_off(change: Change, toggles: Mapping[str, Any]) -> bool:
+    """切り替え項目を無効にしたので、消える（作り直しではない）。"""
+    toggle = TOGGLED_RESOURCES.get(_INDEX.sub("", change.address))
+    return change.actions == ("delete",) and toggle in toggles and not toggles[toggle]
 
 
 def outside_declared_types(
