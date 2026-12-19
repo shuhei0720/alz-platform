@@ -90,6 +90,17 @@ resource "azapi_update_resource" "dns_servers" {
     }
   }
 
+  # この更新は、いまの VNet を読んで書き戻す（PUT）。読み取り専用の割り当て済みの範囲
+  # （allocatedAddressPrefixes）は書き戻されず、範囲（addressPrefixes）だけが残るので、
+  # 「範囲は IPAM の割り当てから」のポリシー（Deny-VNet-Without-Ipam）に拒否される。
+  # 作るときと同じく範囲を空で送ると、Azure は IPAM の割り当てから範囲を保つ（実環境で確認）。
+  # sensitive_body は送るだけで読み戻さないので、毎回の差分にもならない。
+  sensitive_body = {
+    properties = {
+      addressSpace = { addressPrefixes = [] }
+    }
+  }
+
   # 同じ VNet への変更は、同時に 1 つだけ。
   locks = [azapi_resource.network[each.key].id]
   retry = { error_message_regex = ["AnotherOperationInProgress"] }
