@@ -808,8 +808,10 @@ class DemoGitHub:
     ) -> None:
         self._repository = platform.github
         # `main` にある、基盤の設定（config/settings.yaml）。通知先は、見本の宛先にする。
+        # プロファイルは、見本のもの（PROFILE）。変えた切り替え項目もない。
         self._settings = {
-            **(settings or {}),
+            **{key: value for key, value in (settings or {}).items() if key != "toggles"},
+            "profile": PROFILE,
             "reservations": reservations(platform),
             "contacts": {
                 "security": ["security@contoso.example"],
@@ -1248,6 +1250,8 @@ class DemoGitHub:
         return claims.get("iss") == str(self.APP_ID) and claims.get("exp", 0) > time.time()
 
 
+PROFILE = "free"
+"""見本のプロファイル。基盤の設定で選んだものによらず、見本は、いつもこの構成で動く。"""
 MAIL_ENDPOINT = "https://demo.japan.communication.azure.com"
 MAIL_SENDER = "DoNotReply@demo.azurecomm.net"
 DEMO_POLICIES = ("landingzones/Enforce-GR-Storage0",)

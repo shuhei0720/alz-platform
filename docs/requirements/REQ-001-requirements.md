@@ -250,7 +250,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 |:--|:--|
 | NFR-OPS-01 | 1 回の apply で完了する。一時的な失敗は再試行で吸収する |
 | NFR-OPS-02 | スタック間の受け渡しは、命名規則から組み立てたリソース ID と、実環境の読み取りで行う。ほかのスタックの state を読まない |
-| NFR-OPS-03 | 作り直すと影響が大きいリソースの削除・作り直しは、期限つきの許可がない限り plan の検査で止める |
+| NFR-OPS-03 | 作り直すと影響が大きいリソースの削除・作り直しは、期限つきの許可がない限り plan の検査で止める。切り替え項目を無効にして消える部品（ファイアウォール、Sentinel のワークスペース、AMBA の ID）の削除は止めない |
 | NFR-OPS-04 | 利用するツール、ライブラリ、Azure の API のバージョンを固定し、最新版との差を定期的に自動で確認する。差は、更新の PR か Issue として届く |
 | NFR-OPS-05 | Terraform の state は、上書きや削除から 30 日以内なら復元できる。置き場所は、誤って削除できないようにする |
 | NFR-OPS-06 | state はスタックごとに分ける。apply 用の ID は、自分が担当するスタックの state だけを書ける |
@@ -500,7 +500,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | NFR-CST-07 | `tests/unit/test_config.py::test_free_differs_from_production_only_where_it_costs_money` |
 | NFR-CST-08 | `tests/spec/test_portal.py::test_agent_models_are_pinned_and_paid_per_use`, `tests/unit/portal/test_agents.py::test_proposal_is_taken_even_after_the_reading_limit`, `tests/unit/test_validate.py::test_agents_use_only_listed_models_with_prices` |
 | NFR-MNT-03 | `tests/unit/test_validate.py::test_repository_config_passes_strict` |
-| NFR-OPS-03 | `tests/plan/test_destroy_guard.py::test_protected_resources_are_not_destroyed`, `tests/unit/test_plan.py::test_removing_a_team_or_an_application_needs_an_allowance` |
+| NFR-OPS-03 | `tests/plan/test_destroy_guard.py::test_protected_resources_are_not_destroyed`, `tests/unit/test_plan.py::test_removing_a_team_or_an_application_needs_an_allowance`, `tests/unit/test_plan.py::test_toggled_resources_exist_and_name_a_toggle`, `tests/unit/test_plan.py::test_turning_a_part_off_may_delete_it_but_not_recreate_it` |
 | NFR-OPS-04 | `tests/unit/test_release.py::test_libraries_are_the_locked_versions_built_for_the_container`, `tests/unit/test_versions.py` |
 | NFR-OPS-05 | `tests/spec/test_bootstrap.py::test_state_can_be_recovered_after_overwrite_or_deletion`, `tests/spec/test_bootstrap.py::test_state_storage_cannot_be_deleted`, `tests/unit/test_seed.py::test_state_storage_accepts_only_entra_id_and_keeps_history`, `tests/unit/test_seed.py::test_state_storage_is_protected_from_deletion_by_policy` |
 | NFR-OPS-06 | `tests/spec/test_bootstrap.py::test_connectivity_identity_has_exactly_the_designed_roles`, `tests/spec/test_bootstrap.py::test_every_stack_has_its_own_private_state_container`, `tests/spec/test_bootstrap.py::test_governance_identity_has_exactly_the_designed_roles`, `tests/spec/test_bootstrap.py::test_management_identity_has_exactly_the_designed_roles`, `tests/spec/test_bootstrap.py::test_nothing_locks_the_state_storage` |

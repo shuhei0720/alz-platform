@@ -15,7 +15,8 @@ from alzkit.paths import RepoPaths
 
 @pytest.fixture
 def platform(repo: RepoPaths) -> config.Platform:
-    return config.load(repo.config)
+    """free のプロファイル。基盤の設定で選んだプロファイルによらない。"""
+    return config.load(repo.config, profile="free")
 
 
 def _assignments(fake_arm, identity_suffix: str) -> list[dict]:

@@ -90,7 +90,7 @@ def build(args: argparse.Namespace) -> Services:
     ]
 
     if args.demo:
-        platform = demo.demo_platform(platform)
+        platform = demo.demo_platform(config.load(repo.config, profile=demo.PROFILE))
         credential = demo.DemoCredential()
         azure = demo.DemoAzure(
             platform, hierarchy, dns.shared_zone_names(repo.config, platform.primary_region.name)

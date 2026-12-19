@@ -14,13 +14,14 @@ def test_protected_resources_are_not_destroyed(
     destroying: bool,
     removing: bool,
     instance: str | None,
+    toggles: dict,
 ) -> None:
     """作り直すと影響が大きいリソースが、許可なく削除・作り直しにならないこと。"""
     if destroying:
         pytest.skip("基盤の削除では、すべてを削除する")
     if removing:
         pytest.skip("定義で、払い出しの取り消し（removed: true）を指定している")
-    found = plan.unexpected_destroys(changes, allowlist, datetime.date.today(), instance)
+    found = plan.unexpected_destroys(changes, allowlist, datetime.date.today(), instance, toggles)
 
     assert not found, (
         "許可のない削除・作り直しがあります。払い出しを取り消すなら、定義のファイルを消さずに "

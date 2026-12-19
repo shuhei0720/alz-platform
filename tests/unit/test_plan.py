@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from alzkit import plan
+from alzkit import config, plan
+from alzkit.paths import RepoPaths
 
 TODAY = datetime.date(2026, 12, 17)
 
@@ -93,6 +94,42 @@ def test_landing_zone_allowance_applies_to_that_landing_zone_only() -> None:
     assert _addresses(plan.unexpected_destroys(changes, for_stack, TODAY, "sales-portal")) == [
         address
     ]
+
+
+@pytest.mark.req("NFR-OPS-03")
+def test_turning_a_part_off_may_delete_it_but_not_recreate_it() -> None:
+    """切り替え項目を無効にした部品は、消してよい。作り直しと、有効なままの削除は止める。"""
+    firewall = "Microsoft.Network/azureFirewalls"
+    changes = plan.read_changes(
+        {
+            "resource_changes": [
+                _change('azapi_resource.firewall["japaneast"]', ["delete"], firewall),
+                _change('azapi_resource.firewall["japanwest"]', ["delete", "create"], firewall),
+            ]
+        }
+    )
+
+    off = plan.unexpected_destroys(changes, [], TODAY, toggles={"firewall": False})
+    on = plan.unexpected_destroys(changes, [], TODAY, toggles={"firewall": True})
+
+    assert _addresses(off) == ['azapi_resource.firewall["japanwest"]']
+    assert len(on) == 2
+
+
+@pytest.mark.req("NFR-OPS-03")
+def test_toggled_resources_exist_and_name_a_toggle(repo: RepoPaths) -> None:
+    """切り替え項目で消してよいリソースが、スタックにあり、実在する切り替え項目を指すこと。"""
+    toggles = config.read_toggle_definitions(repo.schemas)
+    stacks = {
+        stack.name: "\n".join(path.read_text(encoding="utf-8") for path in stack.glob("*.tf"))
+        for stack in (repo.root / "stacks").iterdir()
+    }
+
+    for address, toggle in plan.TOGGLED_RESOURCES.items():
+        kind, name = address.split(".")
+        found = [text for text in stacks.values() if f'resource "{kind}" "{name}"' in text]
+        assert len(found) == 1, address
+        assert toggle in toggles and f"toggles.{toggle}" in found[0], address
 
 
 def test_dropping_an_action_from_the_state_destroys_nothing() -> None:
