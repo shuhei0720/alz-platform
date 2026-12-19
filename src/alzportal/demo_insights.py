@@ -434,6 +434,19 @@ class Insights:
             ]
         ]
 
+    def _high(self, wanted: list[str]) -> list[dict[str, Any]]:
+        return [
+            {
+                "subscriptionId": subscription_id,
+                "key": item["key"],
+                "title": item["title"],
+                "total": len(item["resources"][subscription_id]),
+            }
+            for subscription_id in wanted
+            for item in _ASSESSMENTS
+            if item["severity"] == "high" and item["resources"].get(subscription_id)
+        ]
+
     # --- 準拠 -----------------------------------------------------------------
 
     def _scope(self, group: str) -> str:
@@ -477,6 +490,16 @@ class Insights:
                 "total": sum(1 for row in rows if row["subscriptionId"] == subscription_id),
             }
             for subscription_id in wanted
+        ]
+
+    def _assignment_count(self, wanted: list[str]) -> list[dict[str, Any]]:
+        found: dict[tuple[str, str, str], set[str]] = {}
+        for row in self._noncompliant(wanted):
+            key = (row["subscriptionId"], row["scope"], row["assignment"])
+            found.setdefault(key, set()).update(row["resources"])
+        return [
+            {"subscriptionId": sub, "scope": scope, "assignment": name, "total": len(resources)}
+            for (sub, scope, name), resources in found.items()
         ]
 
     def _assignments(self, wanted: list[str]) -> list[dict[str, Any]]:
@@ -524,6 +547,24 @@ class Insights:
             }
             for subscription_id in wanted
         ]
+
+
+def score_history(today: date) -> list[tuple[str, str, int]]:
+    """これまでの定期通知が残した、セキュアスコア（%）。(サブスクリプション ID、日付、スコア)。
+
+    週 1 回、8 週分。少しずつ上がってきて、今日の値（_SCORES）につながる。
+    """
+    found = []
+    for subscription_id, (current, top) in _SCORES.items():
+        now = round(current / top * 100)
+        for weeks in range(8, 0, -1):
+            day = today - timedelta(weeks=weeks)
+            found.append((subscription_id, day.isoformat(), max(now - weeks * 3 + weeks % 2, 0)))
+    return found
+
+
+PREVIOUS_NOTICE = (SALES, _ASSESSMENTS[0]["key"])
+"""前回の定期通知に、すでに出ていた項目。今回の通知で「新しい」に数えない。"""
 
 
 def _resource_id(subscription_id: str, rest: str) -> str:

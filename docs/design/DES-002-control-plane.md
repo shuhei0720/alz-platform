@@ -2,7 +2,7 @@
 id: DES-002
 title: 詳細設計書（常設部分の土台）
 status: draft
-updated: 2026-12-18
+updated: 2026-12-19
 ---
 
 # 詳細設計書（常設部分の土台）
@@ -46,7 +46,7 @@ flowchart TB
 
 | 主体 | 作るもの | 実行する人 |
 |:--|:--|:--|
-| 種まき（`uv run alzkit seed apply`） | リソースグループ、state 用ストレージと、それを削除させないポリシー、`bootstrap` の state コンテナー、ID `plan`・`bootstrap` と GitHub への信頼、最上位の管理グループ、管理グループの設定、最上位の管理グループへのリソースプロバイダー（`Microsoft.Network`）の登録、基盤用サブスクリプションの最上位の管理グループへの移動、2 つの ID へのロール割り当て、ポータルの置き場所とサインイン用のアプリ登録、ポータルの記録を置くテーブル、GitHub App の鍵を置くキーコンテナーと、その鍵の取り込みと署名だけができるロール（[DES-007](DES-007-portal.md) の 12 章） | 人（テナントルートの所有者）。最初の 1 回と、種まきの内容を変えたとき |
+| 種まき（`uv run alzkit seed apply`） | リソースグループ、state 用ストレージと、それを削除させないポリシー、`bootstrap` の state コンテナー、ID `plan`・`bootstrap` と GitHub への信頼、最上位の管理グループ、管理グループの設定、最上位の管理グループへのリソースプロバイダー（`Microsoft.Network`）の登録、基盤用サブスクリプションの最上位の管理グループへの移動、2 つの ID へのロール割り当て、ポータルの置き場所とサインイン用のアプリ登録、ポータルの記録を置くテーブル、GitHub App の鍵を置くキーコンテナーと、その鍵の取り込みと署名だけができるロール、定期通知のメールを送ることだけができるロール（[DES-007](DES-007-portal.md) の 12 章） | 人（テナントルートの所有者）。最初の 1 回と、種まきの内容を変えたとき |
 | `bootstrap` スタック | 残りのスタックの state コンテナー、残りの ID と GitHub への信頼、ポータルが Azure を読むのに使う ID、それらの ID へのロール割り当て | パイプライン |
 
 種まきは Terraform を使わない。Terraform の state を置く場所そのものを作るため。
@@ -154,6 +154,8 @@ job_workflow_ref: <所有者>/<リポジトリ>/.github/workflows/terraform.yaml
 | vending | ストレージ BLOB データ共同作成者 | `tfstate-landing-zones` | |
 | vending | 所有者 | 払い出したサブスクリプション | このスタックは与えない。新しく作ったものは作成者として得る。既存のものは、人が割り当てる |
 | portal | Container Apps 共同作成者 | ポータルのリソースグループ | Container App と、そのサインインの設定を作る・変える |
+| portal | Container Apps ジョブ共同作成者 | ポータルのリソースグループ | 定期通知のジョブを作る・変える |
+| portal | Communication and Email Service Owner | ポータルのリソースグループ | 定期通知をメールでも送る設定のとき、メールの送信元と送信の窓口（Communication Services）を作る・変える・消す |
 | portal | マネージド ID オペレーター | ポータルの ID（`id-alz-portal`） | Container App に、この ID を持たせるため |
 | portal | ストレージ BLOB データ共同作成者 | ポータルの配布物のコンテナー（`releases`）、`tfstate-portal` | |
 | ポータルの ID（`id-alz-portal`） | 閲覧者 | `alz` | 基盤と、払い出したサブスクリプションを読む。GitHub Actions からは使えない（信頼を作らない） |
@@ -162,6 +164,8 @@ job_workflow_ref: <所有者>/<リポジトリ>/.github/workflows/terraform.yaml
 | ポータルの ID（`id-alz-portal`） | ストレージ BLOB データ閲覧者 | ポータルの配布物のコンテナー（`releases`） | |
 | ポータルの ID（`id-alz-portal`） | ストレージ テーブル データ共同作成者 | ポータルの記録のテーブル（`records`） | 申請と、操作の記録を書く |
 | ポータルの ID（`id-alz-portal`） | `alz-portal-signing`（種まきが作るロール） | ポータルのキーコンテナー | 操作は 3 個。GitHub App の鍵を取り込み、公開の部分と札を読み、署名を依頼する。鍵を取り出す操作も、消す操作もない |
+| ポータルの ID（`id-alz-portal`） | Container Apps ジョブ オペレーター | ポータルのリソースグループ | 基盤管理者が画面から、定期通知のジョブを起動する。ジョブを作る・変える・消す操作はない |
+| ポータルの ID（`id-alz-portal`） | `alz-portal-mail`（種まきが作るロール） | ポータルのリソースグループ | 操作は 2 個（送信の窓口の読み取りと書き込み）。Azure は、メールの送信の権限を、窓口の書き込みで判定する（閲覧者では断られ、この 2 つで送れることを実環境で確かめた）。窓口の設定は書き換えられるが、鍵を読む操作も、消す操作もない（書き換えは、毎日の差分の確認で見つかり、パイプラインが戻す）。ジョブと窓口は、このロールより後にできるので、範囲はリソースグループにする（中にあるのは 1 つずつ） |
 
 governance がロールを割り当て・削除できるのは、次をすべて満たす場合だけ。
 

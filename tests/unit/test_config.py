@@ -30,6 +30,7 @@ def _platform(**overrides: object) -> dict:
         },
         "budgets": {"management": 1000},
         "contacts": {"security": ["a@b.jp"]},
+        "notifications": {"frequency": "weekly", "policies": [], "email": False},
         "tags": {"deployed_by": "terraform"},
         **overrides,
     }
@@ -40,6 +41,24 @@ def test_toggles_come_from_the_profile() -> None:
 
     assert resolved.toggles == PROFILE["toggles"]
     assert resolved.primary_region.name == "japaneast"
+
+
+@pytest.mark.req("FR-PRT-17")
+@pytest.mark.parametrize(
+    ("frequency", "schedule"), [("weekly", "17 23 * * 0"), ("daily", "17 23 * * *")]
+)
+def test_notification_schedule_is_morning_in_japan(frequency: str, schedule: str) -> None:
+    """定期通知は、日本時間の朝 8 時すぎに動く（週 1 回なら月曜）。予定は UTC で書く。"""
+    settings = {
+        "frequency": frequency,
+        "policies": ["landingzones/Deny-Subnet-Without-Nsg"],
+        "email": True,
+    }
+    resolved = config.resolve(_platform(notifications=settings), PROFILE)
+
+    assert resolved.notifications.schedule == schedule
+    assert resolved.notifications.policies == ["landingzones/Deny-Subnet-Without-Nsg"]
+    assert resolved.notifications.email is True
 
 
 def test_repository_config_loads(repo: RepoPaths) -> None:

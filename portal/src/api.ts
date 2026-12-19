@@ -399,6 +399,8 @@ export type SecurityView = {
   score: { current: number; max: number; percentage: number | null } | null;
   controls: { name: string; current: number; max: number; unhealthy: number }[];
   recommendations: SecurityItem[];
+  /** セキュアスコア（%）の推移。定期通知が実行のたびに残したもの。古い順。 */
+  history: { date: string; score: number }[];
 };
 
 export type ComplianceItem = {
@@ -601,6 +603,76 @@ export function useDiagram() {
     queryFn: () => get<Diagram>("/api/diagram"),
     staleTime: 0,
     refetchInterval: (query) => (query.state.data?.refresh ?? 60) * 1000,
+  });
+}
+
+/** 定期通知が知らせる、リスクの高い項目。 */
+export type NoticeItem = {
+  kind: "security" | "policy";
+  /** セキュリティは推奨事項の名前、ポリシーは割り当て（<管理グループ>/<割り当ての名前>）。 */
+  key: string;
+  title: string;
+  /** 該当するリソースの数。 */
+  total: number;
+  /** 前回の定期通知になかった項目。 */
+  new: boolean;
+};
+
+export type Notice = {
+  subscription_id: string;
+  display_name: string;
+  at: string;
+  new: number;
+  items: NoticeItem[];
+};
+
+/** ホームの「お知らせ」。見られるサブスクリプションのうち、項目があるものだけ。 */
+export function useNotices(enabled: boolean) {
+  return useQuery({
+    queryKey: ["notices"],
+    queryFn: () => get<{ checked_at: string | null; notices: Notice[] }>("/api/notices"),
+    enabled,
+  });
+}
+
+export type NotifyRun = {
+  at: string;
+  trigger: "schedule" | "manual";
+  who: string;
+  /** stopped は、終わらないまま、時間が過ぎたもの。 */
+  state: "running" | "done" | "failed" | "stopped";
+  subscriptions: number | null;
+  notified: number | null;
+  items: number | null;
+  mail: boolean | null;
+  sent: number | null;
+  /** 送れなかった宛先。 */
+  failed: string;
+};
+
+export type NotificationSettings = {
+  frequency: "weekly" | "daily";
+  policies: string[];
+  email: boolean;
+  /** 差出人。メールの送信の窓口がまだないとき（設定でオフのときを含む）は null。 */
+  sender: string | null;
+  runs: NotifyRun[];
+};
+
+/**
+ * 定期通知の設定と、実行の記録（基盤管理者）。動いている間と、`since`（画面から始めた時刻）より
+ * 新しい実行が終わるまでは、5 秒おきに聞き直す。
+ */
+export function useNotifications(since: string | null) {
+  return useQuery({
+    queryKey: ["notifications"],
+    queryFn: () => get<NotificationSettings>("/api/platform/notifications"),
+    refetchInterval: (query) => {
+      const runs = query.state.data?.runs ?? [];
+      const running = runs.some((run) => run.state === "running");
+      const waiting = since !== null && !runs.some((run) => run.at >= since);
+      return running || waiting ? 5000 : false;
+    },
   });
 }
 

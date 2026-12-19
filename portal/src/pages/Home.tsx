@@ -1,12 +1,14 @@
-import { ArrowUpRight, Building2, Layers, PenLine } from "lucide-react";
+import { ArrowUpRight, Building2, Layers, PenLine, Sparkles } from "lucide-react";
 import { Link } from "react-router";
 import {
   type AppState,
   type Insight,
+  type Notice,
   type Session,
   type Subscription,
   useDocuments,
   useInsights,
+  useNotices,
   useRequests,
   useSubscriptions,
 } from "../api";
@@ -18,6 +20,9 @@ import { money } from "../format";
 import { closedReason, nameOf, RequestBadge, UNFINISHED } from "./Requests";
 
 const TODAY = new Intl.DateTimeFormat("ja-JP", { dateStyle: "full" });
+const CHECKED = new Intl.DateTimeFormat("ja-JP", { dateStyle: "long", timeStyle: "short" });
+/** お知らせの、サブスクリプションごとに並べる項目の数。 */
+const NOTICE_ITEMS = 5;
 
 /** 初期設定が残っている状態。確かめられないとき（unknown）は、知らせない。 */
 const SETUP_LEFT: AppState[] = ["none", "created", "lost"];
@@ -86,6 +91,7 @@ export function Home({ session }: { session: Session }) {
       )}
 
       <OpenRequests admin={user.admin} />
+      {platform.deployed && <Notices />}
 
       <section className="entry" aria-labelledby="subscriptions-title">
         <h2 className="entry__title" id="subscriptions-title">
@@ -163,6 +169,65 @@ function OpenRequests({ admin }: { admin: boolean }) {
         </section>
       )}
     </>
+  );
+}
+
+/** 定期通知のお知らせ。担当のサブスクリプションの、リスクの高い項目。前回からの新しいものに印を付ける。 */
+function Notices() {
+  const notices = useNotices(true);
+  // まだ一度も確かめていない（定期通知が動いていない）か、読めないときは、出さない。
+  if (!notices.data?.checked_at) return null;
+  const { checked_at, notices: found } = notices.data;
+  return (
+    <section className="entry" aria-labelledby="notices-title">
+      <h2 className="entry__title" id="notices-title">
+        お知らせ
+      </h2>
+      <p className="entry__note">
+        リスクの高い項目（<time dateTime={checked_at}>{CHECKED.format(new Date(checked_at))}</time>{" "}
+        に確かめたもの）
+      </p>
+      <div className="entry__body">
+        {found.length === 0 ? (
+          <p>あなたのサブスクリプションに、リスクの高い項目はありません。</p>
+        ) : (
+          found.map((notice) => <NoticeCard key={notice.subscription_id} notice={notice} />)
+        )}
+      </div>
+    </section>
+  );
+}
+
+function NoticeCard({ notice }: { notice: Notice }) {
+  const base = `/subscriptions/${notice.subscription_id}`;
+  const rest = notice.items.length - NOTICE_ITEMS;
+  return (
+    // サブスクリプションの札（article）とは分けて、区切り（section）にする。
+    <section className="notice" aria-label={notice.display_name}>
+      <h3 className="notice__title">
+        <Link to={`${base}?tab=security`}>{notice.display_name}</Link>
+        <span className="notice__count">{notice.items.length} 件</span>
+        {notice.new > 0 && (
+          <Badge tone="warn" icon={Sparkles}>
+            新しいもの {notice.new} 件
+          </Badge>
+        )}
+      </h3>
+      <ul className="linklist">
+        {notice.items.slice(0, NOTICE_ITEMS).map((item) => (
+          <li key={`${item.kind}:${item.key}`}>
+            {item.new && <Badge tone="warn">新</Badge>}
+            <Link to={`${base}?tab=${item.kind === "security" ? "security" : "compliance"}`}>
+              {item.title}
+            </Link>
+            <span className="linklist__meta">
+              {item.kind === "security" ? "セキュリティ" : "ポリシー"}・リソース {item.total} 件
+            </span>
+          </li>
+        ))}
+      </ul>
+      {rest > 0 && <p className="notice__more">ほか {rest} 件</p>}
+    </section>
   );
 }
 

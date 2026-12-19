@@ -19,7 +19,7 @@ TOGGLES_SCHEMA = "toggles.schema.json"
 PLATFORM_FILE = "platform.yaml"
 """種まきで決める設定。テナント、サブスクリプション、リポジトリなど。"""
 SETTINGS_FILE = "settings.yaml"
-"""運用で変える設定。リージョン、予算、通知先、共通タグ、アドレスの予約。"""
+"""運用で変える設定。リージョン、予算、通知先、定期通知、共通タグ、アドレスの予約。"""
 
 
 class _Loader(yaml.SafeLoader):
@@ -66,6 +66,23 @@ class GitHubRepository:
 
 
 @dataclass(frozen=True)
+class Notifications:
+    """定期通知の設定（config/settings.yaml の notifications）。"""
+
+    frequency: str
+    """weekly（毎週月曜）か daily（毎日）。"""
+    policies: Sequence[str]
+    """非準拠を知らせるポリシーの割り当て。`<管理グループ>/<割り当ての名前>`。"""
+    email: bool
+    """お知らせと同じ内容を、メールでも送るか。"""
+
+    @property
+    def schedule(self) -> str:
+        """ジョブを動かす時刻（協定世界時の cron）。日本時間の朝 8 時すぎ。週 1 回なら月曜。"""
+        return "17 23 * * *" if self.frequency == "daily" else "17 23 * * 0"
+
+
+@dataclass(frozen=True)
 class Platform:
     root_id: str
     root_display_name: str
@@ -83,6 +100,7 @@ class Platform:
     billing_scope: str | None
     """サブスクリプションを新しく作るときの請求先。設定していなければ None。"""
     contacts: Mapping[str, list[str]]
+    notifications: Notifications
     tags: Mapping[str, str]
 
     @property
@@ -118,6 +136,11 @@ def resolve(platform: Mapping[str, Any], profile: Mapping[str, Any]) -> Platform
         budgets=dict(platform["budgets"]),
         billing_scope=platform.get("billing", {}).get("scope"),
         contacts={name: list(emails) for name, emails in platform["contacts"].items()},
+        notifications=Notifications(
+            frequency=platform["notifications"]["frequency"],
+            policies=list(platform["notifications"].get("policies", [])),
+            email=platform["notifications"]["email"],
+        ),
         tags=dict(platform["tags"]),
     )
 

@@ -478,9 +478,12 @@ def test_portal_identities_have_exactly_the_designed_roles(
     )
     deploy = _identity(arm, platform, "portal")["properties"]["principalId"]
     app = arm.get(portal.identity_id, IDENTITY_API)["properties"]["principalId"]
-    # デプロイする ID: アプリを作り直し、配布物を置き、アプリにポータルの ID を持たせる。それだけ。
+    # デプロイする ID: アプリと定期通知のジョブと送信の窓口を作り直し、配布物を置き、
+    # アプリとジョブにポータルの ID を持たせる。それだけ。
     expected_deploy = {
         (portal.resource_group_id.lower(), roles.CONTAINER_APPS_CONTRIBUTOR),
+        (portal.resource_group_id.lower(), roles.CONTAINER_APPS_JOBS_CONTRIBUTOR),
+        (portal.resource_group_id.lower(), roles.COMMUNICATION_OWNER),
         (portal.identity_id.lower(), roles.MANAGED_IDENTITY_OPERATOR),
         (portal.releases_container_id.lower(), roles.STORAGE_BLOB_DATA_CONTRIBUTOR),
         (state.lower(), roles.STORAGE_BLOB_DATA_CONTRIBUTOR),
@@ -504,7 +507,8 @@ def test_portal_identities_have_exactly_the_designed_roles(
         }
     ]
     # ポータルの ID: Azure のリソースを変更するロールを持たない。基盤を読み、自分の配布物を読み、
-    # 自分の記録を読み書きし、GitHub App の秘密鍵を取り込んで署名する。
+    # 自分の記録を読み書きし、GitHub App の秘密鍵を取り込んで署名する。定期通知のジョブを起動し、
+    # そのメールを送る。
     # 常設部分用のサブスクリプションは階層の外にあるので、そこは費用だけを読む。
     expected_app = {
         (root.lower(), roles.READER),
@@ -516,6 +520,8 @@ def test_portal_identities_have_exactly_the_designed_roles(
         (portal.releases_container_id.lower(), roles.STORAGE_BLOB_DATA_READER),
         (portal.records_table_id.lower(), roles.STORAGE_TABLE_DATA_CONTRIBUTOR),
         (portal.vault_id.lower(), portal.signing_role_id.rsplit("/", 1)[-1]),
+        (portal.resource_group_id.lower(), roles.CONTAINER_APPS_JOBS_OPERATOR),
+        (portal.resource_group_id.lower(), portal.mail_role_id.rsplit("/", 1)[-1]),
     }
 
     def check() -> None:

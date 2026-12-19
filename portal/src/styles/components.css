@@ -660,6 +660,56 @@ h2.entry__title {
   line-height: 1.6;
 }
 
+/* ホームのお知らせ。サブスクリプションごとに、見出しと項目の並び。 */
+.notice + .notice {
+  margin-top: 18px;
+}
+
+.notice__title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 0 0 4px;
+  font-size: 16px;
+}
+
+.notice__count {
+  color: var(--ink-3);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.notice__more {
+  margin: 6px 0 0 16px;
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+/* 管理の画面の、試しのメール。宛先の欄と、送るボタンを並べる（狭い画面では、折り返す）。 */
+.test-mail {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 18px 0;
+}
+
+.test-mail > h3,
+.test-mail > p {
+  flex-basis: 100%;
+  margin-bottom: 0;
+}
+
+.test-mail__field {
+  display: grid;
+  gap: 4px;
+  flex: 1 1 18em;
+  max-width: 28em;
+  font-size: 14px;
+  font-weight: 700;
+}
+
 /* 同じ画面の中の切り替え（構成図の切り口、サブスクリプションの内容）。インデックスカードの耳。 */
 .tabs {
   display: flex;

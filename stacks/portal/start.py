@@ -1,4 +1,4 @@
-"""ポータルの起動。配布物をストレージから読んで展開し、アプリを起動する。
+"""ポータルの起動。配布物をストレージから読んで展開し、アプリ（または定期通知）を起動する。
 
 Container App の中で、Python の標準ライブラリだけで動く（アプリと依存ライブラリは、配布物の中）。
 配布物は、ポータルのマネージド ID で読む。
@@ -61,4 +61,5 @@ with tarfile.open(archive) as release:
 archive.unlink()
 
 os.environ.update(PYTHONPATH=str(ROOT / "app"), ALZPORTAL_REPO=str(ROOT / "repo"))
-os.execv(sys.executable, [sys.executable, "-m", "alzportal"])
+# 後ろに渡した引数（定期通知のジョブでは notify）は、そのままアプリに渡す。
+os.execv(sys.executable, [sys.executable, "-m", "alzportal", *sys.argv[1:]])

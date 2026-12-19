@@ -1,0 +1,317 @@
+"""定期通知（FR-PRT-17）。リスクの高い項目を、サブスクリプションごとにまとめて知らせる。
+
+定期ジョブ（`python -m alzportal notify`）が、設定の頻度で動かす。基盤管理者は、画面からも動かせる。
+
+- お知らせ: サブスクリプションごとに、最新の 1 件をテーブルに置く（`notice`、行の名前は
+  サブスクリプション ID）。前回から増えた項目に印を付け、先に並べる
+- スコアの推移: 実行のたびに、その日のセキュアスコアを残す（`score-<サブスクリプション ID>`、
+  行の名前は日付）。Azure は、過去のスコアを返さない
+- メール: 設定でオンのときだけ。宛先ごとに 1 通にまとめる。項目が 0 件の宛先には送らない
+- 実行の記録: 始めたときに書き、終わったら結果を書き足す（`notify`。新しい順に読める）
+
+宛先は、払い出したサブスクリプションでは払い出しの定義の owner、ほかのサブスクリプションでは
+セキュリティ連絡先（config/settings.yaml の contacts.security）。
+"""
+
+from __future__ import annotations
+
+import html
+import json
+import logging
+import secrets
+import time
+from collections import defaultdict
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import Any
+
+from alzkit.config import Platform
+from alzportal.auth import Principal
+from alzportal.directory import Directory, LandingZones, Subscription
+from alzportal.mail import Mail, MailError, Message
+from alzportal.posture import Posture
+from alzportal.records import Records
+
+log = logging.getLogger("alzportal.notices")
+
+NOTICE = "notice"
+RUN = "notify"
+SCORE = "score-"
+# 基盤管理者が画面から始めた実行の、頼み（行は 1 つ）。ジョブは、これを読んで「手動」と記録する。
+REQUEST = ("notify-request", "next")
+# スコアの推移として返す数。週 1 回なら半年、毎日なら 1 か月と少し。
+HISTORY = 26
+# 1 回の実行で、メールを送り続けてよい時間（秒）。ジョブの制限時間（stacks/portal の
+# replicaTimeout）より短くする。
+SENDING_BUDGET = 3 * 3600
+# この時間を過ぎても終わっていない実行は、途中で止まったものとして扱う（秒）。
+STALE = 4 * 3600
+_KIND_ORDER = {"security": 0, "policy": 1}
+# 行の名前（RowKey）は、新しいものほど小さくする（records.py と同じ）。
+_END_OF_TIME = 10**13
+
+
+class StillRunning(Exception):
+    """前の実行が、まだ終わっていない。"""
+
+
+class Notices:
+    def __init__(
+        self,
+        platform: Platform,
+        directory: Directory,
+        posture: Posture,
+        records: Records,
+        landing_zones: LandingZones,
+        *,
+        portal_url: str,
+        mail: Mail | None = None,
+        start: Callable[[], None] | None = None,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        self._platform = platform
+        self._directory = directory
+        self._posture = posture
+        self._records = records
+        self._landing_zones = landing_zones
+        self._portal_url = portal_url
+        self.mail = mail
+        self._start = start
+        self._clock = clock
+
+    # --- 実行 -----------------------------------------------------------------
+
+    def start(self, principal: Principal) -> None:
+        """基盤管理者が、画面から実行を始める。ジョブを起動する（見本では、その場で実行する）。
+
+        前の実行が終わっていなければ、`StillRunning`（同じメールが 2 通届かないように）。
+        """
+        if any(run["state"] == "running" for run in self.runs(1)):
+            raise StillRunning("前の実行が、まだ終わっていません。")
+        self._records.add_event(principal, "notify")
+        if self._start is None:
+            self.run("manual", principal.name)
+            return
+        self._records.put(*REQUEST, {"At": _iso(self._clock()), "Who": principal.name})
+        self._start()
+
+    def run(self, trigger: str = "schedule", who: str = "") -> dict[str, Any]:
+        """リスクの高い項目を集め、お知らせとスコアを書き、設定でオンならメールを送る。
+
+        定期ジョブからの実行（`schedule`）は、画面からの頼みが残っていれば、手動として記録する。
+        """
+        started = self._clock()
+        if trigger == "schedule":
+            trigger, who = self._take_request(started, who)
+        key = f"{_END_OF_TIME - int(started * 1000):013d}-{secrets.token_hex(4)}"
+        self._records.put(
+            RUN, key, {"At": _iso(started), "Trigger": trigger, "Who": who, "State": "running"}
+        )
+        try:
+            result = self._run(started)
+        except Exception as error:
+            log.exception("定期通知に失敗しました")
+            self._records.merge(RUN, key, {"State": "failed", "Error": type(error).__name__})
+            raise
+        self._records.merge(RUN, key, {"State": "done", **result})
+        return result
+
+    def _take_request(self, now: float, who: str) -> tuple[str, str]:
+        request = self._records.get(*REQUEST)
+        if not request or request.get("Taken"):
+            return "schedule", who
+        self._records.merge(*REQUEST, {"Taken": True})
+        # ジョブが起動できずに残った、古い頼みは数えない。
+        if now - datetime.fromisoformat(request["At"]).timestamp() > STALE:
+            return "schedule", who
+        return "manual", request["Who"]
+
+    def _run(self, started: float) -> dict[str, Any]:
+        settings = self._platform.notifications
+        # 基盤がない間は、何もしない（推奨事項もポリシーの状態も、基盤のものがない）。
+        if not self._directory.deployed():
+            return {"Subscriptions": 0, "Notified": 0, "Items": 0, "Mail": False, "Sent": 0}
+        subscriptions = self._directory.all()
+        risks = self._posture.risks(settings.policies)
+        scores = self._posture.summary()
+        today = _iso(started)[:10]
+
+        notices: list[tuple[Subscription, list[dict[str, Any]]]] = []
+        for subscription in subscriptions:
+            items = self._mark_new(subscription.id, risks.get(subscription.id, []))
+            self._records.put(
+                NOTICE,
+                subscription.id,
+                {
+                    "At": _iso(started),
+                    "Items": json.dumps(items, ensure_ascii=False),
+                    "Total": len(items),
+                    "New": sum(item["new"] for item in items),
+                },
+            )
+            score = scores.get(subscription.id, {}).get("score")
+            if score is not None:
+                self._records.put(f"{SCORE}{subscription.id}", today, {"Score": score})
+            if items:
+                notices.append((subscription, items))
+
+        sent, failed = 0, []
+        if self.mail is not None:
+            by_address: dict[str, list[tuple[Subscription, list[dict[str, Any]]]]] = defaultdict(
+                list
+            )
+            for subscription, items in notices:
+                for address in self._recipients(subscription):
+                    by_address[address].append((subscription, items))
+            deadline = time.monotonic() + SENDING_BUDGET
+            for address, entries in sorted(by_address.items()):
+                try:
+                    self.mail.send(self._compose(address, entries, today), deadline=deadline)
+                    sent += 1
+                except MailError as error:
+                    log.warning("お知らせのメールを送れませんでした: %s", error)
+                    failed.append(address)
+        return {
+            "Subscriptions": len(subscriptions),
+            "Notified": len(notices),
+            "Items": sum(len(items) for _, items in notices),
+            "Mail": self.mail is not None,
+            "Sent": sent,
+            "Failed": ", ".join(failed),
+        }
+
+    def _mark_new(self, subscription_id: str, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """前回のお知らせになかった項目に印を付け、先に並べる。"""
+        before = self._records.get(NOTICE, subscription_id)
+        known = {item["key"] for item in json.loads(before["Items"])} if before else set()
+        marked = [{**item, "new": item["key"] not in known} for item in items]
+        return sorted(
+            marked,
+            key=lambda item: (not item["new"], _KIND_ORDER[item["kind"]], -item["total"]),
+        )
+
+    def _recipients(self, subscription: Subscription) -> list[str]:
+        if subscription.kind == "landing-zone":
+            owner = self._landing_zones().get(subscription.landing_zone, {}).get("owner")
+            return [owner] if owner else []
+        return list(self._platform.contacts.get("security", []))
+
+    def test_mail(self, principal: Principal, to: str) -> str:
+        """設定を確かめるためのメールを 1 通送る。受け付けた番号を返す。"""
+        if self.mail is None:
+            raise MailError("メールの送信は、設定でオフになっています。")
+        self._records.add_event(principal, "test-mail")
+        name = self._platform.root_display_name
+        text = (
+            f"{name} のポータルからの、試しのメールです。\n"
+            "このメールが届いていれば、定期通知をメールで受け取れます。\n\n"
+            f"ポータル: {self._portal_url}\n\n"
+            "このメールは送信専用です。返信しても届きません。\n"
+        )
+        message = Message(to, f"【{name}】試しのメール", text, _html(text))
+        # 画面で待たせるのは、1 分まで。
+        return self.mail.send(message, deadline=time.monotonic() + 60)
+
+    def _compose(
+        self,
+        address: str,
+        entries: list[tuple[Subscription, list[dict[str, Any]]]],
+        today: str,
+    ) -> Message:
+        name = self._platform.root_display_name
+        total = sum(len(items) for _, items in entries)
+        new = sum(item["new"] for _, items in entries for item in items)
+        lines = [
+            f"{name} のポータルからのお知らせです（{today} 時点）。",
+            "担当のサブスクリプションに、リスクの高い項目があります。",
+            "",
+        ]
+        for subscription, items in entries:
+            lines.append(f"■ {subscription.display_name}（{len(items)} 件）")
+            for item in items:
+                mark = "［新］" if item["new"] else ""
+                kind = "セキュリティ" if item["kind"] == "security" else "ポリシー"
+                lines.append(f"  ・{mark}{kind}: {item['title']}（リソース {item['total']} 件）")
+            lines.append(f"  対策の手順: {self._portal_url}/subscriptions/{subscription.id}")
+            lines.append("")
+        lines += [
+            "対策の手順は、ポータルのサブスクリプションの画面（セキュリティ、準拠）にあります。",
+            "このメールは送信専用です。返信しても届きません。",
+        ]
+        text = "\n".join(lines) + "\n"
+        subject = f"【{name}】リスクの高い項目が {total} 件あります" + (
+            f"（新しいもの {new} 件）" if new else ""
+        )
+        return Message(address, subject, text, _html(text))
+
+    # --- 読み取り ---------------------------------------------------------------
+
+    def for_principal(self, principal: Principal) -> dict[str, Any]:
+        """この人が見られるサブスクリプションのお知らせ。項目のあるものだけ、新しい項目の多い順。"""
+        rows = {row["RowKey"]: row for row in self._records.rows(NOTICE)}
+        notices = []
+        for subscription in self._directory.visible_to(principal):
+            row = rows.get(subscription.id)
+            if row is None or not row["Total"]:
+                continue
+            notices.append(
+                {
+                    "subscription_id": subscription.id,
+                    "display_name": subscription.display_name,
+                    "at": row["At"],
+                    "new": row["New"],
+                    "items": json.loads(row["Items"]),
+                }
+            )
+        notices.sort(key=lambda notice: (-notice["new"], -len(notice["items"])))
+        checked = max((row["At"] for row in rows.values()), default=None)
+        return {"checked_at": checked, "notices": notices}
+
+    def history(self, subscription_id: str) -> list[dict[str, Any]]:
+        """セキュアスコア（%）の推移。古い順に、新しいものから `HISTORY` 件まで。"""
+        rows = self._records.rows(f"{SCORE}{subscription_id}")
+        return [{"date": row["RowKey"], "score": row["Score"]} for row in rows[-HISTORY:]]
+
+    def runs(self, limit: int = 10) -> list[dict[str, Any]]:
+        """実行の記録。新しい順。"""
+        found = []
+        for row in self._records.rows(RUN, limit):
+            state = row["State"]
+            started = datetime.fromisoformat(row["At"]).timestamp()
+            if state == "running" and self._clock() - started > STALE:
+                state = "stopped"
+            found.append(
+                {
+                    "at": row["At"],
+                    "trigger": row["Trigger"],
+                    "who": row.get("Who", ""),
+                    "state": state,
+                    "subscriptions": row.get("Subscriptions"),
+                    "notified": row.get("Notified"),
+                    "items": row.get("Items"),
+                    "mail": row.get("Mail"),
+                    "sent": row.get("Sent"),
+                    "failed": row.get("Failed", ""),
+                }
+            )
+        return found
+
+    def settings(self) -> dict[str, Any]:
+        settings = self._platform.notifications
+        return {
+            "frequency": settings.frequency,
+            "policies": list(settings.policies),
+            "email": settings.email,
+            # 設定でオンでも、送信の窓口がまだできていなければ、送れない。
+            "sender": self.mail.sender if self.mail else None,
+        }
+
+
+def _iso(at: float) -> str:
+    return datetime.fromtimestamp(at, UTC).isoformat(timespec="seconds")
+
+
+def _html(text: str) -> str:
+    """本文（文字だけ）を、そのまま読める HTML にする。"""
+    body = html.escape(text).replace("\n", "<br>\n")
+    return f'<div style="font-family:sans-serif;font-size:14px;line-height:1.7">{body}</div>'

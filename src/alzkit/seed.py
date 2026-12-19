@@ -56,6 +56,8 @@ PROVIDERS = (
     "Microsoft.ManagedIdentity",
     "Microsoft.App",
     "Microsoft.KeyVault",
+    # 定期通知のメール（Communication Services）。メールでも送るときに、ポータルのスタックが作る。
+    "Microsoft.Communication",
 )
 # 本番の階層の最上位の管理グループに登録するリソースプロバイダー。
 # ネットワークの管理（AVNM）が、管理グループを範囲にするのに要る。
@@ -406,6 +408,46 @@ def portal_signing_role(platform: Platform) -> Resource:
                         "actions": [],
                         "notActions": [],
                         "dataActions": list(SIGNING_ACTIONS),
+                        "notDataActions": [],
+                    }
+                ],
+            }
+        },
+    )
+
+
+# 定期通知のメールについて、ポータルができること。Azure は、送信の権限を、送信の窓口
+# （Communication Services）の書き込みで判定する。閲覧者では断られ、この 2 つで送れることを、
+# 実環境で確かめた。
+# 鍵の取り出し、窓口の削除、送信元のドメインの変更はできない。
+MAIL_ACTIONS = (
+    "Microsoft.Communication/CommunicationServices/Read",
+    "Microsoft.Communication/CommunicationServices/Write",
+)
+
+
+def portal_mail_role(platform: Platform) -> Resource:
+    """ポータルに与える、定期通知のメールを送るためのロール。
+
+    組み込みロール（Communication and Email Service Owner）は、鍵の取り出しや削除もできて広すぎる。
+    割り当てられる範囲は、ポータルのリソースグループだけにする。
+    """
+    portal = naming.portal(platform)
+    return Resource(
+        title=f"ロール {portal.mail_role_name}",
+        path=portal.mail_role_id,
+        api_version=ROLE_DEFINITION_API,
+        body={
+            "properties": {
+                "roleName": portal.mail_role_name,
+                "description": "定期通知のメールを、Communication Services で送る操作だけを持つ。",
+                "type": "CustomRole",
+                "assignableScopes": [portal.resource_group_id],
+                "permissions": [
+                    {
+                        "actions": list(MAIL_ACTIONS),
+                        "notActions": [],
+                        "dataActions": [],
                         "notDataActions": [],
                     }
                 ],
@@ -898,6 +940,7 @@ def run(platform: Platform, arm: ArmWriter, graph: GraphClient, *, apply: bool) 
     seeder.ensure(portal_protection_assignment(platform))
     seeder.ensure(portal_vault(platform))
     seeder.ensure(portal_signing_role(platform))
+    seeder.ensure(portal_mail_role(platform))
     environment = seeder.ensure(portal_environment(platform))
     seeder.sign_in(platform, environment and portal_hostname(platform, environment))
 

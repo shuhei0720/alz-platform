@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
 from typing import Any
@@ -96,6 +96,23 @@ ADVISOR_QUERY = f"""// alzportal:advisor
           solution = tostring(properties.shortDescription.solution),
           resource = tostring(properties.resourceMetadata.resourceId),
           learn = tostring(properties.learnMoreLink)"""
+
+# 定期通知の対象（FR-PRT-17）。Defender for Cloud の重大度「高」の推奨事項と、重要と定めた
+# ポリシーの非準拠。
+HIGH_QUERY = """// alzportal:high
+securityresources
+| where type == 'microsoft.security/assessments' and properties.status.code == 'Unhealthy'
+| where tolower(tostring(properties.metadata.severity)) == 'high'
+| summarize total = dcount(tostring(properties.resourceDetails.Id))
+            by subscriptionId, key = name, title = tostring(properties.displayName)"""
+
+ASSIGNMENT_COUNT = """// alzportal:assignment-count
+policyresources
+| where type == 'microsoft.policyinsights/policystates'
+| where properties.complianceState == 'NonCompliant'
+| summarize total = dcount(tostring(properties.resourceId))
+            by subscriptionId, scope = tostring(properties.policyAssignmentScope),
+               assignment = tostring(properties.policyAssignmentName)"""
 
 _SEVERITY = {"high": 0, "medium": 1, "low": 2}
 # 効果の並べ方。作成や変更を止めるものを先に。
@@ -286,6 +303,41 @@ class Posture:
             }
 
         return self._remembered.get(("advisor", subscription_id), load)
+
+    def risks(self, policies: Sequence[str]) -> dict[str, list[dict[str, Any]]]:
+        """サブスクリプションごとの、リスクの高い項目（定期通知の対象）。
+
+        Defender for Cloud の重大度「高」の推奨事項と、`policies`（<管理グループ>/
+        <割り当ての名前>）の非準拠。項目は `kind`（security か policy）、`key`、`title`、
+        `total`（該当するリソースの数）。
+        """
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            high, counts = pool.map(self._graph, (HIGH_QUERY, ASSIGNMENT_COUNT))
+        found: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for row in high:
+            found[row["subscriptionId"]].append(
+                {
+                    "kind": "security",
+                    "key": row["key"],
+                    "title": row["title"],
+                    "total": row["total"],
+                }
+            )
+        wanted = set(policies)
+        assignments = self._assignments() if wanted else {}
+        for row in counts:
+            name = self._exemptable(row["scope"], row["assignment"])
+            if name not in wanted:
+                continue
+            assignment_id = (
+                f"{row['scope']}/providers/Microsoft.Authorization/policyAssignments/"
+                f"{row['assignment']}"
+            ).lower()
+            title = assignments.get(assignment_id, {}).get("title") or row["assignment"]
+            found[row["subscriptionId"]].append(
+                {"kind": "policy", "key": name, "title": title, "total": row["total"]}
+            )
+        return dict(found)
 
     # --- 内部 -----------------------------------------------------------------
 

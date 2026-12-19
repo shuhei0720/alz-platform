@@ -248,6 +248,10 @@ class ArmWriter(ArmClient):
         self._wait(response)
         return response.json() if response.content else {}
 
+    def begin(self, path: str, api_version: str, body: dict[str, Any] | None = None) -> None:
+        """操作（ジョブの起動など）を始める。終わるのを待たない。"""
+        self._request("POST", path, params={"api-version": api_version}, json=body)
+
     def register_provider(self, subscription_id: str, namespace: str) -> None:
         """リソースプロバイダーを登録し、登録が終わるまで待つ。"""
         path = f"/subscriptions/{subscription_id}/providers/{namespace}"

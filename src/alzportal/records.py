@@ -1,7 +1,8 @@
 """ポータルの記録。ストレージのテーブル（`records`）に置く。
 
 区切り（PartitionKey）で、種類を分ける。操作の記録（`event`。だれが、いつ、何をしたか）、
-申請（`request`。中身は requests.py が決める）、費用の集計（`cost`。中身は costs.py が決める）。
+申請（`request`。中身は requests.py が決める）、費用の集計（`cost`。中身は costs.py が決める）、
+定期通知（`notice`、`notify`、`score-<サブスクリプション ID>`。中身は notices.py が決める）。
 申請者の氏名や理由のように、リポジトリに出さないものは、ここにだけ置く（FR-PRT-08）。
 
 認証は、ポータルのマネージド ID だけ。ストレージのアクセスキーは、無効にしてある。
@@ -120,13 +121,17 @@ class Records:
         )
         self._checked(response)
 
-    def rows(self, partition: str) -> list[dict[str, Any]]:
-        """区切りの中の、すべての行。行の名前の順。"""
+    def rows(self, partition: str, limit: int | None = None) -> list[dict[str, Any]]:
+        """区切りの中の行。行の名前の順。`limit` を渡すと、先頭からその数まで。"""
         found: list[dict[str, Any]] = []
         params = {"$filter": f"PartitionKey eq '{partition}'"}
+        if limit is not None:
+            params["$top"] = str(limit)
         while True:
             response = self._checked(self._request("GET", f"/{self._table}()", params=params))
             found += response.json()["value"]
+            if limit is not None and len(found) >= limit:
+                return found[:limit]
             # 1 回に返るのは 1,000 行まで。続きがあれば、次の位置がヘッダーで返る。
             following = {
                 name: response.headers.get(f"x-ms-continuation-{name}")

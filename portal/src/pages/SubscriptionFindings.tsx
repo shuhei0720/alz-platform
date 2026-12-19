@@ -9,7 +9,7 @@ import {
   TriangleAlert,
   Wrench,
 } from "lucide-react";
-import { type ReactNode, useId } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { Link } from "react-router";
 import {
   type ComplianceGroup,
@@ -19,9 +19,9 @@ import {
   useFindings,
 } from "../api";
 import { Badge } from "../components/Badge";
-import { Meter, Tile } from "../components/Charts";
+import { Columns, Meter, Tile } from "../components/Charts";
 import { Empty, ErrorState, Loading } from "../components/States";
-import { resourceName } from "../format";
+import { dayName, resourceName } from "../format";
 
 const POINTS = new Intl.NumberFormat("ja-JP", { maximumFractionDigits: 1 });
 /** 一度に並べるリソースの数。 */
@@ -43,6 +43,69 @@ function LevelBadge({ what, level }: { what: string; level: Severity }) {
     <Badge tone={tone} icon={icon}>
       {what} {label}
     </Badge>
+  );
+}
+
+/** セキュアスコアの推移。定期通知が、実行のたびに残した点数（Azure は、過去の点数を返さない）。 */
+function ScoreTrend({ history }: { history: { date: string; score: number }[] }) {
+  const [table, setTable] = useState(false);
+  const first = history[0];
+  const last = history[history.length - 1];
+  if (!first || !last) return null;
+  const title = "セキュアスコアの推移（%）";
+  const moved =
+    last.score === first.score
+      ? "変わっていません"
+      : `${Math.abs(last.score - first.score)} ポイント${last.score > first.score ? "上がりました" : "下がりました"}`;
+  return (
+    <figure className="figure">
+      <figcaption className="figure__head">
+        <span className="figure__title">{title}</span>
+        <button
+          type="button"
+          className="button button--ghost"
+          aria-pressed={table}
+          onClick={() => setTable(!table)}
+        >
+          表で見る
+        </button>
+      </figcaption>
+      {table ? (
+        <table className="plain figure__table">
+          <thead>
+            <tr>
+              <th scope="col">確かめた日</th>
+              <th scope="col">スコア</th>
+            </tr>
+          </thead>
+          <tbody>
+            {history.map((point) => (
+              <tr key={point.date}>
+                <th scope="row">{dayName(point.date)}</th>
+                <td>{point.score}%</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <Columns
+          title={title}
+          columns={history.map((point) => ({
+            key: point.date,
+            label: dayName(point.date),
+            value: point.score,
+          }))}
+          format={(value) => `${value}%`}
+          axis={(column, index) =>
+            index === 0 || index === history.length - 1 ? column.label : ""
+          }
+        />
+      )}
+      <p className="figure__note">
+        {dayName(first.date)}の {first.score}% から、{dayName(last.date)}の {last.score}% へ、
+        {moved}。定期通知を実行した日の点数です。
+      </p>
+    </figure>
   );
 }
 
@@ -132,7 +195,7 @@ export function Security({ subscription }: { subscription: Subscription }) {
   const found = useFindings(subscription.id, "security");
   if (found.isPending) return <Loading label="セキュリティの状態を読み込んでいます" />;
   if (found.isError) return <ErrorState error={found.error} onRetry={() => found.refetch()} />;
-  const { score, controls, recommendations } = found.data;
+  const { score, controls, recommendations, history } = found.data;
   return (
     <>
       <section className="entry" aria-labelledby="score-title">
@@ -160,6 +223,7 @@ export function Security({ subscription }: { subscription: Subscription }) {
               まだ採点されていません。リソースを作ってから、最初の採点まで、1 日ほどかかります。
             </p>
           )}
+          {history.length > 1 && <ScoreTrend history={history} />}
           {controls.length > 0 && (
             <table className="plain stack">
               <caption className="visually-hidden">コントロールごとの得点</caption>
