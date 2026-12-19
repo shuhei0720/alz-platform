@@ -94,6 +94,8 @@ class FakeArm:
         self.resources: dict[str, dict[str, Any]] = {}
         self.registered: set[str] = set()
         self.requests: list[httpx.Request] = []
+        self.conflicts: dict[str, int] = {}
+        """パスから、PUT を 409 で断る残りの回数。消したものを、Azure がまだ使用中と扱う間。"""
 
     @property
     def writes(self) -> list[httpx.Request]:
@@ -136,6 +138,12 @@ class FakeArm:
                 return httpx.Response(404, json={"error": {"code": "NotFound"}})
             return httpx.Response(200, json={"value": self.descendants(group)})
 
+        if request.method == "GET" and key == "/providers/microsoft.aadiam/diagnosticsettings":
+            # テナント全体の、Entra ID の診断設定の一覧。
+            prefix = f"{key}/"
+            found = [value for name, value in self.resources.items() if name.startswith(prefix)]
+            return httpx.Response(200, json={"value": found})
+
         if request.method == "GET":
             if key not in self.resources:
                 return httpx.Response(404, json={"error": {"code": "ResourceNotFound"}})
@@ -144,6 +152,12 @@ class FakeArm:
         if request.method == "DELETE":
             self.resources.pop(key, None)
             return httpx.Response(200)
+
+        if request.method == "PUT" and self.conflicts.get(key):
+            self.conflicts[key] -= 1
+            # Entra ID の診断設定の API は、エラーを error で包まずに返す。
+            error = {"code": "Conflict", "message": "Data sink 'x' is already used in 'y'."}
+            return httpx.Response(409, json=error)
 
         if request.method == "PUT":
             created = key not in self.resources

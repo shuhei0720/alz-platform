@@ -153,19 +153,25 @@ def _seed(paths: RepoPaths, *, apply: bool) -> int:
     if has_errors(problems):
         return _report(problems, "")
     platform = config.load(paths.config)
+    entra_id_logs = config.load_logging(paths.config).entra_id_logs
     credential = default_credential(platform.tenant_id)
     with ArmWriter(credential) as arm, GraphClient(credential) as graph:
-        result = seed.run(platform, arm, graph, apply=apply)
+        result = seed.run(platform, arm, graph, apply=apply, entra_id_logs=entra_id_logs)
     for change in result.changes:
         print(change)
     if not apply:
         print(
             f"\n変更が必要なもの: {len(result.pending)} 件（読み取りだけで、何も変更していません）"
         )
-        return 0
-    if seed.write_seed_file(paths.config, platform, result):
-        print(f"\n更新: config/{seed.SEED_FILE}（コミットしてください）")
-    print(f"\n種まきが終わりました。変更したもの: {len(result.pending)} 件")
+    else:
+        if seed.write_seed_file(paths.config, platform, result):
+            print(f"\n更新: config/{seed.SEED_FILE}（コミットしてください）")
+        print(f"\n種まきが終わりました。変更したもの: {len(result.pending)} 件")
+    if result.after_deploy:
+        print(
+            f"\nデプロイの後でないと作れないもの: {len(result.after_deploy)} 件。"
+            "最初のデプロイが終わったら、もう一度 uv run alzkit seed apply を実行してください"
+        )
     return 0
 
 

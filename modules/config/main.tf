@@ -183,6 +183,7 @@ locals {
   logging_raw = yamldecode(file("${var.config_dir}/logging.yaml"))
   logging = {
     retention_days      = local.logging_raw.workspace.retention_days
+    entra_id_logs       = local.logging_raw.entra_id_logs
     long_term_retention = local.logging_raw.long_term_retention
   }
 }

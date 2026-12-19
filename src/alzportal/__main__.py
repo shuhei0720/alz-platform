@@ -46,6 +46,7 @@ from alzportal.costs import Costs
 from alzportal.diagram import Diagram
 from alzportal.directory import Directory
 from alzportal.documents import Library
+from alzportal.entra_logs import EntraLogs
 from alzportal.forms import Forms
 from alzportal.github import GitHubApp
 from alzportal.mail import Mail, Message
@@ -69,6 +70,7 @@ def build(args: argparse.Namespace) -> Services:
 
     portal = naming.portal(platform)
     agent_settings = config.load_agents(repo.config)
+    entra_id_logs = config.load_logging(repo.config).entra_id_logs
     foundry_endpoint = os.environ.get("ALZPORTAL_FOUNDRY_ENDPOINT") or portal.foundry_endpoint
     # ポータルの URL。GitHub App が、基盤管理者をここへ戻す。
     portal_url = f"https://{config.load_seed(repo.config).get('portal_hostname', '')}"
@@ -110,6 +112,7 @@ def build(args: argparse.Namespace) -> Services:
         addresses = Addresses(platform, arm, directory, remember=quick)
         # 小売価格の API も、見本の Azure が答える。
         prices = Prices(platform, arm, directory.all, transport=azure.transport())
+        entra_logs = EntraLogs(platform, arm, entra_id_logs, remember=quick)
         requests = Requests(
             github,
             records,
@@ -185,6 +188,7 @@ def build(args: argparse.Namespace) -> Services:
             diagram.forget()
             posture.forget()
             addresses.forget()
+            entra_logs.forget()
 
         def forget() -> None:
             forget_azure()
@@ -207,6 +211,7 @@ def build(args: argparse.Namespace) -> Services:
             notices=notices,
             agents=agents,
             prices=prices,
+            entra_logs=entra_logs,
             static_dir=static_dir,
             principal_header=demo.principal_header,
             demo=demo.Demo(azure, hub, vault, table, forget, notices),
@@ -243,6 +248,7 @@ def build(args: argparse.Namespace) -> Services:
         )
 
         prices = Prices(platform, arm, directory.all)
+        entra_logs = EntraLogs(platform, arm, entra_id_logs)
         requests = Requests(
             github,
             records,
@@ -284,6 +290,7 @@ def build(args: argparse.Namespace) -> Services:
             diagram.forget()
             posture.forget()
             addresses.forget()
+            entra_logs.forget()
 
         return Services(
             platform=platform,
@@ -299,6 +306,7 @@ def build(args: argparse.Namespace) -> Services:
             notices=notices,
             agents=agents,
             prices=prices,
+            entra_logs=entra_logs,
             static_dir=static_dir,
             **more,
         )

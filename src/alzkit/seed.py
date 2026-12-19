@@ -14,6 +14,9 @@
   署名だけができるロール。CI 用の ID には、キーコンテナーやロールを作る権限を与えない
 - エージェントの置き場所（Foundry のリソース）と、共通と基盤管理者用のプロジェクト、その ID の権限
   （docs/adr/ADR-0036）。最上位の管理グループへのロールの割り当てを、CI 用の ID にさせない
+- Entra ID のログ（監査ログ、サインインログ）を、運用ログのワークスペースへ送る診断設定。
+  テナント全体の設定で、テナントの管理者の権限が要る。ワークスペースは最初のデプロイで
+  management スタックが作るので、デプロイの後に、もう一度実行したときに作る
 
 基盤用サブスクリプションが最上位の管理グループの外にあれば、その直下へ移す。
 
@@ -27,13 +30,13 @@ Terraform の state を置く場所そのものを作るので、Terraform で�
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from alzkit import naming, roles
-from alzkit.arm import PROVIDER_API_VERSION, ArmWriter
+from alzkit.arm import PROVIDER_API_VERSION, ArmError, ArmWriter
 from alzkit.config import Platform
 from alzkit.graph import GraphClient
 
@@ -52,6 +55,10 @@ CONTAINER_APPS_API = "2026-07-01"
 KEY_VAULT_API = "2026-05-15"
 ROLE_DEFINITION_API = "2022-04-01"
 COGNITIVE_SERVICES_API = "2026-11-01"
+# Entra ID の診断設定。Azure が受け付けるのは、この版だけ。
+ENTRA_DIAGNOSTICS_API = "2017-04-01"
+ENTRA_DIAGNOSTICS = "/providers/microsoft.aadiam/diagnosticSettings"
+WORKSPACE_API = "2026-03-01"
 
 # Azure Resource Manager の MCP サーバー。エージェントが、プロジェクトの ID で Azure を読む。
 # テナントにサービスプリンシパルがないと、ID がこの MCP サーバーあてのトークンを取れない。
@@ -101,6 +108,8 @@ NONE = "none"
 DELETE = "delete"
 PENDING = "pending"
 ALWAYS = "always"
+# 最初のデプロイで作るものが要るので、デプロイが終わるまで作れないもの。
+AFTER_DEPLOY = "after-deploy"
 
 SYMBOLS = {
     CREATE: "+ 作成    ",
@@ -109,6 +118,7 @@ SYMBOLS = {
     DELETE: "- 削除    ",
     PENDING: "+ 作成    ",
     ALWAYS: "> 毎回実行",
+    AFTER_DEPLOY: "… デプロイ後",
 }
 
 
@@ -152,7 +162,13 @@ class Result:
 
     @property
     def pending(self) -> list[Change]:
-        return [change for change in self.changes if change.action not in (NONE, ALWAYS)]
+        return [
+            change for change in self.changes if change.action not in (NONE, ALWAYS, AFTER_DEPLOY)
+        ]
+
+    @property
+    def after_deploy(self) -> list[Change]:
+        return [change for change in self.changes if change.action == AFTER_DEPLOY]
 
 
 # --- あるべき姿 -------------------------------------------------------------
@@ -684,6 +700,23 @@ def registration(platform: Platform, hostname: str) -> dict[str, Any]:
     }
 
 
+def entra_logs_setting(platform: Platform, categories: Sequence[str]) -> Resource:
+    """Entra ID のログを、運用ログのワークスペースへ送る診断設定（テナント全体に 1 つ）。"""
+    resources = naming.platform_resources(platform)
+    name = resources["subscription_settings"]["activity_log_setting_name"]
+    return Resource(
+        title="Entra ID のログを、運用ログのワークスペースへ送る診断設定",
+        path=f"{ENTRA_DIAGNOSTICS}/{name}",
+        api_version=ENTRA_DIAGNOSTICS_API,
+        body={
+            "properties": {
+                "workspaceId": resources["log_analytics_workspace_id"],
+                "logs": [{"category": category, "enabled": True} for category in categories],
+            }
+        },
+    )
+
+
 def identity(platform: Platform, name: str) -> Resource:
     return Resource(
         title=f"CI 用の ID {naming.cicd_identity_name(platform, name)}",
@@ -1016,6 +1049,60 @@ class Seeder:
         """前のリソースがまだないので、中身を決められないもの。plan でだけ起こる。"""
         self.result.changes.append(Change(PENDING, title, ""))
 
+    def entra_logs(self, platform: Platform, categories: Sequence[str]) -> None:
+        """Entra ID のログを、運用ログのワークスペースへ送る。
+
+        送り先のワークスペースがないと、Azure は診断設定を作らせない（実環境で確かめた）。
+        ワークスペースは最初のデプロイで作るので、それまでは作らずに、デプロイの後の実行を促す。
+        Entra ID からこのワークスペースへの送信は、この設定 1 つにまとめる。同じワークスペースへ
+        送る、ほかの設定（手で作ったものなど）は消す。送る種類は config/logging.yaml で決める。
+        基盤を削除しても残す（テナント全体の設定で、パイプラインの ID には変えられない）。
+        """
+        resource = entra_logs_setting(platform, categories)
+        workspace = resource.body["properties"]["workspaceId"]
+        if self._arm.get_or_none(workspace, WORKSPACE_API) is None:
+            self.result.changes.append(Change(AFTER_DEPLOY, resource.title, resource.path))
+            return
+        removed: list[str] = []
+        for other in self._arm.list(ENTRA_DIAGNOSTICS, ENTRA_DIAGNOSTICS_API):
+            path = f"{ENTRA_DIAGNOSTICS}/{other['name']}"
+            sends_here = str(other["properties"].get("workspaceId") or "").lower()
+            if path.lower() == resource.path.lower() or sends_here != workspace.lower():
+                continue
+            title = f"同じワークスペースへ送る、ほかの Entra ID の診断設定: {other['name']}"
+            self.result.changes.append(Change(DELETE, title, path))
+            if self._apply:
+                self._arm.delete(path, ENTRA_DIAGNOSTICS_API)
+                removed.append(path)
+        current = self._arm.get_or_none(resource.path, resource.api_version)
+        found: list[str] = []
+        if current is not None:
+            # Azure は、送らない種類も enabled: false で返す。送る種類の集まりで比べる。
+            properties = current["properties"]
+            sent = sorted(log["category"] for log in properties.get("logs", []) if log["enabled"])
+            now = str(properties.get("workspaceId") or "")
+            if now.lower() != workspace.lower():
+                found.append(f"workspaceId: {now!r} → {workspace!r}")
+            if sent != sorted(categories):
+                found.append(f"logs: {sent!r} → {sorted(categories)!r}")
+        action = CREATE if current is None else UPDATE if found else NONE
+        self.result.changes.append(Change(action, resource.title, resource.path, tuple(found)))
+        if action != NONE and self._apply:
+
+            def busy(error: ArmError) -> bool:
+                # 消した設定が送り先を使っている、と Azure が断る（409）。1 回の削除では
+                # 消えきらず、何度か消すと消えた（2026-12-19、実環境）。断られている間は、
+                # 消し直してから、やり直す。
+                if error.status_code != 409 or "Data sink" not in error.message:
+                    return False
+                for path in removed:
+                    self._arm.delete(path, ENTRA_DIAGNOSTICS_API)
+                return True
+
+            self._arm.put_when_free(
+                resource.path, resource.api_version, dict(resource.body), busy=busy
+            )
+
     def sign_in(self, platform: Platform, hostname: str | None) -> None:
         """ポータルのサインイン用のアプリ登録と、その使い始めに要るもの。
 
@@ -1110,8 +1197,19 @@ class Seeder:
             self._graph.patch(grant_path, {"scope": " ".join(sorted(wanted | held))})
 
 
-def run(platform: Platform, arm: ArmWriter, graph: GraphClient, *, apply: bool) -> Result:
-    """種まきを実行する。`apply` が False なら、読み取りだけで差分を返す。"""
+def run(
+    platform: Platform,
+    arm: ArmWriter,
+    graph: GraphClient,
+    *,
+    apply: bool,
+    entra_id_logs: Sequence[str] = (),
+) -> Result:
+    """種まきを実行する。`apply` が False なら、読み取りだけで差分を返す。
+
+    `entra_id_logs` は、Entra ID から運用ログのワークスペースへ送るログの種類
+    （config/logging.yaml）。空なら、Entra ID の診断設定には触れない。
+    """
     seeder = Seeder(arm, graph, apply=apply)
     control = naming.control_plane(platform)
 
@@ -1164,6 +1262,8 @@ def run(platform: Platform, arm: ArmWriter, graph: GraphClient, *, apply: bool) 
     environment = seeder.ensure(portal_environment(platform))
     seeder.sign_in(platform, environment and portal_hostname(platform, environment))
     seeder.agents(platform)
+    if entra_id_logs:
+        seeder.entra_logs(platform, entra_id_logs)
 
     return seeder.result
 

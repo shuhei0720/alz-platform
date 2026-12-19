@@ -326,11 +326,29 @@ def load_stacks(config_dir: Path) -> list[Stack]:
     ]
 
 
+# Entra ID のログの種類（診断設定のカテゴリ）と、ワークスペースで入るテーブル。
+ENTRA_ID_LOG_TABLES = {
+    "AuditLogs": "AuditLogs",
+    "SignInLogs": "SigninLogs",
+    "NonInteractiveUserSignInLogs": "AADNonInteractiveUserSignInLogs",
+    "ServicePrincipalSignInLogs": "AADServicePrincipalSignInLogs",
+    "ManagedIdentitySignInLogs": "AADManagedIdentitySignInLogs",
+    "ProvisioningLogs": "AADProvisioningLogs",
+    "MicrosoftGraphActivityLogs": "MicrosoftGraphActivityLogs",
+    "RiskyUsers": "AADRiskyUsers",
+    "UserRiskEvents": "AADUserRiskEvents",
+    "RiskyServicePrincipals": "AADRiskyServicePrincipals",
+    "ServicePrincipalRiskEvents": "AADServicePrincipalRiskEvents",
+}
+
+
 @dataclass(frozen=True)
 class Logging:
     """運用ログ用のワークスペースの設定（config/logging.yaml）。"""
 
     retention_days: int
+    entra_id_logs: Sequence[str]
+    """Entra ID から送るログの種類（診断設定のカテゴリ）。"""
     long_term_retention: Mapping[str, int]
     """テーブル名から、合計の保持期間（日）への対応。"""
 
@@ -405,6 +423,7 @@ def load_logging(config_dir: Path) -> Logging:
     workspace = data["workspace"]
     return Logging(
         retention_days=workspace["retention_days"],
+        entra_id_logs=list(data["entra_id_logs"]),
         long_term_retention=dict(data["long_term_retention"]),
     )
 

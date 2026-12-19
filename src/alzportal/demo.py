@@ -222,6 +222,16 @@ class DemoCredential:
         return Token()
 
 
+# 見本の、Entra ID のログ。テーブルから、直近 7 日の行の数と、最後に届いてからの時間。
+# アプリのサインインは、シークレットや証明書を持つアプリがないので、ない。
+ENTRA_LOGS = {
+    "AuditLogs": (412, timedelta(hours=2)),
+    "SigninLogs": (38, timedelta(hours=5)),
+    "AADNonInteractiveUserSignInLogs": (1204, timedelta(minutes=40)),
+    "AADManagedIdentitySignInLogs": (3870, timedelta(minutes=10)),
+}
+
+
 class DemoAzure:
     """Azure Resource Manager の代わりに答える。"""
 
@@ -243,6 +253,8 @@ class DemoAzure:
         """見本のエージェント。ログの検索と、モデルの一覧にも答える。"""
         self._prices = DemoPrices(platform)
         """予約のカタログと、小売価格。"""
+        self.entra_logs = dict(ENTRA_LOGS)
+        """運用ログのワークスペースに届いている、Entra ID のログ。"""
         self._insights = Insights(
             platform.root_id,
             {
@@ -414,10 +426,30 @@ class DemoAzure:
             if target == subscription_id
         ]
 
+    def _entra_logs(self) -> httpx.Response:
+        if not self._has("management"):
+            return _json(
+                {"error": {"code": "ResourceNotFound", "message": "ワークスペースがない"}}, 404
+            )
+        now = datetime.now(UTC)
+        rows = [
+            [table, count, (now - ago).isoformat().replace("+00:00", "Z")]
+            for table, (count, ago) in self.entra_logs.items()
+        ]
+        columns = [
+            {"name": "Source", "type": "string"},
+            {"name": "Rows", "type": "long"},
+            {"name": "Last", "type": "datetime"},
+        ]
+        return _json({"tables": [{"name": "PrimaryResult", "columns": columns, "rows": rows}]})
+
     # --- 通信の代わり -------------------------------------------------------
 
     def _handle(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
+        workspace = naming.platform_resources(self._platform)["log_analytics_workspace_id"]
+        if path == f"{workspace}/query" and "alzportal:entra-logs" in request.content.decode():
+            return self._entra_logs()
         agents = self.foundry.arm(request) if self.foundry else None
         if agents is not None:
             return agents

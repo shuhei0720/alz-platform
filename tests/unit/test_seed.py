@@ -577,3 +577,101 @@ def test_agent_roles_cannot_call_models_or_grant_access(platform: config.Platfor
         and not action.startswith("Microsoft.CognitiveServices/accounts/write")
         for action in permission["actions"]
     )
+
+
+ENTRA_ID_LOGS = ["AuditLogs", "SignInLogs", "ManagedIdentitySignInLogs"]
+
+
+def _entra_setting(platform: config.Platform) -> str:
+    return seed.entra_logs_setting(platform, ENTRA_ID_LOGS).path.lower()
+
+
+def _deploy_workspace(platform: config.Platform, fake_arm) -> str:
+    """最初のデプロイで、management スタックがワークスペースを作ったことにする。"""
+    workspace = naming.platform_resources(platform)["log_analytics_workspace_id"]
+    fake_arm.resources[workspace.lower()] = {"id": workspace, "properties": {}}
+    return workspace
+
+
+@pytest.mark.req("FR-MGT-04")
+def test_entra_id_logs_wait_for_the_workspace_and_then_go_to_it(
+    platform: config.Platform, arm_writer: ArmWriter, graph: GraphClient, fake_arm
+) -> None:
+    before = seed.run(platform, arm_writer, graph, apply=True, entra_id_logs=ENTRA_ID_LOGS)
+
+    # 送り先がないと Azure が断るので、作らない。デプロイの後の実行を促し、変更には数えない。
+    assert [change.title for change in before.after_deploy] == [
+        "Entra ID のログを、運用ログのワークスペースへ送る診断設定"
+    ]
+    assert before.after_deploy[0] not in before.pending
+    assert _entra_setting(platform) not in fake_arm.resources
+
+    workspace = _deploy_workspace(platform, fake_arm)
+    after = seed.run(platform, arm_writer, graph, apply=True, entra_id_logs=ENTRA_ID_LOGS)
+
+    assert after.after_deploy == []
+    assert [change.action for change in after.pending] == [seed.CREATE]
+    properties = fake_arm.resources[_entra_setting(platform)]["properties"]
+    assert properties["workspaceId"] == workspace
+    assert properties["logs"] == [
+        {"category": category, "enabled": True} for category in ENTRA_ID_LOGS
+    ]
+    again = seed.run(platform, arm_writer, graph, apply=True, entra_id_logs=ENTRA_ID_LOGS)
+    assert again.pending == []
+
+
+@pytest.mark.req("FR-MGT-04")
+def test_entra_id_logs_are_repaired_and_other_settings_to_the_workspace_are_removed(
+    platform: config.Platform, arm_writer: ArmWriter, graph: GraphClient, fake_arm
+) -> None:
+    workspace = _deploy_workspace(platform, fake_arm)
+    seed.run(platform, arm_writer, graph, apply=True, entra_id_logs=ENTRA_ID_LOGS)
+    # Azure は、送らない種類も enabled: false で返す。手で、サインインログを止めた。
+    fake_arm.resources[_entra_setting(platform)]["properties"]["logs"] = [
+        {"category": category, "enabled": category == "AuditLogs"}
+        for category in [*ENTRA_ID_LOGS, "ProvisioningLogs"]
+    ]
+    # 手で作った設定。同じワークスペースへ送るものは、同じ種類を二重に取り込むので消す。
+    settings = "/providers/microsoft.aadiam/diagnosticsettings"
+    fake_arm.resources[f"{settings}/to-law"] = {
+        "name": "to-law",
+        "properties": {"workspaceId": workspace.upper(), "logs": []},
+    }
+    fake_arm.resources[f"{settings}/to-siem"] = {
+        "name": "to-siem",
+        "properties": {"workspaceId": "/subscriptions/x/elsewhere", "logs": []},
+    }
+
+    # 消した設定が送り先を使っていると、Azure は、しばらく作り直しを断る。待ってやり直す。
+    fake_arm.conflicts[_entra_setting(platform)] = 2
+
+    planned = seed.run(platform, arm_writer, graph, apply=False, entra_id_logs=ENTRA_ID_LOGS)
+    assert [(change.action, change.path) for change in planned.pending] == [
+        (seed.DELETE, "/providers/microsoft.aadiam/diagnosticSettings/to-law"),
+        (seed.UPDATE, seed.entra_logs_setting(platform, ENTRA_ID_LOGS).path),
+    ]
+    assert planned.pending[1].differences == (f"logs: ['AuditLogs'] → {sorted(ENTRA_ID_LOGS)!r}",)
+
+    seed.run(platform, arm_writer, graph, apply=True, entra_id_logs=ENTRA_ID_LOGS)
+    assert fake_arm.conflicts[_entra_setting(platform)] == 0
+    # 断られるたびに、消した設定を消し直す（Azure が消し損ねることがある）。
+    deletes = [
+        request
+        for request in fake_arm.requests
+        if request.method == "DELETE" and request.url.path.endswith("/to-law")
+    ]
+    assert len(deletes) == 3
+    assert f"{settings}/to-law" not in fake_arm.resources
+    assert f"{settings}/to-siem" in fake_arm.resources
+    again = seed.run(platform, arm_writer, graph, apply=False, entra_id_logs=ENTRA_ID_LOGS)
+    assert again.pending == []
+
+
+def test_entra_id_logs_are_left_alone_unless_asked(
+    platform: config.Platform, arm_writer: ArmWriter, graph: GraphClient, fake_arm
+) -> None:
+    _deploy_workspace(platform, fake_arm)
+    result = seed.run(platform, arm_writer, graph, apply=True)
+
+    assert result.after_deploy == []
+    assert not [request for request in fake_arm.requests if "aadiam" in request.url.path]

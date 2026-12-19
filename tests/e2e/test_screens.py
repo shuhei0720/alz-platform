@@ -178,6 +178,33 @@ def test_notification_settings_are_not_shown_to_users(page: Page) -> None:
     assert run.status == 403
 
 
+# --- Entra ID のログ --------------------------------------------------------
+
+
+@pytest.mark.req("FR-MGT-04")
+def test_administrator_sees_that_entra_id_logs_arrive(page: Page, sign_in: Any) -> None:
+    sign_in("tanaka")
+    page.goto("/admin")
+    section = page.get_by_role("region", name="Entra ID のログ")
+    table = section.get_by_role("table", name="Entra ID のログの届き方")
+    rows = table.get_by_role("row")
+
+    expect(rows).to_have_count(6)
+    expect(rows.nth(1)).to_contain_text("監査ログ")
+    expect(rows.nth(1)).to_contain_text("412 件")
+    expect(table.get_by_role("row", name=re.compile("アプリのサインイン"))).to_contain_text("なし")
+    # 届いているので、設定を促さない。
+    expect(section.get_by_text("Entra ID のログが届いていません")).to_have_count(0)
+    assert page.request.get("/api/platform/entra-logs").ok
+
+
+@pytest.mark.req("FR-MGT-04")
+def test_entra_id_logs_are_not_shown_to_users(page: Page) -> None:
+    page.goto("/admin")
+    expect(page.get_by_role("region", name="Entra ID のログ")).to_have_count(0)
+    assert page.request.get("/api/platform/entra-logs").status == 403
+
+
 # --- 管理 -------------------------------------------------------------------
 
 

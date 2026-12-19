@@ -27,6 +27,8 @@ from alzportal.demo import Demo
 from alzportal.diagram import Diagram
 from alzportal.directory import Directory, Subscription
 from alzportal.documents import Library
+from alzportal.entra_logs import DAYS as ENTRA_LOG_DAYS
+from alzportal.entra_logs import EntraLogs
 from alzportal.forms import KINDS, Invalid
 from alzportal.github import (
     INSTALLED,
@@ -83,6 +85,7 @@ class Services:
     notices: Notices
     agents: Agents
     prices: Prices
+    entra_logs: EntraLogs
     static_dir: Path | None = None
     """ビルド済みの画面のファイル。なければ、API だけを返す。"""
     principal_header: Callable[[Request], str | None] = lambda request: from_sign_in(
@@ -333,6 +336,16 @@ def create_app(services: Services) -> FastAPI:
         if not services.directory.deployed():
             raise HTTPException(status_code=409, detail="基盤がデプロイされていません")
         return services.posture.platform_security(services.directory.all())
+
+    @app.get("/api/platform/entra-logs")
+    def entra_logs(principal: Admin) -> dict[str, Any]:
+        """Entra ID のログが、運用ログのワークスペースに届いているか（FR-MGT-04）。管理者だけ。"""
+        if not services.directory.deployed():
+            raise HTTPException(status_code=409, detail="基盤がデプロイされていません")
+        return {
+            "days": ENTRA_LOG_DAYS,
+            "logs": [asdict(arrival) for arrival in services.entra_logs.arrivals()],
+        }
 
     @app.get("/api/notices")
     def notices(principal: Signed) -> dict[str, Any]:

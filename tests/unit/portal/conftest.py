@@ -24,6 +24,7 @@ from alzportal.costs import Costs
 from alzportal.diagram import Diagram
 from alzportal.directory import Directory
 from alzportal.documents import Library
+from alzportal.entra_logs import EntraLogs
 from alzportal.forms import Forms
 from alzportal.github import GitHubApp
 from alzportal.mail import Mail
@@ -221,6 +222,11 @@ def prices(
 
 
 @pytest.fixture
+def entra_logs(repo: RepoPaths, platform: Platform, arm: ArmClient) -> EntraLogs:
+    return EntraLogs(platform, arm, config.load_logging(repo.config).entra_id_logs, remember=0)
+
+
+@pytest.fixture
 def requests(
     github: GitHubApp,
     records: Records,
@@ -344,6 +350,7 @@ def services(
     notices: Notices,
     agents: Agents,
     prices: Prices,
+    entra_logs: EntraLogs,
     hub: demo.DemoGitHub,
     vault: demo.DemoVault,
     table: demo.DemoTable,
@@ -372,6 +379,7 @@ def services(
         notices=notices,
         agents=agents,
         prices=prices,
+        entra_logs=entra_logs,
         static_dir=screens,
         principal_header=demo.principal_header,
         demo=demo.Demo(azure, hub, vault, table, forget, notices),

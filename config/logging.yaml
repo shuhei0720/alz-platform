@@ -7,6 +7,21 @@ workspace:
   # 分析用の保持（日）。検索できる期間。30 日までは取り込み料金に含まれる。
   retention_days: 30
 
+# Entra ID から、このワークスペースへ送るログの種類。テナント全体の設定なので、
+# テナントの管理者が種まき（uv run alzkit seed apply）で設定する。
+# ここにある 5 つは、Entra ID のライセンスがないテナントでも送れる（2026-12-19、実環境で確かめた）。
+entra_id_logs:
+  # ユーザー、グループ、アプリ、ロールの変更の記録
+  - AuditLogs
+  # 人のサインイン（パスワードなどを入れたもの）
+  - SignInLogs
+  # 人のサインインのうち、トークンの更新など、操作のいらないもの
+  - NonInteractiveUserSignInLogs
+  # アプリ（シークレットか証明書を持つもの）のサインイン
+  - ServicePrincipalSignInLogs
+  # マネージド ID のサインイン（パイプライン、ポータル、エージェント）
+  - ManagedIdentitySignInLogs
+
 # 長期保管するテーブルと、合計の保持期間（日）。
 # 分析用の保持を過ぎた分は、安い長期保管に移る。監査で後から確かめるものだけを書く。
 long_term_retention:
@@ -14,3 +29,8 @@ long_term_retention:
   AzureActivity: 365
   # Entra ID の監査ログ
   AuditLogs: 365
+  # Entra ID のサインインログ（上の 4 種類）
+  SigninLogs: 365
+  AADNonInteractiveUserSignInLogs: 365
+  AADServicePrincipalSignInLogs: 365
+  AADManagedIdentitySignInLogs: 365

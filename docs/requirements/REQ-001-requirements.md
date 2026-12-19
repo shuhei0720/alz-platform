@@ -95,7 +95,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-MGT-01 | 運用ログ用の Log Analytics ワークスペースを、管理用サブスクリプションに置く |
 | FR-MGT-02 | ログの長期保管は、テーブルの合計保持期間で行う。不変ストレージへの書き出しは切り替え項目にする |
 | FR-MGT-03 | 基盤の異常を基盤管理者に通知する。既定は、サービス正常性の通知と、予算の通知。Azure Monitor Baseline Alerts（AMBA）のアラートは、ほとんどが従量課金なので `production` だけの部品にする。通知先は実在のアドレスにし、仮のアドレスはデプロイ前の検証で拒否する |
-| FR-MGT-04 | 管理グループと Entra ID の診断ログを収集する |
+| FR-MGT-04 | 管理グループと Entra ID の診断ログ（監査ログとサインインログ）を収集し、監査に使う期間保管する。届いているかを、ポータルで基盤管理者が確かめられる |
 | FR-MGT-05 | 仮想マシンの監視に使うデータ収集ルールと、Azure Monitor エージェント用の ID を用意する |
 | FR-MGT-06 | 既定で集めるログは、無料で取り込める種類と、監査に必要な種類に限る。それ以外は切り替え項目か、払い出しごとの指定で有効にする |
 | FR-MGT-08 | どのプロファイルでも、すべてのログを Log Analytics の分析用のテーブルに集めない。検索と通知に使うログだけを分析用に入れる。保管が目的のログは、取り込みの安い置き場所（Basic・Auxiliary のテーブル、ストレージ）に置く |
@@ -293,7 +293,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 - 請求が Microsoft Customer Agreement のサブスクリプションでは、管理グループ単位の費用の照会ができない。費用はサブスクリプション単位で照会して集計する。
 - Cost Management の配賦ルールは、割合が作成時に固定され、作成に請求アカウントの管理者権限が要る。毎月の費用に比例した配賦には使えない。
 - 予約の見積もりと購入は、請求先のサブスクリプションに直接付いた、組み込みの所有者か予約の購入者のロールでしかできない（上の階層から受け継いだ所有者では断られる）。カスタムのロールでは代替できない。
-- 検証用テナントには Entra ID P1/P2 のライセンスがない。Privileged Identity Management、条件付きアクセス、サインインログの書き出しは使えない。
+- 検証用テナントには Entra ID P1/P2 のライセンスがない。Privileged Identity Management と条件付きアクセスは使えない。サインインログの書き出しは、ライセンスがなくても使える（8 章）。
 
 ## 7. 対象外
 
@@ -316,7 +316,6 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | 条件つきのロール割り当て権限で、サブスクリプションを管理グループ間で移動できるか | 2 |
 | 管理グループを作った ID に自動で付く所有者ロールが、子の管理グループの作成でも付くか | 2 |
 | 管理グループとポリシーを削除した直後に、同じ名前で作り直せるか | 2 |
-| Entra ID の診断設定に必要な権限 | 3 |
 | 論理削除されたワークスペースと同じ名前での作り直し | 3 |
 | 西日本での Azure Firewall のデプロイ可否とゾーンの挙動 | 4 |
 | AVNM が管理するルートテーブルが、タグやポリシーと衝突しないか | 4 |
@@ -336,6 +335,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | plan 用の ID を読み取り専用にしたときの、state のロックの扱い | ロックは Blob のリースで行われ、書き込み権限が要る。plan 用の ID は読み取り専用のままにし、PR の plan はロックを取らずに実行する |
 | ロール割り当ての条件で、ポリシー用の ID が割り当てられるロールをどこまで絞れるか | 割り当て先の種類（サービスプリンシパル）とロールの一覧で絞れる。ALZ のライブラリ 2026.12.1 が要求するロールは 39 種類で、所有者とユーザー アクセス管理者を含む |
 | ロール割り当ての照会が、グループ経由の権限を含むか | 含む。サブスクリプションの範囲で、利用者を指定して照会すると、所属するグループへの割り当ても返る（人の権限で照会して確認。ポータルのマネージド ID での照会は、デプロイの後に確かめる） |
+| Entra ID の診断設定に必要な権限と、ライセンスのないテナントで送れるログ | グローバル管理者で作れる（公式文書では、セキュリティ管理者でもよい）。送り先のワークスペースがないと `ResourceNotFound` で断られる。監査ログ、人のサインイン、操作のいらないサインイン、マネージド ID のサインインが、ライセンスがなくても届く（2026-12-19、実環境） |
 | Privileged Identity Management に必要なライセンス | Entra ID P2 が要る。検証用テナントにはないので使わない（6 章の制約） |
 | Foundry リソース 1 つあたりのプロジェクト数の上限 | 250（公式文書） |
 | プロジェクトのマネージド ID で Azure Resource Manager の MCP サーバーを使ったとき、読める範囲がその ID のロールで決まるか | 決まる。閲覧者を 1 つのサブスクリプションに付けた ID はそれだけを読め、ロールのない ID は Resource Graph で拒否される（2026-12-19、実環境） |
@@ -399,7 +399,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-MGT-01 | `tests/spec/test_management.py::test_workspace_sits_in_the_management_subscription_and_bills_by_usage`, `tests/spec/test_policy.py::test_remediation_identities_can_use_the_log_workspace` |
 | FR-MGT-02 | `tests/spec/test_management.py::test_audit_tables_are_kept_for_the_long_term`, `tests/unit/test_config.py::test_repository_logging_keeps_only_audit_tables_longer` |
 | FR-MGT-03 | `tests/spec/policy_checks.py::test_assignments_point_at_the_platform_resources`, `tests/spec/test_connectivity.py::test_activity_log_and_service_health_are_set_up`, `tests/spec/test_landing_zones.py::test_activity_log_and_service_health_are_set_up`, `tests/spec/test_management.py::test_activity_log_and_service_health_are_set_up`, `tests/unit/test_naming.py::test_subscription_settings_are_named_by_convention`, `tests/unit/test_validate.py::test_placeholders_are_warnings_by_default_and_errors_when_strict` |
-| FR-MGT-04 | `tests/spec/test_management.py::test_management_group_activity_goes_to_the_workspace` |
+| FR-MGT-04 | `tests/e2e/test_screens.py::test_administrator_sees_that_entra_id_logs_arrive`, `tests/e2e/test_screens.py::test_entra_id_logs_are_not_shown_to_users`, `tests/spec/test_management.py::test_management_group_activity_goes_to_the_workspace`, `tests/unit/portal/test_entra_logs.py::test_administrators_see_how_each_entra_id_log_arrives`, `tests/unit/portal/test_entra_logs.py::test_entra_id_logs_are_for_administrators_after_the_deployment`, `tests/unit/portal/test_entra_logs.py::test_nothing_arrived_when_the_setting_is_missing`, `tests/unit/portal/test_entra_logs.py::test_only_the_configured_tables_are_searched_for_a_week`, `tests/unit/test_config.py::test_entra_id_logs_are_known_and_kept_as_long_as_other_audit_logs`, `tests/unit/test_seed.py::test_entra_id_logs_are_repaired_and_other_settings_to_the_workspace_are_removed`, `tests/unit/test_seed.py::test_entra_id_logs_wait_for_the_workspace_and_then_go_to_it` |
 | FR-MGT-05 | `tests/spec/test_management.py::test_data_collection_rules_follow_the_profile`, `tests/spec/test_management.py::test_monitor_agent_identity_is_ready` |
 | FR-MGT-06 | `tests/spec/test_connectivity.py::test_activity_log_and_service_health_are_set_up`, `tests/spec/test_management.py::test_activity_log_and_service_health_are_set_up`, `tests/unit/test_naming.py::test_subscription_settings_are_named_by_convention` |
 | FR-MGT-09 | `tests/spec/test_landing_zones.py::test_activity_log_and_service_health_are_set_up` |
