@@ -399,9 +399,10 @@ def test_exemptions_are_exactly_what_the_definition_says(
     zone: dict[str, Any],
     eventually: Callable[..., Any],
 ) -> None:
-    """基盤のポリシーの適用除外が、定義にあって期限内のものと、過不足なく一致すること。
+    """基盤のポリシーの適用除外が、定義にあって効いているもの（期限内か、期限なし）と、過不足なく一致すること。
 
     定義を通さずに作ったものがあれば、失敗する。期限を過ぎたものと、廃止した払い出しのものは、残らない。
+    期限を書いたものだけに、Azure の期限が付く。
     """
     expected = {
         zone["exemptions"][item["name"]]["id"].lower(): {
@@ -409,8 +410,8 @@ def test_exemptions_are_exactly_what_the_definition_says(
             "policies": sorted(item.get("policies", [])),
             "category": item["category"],
             "reason": item["reason"],
-            # 期限の日の終わり（協定世界時）まで。
-            "expires": f"{item['expires']}T23:59:59Z",
+            # 期限の日の終わり（協定世界時）まで。期限を書いていなければ、なし。
+            "expires": f"{item['expires']}T23:59:59Z" if item.get("expires") else None,
         }
         for item in exemptions.active(definition, exemptions.today())
     }

@@ -1,6 +1,7 @@
 # ポリシーの適用除外。定義の exemptions。
 #
-# - 期限は必須。期限の日の終わり（協定世界時）まで効く。過ぎたものは、次の実行で消す
+# - 期限は任意。書いたものは、期限の日の終わり（協定世界時）まで効き、過ぎたら次の実行で消す。
+#   書いていないものは、定義から外すまで効く
 # - 対象の割り当ては <管理グループ>/<割り当ての名前> で書く。ない割り当てや、割り当てにないポリシーを書くと、
 #   plan が失敗する（マージの前に分かる）
 # - 廃止した払い出しには作らない（廃止用の管理グループには、元の割り当てが掛からない）
@@ -29,9 +30,10 @@ locals {
       category   = title(item.category)
       reason     = item.reason
       policies   = try(item.policies, null)
-      expires_on = "${item.expires}T23:59:59Z"
+      expires_on = try("${item.expires}T23:59:59Z", null)
     }
-    if !try(local.definition.decommissioned, false) && timecmp(plantimestamp(), "${item.expires}T23:59:59Z") < 0
+    # 期限のないものは、遠い先の日付と比べる（いつも効く）。
+    if !try(local.definition.decommissioned, false) && timecmp(plantimestamp(), try("${item.expires}T23:59:59Z", "9999-12-31T23:59:59Z")) < 0
   }
 }
 
@@ -81,8 +83,9 @@ resource "azapi_resource" "exemption" {
         exemptionCategory  = each.value.category
         displayName        = each.key
         description        = each.value.reason
-        expiresOn          = each.value.expires_on
       },
+      # 期限を書いていなければ、期限なし。
+      each.value.expires_on == null ? {} : { expiresOn = each.value.expires_on },
       # 省略すると、割り当ての全体を除外する。
       each.value.policies == null ? {} : { policyDefinitionReferenceIds = each.value.policies },
     )

@@ -306,7 +306,9 @@ export function Compliance({
         <h2 className="entry__title" id="exemptions-title">
           効いている適用除外（{exemptions.length} 件）
         </h2>
-        <p className="entry__note">期限を過ぎると消え、ポリシーがまた掛かります。</p>
+        <p className="entry__note">
+          期限を付けたものは、期限を過ぎると消え、ポリシーがまた掛かります。期限のないものは、外す申請をするまで効きます。
+        </p>
         <div className="entry__body">
           {exemptions.length === 0 ? <p>ありません。</p> : <Exemptions exemptions={exemptions} />}
         </div>
@@ -408,7 +410,7 @@ function Exemptions({ exemptions }: { exemptions: Exemption[] }) {
             <td data-label="理由">
               {CATEGORIES[item.category]}。{item.reason}
             </td>
-            <td data-label="期限">{item.expires}</td>
+            <td data-label="期限">{item.expires ?? "なし"}</td>
           </tr>
         ))}
       </tbody>

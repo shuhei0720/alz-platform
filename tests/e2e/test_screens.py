@@ -795,8 +795,13 @@ def test_compliance_names_what_an_exemption_request_needs(page: Page) -> None:
     expect(storage.get_by_text("Deny-Storage-Public")).to_be_visible()
     expect(storage.get_by_role("link", name="stsalesdoc")).to_be_visible()
 
-    in_force = page.get_by_role("region", name="効いている適用除外（1 件）")
-    expect(in_force.get_by_role("rowheader")).to_have_text("disks-without-customer-key")
+    in_force = page.get_by_role("region", name="効いている適用除外（2 件）")
+    expect(in_force.get_by_role("rowheader")).to_have_text(
+        ["disks-without-customer-key", "gateway-subnet-without-nsg"]
+    )
+    # 期限のないものは「なし」。
+    forever = in_force.get_by_role("row").filter(has_text="gateway-subnet-without-nsg")
+    expect(forever.get_by_role("cell").last).to_have_text("なし")
 
     storage.get_by_role("link", name="適用除外を申請する").click()
     expect(page).to_have_url(re.compile(r"/requests/new/exemption\?landing_zone=sales-portal$"))

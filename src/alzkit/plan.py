@@ -314,22 +314,6 @@ def broad_role_definitions(changes: list[Change]) -> list[str]:
     return found
 
 
-EXEMPTION_TYPE = "Microsoft.Authorization/policyExemptions"
-
-
-def exemptions_without_expiry(changes: list[Change]) -> list[str]:
-    """plan が作成・更新するポリシーの適用除外のうち、期限のないもの。"""
-    return [
-        change.address
-        for change in changes
-        if change.arm_type == EXEMPTION_TYPE
-        and change.writes
-        and not _mapping(_mapping(_mapping(change.after).get("body")).get("properties")).get(
-            "expiresOn"
-        )
-    ]
-
-
 # --- ポリシー ---------------------------------------------------------------
 
 POLICY_ASSIGNMENT_TYPE = "Microsoft.Authorization/policyAssignments"

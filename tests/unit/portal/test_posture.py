@@ -203,9 +203,12 @@ def test_exemptions_in_force_come_from_the_definition(
     sales = posture.compliance(_subscription(directory, SALES))["exemptions"]
     lab = posture.compliance(_subscription(directory, DATA_LAB))["exemptions"]
 
-    assert [(item["name"], item["assignment"]) for item in sales] == [
-        ("disks-without-customer-key", "landingzones/Enforce-Encrypt-CMK0")
+    assert [(item["name"], item["assignment"], item.get("expires")) for item in sales] == [
+        ("disks-without-customer-key", "landingzones/Enforce-Encrypt-CMK0", sales[0]["expires"]),
+        # 期限のないものも、効いている。
+        ("gateway-subnet-without-nsg", "landingzones/Deny-Subnet-Without-Nsg", None),
     ]
+    assert sales[0]["expires"]
     assert lab == []
 
 
@@ -216,7 +219,9 @@ def test_expired_exemption_is_not_listed(
     definition["exemptions"][0]["expires"] = "2026-01-31"
     hub.files["config/landing-zones/sales-portal.yaml"] = json.dumps(definition)
 
-    assert posture.compliance(_subscription(directory, SALES))["exemptions"] == []
+    # 期限を過ぎたものだけが消える。期限のないものは残る。
+    found = posture.compliance(_subscription(directory, SALES))["exemptions"]
+    assert [item["name"] for item in found] == ["gateway-subnet-without-nsg"]
 
 
 def test_definition_names_are_read_once(
