@@ -35,9 +35,30 @@ updated: 2026-12-19
 | `production` に切り替える前の確かめ | 切り替えるとき | Azure Firewall の既知の問題（Learn）で、使うリージョンに新しいデプロイの制限がないことを確かめる（2026 年 12 月の時点で、東日本は止められている。[DES-005](../design/DES-005-network.md) 8.9） |
 | オンプレミスとの接続（`production` でゲートウェイを置いたとき） | 接続を足すとき | ゲートウェイまでは基盤が作る。接続（ExpressRoute の回線との接続、VPN の相手の機器と事前共有キー）は、相手の情報と秘密が要るので、基盤管理者が Azure ポータルで作る。名前は `con-<root_id>-<相手>-<短縮名>` にし、タグ `deployed_by` は付けない（IaC の外のものとして見える） |
 | ファイアウォールの共通ルールと、DNS の転送ルールの変更 | 必要なとき | ポータルの「ファイアウォールの共通ルール」の申請（`config/settings.yaml` の `firewall_rules`、`dns_forwarding_rules`）。PR でも変えられる。払い出しごとのルールは、利用者の穴あけの申請で入る。どちらも、台帳の「ファイアウォール」で確かめる |
+| ログの書き出し先の保持の期間を延ばす | 規制の求める期間が変わったとき（めったにない） | 下の「保持の期間を延ばす」 |
 | 既存のサブスクリプションを払い出すときの準備 | そのとき | 払い出し用の ID に、そのサブスクリプションの所有者を割り当てる（[OPS-004](OPS-004-vending.md)）。新しく作る払い出しでは要らない |
 
 これ以外に、決まった日に行う作業はない。
+
+### 保持の期間を延ばす
+
+ログの書き出し先（[ADR-0042](../adr/ADR-0042-log-archive.md)）の保持の期間は、Terraform が最初に設定した後は変えない。
+ロックした後は、延ばすことしかできず、延ばせるのはコンテナーごとに 5 回まで。取り消せないので、人が決めて実行する。
+
+1. `config/logging.yaml` の `immutable_export.retention_days` を延ばす PR を出し、マージする（期間の過ぎた BLOB を消すルールが、新しい期間に変わる）。
+2. コンテナーごとに、期間を延ばす。ロックしていない環境（書き出しを有効にしていない環境）では、`extend` の代わりに
+   `create --period <日数> --allow-protected-append-writes true` で書き換える。
+
+```bash
+rg=rg-alz-archive-jpe
+account=$(az storage account list -g "$rg" --query "[0].name" -o tsv)
+for container in $(az storage container-rm list -g "$rg" --storage-account "$account" --query "[?starts_with(name, 'am-')].name" -o tsv); do
+  etag=$(az storage container immutability-policy show -g "$rg" --account-name "$account" -c "$container" --query etag -o tsv)
+  az storage container immutability-policy extend -g "$rg" --account-name "$account" -c "$container" --period <新しい日数> --if-match "$etag"
+done
+```
+
+3. 次の実行の実環境テスト（`tests/spec/test_log_archive.py`）が通ることを確かめる。
 
 ポータルが GitHub を操作するための鍵（GitHub App の秘密鍵）には、期限がない。キーコンテナーから取り出せないので、
 定期の交換もしない。交換するのは、App を作り直すときだけ。GitHub で App を削除すると、ポータルの「管理」が
@@ -102,6 +123,7 @@ Issue の通知は、GitHub の通知の設定（リポジトリの Watch）で�
 | 差分の Issue | 定期実行が、設定と実環境の食い違いを見つけて、設定どおりに戻した | 実行の記録にある plan で、何が変わっていたかを確かめる。手で変えた人がいれば、設定の変更（PR）で行うよう伝える。毎日同じ差分が出るなら、Azure の側の変化なので、設定を合わせる。差分がなくなると、Issue は閉じる |
 | 更新の PR | 新しい版がある | 検査が通っていれば、マージする。通っていなければ、PR の検査の結果を読む |
 | 更新の Issue | 新しい版がある（Dependabot が見ないもの） | `uv run alzkit versions update` を実行して、PR を作る。検査が通っていれば、マージする |
+| 失敗の Issue（実環境テストが「期間が設定ファイルと違います」で失敗） | ログの書き出し先の保持の期間が、`config/logging.yaml` と違う | 設定を延ばしたなら、2 章の「保持の期間を延ばす」の手順 2 を行う。延ばしていないなら、だれかが期間を変えた。ロックした後は縮められないので、設定ファイルを実際の期間に合わせる |
 | 予算の通知 | 費用が予算を超えた、または超える見込み | ポータルの費用の画面で、増えたものを確かめる。管理用サブスクリプションなら、ワークスペースの `Usage` テーブルで、取り込みが増えたテーブルを確かめる（[DES-004](../design/DES-004-management.md) の 4 章）。課金は止まらない |
 | サービス正常性の通知 | Azure の側の障害や計画メンテナンス | 基盤への影響を確かめる。払い出したサブスクリプションの責任者には、同じ知らせが直接届く |
 | 定期通知の実行の記録が「失敗」か「途中で止まった」 | ポータルの定期ジョブが、終わらなかった | Azure ポータルで、ジョブ（`caj-<root_id>-notify`）の実行の記録とログを確かめる。一時的なものなら、「いますぐ実行する」でやり直す。お知らせは、次に成功した実行で書き直される |

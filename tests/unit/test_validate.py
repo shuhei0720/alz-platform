@@ -197,7 +197,7 @@ def test_parts_not_built_yet_cannot_be_chosen(scratch_repo: RepoPaths, edit_plat
     messages = _messages(scratch_repo)
     assert (
         "[error] config/settings.yaml:/profile: "
-        "「不変ストレージへのログ書き出し」は、まだ作っていない部品なので、使えません"
+        "「Network Security Perimeter」は、まだ作っていない部品なので、使えません"
     ) in messages
     # 作った部品は選べる。
     assert not any("「Azure Firewall」は" in m or "「Azure Bastion」は" in m for m in messages)
@@ -207,9 +207,11 @@ def test_parts_not_built_yet_cannot_be_chosen(scratch_repo: RepoPaths, edit_plat
     assert not has_errors(validate_config(scratch_repo))
 
     # 変える項目で選んだときは、その項目の位置で知らせる。
-    edit_platform(lambda data: data.update(profile="free", toggles={"log_immutable_export": True}))
+    edit_platform(
+        lambda data: data.update(profile="free", toggles={"network_security_perimeter": True})
+    )
     assert any(
-        "config/settings.yaml:/toggles/log_immutable_export: 「不変ストレージへのログ書き出し」は"
+        "config/settings.yaml:/toggles/network_security_perimeter: 「Network Security Perimeter」は"
         in m
         for m in _messages(scratch_repo)
     )

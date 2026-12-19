@@ -116,7 +116,7 @@ flowchart TB
 | Microsoft Sentinel | `sentinel` | 無効 | 有効 | セキュリティ用サブスクリプションのワークスペースで Sentinel を有効にする。 | ワークスペースに取り込むログの量 | 済み |
 | Defender for Cloud の有料プラン | `defender_plans` | resource_manager、key_vault | resource_manager、key_vault、servers_p2、storage、app_service、sql、sql_on_vm、open_source_databases、cosmos_db、containers、cspm、ai | 基盤用のサブスクリプションと、払い出したサブスクリプションで、既定で有効にするプラン。書いたものだけを有効にする。費用は、それぞれのサブスクリプションに掛かる。払い出しごとに変えるときは、払い出しの定義に書く。 | プランごとに、サブスクリプションやリソースの数 | 済み |
 | ログのリージョン複製 | `log_replication` | 無効 | 無効 | Log Analytics ワークスペースをもう一方のリージョンに複製する。VM Insights・Container Insights と併用できない。 | 複製するログの量 | 済み |
-| 不変ストレージへのログ書き出し | `log_immutable_export` | 無効 | 有効 | テーブルの長期保持に加えて、不変ストレージへ書き出す。 | 書き出すログの量と、ストレージの保管料 | まだ（選べない） |
+| 不変ストレージへのログ書き出し | `log_immutable_export` | 無効 | 有効 | 監査のログ（長期保管するテーブル）を、テーブルの長期保持に加えて、だれにも消せないストレージへ書き出す。書き出し先の保持の設定は、有効にしたときにロックする（取り消せない）。 | 書き出すログの量と、ストレージの保管料 | 済み |
 | リソースの診断ログをすべて集める | `resource_logs_all` | 無効 | 有効 | 有効: すべての種類の診断ログを、ポリシーで自動的に集める。無効: 監査の種類だけを集める。ログの取り込みに費用がかかる。 | 取り込むログの量 | 済み |
 | Network Security Perimeter | `network_security_perimeter` | 無効 | 有効 | 基盤の PaaS（ワークスペース、ストレージ）を Network Security Perimeter で囲む。 | なし | まだ（選べない） |
 | Traffic Analytics | `traffic_analytics` | 無効 | 有効 | VNet フローログを Traffic Analytics で分析する。 | 分析するフローログの量 | 済み |

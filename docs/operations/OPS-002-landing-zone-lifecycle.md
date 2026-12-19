@@ -90,6 +90,10 @@ gh workflow run landing-zone.yaml --ref main -f action=destroy -f confirm=<root_
 そのあいだは、テストが待つ（最大 35 分）。削除してすぐにデプロイし直しても、失敗しない
 （[ADR-0029](../adr/ADR-0029-subscription-settings-by-terraform.md)）。
 
+ログの書き出し先は、パイプラインでは消さない。検証用の環境を片付けるなどで消すときは、人が Azure ポータルか CLI で消す。
+保持の設定をロックしていなければ、コンテナーごとに保持の設定を消してから、ストレージを消せる。ロックしていれば、
+すべての BLOB の期間が過ぎて消えるまで、コンテナーもストレージも消せない（[ADR-0042](../adr/ADR-0042-log-archive.md)）。
+
 確認の入力が合っていない場合は、ポータルが起動を断る。GitHub から起動して `confirm` が合っていない、
 または `main` 以外から実行した場合は、最初のジョブで止まり、何も削除しない。
 

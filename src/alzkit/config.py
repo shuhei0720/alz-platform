@@ -379,6 +379,18 @@ class Logging:
     """Entra ID から送るログの種類（診断設定のカテゴリ）。"""
     long_term_retention: Mapping[str, int]
     """テーブル名から、合計の保持期間（日）への対応。"""
+    immutable_export: ImmutableExport
+    """不変ストレージへの書き出し（切り替え項目 log_immutable_export が有効なとき）。"""
+
+
+@dataclass(frozen=True)
+class ImmutableExport:
+    """不変ストレージへの書き出しの設定（ADR-0042）。"""
+
+    retention_days: int
+    """書き出したログを、消すことも書き換えることもできない期間（日）。"""
+    locked: bool
+    """保持の設定をロックするか。ロックは取り消せない。"""
 
 
 @dataclass(frozen=True)
@@ -453,6 +465,10 @@ def load_logging(config_dir: Path) -> Logging:
         retention_days=workspace["retention_days"],
         entra_id_logs=list(data["entra_id_logs"]),
         long_term_retention=dict(data["long_term_retention"]),
+        immutable_export=ImmutableExport(
+            retention_days=data["immutable_export"]["retention_days"],
+            locked=data["immutable_export"]["locked"],
+        ),
     )
 
 

@@ -799,12 +799,15 @@ def test_composition_writes_only_what_differs_from_the_profile(
     assert form["value"]["toggles"]["firewall"] is False
     # プロファイルを選び直したときの値。まだ作っていない部品は、選べる値にしてある。
     production = form["schema"]["properties"]["profile"]["x-presets"]["production"]["toggles"]
-    assert production["log_immutable_export"] is False
+    assert production["network_security_perimeter"] is False
+    assert production["log_immutable_export"] is True
     assert production["sentinel"] is True
     assert production["firewall"] is True
     assert production["vm_insights"] is True
     assert (
-        form["schema"]["properties"]["toggles"]["properties"]["log_immutable_export"]["x-planned"]
+        form["schema"]["properties"]["toggles"]["properties"]["network_security_perimeter"][
+            "x-planned"
+        ]
         is False
     )
 
@@ -821,7 +824,6 @@ def test_composition_writes_only_what_differs_from_the_profile(
     assert after["profile"] == "production"
     # 書くのは、production の値から変えたものだけ。
     assert after["toggles"] == {
-        "log_immutable_export": False,
         "network_security_perimeter": False,
         "vm_backup": False,
     }
@@ -832,6 +834,7 @@ def test_composition_writes_only_what_differs_from_the_profile(
     assert ("切り替え項目 › Azure Firewall", "しない", "する") in changes
     assert ("切り替え項目 › Microsoft Sentinel", "しない", "する") in changes
     assert ("切り替え項目 › Traffic Analytics", "しない", "する") in changes
+    assert ("切り替え項目 › 不変ストレージへのログ書き出し", "しない", "する") in changes
     # 変わらないもの（ガードレールの強制は、どちらもする）は出さない。
     assert [label for label, _, _ in changes if label.endswith("ガードレールの強制")] == []
 
@@ -854,15 +857,13 @@ def test_composition_refuses_parts_not_built_yet(requests: Requests) -> None:
             TANAKA,
             "toggles",
             "",
-            {"profile": "free", "toggles": {**toggles, "log_immutable_export": True}},
+            {"profile": "free", "toggles": {**toggles, "network_security_perimeter": True}},
             "セキュリティのログを分析したい。",
         )
     assert raised.value.problems == [
         {
-            "location": "/toggles/log_immutable_export",
-            "message": (
-                "「不変ストレージへのログ書き出し」は、まだ作っていない部品なので、使えません"
-            ),
+            "location": "/toggles/network_security_perimeter",
+            "message": ("「Network Security Perimeter」は、まだ作っていない部品なので、使えません"),
         }
     ]
 
