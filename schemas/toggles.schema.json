@@ -69,8 +69,7 @@
       "title": "Microsoft Sentinel",
       "description": "セキュリティ用サブスクリプションのワークスペースで Sentinel を有効にする。",
       "x-cost": "ワークスペースに取り込むログの量",
-      "type": "boolean",
-      "x-planned": false
+      "type": "boolean"
     },
     "defender_plans": {
       "title": "Defender for Cloud の有料プラン",

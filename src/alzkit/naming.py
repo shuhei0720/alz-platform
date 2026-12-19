@@ -500,12 +500,23 @@ def platform_resources(platform: Platform) -> dict[str, Any]:
     address_spaces = {region.name: region.address_space for region in platform.regions.values()}
     workspace = f"law-{root}-{short}"
     agent_identity = f"id-{root}-ama-{short}"
+    security_group = f"rg-{root}-security-{short}"
+    security_group_id = (
+        f"/subscriptions/{platform.subscriptions['security']}/resourceGroups/{security_group}"
+    )
+    sentinel = f"law-{root}-sentinel-{short}"
     return {
         "logs_resource_group_name": logs_group,
         "logs_resource_group_id": logs_group_id,
         "log_analytics_workspace_name": workspace,
         "log_analytics_workspace_id": (
             f"{logs_group_id}/providers/Microsoft.OperationalInsights/workspaces/{workspace}"
+        ),
+        "security_resource_group_name": security_group,
+        "security_resource_group_id": security_group_id,
+        "sentinel_workspace_name": sentinel,
+        "sentinel_workspace_id": (
+            f"{security_group_id}/providers/Microsoft.OperationalInsights/workspaces/{sentinel}"
         ),
         "monitor_agent_identity_name": agent_identity,
         "monitor_agent_identity_id": (
@@ -543,6 +554,7 @@ def platform_resources(platform: Platform) -> dict[str, Any]:
         ),
         "subscription_settings": {
             "activity_log_setting_name": f"to-{workspace}",
+            "sentinel_setting_name": f"to-{sentinel}",
             "service_health_resource_group_name": f"rg-{root}-service-health-{short}",
             "service_health_action_group_name": f"ag-{root}-service-health",
             "service_health_alert_name": f"alert-{root}-service-health",
@@ -715,6 +727,10 @@ def subscription_settings(platform: Platform, subscription_id: str) -> dict[str,
         "activity_log_setting_id": (
             f"{subscription}/providers/Microsoft.Insights/diagnosticSettings/"
             f"{names['activity_log_setting_name']}"
+        ),
+        "sentinel_setting_id": (
+            f"{subscription}/providers/Microsoft.Insights/diagnosticSettings/"
+            f"{names['sentinel_setting_name']}"
         ),
         "service_health_resource_group_id": group_id,
         "service_health_action_group_id": (

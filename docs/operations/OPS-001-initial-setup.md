@@ -171,10 +171,24 @@ uv run pytest --live tests/spec/test_tenant.py tests/spec/test_bootstrap.py
 次のときは、もう一度実行する。
 
 - `config/platform.yaml`（サブスクリプション、リポジトリ、請求先など）を変えた。
-  `config/settings.yaml` の変更では、要らない（パイプラインが反映する）。
+  `config/settings.yaml` の変更では、要らない（パイプラインが反映する）。ただし、切り替え項目 `sentinel` を
+  変えたときは、デプロイの後に実行する（Entra ID のログを Sentinel へ送る設定を、置くか消す。下の「Sentinel を使い始める」）。
 - 種まきが作るものが変わった（`src/alzkit/seed.py` の変更）。`seed plan` が差分を出す。
   新しいものを作ってから、要らなくなったものを消す。`main` にマージする前に実行する
   （マージ後のパイプラインが、新しい権限を前提に動くため）。
+
+### Sentinel を使い始める
+
+切り替え項目 `sentinel`（`production` では有効）で、Sentinel のワークスペースができる
+（[ADR-0040](../adr/ADR-0040-sentinel.md)）。テナント全体の設定は、パイプラインの ID には変えられないので、
+デプロイの後に、テナントの管理者が次の 2 つを行う。
+
+1. 種まきを実行する（`uv run alzkit seed apply`）。Entra ID のログを、Sentinel のワークスペースへも送り始める。
+2. Defender ポータル（`security.microsoft.com`）の「システム → 設定 → Microsoft Sentinel → ワークスペース」で、
+   ワークスペース `law-<root_id>-sentinel-<リージョン>` を接続し、主のワークスペースにする。
+   Defender for Cloud のアラートは、ここから Sentinel のインシデントに入る。
+
+`sentinel` を無効に戻したときは、デプロイの後に、種まきを実行する（Entra ID の設定を消す）。
 
 ### 基盤用サブスクリプションを外すとき
 

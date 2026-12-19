@@ -1415,8 +1415,8 @@ def test_administrator_chooses_the_composition_of_the_platform(
     expect(plans.get_by_role("checkbox", name="cspm")).not_to_be_checked()
 
     # 費用のかかる項目には、何に費用がかかるかが出る。まだ作っていない部品は、選べない。
-    sentinel = toggles.get_by_role("checkbox", name="Microsoft Sentinel", exact=True)
-    expect(sentinel).to_be_disabled()
+    planned = toggles.get_by_role("checkbox", name="不変ストレージへのログ書き出し", exact=True)
+    expect(planned).to_be_disabled()
     expect(toggles).to_contain_text("費用がかかる: Azure Firewall の時間料金と、通したデータの量")
     expect(toggles).to_contain_text("まだ作っていない部品なので、選べません。")
 
@@ -1425,7 +1425,8 @@ def test_administrator_chooses_the_composition_of_the_platform(
     expect(plans.get_by_role("checkbox", name="cspm")).to_be_checked()
     expect(toggles.get_by_role("checkbox", name="VM Insights")).to_be_checked()
     expect(toggles.get_by_role("checkbox", name="Azure Firewall", exact=True)).to_be_checked()
-    expect(sentinel).not_to_be_checked()
+    expect(toggles.get_by_role("checkbox", name="Microsoft Sentinel", exact=True)).to_be_checked()
+    expect(planned).not_to_be_checked()
 
     # 項目ごとに変える。
     toggles.get_by_role("checkbox", name="仮想マシンの自動バックアップ").uncheck()

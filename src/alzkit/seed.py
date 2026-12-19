@@ -753,17 +753,30 @@ def registration(platform: Platform, hostname: str) -> dict[str, Any]:
     }
 
 
-def entra_logs_setting(platform: Platform, categories: Sequence[str]) -> Resource:
-    """Entra ID のログを、運用ログのワークスペースへ送る診断設定（テナント全体に 1 つ）。"""
+def entra_logs_setting(
+    platform: Platform, categories: Sequence[str], *, sentinel: bool = False
+) -> Resource:
+    """Entra ID のログを、ワークスペースへ送る診断設定（テナント全体に、送り先ごとに 1 つ）。
+
+    送り先は、運用ログのワークスペース。`sentinel` なら、Microsoft Sentinel のワークスペース。
+    """
     resources = naming.platform_resources(platform)
-    name = resources["subscription_settings"]["activity_log_setting_name"]
+    settings = resources["subscription_settings"]
+    if sentinel:
+        name = settings["sentinel_setting_name"]
+        workspace = resources["sentinel_workspace_id"]
+        title = "Entra ID のログを、Sentinel のワークスペースへ送る診断設定"
+    else:
+        name = settings["activity_log_setting_name"]
+        workspace = resources["log_analytics_workspace_id"]
+        title = "Entra ID のログを、運用ログのワークスペースへ送る診断設定"
     return Resource(
-        title="Entra ID のログを、運用ログのワークスペースへ送る診断設定",
+        title=title,
         path=f"{ENTRA_DIAGNOSTICS}/{name}",
         api_version=ENTRA_DIAGNOSTICS_API,
         body={
             "properties": {
-                "workspaceId": resources["log_analytics_workspace_id"],
+                "workspaceId": workspace,
                 "logs": [{"category": category, "enabled": True} for category in categories],
             }
         },
@@ -1184,14 +1197,29 @@ class Seeder:
     def entra_logs(self, platform: Platform, categories: Sequence[str]) -> None:
         """Entra ID のログを、運用ログのワークスペースへ送る。
 
+        Microsoft Sentinel（切り替え項目 sentinel）が有効なら、Sentinel のワークスペースへも送る。
+        無効なら、Sentinel のワークスペースへ送る設定を消す（ワークスペースは、デプロイで消える）。
+        """
+        self._entra_logs_to(entra_logs_setting(platform, categories))
+        sentinel = entra_logs_setting(platform, categories, sentinel=True)
+        if platform.toggles.get("sentinel"):
+            self._entra_logs_to(sentinel)
+        elif self._arm.get_or_none(sentinel.path, sentinel.api_version) is not None:
+            self.result.changes.append(Change(DELETE, sentinel.title, sentinel.path))
+            if self._apply:
+                self._arm.delete(sentinel.path, sentinel.api_version)
+
+    def _entra_logs_to(self, resource: Resource) -> None:
+        """Entra ID のログを、1 つのワークスペースへ送る。
+
         送り先のワークスペースがないと、Azure は診断設定を作らせない（実環境で確かめた）。
         ワークスペースは最初のデプロイで作るので、それまでは作らずに、デプロイの後の実行を促す。
         Entra ID からこのワークスペースへの送信は、この設定 1 つにまとめる。同じワークスペースへ
         送る、ほかの設定（手で作ったものなど）は消す。送る種類は config/logging.yaml で決める。
         基盤を削除しても残す（テナント全体の設定で、パイプラインの ID には変えられない）。
         """
-        resource = entra_logs_setting(platform, categories)
         workspace = resource.body["properties"]["workspaceId"]
+        categories = [log["category"] for log in resource.body["properties"]["logs"]]
         if self._arm.get_or_none(workspace, WORKSPACE_API) is None:
             self.result.changes.append(Change(AFTER_DEPLOY, resource.title, resource.path))
             return

@@ -23,19 +23,30 @@ ALERT_API = "2026-01-01"
 SETTLES_WITHIN = 35 * 60
 
 
-def _activity_log_problems(arm: ArmClient, platform: Platform, setting_id: str) -> list[str]:
+def _activity_log_problems(
+    arm: ArmClient, setting_id: str, workspace: str, label: str
+) -> list[str]:
     setting = arm.get_or_none(setting_id, DIAGNOSTIC_API)
     if setting is None:
-        return ["アクティビティログを送る設定がない"]
+        return [f"アクティビティログを{label}へ送る設定がない"]
     properties = setting["properties"]
-    workspace = naming.platform_resources(platform)["log_analytics_workspace_id"]
     found = []
     if (properties.get("workspaceId") or "").lower() != workspace.lower():
-        found.append("アクティビティログの送り先が、運用ログのワークスペースではない")
+        found.append(f"アクティビティログの送り先が、{label}ではない")
     enabled = {item["category"] for item in properties.get("logs", []) if item["enabled"]}
     if enabled != set(naming.ACTIVITY_LOG_CATEGORIES):
-        found.append(f"アクティビティログのうち、送っている種類が違う: {sorted(enabled)}")
+        found.append(f"アクティビティログのうち、{label}へ送っている種類が違う: {sorted(enabled)}")
     return found
+
+
+def _sentinel_problems(arm: ArmClient, platform: Platform, setting_id: str) -> list[str]:
+    """Sentinel（切り替え項目 sentinel）へも送ること。無効なら、送る設定がないこと。"""
+    if platform.toggles["sentinel"]:
+        workspace = naming.platform_resources(platform)["sentinel_workspace_id"]
+        return _activity_log_problems(arm, setting_id, workspace, "Sentinel のワークスペース")
+    if arm.get_or_none(setting_id, DIAGNOSTIC_API) is not None:
+        return ["Sentinel が無効なのに、アクティビティログを Sentinel へ送る設定が残っている"]
+    return []
 
 
 def _service_health_problems(
@@ -78,8 +89,12 @@ def problems(
     """
     settings = naming.subscription_settings(platform, subscription_id)
     emails = naming.service_health_contacts(platform, definition)
+    workspace = naming.platform_resources(platform)["log_analytics_workspace_id"]
     return [
-        *_activity_log_problems(arm, platform, settings["activity_log_setting_id"]),
+        *_activity_log_problems(
+            arm, settings["activity_log_setting_id"], workspace, "運用ログのワークスペース"
+        ),
+        *_sentinel_problems(arm, platform, settings["sentinel_setting_id"]),
         *_service_health_problems(arm, subscription_id, settings, emails),
     ]
 
@@ -89,6 +104,10 @@ def leftovers(arm: ArmClient, platform: Platform, subscription_id: str) -> list[
     settings = naming.subscription_settings(platform, subscription_id)
     made = {
         "アクティビティログを送る設定": (settings["activity_log_setting_id"], DIAGNOSTIC_API),
+        "アクティビティログを Sentinel へ送る設定": (
+            settings["sentinel_setting_id"],
+            DIAGNOSTIC_API,
+        ),
         "サービス正常性の通知": (settings["service_health_resource_group_id"], GROUP_API),
     }
     return [

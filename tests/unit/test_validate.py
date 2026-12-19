@@ -207,9 +207,10 @@ def test_parts_not_built_yet_cannot_be_chosen(scratch_repo: RepoPaths, edit_plat
     assert not has_errors(validate_config(scratch_repo))
 
     # 変える項目で選んだときは、その項目の位置で知らせる。
-    edit_platform(lambda data: data.update(profile="free", toggles={"sentinel": True}))
+    edit_platform(lambda data: data.update(profile="free", toggles={"log_immutable_export": True}))
     assert any(
-        "config/settings.yaml:/toggles/sentinel: 「Microsoft Sentinel」は" in m
+        "config/settings.yaml:/toggles/log_immutable_export: 「不変ストレージへのログ書き出し」は"
+        in m
         for m in _messages(scratch_repo)
     )
 
