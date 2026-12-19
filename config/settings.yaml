@@ -43,3 +43,40 @@ purchases:
 tags:
   deployed_by: terraform
 profile: free
+firewall_rules:
+- name: azure-monitor
+  description: Azure Monitor エージェントが、ログと性能のデータを送る
+  type: network
+  protocols:
+  - TCP
+  addresses:
+  - AzureMonitor
+  ports:
+  - '443'
+- name: windows-update
+  description: Windows Update と、Microsoft Update からの更新の取得
+  type: application
+  fqdn_tags:
+  - WindowsUpdate
+  protocols:
+  - Https
+  - Http
+- name: windows-activation
+  description: Windows のライセンス認証（KMS）
+  type: network
+  protocols:
+  - TCP
+  fqdns:
+  - azkms.core.windows.net
+  - kms.core.windows.net
+  ports:
+  - '1688'
+- name: time
+  description: 時刻の同期（NTP）
+  type: network
+  protocols:
+  - UDP
+  fqdns:
+  - time.windows.com
+  ports:
+  - '123'

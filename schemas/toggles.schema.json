@@ -15,10 +15,9 @@
     },
     "firewall_sku": {
       "title": "Azure Firewall の SKU",
-      "description": "firewall が有効なときに使う SKU。",
+      "description": "firewall が有効なときに使う SKU。Premium は、侵入の検知と防止（拒否）も行う。Basic は DNS プロキシがない（スポークの名前解決に使う）ため選べない。",
       "x-cost": "SKU ごとに、Azure Firewall の時間料金が違う",
       "enum": [
-        "Basic",
         "Standard",
         "Premium"
       ]
@@ -27,8 +26,7 @@
       "title": "Azure Bastion",
       "description": "ハブに Azure Bastion を置く。",
       "x-cost": "Azure Bastion の時間料金",
-      "type": "boolean",
-      "x-planned": false
+      "type": "boolean"
     },
     "bastion_sku": {
       "title": "Azure Bastion の SKU",
@@ -44,22 +42,19 @@
       "title": "DNS Private Resolver",
       "description": "オンプレミスとの名前解決と、Foundry Agent Service を閉域で使う払い出しに必要。",
       "x-cost": "エンドポイントごとの月額",
-      "type": "boolean",
-      "x-planned": false
+      "type": "boolean"
     },
     "expressroute_gateway": {
       "title": "ExpressRoute ゲートウェイ",
       "description": "ハブに ExpressRoute ゲートウェイを置く。",
       "x-cost": "ゲートウェイの時間料金",
-      "type": "boolean",
-      "x-planned": false
+      "type": "boolean"
     },
     "vpn_gateway": {
       "title": "VPN ゲートウェイ",
       "description": "ハブに VPN ゲートウェイを置く。",
       "x-cost": "ゲートウェイの時間料金",
-      "type": "boolean",
-      "x-planned": false
+      "type": "boolean"
     },
     "ddos_protection": {
       "title": "DDoS 保護",
@@ -69,8 +64,7 @@
         "none",
         "ip",
         "network"
-      ],
-      "x-planned": "none"
+      ]
     },
     "sentinel": {
       "title": "Microsoft Sentinel",

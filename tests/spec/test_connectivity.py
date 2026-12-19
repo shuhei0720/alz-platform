@@ -28,6 +28,7 @@ PATHS = RepoPaths(Path(__file__).resolve().parents[2])
 # 切り替え項目が無効なら、接続用サブスクリプションに 1 つもあってはいけない種類。
 COSTLY_TYPES = {
     "microsoft.network/azurefirewalls": ("firewall",),
+    "microsoft.network/firewallpolicies": ("firewall",),
     "microsoft.network/bastionhosts": ("bastion",),
     "microsoft.network/dnsresolvers": ("dns_private_resolver",),
     "microsoft.network/virtualnetworkgateways": ("expressroute_gateway", "vpn_gateway"),
@@ -69,7 +70,12 @@ def test_network_manager_covers_the_whole_hierarchy(
         hierarchies["root"]["top_resource_id"].lower()
     ]
     assert not scopes.get("subscriptions")
-    assert set(properties["networkManagerScopeAccesses"]) == {"Connectivity", "SecurityAdmin"}
+    # ルーティングは、ファイアウォールがないときも扱えるようにしておく（費用はかからない）。
+    assert set(properties["networkManagerScopeAccesses"]) == {
+        "Connectivity",
+        "Routing",
+        "SecurityAdmin",
+    }
 
 
 @pytest.mark.req("FR-NET-02")
@@ -150,6 +156,68 @@ def test_parts_that_are_switched_off_do_not_exist(arm: ArmClient, platform: Plat
         switched_off.add("microsoft.network/ddosprotectionplans")
 
     assert found & switched_off == set()
+
+
+@pytest.fixture
+def firewall(platform: Platform) -> None:
+    if not platform.toggles["firewall"]:
+        pytest.skip("ファイアウォールを置かない構成（free）")
+
+
+@pytest.mark.req("FR-NET-08", "FR-NET-18")
+@pytest.mark.usefixtures("firewall")
+def test_firewall_is_zone_redundant_with_a_management_nic_and_a_dns_proxy(
+    arm: ArmClient, platform: Platform, resources: dict[str, Any]
+) -> None:
+    subscription = f"/subscriptions/{platform.subscriptions['connectivity']}"
+    zoned = {
+        location["name"]
+        for location in arm.list(f"{subscription}/locations", "2022-12-01")
+        if location.get("availabilityZoneMappings")
+    }
+    for name, region in resources["network_regions"].items():
+        found = arm.get(region["firewall_id"], NETWORK_API)
+        properties = found["properties"]
+        assert sorted(found.get("zones", [])) == (["1", "2", "3"] if name in zoned else []), name
+        assert properties["sku"]["tier"] == platform.toggles["firewall_sku"]
+        assert properties["managementIpConfiguration"]["properties"]["subnet"]["id"].endswith(
+            "/subnets/AzureFirewallManagementSubnet"
+        )
+        assert properties["firewallPolicy"]["id"].lower() == region["firewall_policy_id"].lower()
+
+        policy = arm.get(region["firewall_policy_id"], NETWORK_API)["properties"]
+        assert policy["dnsSettings"]["enableProxy"] is True
+        assert policy["threatIntelMode"] == "Deny"
+        groups = {
+            group["name"]
+            for group in arm.list(
+                f"{region['firewall_policy_id']}/ruleCollectionGroups", NETWORK_API
+            )
+        }
+        assert (f"rcg-{platform.root_id}-common" in groups) is bool(platform.firewall_rules)
+
+
+@pytest.mark.req("FR-NET-05")
+@pytest.mark.usefixtures("firewall")
+def test_corp_spokes_send_their_default_route_to_the_firewall(
+    arm: ArmClient, platform: Platform, resources: dict[str, Any]
+) -> None:
+    routing = f"{resources['network_manager_id']}/routingConfigurations/rtc-{platform.root_id}"
+    assert arm.get(routing, NETWORK_API)["properties"]["routeTableUsageMode"] == "UseExisting"
+    for name, region in resources["network_regions"].items():
+        short = platform.regions[name].short_name
+        collection = f"{routing}/ruleCollections/rc-{platform.root_id}-to-firewall-{short}"
+        properties = arm.get(collection, NETWORK_API)["properties"]
+        assert [group["networkGroupId"].lower() for group in properties["appliesTo"]] == [
+            region["network_group_ids"]["corp"].lower()
+        ]
+        assert properties["disableBgpRoutePropagation"] == "True"
+
+        firewall = arm.get(region["firewall_id"], NETWORK_API)["properties"]
+        address = firewall["ipConfigurations"][0]["properties"]["privateIPAddress"]
+        rule = arm.get(f"{collection}/rules/default-to-firewall", NETWORK_API)["properties"]
+        assert rule["destination"] == {"type": "AddressPrefix", "destinationAddress": "0.0.0.0/0"}
+        assert rule["nextHop"] == {"nextHopType": "VirtualAppliance", "nextHopAddress": address}
 
 
 @pytest.mark.req("FR-SEC-02")

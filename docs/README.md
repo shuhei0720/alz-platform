@@ -12,7 +12,7 @@
 | ADR-0002 | [Terraform のプロバイダーは azapi だけを使う](adr/ADR-0002-azapi-only.md) | 承認済み | 2026-12-19 |
 | ADR-0003 | [スタック、state、ID を信頼境界ごとに分ける](adr/ADR-0003-stacks-and-identities.md) | 承認済み | 2026-12-18 |
 | ADR-0004 | [入力は YAML にし、高額な部品はプロファイルで切り替える](adr/ADR-0004-yaml-and-profiles.md) | 承認済み | 2026-12-19 |
-| ADR-0005 | [ネットワークを Azure Virtual Network Manager で管理する](adr/ADR-0005-network-manager.md) | 承認済み | 2026-12-18 |
+| ADR-0005 | [ネットワークを Azure Virtual Network Manager で管理する](adr/ADR-0005-network-manager.md) | 承認済み | 2026-12-19 |
 | ADR-0006 | [Private DNS のインターネットへのフォールバックを有効にする](adr/ADR-0006-dns-internet-fallback.md) | 承認済み | 2026-12-18 |
 | ADR-0007 | [テストは pytest で書き、実環境テストを先に書く](adr/ADR-0007-testing.md) | 承認済み | 2026-12-17 |
 | ADR-0008 | [Terraform 以外のコードは Python で書く](adr/ADR-0008-python.md) | 承認済み | 2026-12-17 |
@@ -51,7 +51,7 @@
 | DES-002 | [詳細設計書（常設部分の土台）](design/DES-002-control-plane.md) | 作成中 | 2026-12-19 |
 | DES-003 | [詳細設計書（管理グループとポリシー）](design/DES-003-governance.md) | 作成中 | 2026-12-19 |
 | DES-004 | [詳細設計書（ログ基盤、通知、予算）](design/DES-004-management.md) | 作成中 | 2026-12-19 |
-| DES-005 | [詳細設計書（ネットワーク）](design/DES-005-network.md) | 作成中 | 2026-12-18 |
+| DES-005 | [詳細設計書（ネットワーク）](design/DES-005-network.md) | 作成中 | 2026-12-19 |
 | DES-006 | [詳細設計書（払い出し）](design/DES-006-vending.md) | 作成中 | 2026-12-19 |
 | DES-007 | [詳細設計書（ポータル）](design/DES-007-portal.md) | 作成中 | 2026-12-19 |
 | DES-008 | [詳細設計書（チームとアプリの登録）](design/DES-008-teams.md) | 作成中 | 2026-12-19 |

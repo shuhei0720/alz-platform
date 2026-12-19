@@ -304,6 +304,11 @@ locals {
       for name, region in local.regions : name => {
         resource_group_id      = "${local.connectivity_subscription}/resourceGroups/rg-${local.root_id}-network-${region.short_name}"
         hub_virtual_network_id = "${local.connectivity_subscription}/resourceGroups/rg-${local.root_id}-network-${region.short_name}/providers/Microsoft.Network/virtualNetworks/vnet-${local.root_id}-hub-${region.short_name}"
+        # production だけの部品（firewall が有効なときだけ作る）。払い出しが、ファイアウォールの IP を読み、
+        # ポリシーに払い出しごとのルールを足し、ゲートウェイ用の経路表にスポークへの経路を足す
+        firewall_id            = "${local.connectivity_subscription}/resourceGroups/rg-${local.root_id}-network-${region.short_name}/providers/Microsoft.Network/azureFirewalls/afw-${local.root_id}-${region.short_name}"
+        firewall_policy_id     = "${local.connectivity_subscription}/resourceGroups/rg-${local.root_id}-network-${region.short_name}/providers/Microsoft.Network/firewallPolicies/afwp-${local.root_id}-${region.short_name}"
+        gateway_route_table_id = "${local.connectivity_subscription}/resourceGroups/rg-${local.root_id}-network-${region.short_name}/providers/Microsoft.Network/routeTables/rt-${local.root_id}-gateway-${region.short_name}"
         ipam_pools             = local.ipam_pools[name]
         # スポークの VNet を入れるネットワークグループ。corp はハブにつなぐ。online はつながない。
         network_group_ids = {

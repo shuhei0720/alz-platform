@@ -199,16 +199,18 @@ def test_parts_not_built_yet_cannot_be_chosen(scratch_repo: RepoPaths, edit_plat
         "[error] config/settings.yaml:/profile: "
         "「Azure Firewall」は、まだ作っていない部品なので、使えません"
     ) in messages
-    assert any("「DDoS 保護」は、まだ作っていない部品なので、none のほかは" in m for m in messages)
+    assert any("「Microsoft Sentinel」は、まだ作っていない部品なので" in m for m in messages)
+    # 作った部品は選べる。
+    assert not any("「Azure Bastion」は" in m for m in messages)
 
     # まだない部品を、プロファイルから変える項目で外せば、production も選べる。
     edit_platform(lambda data: data.update(toggles=_planned(scratch_repo)))
     assert not has_errors(validate_config(scratch_repo))
 
     # 変える項目で選んだときは、その項目の位置で知らせる。
-    edit_platform(lambda data: data.update(profile="free", toggles={"bastion": True}))
+    edit_platform(lambda data: data.update(profile="free", toggles={"firewall": True}))
     assert any(
-        "config/settings.yaml:/toggles/bastion: 「Azure Bastion」は" in m
+        "config/settings.yaml:/toggles/firewall: 「Azure Firewall」は" in m
         for m in _messages(scratch_repo)
     )
 
@@ -902,6 +904,53 @@ def test_custom_dns_zones_need_suffixes(
     assert "custom_dns_suffixes" in "".join(
         landing_zones(shop__yaml=_zone(private_dns_zones=["shop.internal"]))
     )
+
+
+# --- ファイアウォールのルール --------------------------------------------------------
+
+FIREWALL_RULE = {
+    "name": "shop-api",
+    "description": "決済の API",
+    "type": "application",
+    "fqdns": ["api.pay.example.com"],
+}
+
+
+@pytest.mark.req("FR-NET-18")
+def test_landing_zone_firewall_rules_are_checked_and_only_for_corp_networks(
+    landing_zones,
+) -> None:
+    assert landing_zones(shop__yaml=_zone(firewall_rules=[FIREWALL_RULE])) == []
+    wrong = {**FIREWALL_RULE, "addresses": ["10.0.0.1"]}
+    assert any(
+        "/firewall_rules/0/addresses" in message
+        for message in landing_zones(shop__yaml=_zone(firewall_rules=[wrong]))
+    )
+    # ファイアウォールを通るのは、ハブにつながる corp の VNet だけ。
+    for changes in ({"management_group": "online"}, {"networks": None}):
+        messages = landing_zones(shop__yaml=_zone(firewall_rules=[FIREWALL_RULE], **changes))
+        assert any("corp だけ" in message for message in messages), changes
+
+
+@pytest.mark.req("FR-NET-18")
+def test_common_firewall_rules_and_forwarding_rules_are_checked(
+    scratch_repo: RepoPaths, edit_platform
+) -> None:
+    forwarding = {"name": "onprem", "domain": "corp.example.com", "servers": ["192.168.1.10"]}
+
+    def edit(data: dict) -> None:
+        data["firewall_rules"] = [
+            *data["firewall_rules"],
+            {**FIREWALL_RULE, "direction": "outbound"},
+        ]
+        data["dns_forwarding_rules"] = [forwarding, forwarding]
+
+    edit_platform(edit)
+    messages = _messages(scratch_repo)
+
+    rule = len(config.read_yaml(scratch_repo.config / config.SETTINGS_FILE)["firewall_rules"]) - 1
+    assert any(f"/firewall_rules/{rule}/direction" in message for message in messages)
+    assert any("/dns_forwarding_rules" in message and "onprem" in message for message in messages)
 
 
 @pytest.mark.req("FR-VND-04")

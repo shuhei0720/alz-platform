@@ -13,7 +13,7 @@ from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
-from alzkit import config, dns, exemptions, library, naming, schema
+from alzkit import config, dns, exemptions, firewall, library, naming, schema
 from alzkit.paths import RepoPaths
 from alzkit.problems import Problem, has_errors
 
@@ -100,6 +100,18 @@ def validate_config(paths: RepoPaths, *, strict: bool = False) -> list[Problem]:
                 "週の枠で使える量は、短い枠で使える量より少なくはできません",
             )
         )
+    problems += firewall.check_rules(
+        settings.get("firewall_rules", []), settings_source, "/firewall_rules", landing_zone=False
+    )
+    problems += [
+        Problem(
+            settings_source, "/dns_forwarding_rules", f"転送ルールの名前 '{name}' が重なっています"
+        )
+        for name, count in Counter(
+            rule["name"] for rule in settings.get("dns_forwarding_rules", [])
+        ).items()
+        if count > 1
+    ]
     problems += _check_placeholders(platform, platform_source, strict=strict)
     problems += _check_placeholder_emails(settings, settings_source, strict=strict)
     policy_path = paths.config / "policy.yaml"
@@ -503,6 +515,9 @@ def _check_landing_zones(
     }
     reserved = {*platform["subscriptions"].values(), platform["control_plane"]["subscription_id"]}
     owners: dict[str, str] = {}
+    # ファイアウォールのルールを書いた払い出し。ポリシー 1 つに置ける数を、最後に確かめる。
+    ruled: dict[str, Mapping[str, Any]] = {}
+    sources: dict[str, str] = {}
 
     for path in sorted((paths.config / "landing-zones").glob("*")):
         source = paths.relative(path)
@@ -578,6 +593,18 @@ def _check_landing_zones(
         networks = definition.get("networks", {})
         if networks and definition["management_group"] == "sandbox":
             problems.append(Problem(source, "/networks", "sandbox には VNet を払い出せません"))
+        if rules := definition.get("firewall_rules", []):
+            if definition["management_group"] != "corp" or not networks:
+                problems.append(
+                    Problem(
+                        source,
+                        "/firewall_rules",
+                        "ファイアウォールを通るのは、VNet を払い出した corp だけです",
+                    )
+                )
+            problems += firewall.check_rules(rules, source, "/firewall_rules", landing_zone=True)
+            ruled[path.stem] = definition
+            sources[path.stem] = source
         if definition.get("private_dns_zones") and definition["management_group"] == "sandbox":
             problems.append(
                 Problem(
@@ -609,6 +636,7 @@ def _check_landing_zones(
                         f"サブネットが /{network['size']} の VNet に収まりません",
                     )
                 )
+    problems += firewall.check_rule_collection_limit(ruled, sources)
     return problems
 
 

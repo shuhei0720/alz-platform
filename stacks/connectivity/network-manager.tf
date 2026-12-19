@@ -32,9 +32,9 @@ resource "azapi_resource" "network_manager" {
 
   body = {
     properties = {
-      description                 = "ハブとスポークの接続、組織共通の拒否ルール、アドレスのプール"
+      description                 = "ハブとスポークの接続、スポークの経路、組織共通の拒否ルール、アドレスのプール"
       networkManagerScopes        = { managementGroups = [local.root_group_id] }
-      networkManagerScopeAccesses = ["Connectivity", "SecurityAdmin"]
+      networkManagerScopeAccesses = ["Connectivity", "Routing", "SecurityAdmin"]
     }
   }
 
@@ -236,6 +236,63 @@ resource "azapi_resource" "deny_from_internet" {
   }
 }
 
+# --- スポークの経路（ファイアウォールがあるとき） ---------------------------------
+#
+# corp のスポークの既定の経路（0.0.0.0/0）を、そのリージョンのファイアウォールに向ける。
+# - スポークのサブネットにある経路表に、AVNM が経路を書き足す（UseExisting）。経路表のないサブネットには、
+#   AVNM が経路表を作って付ける。ファイアウォールがある構成では、ガードレール（Enforce-GR-Network0）が、
+#   経路表のないサブネットの作成を拒否するので、払い出しが、払い出すサブネットに経路表を付ける
+# - ゲートウェイが学んだ経路は、スポークに伝えない。オンプレミスへの通信も、ファイアウォールを通す
+# - 同じ宛先の経路を利用者が先に書いていると、AVNM の経路は足されない（Azure の決まり）。
+#   実環境テストが、スポークの経路を確かめる
+
+resource "azapi_resource" "routing" {
+  count = local.toggles.firewall ? 1 : 0
+
+  type      = "Microsoft.Network/networkManagers/routingConfigurations@2026-03-01"
+  parent_id = azapi_resource.network_manager.id
+  name      = "rtc-${local.root_id}"
+
+  body = {
+    properties = {
+      description         = "corp のスポークの通信を、ファイアウォールに通す"
+      routeTableUsageMode = "UseExisting"
+    }
+  }
+}
+
+resource "azapi_resource" "routing_rules" {
+  for_each = local.toggles.firewall ? local.regions : {}
+
+  type      = "Microsoft.Network/networkManagers/routingConfigurations/ruleCollections@2026-03-01"
+  parent_id = azapi_resource.routing[0].id
+  name      = "rc-${local.root_id}-to-firewall-${module.config.regions[each.key].short_name}"
+
+  body = {
+    properties = {
+      description                = "${each.key} の corp のスポーク"
+      appliesTo                  = [{ networkGroupId = azapi_resource.spoke_group["${each.key}/corp"].id }]
+      disableBgpRoutePropagation = "True"
+    }
+  }
+}
+
+resource "azapi_resource" "default_to_firewall" {
+  for_each = local.toggles.firewall ? local.regions : {}
+
+  type      = "Microsoft.Network/networkManagers/routingConfigurations/ruleCollections/rules@2026-03-01"
+  parent_id = azapi_resource.routing_rules[each.key].id
+  name      = "default-to-firewall"
+
+  body = {
+    properties = {
+      description = "既定の経路を、${each.key} のファイアウォールへ"
+      destination = { type = "AddressPrefix", destinationAddress = "0.0.0.0/0" }
+      nextHop     = { nextHopType = "VirtualAppliance", nextHopAddress = local.firewall_private_ip[each.key] }
+    }
+  }
+}
+
 # --- 構成の反映 -----------------------------------------------------------------
 #
 # 構成は、作っただけでは効かない。リージョンに反映して、はじめて効く。
@@ -251,10 +308,16 @@ locals {
       ids = [azapi_resource.security_admin.id]
     }
   }
+  # スポークの経路は、ファイアウォールがあるときだけ反映する。外すときは、空の一覧を反映する（uncommit）。
+  routing_commits = local.toggles.firewall ? {
+    Routing = {
+      ids = [azapi_resource.routing[0].id]
+    }
+  } : {}
 }
 
 resource "azapi_resource_action" "commit" {
-  for_each = local.commits
+  for_each = merge(local.commits, local.routing_commits)
 
   type        = "Microsoft.Network/networkManagers@2026-03-01"
   resource_id = azapi_resource.network_manager.id
@@ -272,12 +335,17 @@ resource "azapi_resource_action" "commit" {
       azapi_resource.hub_and_spoke,
       azapi_resource.baseline_rules,
       azapi_resource.deny_from_internet,
+      azapi_resource.routing_rules,
+      azapi_resource.default_to_firewall,
     ]
   }
+
+  # ハブのゲートウェイを使わせる接続構成は、ゲートウェイができてから反映する。
+  depends_on = [azapi_resource.gateway]
 }
 
 resource "azapi_resource_action" "uncommit" {
-  for_each = local.commits
+  for_each = merge(local.commits, local.routing_commits)
 
   type        = "Microsoft.Network/networkManagers@2026-03-01"
   resource_id = azapi_resource.network_manager.id
@@ -295,5 +363,6 @@ resource "azapi_resource_action" "uncommit" {
   depends_on = [
     azapi_resource.hub_and_spoke,
     azapi_resource.deny_from_internet,
+    azapi_resource.default_to_firewall,
   ]
 }

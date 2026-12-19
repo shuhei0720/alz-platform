@@ -106,13 +106,13 @@ flowchart TB
 | 項目 | キー | free | production | 説明 | 費用がかかるもの | 部品 |
 |:--|:--|:--|:--|:--|:--|:--|
 | Azure Firewall | `firewall` | 無効 | 有効 | ハブに Azure Firewall を置く。無効のときは、corp のスポークはインターネットへの出口を持たない。 | Azure Firewall の時間料金と、通したデータの量 | まだ（選べない） |
-| Azure Firewall の SKU | `firewall_sku` | Standard | Premium | firewall が有効なときに使う SKU。 | SKU ごとに、Azure Firewall の時間料金が違う | 済み |
-| Azure Bastion | `bastion` | 無効 | 有効 | ハブに Azure Bastion を置く。 | Azure Bastion の時間料金 | まだ（選べない） |
+| Azure Firewall の SKU | `firewall_sku` | Standard | Premium | firewall が有効なときに使う SKU。Premium は、侵入の検知と防止（拒否）も行う。Basic は DNS プロキシがない（スポークの名前解決に使う）ため選べない。 | SKU ごとに、Azure Firewall の時間料金が違う | 済み |
+| Azure Bastion | `bastion` | 無効 | 有効 | ハブに Azure Bastion を置く。 | Azure Bastion の時間料金 | 済み |
 | Azure Bastion の SKU | `bastion_sku` | Standard | Premium | bastion が有効なときに使う SKU。Developer はピアリング先に届かないため選べない。 | SKU ごとに、Azure Bastion の時間料金が違う | 済み |
-| DNS Private Resolver | `dns_private_resolver` | 無効 | 有効 | オンプレミスとの名前解決と、Foundry Agent Service を閉域で使う払い出しに必要。 | エンドポイントごとの月額 | まだ（選べない） |
-| ExpressRoute ゲートウェイ | `expressroute_gateway` | 無効 | 有効 | ハブに ExpressRoute ゲートウェイを置く。 | ゲートウェイの時間料金 | まだ（選べない） |
-| VPN ゲートウェイ | `vpn_gateway` | 無効 | 有効 | ハブに VPN ゲートウェイを置く。 | ゲートウェイの時間料金 | まだ（選べない） |
-| DDoS 保護 | `ddos_protection` | none | network | none: なし / ip: パブリック IP 単位 / network: DDoS ネットワーク保護プラン。 | 保護するパブリック IP ごと、またはプランの月額 | まだ（選べない） |
+| DNS Private Resolver | `dns_private_resolver` | 無効 | 有効 | オンプレミスとの名前解決と、Foundry Agent Service を閉域で使う払い出しに必要。 | エンドポイントごとの月額 | 済み |
+| ExpressRoute ゲートウェイ | `expressroute_gateway` | 無効 | 有効 | ハブに ExpressRoute ゲートウェイを置く。 | ゲートウェイの時間料金 | 済み |
+| VPN ゲートウェイ | `vpn_gateway` | 無効 | 有効 | ハブに VPN ゲートウェイを置く。 | ゲートウェイの時間料金 | 済み |
+| DDoS 保護 | `ddos_protection` | none | network | none: なし / ip: パブリック IP 単位 / network: DDoS ネットワーク保護プラン。 | 保護するパブリック IP ごと、またはプランの月額 | 済み |
 | Microsoft Sentinel | `sentinel` | 無効 | 有効 | セキュリティ用サブスクリプションのワークスペースで Sentinel を有効にする。 | ワークスペースに取り込むログの量 | まだ（選べない） |
 | Defender for Cloud の有料プラン | `defender_plans` | resource_manager、key_vault | resource_manager、key_vault、servers_p2、storage、app_service、sql、sql_on_vm、open_source_databases、cosmos_db、containers、cspm、ai | 基盤用のサブスクリプションと、払い出したサブスクリプションで、既定で有効にするプラン。書いたものだけを有効にする。費用は、それぞれのサブスクリプションに掛かる。払い出しごとに変えるときは、払い出しの定義に書く。 | プランごとに、サブスクリプションやリソースの数 | 済み |
 | ログのリージョン複製 | `log_replication` | 無効 | 無効 | Log Analytics ワークスペースをもう一方のリージョンに複製する。VM Insights・Container Insights と併用できない。 | 複製するログの量 | 済み |
@@ -143,7 +143,7 @@ state はスタックごとに分ける。あるスタックの失敗や誤操�
 | `policy-canary` | 基盤（検証用） | ALZ のポリシーを、検証用の階層に適用 | governance |
 | `management-groups` | 基盤 | 最上位の管理グループより下の階層、基盤用サブスクリプションの配置 | bootstrap |
 | `management` | 基盤 | 運用ログ用のワークスペース、データ収集ルール、Azure Monitor エージェント用の ID、基盤管理者への通知、予算、管理グループの診断設定、管理用とセキュリティ用のサブスクリプションの Defender for Cloud の設定 | management |
-| `connectivity` | 基盤 | AVNM（IPAM プール、接続とセキュリティ管理の構成）、ハブ VNet、Private DNS ゾーン、接続用サブスクリプションの Defender for Cloud の設定。`production` では、Azure Firewall、Bastion、ゲートウェイ、DNS Private Resolver も置く（`free` の完成後） | connectivity |
+| `connectivity` | 基盤 | AVNM（IPAM プール、接続とセキュリティ管理の構成）、ハブ VNet、Private DNS ゾーン、接続用サブスクリプションの Defender for Cloud の設定。`production` では、Azure Firewall、ルーティング構成、Bastion、ゲートウェイ、DNS Private Resolver、DDoS 保護プランも置く | connectivity |
 | `policy` | 基盤 | 検証用の階層で確かめたポリシーを、本番の階層に適用。修復用の ID へのロール割り当て。修復タスクの実行 | governance |
 | `entra` | 基盤 | チーム（Entra ID のセキュリティグループ）とアプリの登録。消すとメンバーとロールの割り当てが失われるので、基盤を削除しても削除しない（[DES-008](DES-008-teams.md)） | directory |
 | `landing-zones` | 基盤 | 払い出し。1 件につき state 1 つ。払い出したサブスクリプションの Defender for Cloud の設定も行う | vending |
@@ -204,9 +204,9 @@ plan にそれ以外があれば、検査が失敗する。詳細は [DES-002](D
 | アドレス管理 | AVNM の IPAM。プールはルート、リージョン、用途の階層。設定に書くのはリージョンごとの範囲だけで、VNet はサイズ指定で自動割り当て |
 | ハブとスポークの接続 | AVNM の接続構成。払い出しが、スポークをネットワークグループに入れる |
 | ルート | ファイアウォールがあるとき、AVNM のルーティング構成で、スポークの既定ルートをファイアウォールへ向ける。ファイアウォールの IP は実行時に読む |
-| GatewaySubnet のルート | IPAM の割り当て結果を読み、スポークごとの正確なプレフィックスで作る。払い出しの後に `connectivity` スタックを続けて適用する |
+| GatewaySubnet のルート | `connectivity` が GatewaySubnet に経路表を付け、払い出しが、IPAM の割り当て結果から、スポークごとの正確なプレフィックスで経路を足す |
 | 組織共通の拒否 | AVNM のセキュリティ管理ルール |
-| ファイアウォール | ゾーン冗長、管理 NIC、DNS プロキシ。ポリシーはリージョンごと。払い出しごとのルールは IP グループを参照 |
+| ファイアウォール | ゾーン冗長、管理 NIC、DNS プロキシ。ポリシーはリージョンごとで、同じ定義から作る。ルールは許可だけ。共通ルールは基盤の設定、払い出しごとのルールは払い出しの定義（穴あけの申請）に書く |
 | 名前解決 | Private Link 用のゾーンは 1 組。ファイアウォールがあれば、ゾーンをハブにリンクし、スポークの DNS をファイアウォールの DNS プロキシに向ける。なければ、ゾーンをスポークにリンクする。リンクでは、インターネットへのフォールバックを有効にする |
 | スポークの境界 | 基盤が VNet 本体、DNS、接続、ルート、管理ルールを持つ。サブネットは基盤管理か利用者管理かを払い出しごとに選ぶ |
 | フローログ | VNet フローログ |

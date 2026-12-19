@@ -135,6 +135,10 @@ class Platform:
 
     なければ空（カスタムのゾーンは作れない）。
     """
+    firewall_rules: Sequence[Mapping[str, Any]] = ()
+    """ファイアウォールの共通ルール（schemas/firewall-rules.schema.json の形）。"""
+    dns_forwarding_rules: Sequence[Mapping[str, Any]] = ()
+    """DNS Private Resolver の転送ルール。`name`、`domain`、`servers`。"""
 
     @property
     def primary_region(self) -> Region:
@@ -179,6 +183,8 @@ def resolve(platform: Mapping[str, Any], profile: Mapping[str, Any]) -> Platform
         purchase_limit=PurchaseLimit(**platform["purchases"]),
         tags=dict(platform["tags"]),
         custom_dns_suffixes=list(platform.get("custom_dns_suffixes", [])),
+        firewall_rules=[dict(item) for item in platform.get("firewall_rules", [])],
+        dns_forwarding_rules=[dict(item) for item in platform.get("dns_forwarding_rules", [])],
     )
 
 

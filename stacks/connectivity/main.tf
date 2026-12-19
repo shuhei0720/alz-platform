@@ -9,8 +9,8 @@
 # 名前と ID は modules/config が命名規則から組み立てる。払い出しとポリシーのスタックは、同じ値を使う。
 # ポリシーは、このスタックの後に apply される（ここで作るゾーンを対象に、修復用の ID へロールを割り当てるため）。
 #
-# ファイアウォール、Bastion、ゲートウェイ、DNS Private Resolver は、production だけの部品で、
-# まだ作っていない。free のハブは、サブネットのない VNet になる。
+# ファイアウォール、Bastion、ゲートウェイ、DNS Private Resolver、DDoS 保護プランは、production だけの部品
+# （hub.tf。切り替え項目で置くかを決める）。free のハブは、サブネットのない VNet になる。
 
 module "config" {
   source     = "../../modules/config"
@@ -91,5 +91,13 @@ resource "azapi_resource" "hub" {
     }
   }
 
+  response_export_values = ["properties.addressSpace.addressPrefixes"]
+
   retry = { error_message_regex = local.retry_not_ready }
+
+  # サブネット（hub.tf）は子として作る。VNet の本体を書き直すと、書いていないサブネットが消えるので、
+  # 作ったあとは本体とタグを差分の対象にしない。DDoS 保護プランへの関連付けは、ポリシーが行う。
+  lifecycle {
+    ignore_changes = [body, tags]
+  }
 }

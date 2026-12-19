@@ -144,6 +144,11 @@
         "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$"
       }
     },
+    "firewall_rules": {
+      "title": "ファイアウォールのルール（穴あけ）",
+      "description": "この払い出しの VNet から（inbound は VNet へ）、Azure Firewall で通す通信。production（firewall が有効）の corp で効く。free にはファイアウォールがないので、書いても効かない（corp のスポークは、インターネットへの出口を持たない）。",
+      "$ref": "firewall-rules.schema.json"
+    },
     "exemptions": {
       "title": "ポリシーの適用除外",
       "description": "基盤のポリシーのうち、このサブスクリプションでは掛けないもの。期限は付けても付けなくてもよい。期限を付けたものは、期限が来ると消え、ポリシーがまた掛かる。期限のないものは、外す申請をするまで効く。",

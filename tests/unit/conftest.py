@@ -50,6 +50,8 @@ SETTINGS = (
     "profile",
     "toggles",
     "benchmark_exemptions",
+    "firewall_rules",
+    "dns_forwarding_rules",
 )
 """基盤全体の入力のうち、settings.yaml に置く項目。ほかは platform.yaml。"""
 
