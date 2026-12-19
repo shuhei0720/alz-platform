@@ -433,6 +433,65 @@ def test_user_requests_a_subnet_and_an_administrator_approves_it(
     expect(page.get_by_role("group", name="サブネット").get_by_role("listitem")).to_have_count(3)
 
 
+@pytest.mark.req("FR-VND-10")
+def test_user_requests_a_reservation_and_sees_its_estimate(
+    page: Page, sign_in: Any, platform_state: Any, browser_errors: list[str]
+) -> None:
+    platform_state("deployed")
+    page.goto("/requests/new/purchase?landing_zone=sales-portal")
+    main = page.get_by_role("main")
+
+    # 取り消せないことが、先に出る。買ったものは、見せるだけ。
+    expect(main.get_by_text("承認されると、そのまま買います")).to_be_visible()
+    bought = page.get_by_role("region", name="これまでに買った予約")
+    expect(bought).to_contain_text("web-vms")
+    expect(bought).to_contain_text("Standard_D2s_v5")
+
+    # 種類とリージョンを選ぶと、SKU の欄に、カタログの SKU が出る。
+    page.get_by_role("button", name="買う予約を足す").click()
+    item = page.get_by_role("group", name="買う予約").get_by_role("listitem").first
+    item.get_by_label("名前").fill("chat-ptu")
+    item.get_by_label("リソースの種類").select_option("OpenAIPTU")
+    item.get_by_label("リージョン").select_option("japaneast")
+    sku = item.get_by_label("SKU")
+    expect(page.locator(f"#{sku.get_attribute('list')} option")).to_have_attribute(
+        "value", "openai_provisioned_managed_global"
+    )
+    sku.fill("openai_provisioned_managed_global")
+    item.get_by_label("数").fill("8")
+    item.get_by_label("期間").select_option("P1M")
+    item.get_by_label("支払い方法").select_option("upfront")
+    item.get_by_label("理由").fill("問い合わせの回答の生成に使う。1 か月の負荷を見る。")
+
+    # 出す前に、概算を出せる。上限を超えると、そう出る。
+    page.get_by_role("button", name="概算を出す").click()
+    estimate = page.get_by_role("table", name="予約ごとの概算")
+    expect(estimate).to_contain_text("330,912")
+    expect(main.get_by_text("1 回の申請の上限を超えています")).to_be_visible()
+    page.get_by_label("申請の理由").fill("推論の負荷が読めるようになったので、予約にしたい。")
+    page.get_by_role("button", name="申請を出す").click()
+    expect(page.get_by_role("alert")).to_contain_text("上限（300,000 JPY）を超えています")
+    assert any("422" in error for error in browser_errors)
+    browser_errors.clear()
+
+    # 減らして出すと、申請の画面に、受け付けたときの概算が出る。
+    item.get_by_label("数").fill("5")
+    page.get_by_role("button", name="申請を出す").click()
+    expect(page.get_by_role("heading", level=1)).to_have_text("予約の購入（営業ポータル）")
+    expect(page.get_by_role("table", name="予約ごとの概算")).to_contain_text("206,820")
+    expect(main.get_by_text("検査に通りました。基盤管理者が承認すると")).to_be_visible(
+        timeout=15_000
+    )
+
+    # 基盤管理者は、取り消せない購入だと知ってから、承認する。
+    sign_in("tanaka")
+    page.reload()
+    page.get_by_role("button", name="承認する").click()
+    dialog = page.get_by_role("dialog", name="この申請を承認しますか")
+    expect(dialog).to_contain_text("予約を買います。取り消せません。")
+    dialog.get_by_role("button", name="やめる").click()
+
+
 @pytest.mark.req("FR-PRT-02", "FR-PRT-07", "FR-VND-01")
 def test_person_without_subscriptions_gets_one_through_a_request(
     page: Page, sign_in: Any, platform_state: Any

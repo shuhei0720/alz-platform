@@ -21,9 +21,11 @@ import re
 import secrets
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from typing import Any
+
+import httpx
 
 from alzkit import config, naming
 from alzkit.arm import ArmError
@@ -32,6 +34,7 @@ from alzportal.auth import Principal
 from alzportal.cache import TtlCache
 from alzportal.forms import KINDS, Change, Forms, Invalid, Kind
 from alzportal.github import GitHubApp, GitHubError
+from alzportal.prices import Estimate, Priced
 from alzportal.records import REQUEST, Records
 
 log = logging.getLogger("alzportal")
@@ -41,6 +44,7 @@ VENDING = "vending.yaml"
 PLATFORM = "landing-zone.yaml"
 """基盤の設定の変更を、適用するパイプライン。"""
 INQUIRY = "inquiry"
+PURCHASE = "purchase"
 _INQUIRY_TITLE = "問い合わせ"
 _KINDS = {kind.key: kind for kind in KINDS}
 
@@ -104,6 +108,12 @@ class Request:
     checks: list[Check] = field(default_factory=list)
     platform: bool = False
     """基盤の設定を変える申請か（払い出しを対象にしない）。"""
+    estimate: Estimate | None = None
+    """予約の購入の申請の、受け付けたときの概算。出せなかったときは None。"""
+
+
+Pricing = Callable[[str, list[Mapping[str, Any]]], Estimate]
+"""払い出しの名前と、新しく買う予約から、概算を出す関数（prices.py の `estimate`）。"""
 
 
 class Requests:
@@ -117,6 +127,7 @@ class Requests:
         room: Callable[[], Mapping[str, Mapping[str, Any]]] = dict,
         free: Callable[[], Mapping[str, list[str]]] = dict,
         deployed: Callable[[], bool] = lambda: False,
+        estimate: Pricing | None = None,
         remember: float = 10,
         clock: Callable[[], float] = time.time,
     ) -> None:
@@ -130,6 +141,7 @@ class Requests:
         """プールの範囲から、その中の空いている範囲（addresses.py の `free`）。"""
         self._deployed = deployed
         """基盤が、いまデプロイされているか。"""
+        self._estimate_of = estimate
         self._clock = clock
         # 進み具合は、GitHub に聞いて決める。何人が見ていても、同じ申請を聞くのは 10 秒に 1 回。
         self._remembered = TtlCache(remember)
@@ -152,6 +164,10 @@ class Requests:
                 if region in regions:
                     size = regions[region]["properties"]["size"]
                     size["description"] += f" いま払い出せるのは、{_largest(room)}。"
+        if kind.append:
+            # 足すだけの申請。いまある項目は、フォームに出さず、見せるだけにする。
+            existing = {name: current.get(name, []) for name in kind.fields}
+            return {"schema": schema, "value": value, "existing": existing}
         return {"schema": schema, "value": value}
 
     # --- 出す ---------------------------------------------------------------
@@ -193,7 +209,7 @@ class Requests:
         definition = self._forms.merged(kind, current or {}, value)
         if definition == current:
             raise Invalid([{"location": "", "message": "いまの内容と、変わるところがありません"}])
-        problems = self._forms.problems(kind, name, definition)
+        problems = self._forms.problems(kind, name, definition, current)
         if not problems:
             # Azure のいまの様子と合うかは、形が正しいと分かってから、確かめる。
             problems = (
@@ -201,13 +217,17 @@ class Requests:
                 + self._taken(current, definition)
                 + self._in_use(current, definition)
             )
+        buying = kind.key == PURCHASE
+        estimate = None if problems or not buying else self._estimate(name, current, definition)
+        if estimate:
+            problems = _unpriced(estimate)
         if problems:
             raise Invalid(problems)
 
-        row = self._record(who, kind.key, name, reason.strip(), current, definition)
+        row = self._record(who, kind.key, name, reason.strip(), current, definition, estimate)
         number = row["RowKey"]
         try:
-            pull = self._send(number, kind, name, definition, sha)
+            pull = self._send(number, kind, name, definition, sha, estimate)
         except GitHubError:
             # 記録は残す（出せなかったことが、一覧でわかる）。次の申請は、止めない。
             self._records.merge(REQUEST, number, {"Decision": NOT_SENT})
@@ -215,6 +235,33 @@ class Requests:
             raise
         self._records.merge(REQUEST, number, {"Pull": pull})
         return self._describe({**row, "Pull": pull}, detail=True)
+
+    def estimate(self, landing_zone: str, value: Any) -> Estimate:
+        """出す前の、予約の購入の申請の概算。Azure に聞けなければ ArmError か httpx.HTTPError。"""
+        value = self._forms.accepted(_KINDS[PURCHASE], value)
+        if not value.get("purchases"):
+            message = "買う予約を、1 つ以上、入れてください"
+            raise Invalid([{"location": "/purchases", "message": message}])
+        if self._estimate_of is None:
+            raise Refused("この基盤では、概算を出せません。")
+        return self._estimate_of(landing_zone, value["purchases"])
+
+    def _estimate(
+        self, name: str, current: Mapping[str, Any] | None, definition: Mapping[str, Any]
+    ) -> Estimate | None:
+        """新しく買う予約の概算。
+
+        買わないか、Azure に聞けなければ None（承認の前の検査が確かめる）。
+        """
+        bought = {item["name"] for item in (current or {}).get("purchases", [])}
+        new = [item for item in definition.get("purchases", []) if item["name"] not in bought]
+        if not new or self._estimate_of is None:
+            return None
+        try:
+            return self._estimate_of(name, new)
+        except (ArmError, httpx.HTTPError) as error:
+            log.warning("予約の概算を出せませんでした: %s", error)
+            return None
 
     def _room(self) -> Mapping[str, Mapping[str, Any]]:
         """リージョンごとの空き。読めなければ、分からないものとして進める（パイプラインが確かめる）。"""
@@ -312,7 +359,7 @@ class Requests:
             problems.append({"location": "/body", "message": "10〜2000 文字で書いてください"})
         if problems:
             raise Invalid(problems)
-        row = self._record(who, INQUIRY, "", body.strip(), None, None, subject.strip())
+        row = self._record(who, INQUIRY, "", body.strip(), None, None, subject=subject.strip())
         return self._describe(row, detail=True)
 
     def _record(
@@ -323,6 +370,7 @@ class Requests:
         reason: str,
         before: dict[str, Any] | None,
         after: dict[str, Any] | None,
+        estimate: Estimate | None = None,
         subject: str = "",
     ) -> dict[str, Any]:
         now = datetime.fromtimestamp(self._clock(), UTC)
@@ -338,6 +386,7 @@ class Requests:
             "After": json.dumps(after, ensure_ascii=False),
             "Pull": 0,
             "Decision": "",
+            **({"Estimate": json.dumps(asdict(estimate), ensure_ascii=False)} if estimate else {}),
         }
         # 番号は、日付と、当てずっぽうの 4 文字。重なったら、振り直す。
         for _ in range(5):
@@ -347,7 +396,13 @@ class Requests:
         raise Refused("申請の番号を決められませんでした。もう一度、出してください。")
 
     def _send(
-        self, number: str, kind: Kind, name: str, definition: dict[str, Any], sha: str | None
+        self,
+        number: str,
+        kind: Kind,
+        name: str,
+        definition: dict[str, Any],
+        sha: str | None,
+        estimate: Estimate | None,
     ) -> int:
         """ブランチ、コミット、PR を作る。PR の番号を返す。"""
         branch = _branch(number)
@@ -365,8 +420,9 @@ class Requests:
         body = (
             f"ポータルの申請 `{number}` です。\n\n"
             f"- 種類: {kind.title}\n"
-            f"- 対象: `{forms.path(kind, name)}`\n\n"
-            "申請者と理由は、ポータルの記録にあります（リポジトリには出しません）。\n"
+            f"- 対象: `{forms.path(kind, name)}`\n"
+            + (_estimate_lines(estimate) if kind.key == PURCHASE else "")
+            + "\n申請者と理由は、ポータルの記録にあります（リポジトリには出しません）。\n"
             f"承認と差し戻しは、ポータルで行います: {self._portal_url}/requests/{number}\n"
         )
         pull = self._github.request(
@@ -420,6 +476,7 @@ class Requests:
             changes=changes,
             checks=checks if detail else [],
             platform=kind != INQUIRY and _KINDS[kind].platform,
+            estimate=_estimate_from(row.get("Estimate")),
         )
 
     # --- 進み具合 -----------------------------------------------------------
@@ -614,6 +671,48 @@ def _largest(room: Mapping[str, Any]) -> str:
     if largest is None:
         return "ありません（空きがない）"
     return f"/{largest}（アドレス {2 ** (32 - largest):,} 個）まで"
+
+
+def _unpriced(estimate: Estimate) -> list[dict[str, str]]:
+    """概算で分かった、直すところ。金額を出せない予約と、上限を超える合計。"""
+    problems = [
+        {"location": f"/purchases/{index}/sku", "message": item.problem}
+        for index, item in enumerate(estimate.items)
+        if item.amount is None
+    ]
+    if estimate.over:
+        message = (
+            f"新しく買う分の合計（概算 {estimate.total:,.0f} {estimate.currency}）が、"
+            f"1 回の申請の上限（{estimate.limit:,} {estimate.currency}）を超えています。"
+            "分けて申請するか、基盤管理者に上限を上げてもらってください"
+        )
+        problems.append({"location": "/purchases", "message": message})
+    return problems
+
+
+def _estimate_lines(estimate: Estimate | None) -> str:
+    """PR の本文の、概算の行。"""
+    if estimate is None:
+        return "- 概算: 出せませんでした（承認の前の検査が確かめます）\n"
+    currency = estimate.currency
+    lines = [
+        f"- 概算（小売価格から。期間の全体）: {estimate.total:,.0f} {currency}"
+        f"（1 回の申請の上限 {estimate.limit:,} {currency}）\n"
+    ]
+    lines += [f"  - `{item.name}`: {item.amount or 0:,.0f} {currency}\n" for item in estimate.items]
+    return "".join(lines)
+
+
+def _estimate_from(text: str | None) -> Estimate | None:
+    if not text:
+        return None
+    found = json.loads(text)
+    return Estimate(
+        currency=found["currency"],
+        limit=found["limit"],
+        total=found["total"],
+        items=[Priced(**item) for item in found["items"]],
+    )
 
 
 def _branch(number: str) -> str:

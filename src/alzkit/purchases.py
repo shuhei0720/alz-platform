@@ -29,7 +29,8 @@ CATALOG_API = {"SqlDatabases": "2019-04-01"}
 RETAIL_PRICES_URL = "https://prices.azure.com/api/retail/prices"
 RETAIL_PRICES_API = "2023-01-01-preview"
 
-# 購入（予約の注文の別名）と、見積もり（Capacity）で、支払い方法の書き方が違う。
+# 払い出しの定義と、購入（予約の注文の別名）と、見積もり（Capacity）で、支払い方法の書き方が違う。
+_BILLING = {"monthly": "P1M", "upfront": "Upfront"}
 _BILLING_PLANS = {"P1M": "Monthly", "Upfront": "Upfront"}
 # 期間の書き方。購入とカタログ（ISO 8601）と、小売価格。
 _TERMS = {"P1M": "1 Month", "P1Y": "1 Year", "P3Y": "3 Years"}
@@ -45,6 +46,29 @@ class Amount:
     currency: str
     estimated: bool
     """小売価格からの概算か（False なら Azure の見積もり）。"""
+
+
+def body(name: str, subscription_id: str, item: Mapping[str, Any]) -> dict[str, Any]:
+    """払い出しの定義の購入 1 件から、購入の本文を作る。購入のスタック（stacks/purchases）と同じ形。
+
+    `name` は、予約の注文の別名と表示名（naming.purchase_name）。ポータルが、申請の概算に使う。
+    """
+    subscription = f"/subscriptions/{subscription_id}"
+    properties: dict[str, Any] = {
+        "displayName": name,
+        "billingScopeId": subscription,
+        "reservedResourceType": item["resource_type"],
+        "term": item["term"],
+        "billingPlan": _BILLING[item["billing"]],
+        "quantity": item["quantity"],
+        "appliedScopeType": "Single",
+        "appliedScopeProperties": {"subscriptionId": subscription},
+        "renew": False,
+    }
+    if item["resource_type"] == "VirtualMachines":
+        properties["reservedResourceProperties"] = {"instanceFlexibility": "On"}
+    location = {"location": item["location"]} if item.get("location") else {}
+    return {"sku": {"name": item["sku"]}, **location, "properties": properties}
 
 
 def purchase(body: Mapping[str, Any]) -> dict[str, Any]:
@@ -96,25 +120,31 @@ def quote(arm: ArmClient, body: Mapping[str, Any], currency: str) -> Amount:
     return Amount(float(total["amount"]), currency, estimated=False)
 
 
+def catalog(
+    arm: ArmClient, subscription: str, resource_type: str, location: str | None
+) -> list[dict[str, Any]]:
+    """予約のカタログ（この種類の、買える SKU）。`subscription` は /subscriptions/<ID>。"""
+    path = f"{subscription}/providers/Microsoft.Capacity/catalogs"
+    params = {"reservedResourceType": resource_type}
+    if location:
+        params["location"] = location
+    version = CATALOG_API.get(resource_type)
+    if version:
+        found: list[dict[str, Any]] = arm.get(path, version, **params)  # type: ignore[assignment]
+        return found
+    return list(arm.list(path, CAPACITY_API, **params))
+
+
 def catalog_entry(arm: ArmClient, body: Mapping[str, Any]) -> dict[str, Any]:
     """予約のカタログの、この購入の項目。期間と支払い方法を、その SKU で買えるかも確かめる。"""
     item = purchase(body)
-    path = f"{item['subscription']}/providers/Microsoft.Capacity/catalogs"
-    params = {"reservedResourceType": item["resource_type"]}
-    if item["location"]:
-        params["location"] = item["location"]
-    version = CATALOG_API.get(item["resource_type"])
-    entries: Iterable[dict[str, Any]] = (
-        arm.get(path, version, **params)  # type: ignore[assignment]
-        if version
-        else arm.list(path, CAPACITY_API, **params)
-    )
+    entries = catalog(arm, item["subscription"], item["resource_type"], item["location"])
     where = item["location"] or "場所を問わない"
     wanted = item["sku"].lower()
     entry = next((entry for entry in entries if entry["name"].lower() == wanted), None)
     if entry is None:
-        catalog = f"{where}の予約のカタログ（{item['resource_type']}）"
-        raise Unknown(f"{item['sku']} は、{catalog}にありません")
+        place = f"{where}の予約のカタログ（{item['resource_type']}）"
+        raise Unknown(f"{item['sku']} は、{place}にありません")
     plans = (entry.get("billingPlans") or {}).get("p" + item["term"][1:])
     if not plans:
         raise Unknown(f"{item['sku']} は、期間 {item['term']} では買えません")

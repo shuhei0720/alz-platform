@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import copy
+import re
 import shutil
 import tempfile
 from collections.abc import Mapping
@@ -56,6 +57,8 @@ class Kind:
     """払い出しの定義ではなく、基盤の設定（config/settings.yaml）を変える申請か。"""
     admin: bool = False
     """基盤管理者だけが出せる申請か。"""
+    append: bool = False
+    """一覧に足すだけの申請か。いまある項目は、フォームに出さず、変えることも消すこともできない。"""
 
     @property
     def schema(self) -> str:
@@ -93,6 +96,14 @@ KINDS = [
         "Defender for Cloud のプランの変更",
         "有料のプランを、足す、外す。",
         ("defender_plans",),
+    ),
+    Kind(
+        "purchase",
+        "予約の購入",
+        "仮想マシン、データベース、Fabric、AI モデルのスループットなどの予約を買う。"
+        "承認されると、そのまま買う。買ったものは取り消せない。",
+        ("purchases",),
+        append=True,
     ),
     Kind(
         "retire",
@@ -198,6 +209,15 @@ class Forms:
                 name: {"toggles": self._clamped(profile["toggles"])}
                 for name, profile in self._profiles.items()
             }
+        if "purchases" in properties and not kind.platform:
+            # リージョンは、基盤にあるものだけ。
+            item = properties["purchases"]["items"]["properties"]
+            item["location"]["enum"] = list(self._platform.regions)
+            properties["purchases"]["title"] = "買う予約"
+            properties["purchases"]["description"] = (
+                "新しく買う予約。いままでに買ったものは、ここには出ず、変えられない。"
+                "出す前に「概算を出す」で、金額を確かめられる。"
+            )
         if kind.new:
             name = {
                 "title": "名前",
@@ -250,7 +270,7 @@ class Forms:
 
     def initial(self, kind: Kind, current: Mapping[str, Any]) -> dict[str, Any]:
         """フォームに、はじめに入れておく値。いまの内容の、この申請で変えられる項目。"""
-        value = {name: current[name] for name in kind.fields if name in current}
+        value = {name: current[name] for name in kind.fields if name in current and not kind.append}
         if "toggles" in kind.fields:
             value["toggles"] = self._effective(current)
         return value
@@ -265,6 +285,13 @@ class Forms:
             if changed:
                 value["toggles"] = changed
         definition = {name: item for name, item in current.items() if name not in kind.fields}
+        if kind.append:
+            # いまある項目のあとに、足す。
+            value = {
+                name: items
+                for name in kind.fields
+                if (items := [*current.get(name, []), *value.get(name, [])])
+            }
         definition.update({name: value[name] for name in kind.fields if name in value})
         if kind.platform:
             # 基盤の設定では、空の一覧（予約がない）は、書かないのと同じ。
@@ -272,8 +299,17 @@ class Forms:
         order = list(self._schemas[kind.schema]["properties"])
         return dict(sorted(definition.items(), key=lambda item: order.index(item[0])))
 
-    def problems(self, kind: Kind, name: str, definition: dict[str, Any]) -> list[dict[str, str]]:
-        """CI と同じ検証。配布物に入っている設定に、この内容を置いて、確かめる。"""
+    def problems(
+        self,
+        kind: Kind,
+        name: str,
+        definition: dict[str, Any],
+        current: Mapping[str, Any] | None = None,
+    ) -> list[dict[str, str]]:
+        """CI と同じ検証。配布物に入っている設定に、この内容を置いて、確かめる。
+
+        足すだけの申請では、位置を、フォームの中の位置（足す分だけの並び）に直す。
+        """
         source = path(kind, name)
         with tempfile.TemporaryDirectory() as scratch:
             root = Path(scratch)
@@ -293,6 +329,12 @@ class Forms:
             for problem in found
             if problem.level == "error" and problem.source.startswith(scope)
         ]
+        if kind.append:
+            offsets = {field: len((current or {}).get(field, [])) for field in kind.fields}
+            problems = [
+                {**problem, "location": _shifted(problem["location"], offsets)}
+                for problem in problems
+            ]
         return problems
 
     def render(self, kind: Kind, definition: Mapping[str, Any]) -> str:
@@ -333,6 +375,15 @@ def path(kind: Kind, name: str) -> str:
     return PLATFORM_FILE if kind.platform else f"{_FOLDER}{name}.yaml"
 
 
+def _shifted(location: str, offsets: Mapping[str, int]) -> str:
+    """定義の中の位置を、足す分だけを並べたフォームの中の位置にする。前からある項目は、一覧の位置。"""
+    found = re.fullmatch(r"/([a-z_]+)/(\d+)(/.*)?", location)
+    if not found or found[1] not in offsets:
+        return location
+    index = int(found[2]) - offsets[found[1]]
+    return f"/{found[1]}" if index < 0 else f"/{found[1]}/{index}{found[3] or ''}"
+
+
 # フォームの検査で見つけた問題の、画面に出す文。画面も同じことを先に確かめるので、ふつうは出ない。
 _MESSAGES = {
     "pattern": "形が合っていません",
@@ -352,7 +403,13 @@ def _form_problems(form: Mapping[str, Any], value: Any) -> list[dict[str, str]]:
     problems = []
     for error in Draft202012Validator(form).iter_errors(value):
         location = "".join(f"/{part}" for part in error.absolute_path)
-        if error.validator in ("required", "dependentRequired"):
+        if error.validator == "not" and set(error.validator_value) == {"required"}:
+            # 書いてはいけない項目（リージョンを書かない種類の、リージョン）。
+            problems += [
+                {"location": f"{location}/{name}", "message": "この種類では、書けません"}
+                for name in error.validator_value["required"]
+            ]
+        elif error.validator in ("required", "dependentRequired"):
             # 抜けている項目ごとに、その項目の位置で知らせる。
             wanted = error.validator_value
             if isinstance(wanted, dict):

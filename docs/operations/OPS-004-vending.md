@@ -128,10 +128,11 @@ updated: 2026-12-19
 
 ## 予約を買う
 
+利用者は、ポータルの申請「予約の購入」で出す（[DES-007](../design/DES-007-portal.md) 10.7）。手で出すときは、
 定義のファイルの `purchases` に項目を足す。書き方と、扱う種類は [DES-006](../design/DES-006-vending.md) の 9 章、
 考え方は [ADR-0037](../adr/ADR-0037-reservation-purchases.md)。予約は取り消せないので、承認の前に、次を必ず確かめる。
 
-1. PR の plan の検査（`tests/plan/test_purchases.py`）で、新しく買う分の概算の合計を見る。上限
+1. 申請の画面の「概算」と、PR の plan の検査（`tests/plan/test_purchases.py`）で、新しく買う分の概算の合計を見る。上限
    （`config/settings.yaml` の `purchases`）を超えると、検査が失敗する。SKU、期間、支払い方法が
    カタログで買えない組み合わせも、ここで失敗する。
 2. 理由を読む。期間のあいだ使い続けると言えるか。数（台数、仮想コア数、CU 数、PTU 数など）は、いま動いている量を超えていないか。

@@ -1,0 +1,134 @@
+"""予約の購入の申請の、概算と、選べる SKU（FR-VND-10）。
+
+申請を受け付けるときに、新しく買う分を、小売価格から概算して、1 回の申請の上限と比べる。
+Azure の見積もりは、購入用の ID にしか取れない。承認のあと、買う直前の plan が、見積もりで比べ直す。
+
+- カタログと小売価格は、ポータルの ID（閲覧者）で読める
+- カタログは、払い出しのサブスクリプションのものを読む（まだなければ、管理用のサブスクリプション）
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
+from typing import Any
+
+import httpx
+
+from alzkit import naming, purchases
+from alzkit.arm import ArmClient
+from alzkit.config import Platform
+from alzportal.cache import TtlCache
+from alzportal.directory import Subscription
+
+GLOBAL_TYPES = ("CosmosDb", "Databricks", "AzureDataExplorer", "MDC")
+"""リージョンを書かない種類（schemas/landing-zone.schema.json の purchase と同じ）。"""
+REGIONAL_TYPES = (
+    "VirtualMachines",
+    "AppService",
+    "SqlDatabases",
+    "PostgreSql",
+    "MySql",
+    "RedisCache",
+    "ManagedDisk",
+    "DedicatedHost",
+    "FabricCapacity",
+    "OpenAIPTU",
+    "SqlDataWarehouse",
+    "DataFactory",
+    "BlockBlob",
+    "AzureFiles",
+    "NetAppStorage",
+)
+"""リージョンを書く種類。"""
+
+
+class Unsupported(ValueError):
+    """選べない種類か、基盤にないリージョン。"""
+
+
+@dataclass(frozen=True)
+class Priced:
+    name: str
+    amount: float | None
+    """概算（期間の全体。請求の通貨）。出せなければ None。"""
+    problem: str = ""
+    """出せなかったわけ（カタログにない SKU、その SKU で選べない期間など）。"""
+
+
+@dataclass(frozen=True)
+class Estimate:
+    currency: str
+    limit: int
+    """1 回の申請で新しく買う分の、合計の上限。"""
+    total: float
+    items: list[Priced]
+
+    @property
+    def over(self) -> bool:
+        return self.total > self.limit
+
+
+class Prices:
+    def __init__(
+        self,
+        platform: Platform,
+        arm: ArmClient,
+        subscriptions: Callable[[], list[Subscription]],
+        *,
+        transport: httpx.BaseTransport | None = None,
+        remember: float = 3600,
+    ) -> None:
+        self._platform = platform
+        self._arm = arm
+        self._subscriptions = subscriptions
+        self._transport = transport
+        """小売価格の API への通信。見本のデータでは、差し替える。"""
+        # カタログは、めったに変わらない。種類とリージョンごとに、1 時間覚えておく。
+        self._catalogs = TtlCache(remember)
+
+    def estimate(self, landing_zone: str, items: Iterable[Mapping[str, Any]]) -> Estimate:
+        """新しく買う分の概算。Azure に聞けなければ ArmError か httpx.HTTPError。"""
+        limit = self._platform.purchase_limit
+        subscription = self._subscription(landing_zone)
+        priced = []
+        for item in items:
+            name = naming.purchase_name(self._platform, landing_zone, item["name"])
+            body = purchases.body(name, subscription, item)
+            try:
+                amount = purchases.estimate(
+                    self._arm, body, limit.currency, transport=self._transport
+                )
+            except purchases.Unknown as error:
+                priced.append(Priced(item["name"], None, str(error)))
+            else:
+                priced.append(Priced(item["name"], amount.amount))
+        total = round(sum(item.amount or 0 for item in priced), 2)
+        return Estimate(limit.currency, limit.limit, total, priced)
+
+    def skus(self, landing_zone: str, resource_type: str, location: str | None) -> list[str]:
+        """この種類（とリージョン）で買える SKU の名前。"""
+        regional = resource_type in REGIONAL_TYPES
+        if not (regional or resource_type in GLOBAL_TYPES):
+            raise Unsupported("選べない種類です")
+        if regional and not location:
+            # リージョンを選ぶまでは、選べる SKU はない。
+            return []
+        if regional and location not in self._platform.regions:
+            raise Unsupported("基盤のリージョンを選んでください")
+        where = location if regional else None
+        subscription = f"/subscriptions/{self._subscription(landing_zone)}"
+
+        def load() -> list[str]:
+            entries = purchases.catalog(self._arm, subscription, resource_type, where)
+            return sorted({entry["name"] for entry in entries}, key=str.lower)
+
+        found: list[str] = self._catalogs.get((subscription, resource_type, where), load)
+        return found
+
+    def _subscription(self, landing_zone: str) -> str:
+        """カタログを読むサブスクリプション。払い出しのもの。まだなければ、管理用のもの。"""
+        for subscription in self._subscriptions():
+            if subscription.landing_zone == landing_zone:
+                return subscription.id
+        return self._platform.subscriptions["management"]

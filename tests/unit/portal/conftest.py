@@ -30,6 +30,7 @@ from alzportal.mail import Mail
 from alzportal.notices import Notices
 from alzportal.pipeline import Pipeline
 from alzportal.posture import Posture
+from alzportal.prices import Prices
 from alzportal.records import Records
 from alzportal.requests import Requests
 from alzportal.vault import SigningKey
@@ -213,12 +214,20 @@ def forms(repo: RepoPaths, platform: Platform) -> Forms:
 
 
 @pytest.fixture
+def prices(
+    platform: Platform, arm: ArmClient, directory: Directory, azure: demo.DemoAzure
+) -> Prices:
+    return Prices(platform, arm, directory.all, transport=azure.transport())
+
+
+@pytest.fixture
 def requests(
     github: GitHubApp,
     records: Records,
     forms: Forms,
     addresses: Addresses,
     directory: Directory,
+    prices: Prices,
 ) -> Requests:
     # 覚えておく時間を 0 にする。テストが時間を進めたら、すぐに GitHub（の代わり）に聞き直す。
     return Requests(
@@ -229,6 +238,7 @@ def requests(
         room=addresses.room,
         free=addresses.free,
         deployed=directory.deployed,
+        estimate=prices.estimate,
         remember=0,
     )
 
@@ -333,6 +343,7 @@ def services(
     addresses: Addresses,
     notices: Notices,
     agents: Agents,
+    prices: Prices,
     hub: demo.DemoGitHub,
     vault: demo.DemoVault,
     table: demo.DemoTable,
@@ -360,6 +371,7 @@ def services(
         addresses=addresses,
         notices=notices,
         agents=agents,
+        prices=prices,
         static_dir=screens,
         principal_header=demo.principal_header,
         demo=demo.Demo(azure, hub, vault, table, forget, notices),

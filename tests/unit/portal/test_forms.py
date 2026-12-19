@@ -148,6 +148,7 @@ def test_request_replaces_only_its_own_fields(forms: Forms) -> None:
         "access",
         "networks",
         "exemptions",
+        "purchases",
     ]
     # 書かなかった項目は、定義から消える（VNet をやめる、既定に戻す）。
     assert "networks" not in forms.merged(KIND["network"], SALES, {})

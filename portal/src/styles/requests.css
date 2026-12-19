@@ -393,3 +393,14 @@
     top: 1.5em;
   }
 }
+
+/* 予約の購入。これまでに買ったものと、概算。 */
+.purchase__bought,
+.purchase__estimate {
+  margin: 16px 0;
+}
+
+table.plain .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}

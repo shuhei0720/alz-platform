@@ -152,6 +152,17 @@ export type RequestItem = {
   checks: Check[];
   /** 基盤の設定を変える申請か（払い出しを対象にしない）。 */
   platform: boolean;
+  /** 予約の購入の申請の、受け付けたときの概算。出せなかったときは null。 */
+  estimate: Estimate | null;
+};
+
+/** 予約の購入の概算（小売価格から。期間の全体の総額）。 */
+export type Estimate = {
+  currency: string;
+  /** 1 回の申請で新しく買う分の、合計の上限。 */
+  limit: number;
+  total: number;
+  items: { name: string; amount: number | null; problem: string }[];
 };
 
 /** フォームに使う、JSON Schema のうち、払い出しの定義と、基盤の設定に出てくる部分。 */
@@ -183,7 +194,12 @@ export type Schema = {
   "x-presets"?: Record<string, Record<string, unknown>>;
 };
 
-export type RequestForm = { schema: Schema; value: Record<string, unknown> };
+export type RequestForm = {
+  schema: Schema;
+  value: Record<string, unknown>;
+  /** 足すだけの申請（予約の購入）の、いまある項目。フォームには出さない。 */
+  existing?: Record<string, Record<string, unknown>[]>;
+};
 
 /** 申請の内容の、直すところ。`location` は、フォームの中の位置（`/networks/japaneast/size` の形）。 */
 export type Problem = { location: string; message: string };
@@ -599,6 +615,22 @@ export function useRequestForm(kind: string | undefined, landingZone: string) {
     enabled: Boolean(kind),
     staleTime: 0,
     gcTime: 0,
+  });
+}
+
+/** この種類（とリージョン）で買える、予約の SKU。種類を選ぶまでは、読まない。 */
+export function usePurchaseSkus(landingZone: string, resourceType: string, location: string) {
+  const query = new URLSearchParams({
+    landing_zone: landingZone,
+    resource_type: resourceType,
+    location,
+  });
+  return useQuery({
+    queryKey: ["purchases", "skus", landingZone, resourceType, location],
+    queryFn: () => get<string[]>(`/api/purchases/skus?${query}`),
+    enabled: Boolean(resourceType),
+    staleTime: 60 * 60 * 1000,
+    retry: false,
   });
 }
 

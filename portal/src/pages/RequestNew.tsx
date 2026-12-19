@@ -23,6 +23,7 @@ import {
 import { Callout } from "../components/Callout";
 import { fieldId, labelOf, SchemaForm } from "../components/SchemaForm";
 import { Empty, ErrorState, Loading } from "../components/States";
+import { Bought, EstimatePanel, SkuLists, skuLists } from "./RequestPurchase";
 import { closedReason } from "./Requests";
 
 const INQUIRY = {
@@ -271,12 +272,24 @@ function Filling({
     sending.send({ kind: kind.key, landing_zone: landingZone, value, reason });
   };
 
+  const purchase = kind.key === "purchase";
   return (
     <form className="form" onSubmit={submit} noValidate>
-      {!kind.new && (
+      {!kind.new && !purchase && (
         <p className="form__help">
           いまの内容が、入っています。変えたいところだけを、書き換えてください。
         </p>
+      )}
+      {purchase && (
+        <>
+          <Callout tone="warn" title="承認されると、そのまま買います">
+            <p>
+              予約は、取り消せない取引です。期間のあいだ使わなくなっても、払い続けます。買ったものは、変えることも消すこともできません。
+            </p>
+          </Callout>
+          <Bought existing={form.existing?.purchases ?? []} />
+          <SkuLists landingZone={landingZone} value={value} />
+        </>
       )}
       {proposal && (
         <Callout title="エージェントが出した、推奨の構成を入れました">
@@ -293,7 +306,9 @@ function Filling({
         value={value}
         onChange={setValue}
         problems={sending.problems}
+        lists={purchase ? skuLists(value) : []}
       />
+      {purchase && <EstimatePanel landingZone={landingZone} value={value} />}
       <Reason
         label="申請の理由"
         help="なぜ要るのかを、基盤管理者に伝えます（10 文字以上）。理由と、あなたの名前は、ポータルの中だけに残します。"
