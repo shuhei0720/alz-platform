@@ -83,6 +83,86 @@
           }
         }
       }
+    },
+    "benchmark_exemptions": {
+      "title": "MCSB から基盤全体で除外するポリシー",
+      "description": "最上位の管理グループに割り当てた Microsoft Cloud Security Benchmark（v1 と v2）から、除外するポリシー。ALZ の割り当てと同じポリシーは、書かなくても自動で除外する。",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "category",
+          "reason",
+          "policies"
+        ],
+        "properties": {
+          "name": {
+            "title": "名前",
+            "description": "Azure の適用除外の名前（後ろに -v1、-v2 を付ける）。alz-overlap は、自動で除外するものの名前なので使えない。",
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,48}[a-z0-9]$",
+            "not": {
+              "const": "alz-overlap"
+            }
+          },
+          "category": {
+            "title": "区分",
+            "description": "waiver: 承知のうえで受け入れる / mitigated: 別の方法で満たしている。",
+            "enum": [
+              "waiver",
+              "mitigated"
+            ]
+          },
+          "reason": {
+            "title": "理由",
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 1000
+          },
+          "policies": {
+            "title": "ポリシーの定義の名前（GUID）",
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          "management_groups": {
+            "title": "除外する管理グループ",
+            "description": "config/management-groups.yaml の名前。省略時は、最上位の管理グループ（基盤全体）。",
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]*$"
+            }
+          },
+          "toggle": {
+            "title": "切り替え項目",
+            "description": "書いたときは、この項目が equals の値のときだけ除外する。",
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$"
+          },
+          "equals": {
+            "title": "除外する値",
+            "description": "toggle の値がこれのときだけ除外する。省略時は、項目が true のとき。",
+            "type": [
+              "string",
+              "boolean"
+            ]
+          }
+        },
+        "dependentRequired": {
+          "equals": [
+            "toggle"
+          ]
+        }
+      }
     }
   }
 }

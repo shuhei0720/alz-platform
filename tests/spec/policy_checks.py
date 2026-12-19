@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 import pytest
+from conftest import POLICY_EXEMPTION_API, benchmark_members
 
 from alzkit import config, naming, plan
 from alzkit.arm import ArmClient
@@ -361,3 +362,74 @@ class PolicySpec:
             assert without == []
 
         eventually(check)
+
+    @pytest.mark.req("FR-SEC-08")
+    def test_benchmark_leaves_out_what_is_covered_elsewhere(
+        self, arm: ArmClient, platform: Platform, hierarchy: dict[str, Any]
+    ) -> None:
+        """MCSB の割り当てから、config/policy.yaml に書いたポリシーと、ALZ と同じポリシーを
+        除外していること。
+
+        同じ違反を、Defender for Cloud の推奨事項と、ALZ の割り当ての非準拠の、2 か所に
+        出さないため。
+        除外は、ポリシーを選んで掛ける（MCSB の割り当ての全体は除外しない）。
+        """
+        top = hierarchy["top_id"]
+        members = {
+            version: benchmark_members(arm, naming.benchmark_initiative_id(version))
+            for version in naming.BENCHMARK
+        }
+        assignments = {
+            version: naming.management_group_resource_id(top)
+            + f"/providers/Microsoft.Authorization/policyAssignments/{assignment}"
+            for version, (assignment, _) in naming.BENCHMARK.items()
+        }
+
+        def placed(group: str) -> dict[str, dict[str, Any]]:
+            group_id = top if group == "root" else hierarchy["groups"][group]["id"]
+            path = (
+                naming.management_group_resource_id(group_id)
+                + "/providers/Microsoft.Authorization/policyExemptions"
+            )
+            return {
+                item["name"]: item["properties"]
+                for item in arm.list(path, POLICY_EXEMPTION_API, **{"$filter": "atExactScope()"})
+            }
+
+        found = {group: placed(group) for group in ("root", "platform", "landingzones", "corp")}
+
+        # config/policy.yaml に書いたもの。版ごとに、その版にあるポリシーだけ。
+        for item in config.benchmark_exemptions(platform, CONFIG_DIR):
+            for group in item["management_groups"]:
+                here = found.get(group) or placed(group)
+                for version, references in members.items():
+                    expected = sorted(
+                        {ref for guid in item["policies"] for ref in references.get(guid, [])}
+                    )
+                    name = f"{item['name']}-{version}"
+                    if not expected:
+                        assert name not in here, (group, name)
+                        continue
+                    assert name in here, (group, name)
+                    assert here[name]["policyAssignmentId"].lower() == assignments[version].lower()
+                    assert sorted(here[name]["policyDefinitionReferenceIds"]) == expected
+
+        # ALZ と同じポリシー。たとえば、landingzones の「ストレージ アカウントへの安全な転送を
+        # 有効にする」（Deny-Storage-http）と、最上位の、監査のログを送る設定
+        # （Deploy-Diag-LogsAudit）。
+        secure_transfer = members["v2"]["404c3081-a854-4457-ae30-26a93ef643f9"]
+        assert set(secure_transfer) <= set(
+            found["landingzones"]["alz-overlap-v2"]["policyDefinitionReferenceIds"]
+        )
+        assert "alz-overlap-v2" in found["root"]
+
+        # MCSB の割り当てを丸ごと除外しているものは、ない。
+        whole = [
+            (group, name)
+            for group, items in found.items()
+            for name, properties in items.items()
+            if properties["policyAssignmentId"].lower()
+            in {assignment.lower() for assignment in assignments.values()}
+            and not properties.get("policyDefinitionReferenceIds")
+        ]
+        assert whole == []

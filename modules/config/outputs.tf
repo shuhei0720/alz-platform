@@ -137,6 +137,16 @@ output "policy_role_ids" {
   value       = local.policy_role_ids
 }
 
+output "benchmark" {
+  description = "MCSB の割り当て（最上位の管理グループ）。版 => assignment（割り当ての名前）と initiative（イニシアティブの GUID）。"
+  value       = local.benchmark
+}
+
+output "benchmark_exemptions" {
+  description = "MCSB から基盤全体で除外するポリシー（config/policy.yaml の benchmark_exemptions のうち、いまの切り替え項目で効くもの）。"
+  value       = local.benchmark_exemptions
+}
+
 output "excluded_policy_assignments" {
   description = "割り当てないポリシーの割り当て名（config/policy.yaml）。この基盤では使わないものと、切り替え項目が無効のもの。"
   value       = local.excluded_policy_assignments

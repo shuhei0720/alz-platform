@@ -277,6 +277,8 @@ def test_exemptions_sit_where_the_definition_says(repo: RepoPaths) -> None:
                 "resource_group": "rg-web",
                 "resource": "Microsoft.Storage/storageAccounts/stweb001",
             },
+            # MCSB のポリシーを書いたものは、v1 と v2 の割り当てに 1 つずつ。
+            {"name": "benchmark", "mcsb": ["a451c1ef-c6ca-483d-87ed-f49761e3ffb5"]},
         ],
     }
 
@@ -300,6 +302,14 @@ def test_exemptions_sit_where_the_definition_says(repo: RepoPaths) -> None:
                 f"/storageAccounts/stweb001/{exemption}/one"
             ),
             "assignment_id": f"{groups}/alz-corp/{assignment}/Deny-Public-Endpoints",
+        },
+        "benchmark-v1": {
+            "id": f"{subscription}/{exemption}/benchmark-v1",
+            "assignment_id": f"{groups}/alz/{assignment}/Deploy-ASC-Monitoring",
+        },
+        "benchmark-v2": {
+            "id": f"{subscription}/{exemption}/benchmark-v2",
+            "assignment_id": f"{groups}/alz/{assignment}/Deploy-MCSB2-Monitoring",
         },
     }
 

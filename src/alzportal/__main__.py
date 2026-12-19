@@ -46,7 +46,7 @@ from alzportal.github import GitHubApp
 from alzportal.mail import Mail, Message
 from alzportal.notices import Notices
 from alzportal.pipeline import Pipeline
-from alzportal.posture import Posture
+from alzportal.posture import LANGUAGE, Posture
 from alzportal.records import Records
 from alzportal.requests import Requests
 from alzportal.vault import SigningKey
@@ -79,7 +79,7 @@ def build(args: argparse.Namespace) -> Services:
         vault, table = demo.DemoVault(), demo.DemoTable()
         # 見本のパイプラインは、数秒で 1 段進む。読み取り結果を覚えておく時間を、それに合わせる。
         quick = demo.PACE / 2
-        arm = ArmClient(credential, transport=azure.transport())
+        arm = ArmClient(credential, transport=azure.transport(), language=LANGUAGE)
         # 払い出しの定義は、見本の GitHub の `main` にあるもの。承認された申請が、すぐに映る。
         directory = Directory(platform, arm, hub.definitions, remember=quick)
         local_url = f"http://127.0.0.1:{port()}"
@@ -172,7 +172,7 @@ def build(args: argparse.Namespace) -> Services:
 
     def services(credential: Any, **more: Any) -> Services:
         """Azure と GitHub に、本当につなぐ。`credential` は、Azure へのサインイン。"""
-        arm = ArmClient(credential)
+        arm = ArmClient(credential, language=LANGUAGE)
         directory = Directory(platform, arm, landing_zones)
         github = GitHubApp(
             platform, SigningKey(portal.vault_uri, credential), portal_url=portal_url

@@ -1,9 +1,13 @@
 """セキュリティ、準拠、推奨事項。Defender for Cloud、Azure Policy、Azure Advisor が見つけたものを、
 サブスクリプションごとにまとめる（FR-PRT-16）。
 
-読むのは Azure Resource Graph。ポリシーの定義の名前だけは、定義を 1 つずつ読む
-（Resource Graph には、組み込みの定義が入っていない。定義は変わらないので、1 日覚える）。
-説明と対策の手順は、Azure が持っている文（英語）を、そのまま返す。
+読むのは Azure Resource Graph。Resource Graph の文は英語なので、推奨事項の名前・説明・
+対策の手順と、ポリシーの定義の名前は、日本語で頼んで 1 つずつ読む（訳がなければ英語。
+変わらないので、1 日覚える）。
+コントロールの名前は、Azure が英語でしか返さないので、ここに訳を持つ。
+
+Microsoft Cloud Security Benchmark（MCSB）のポリシーは、Defender for Cloud の推奨事項になるので、
+準拠（ポリシーの非準拠）には出さない。推奨事項の適用除外は、MCSB のポリシーとして申請する。
 """
 
 from __future__ import annotations
@@ -21,6 +25,15 @@ from alzportal.cache import TtlCache
 from alzportal.directory import LandingZones, Subscription
 
 POLICY_DEFINITION_API = "2025-03-01"
+POLICY_SET_DEFINITION_API = "2025-03-01"
+ASSESSMENT_METADATA_API = "2025-05-04"
+# Azure に頼む文の言語。
+LANGUAGE = "ja-JP"
+
+# MCSB のイニシアティブ（小文字）。準拠の問い合わせから外す。
+_BENCHMARK_SETS = ", ".join(
+    f"'{naming.benchmark_initiative_id(version).lower()}'" for version in naming.BENCHMARK
+)
 
 # 問い合わせの先頭の注釈は、見本のデータでの起動が、どの問い合わせかを見分けるのに使う。
 SCORES_QUERY = """// alzportal:scores
@@ -35,10 +48,11 @@ securityresources
 | summarize total = dcount(name) by subscriptionId,
             severity = tolower(tostring(properties.metadata.severity))"""
 
-NONCOMPLIANT_COUNT = """// alzportal:noncompliant-count
+NONCOMPLIANT_COUNT = f"""// alzportal:noncompliant-count
 policyresources
 | where type == 'microsoft.policyinsights/policystates'
 | where properties.complianceState == 'NonCompliant'
+| where tolower(tostring(properties.policySetDefinitionId)) !in ({_BENCHMARK_SETS})
 | summarize total = dcount(strcat(tostring(properties.policyAssignmentId), '|',
             tostring(properties.policyDefinitionReferenceId), '|',
             tostring(properties.policyDefinitionId))) by subscriptionId"""
@@ -60,7 +74,8 @@ securityresources
           description = tostring(properties.metadata.description),
           remediation = tostring(properties.metadata.remediationDescription),
           resource = tostring(properties.resourceDetails.Id),
-          link = tostring(properties.links.azurePortal)"""
+          link = tostring(properties.links.azurePortal),
+          definition = tolower(tostring(properties.metadata.policyDefinitionId))"""
 
 CONTROLS_QUERY = """// alzportal:controls
 securityresources
@@ -70,10 +85,11 @@ securityresources
           unhealthy = toint(properties.unhealthyResourceCount),
           assessments = properties.definition.properties.assessmentDefinitions"""
 
-NONCOMPLIANT_QUERY = """// alzportal:noncompliant
+NONCOMPLIANT_QUERY = f"""// alzportal:noncompliant
 policyresources
 | where type == 'microsoft.policyinsights/policystates'
 | where properties.complianceState == 'NonCompliant'
+| where tolower(tostring(properties.policySetDefinitionId)) !in ({_BENCHMARK_SETS})
 | summarize resources = make_set(tostring(properties.resourceId), 20),
             total = dcount(tostring(properties.resourceId))
             by assignment = tostring(properties.policyAssignmentName),
@@ -117,6 +133,25 @@ policyresources
 _SEVERITY = {"high": 0, "medium": 1, "low": 2}
 # 効果の並べ方。作成や変更を止めるものを先に。
 _EFFECT = {"deny": 0, "denyaction": 0, "modify": 1, "deployifnotexists": 1}
+# コントロール（セキュアスコアの点数のまとまり）の名前の訳。組み込みのもの。
+CONTROLS = {
+    "Apply adaptive application control": "適応型アプリケーション制御を適用する",
+    "Apply system updates": "システムの更新を適用する",
+    "Enable MFA": "多要素認証を有効にする",
+    "Enable auditing and logging": "監査とログ記録を有効にする",
+    "Enable encryption at rest": "保存時の暗号化を有効にする",
+    "Enable endpoint protection": "エンドポイントの保護を有効にする",
+    "Enable enhanced security features": "強化されたセキュリティ機能を有効にする",
+    "Encrypt data in transit": "転送中のデータを暗号化する",
+    "Implement security best practices": "セキュリティのベストプラクティスを実践する",
+    "Manage access and permissions": "アクセスと権限を管理する",
+    "Protect applications against DDoS attacks": "アプリケーションを DDoS 攻撃から守る",
+    "Remediate security configurations": "セキュリティの構成を直す",
+    "Remediate vulnerabilities": "脆弱性を直す",
+    "Restrict unauthorized network access": "許可していないネットワークアクセスを制限する",
+    "Secure management ports": "管理用のポートを守る",
+}
+
 ADVISOR_CATEGORIES = {
     "Cost": "費用",
     "HighAvailability": "信頼性",
@@ -180,19 +215,26 @@ class Posture:
                 for control in controls
                 for assessment in control.get("assessments") or []
             }
+            rows = self._arm.graph(SECURITY_QUERY, subscriptions=only)
+            texts = self._texts({row["key"] for row in rows})
+            benchmark = self._benchmark()
             found: dict[str, dict[str, Any]] = {}
-            for row in self._arm.graph(SECURITY_QUERY, subscriptions=only):
+            for row in rows:
                 control = control_of.get(row["key"])
+                text = texts.get(row["key"], {})
+                guid = row["definition"].rsplit("/", 1)[-1]
                 item = found.setdefault(
                     row["key"],
                     {
                         "key": row["key"],
-                        "title": row["title"],
+                        "title": text.get("title") or row["title"],
                         "severity": row["severity"],
-                        "description": plain(row["description"]),
-                        "remediation": plain(row["remediation"]),
+                        "description": plain(text.get("description") or row["description"]),
+                        "remediation": plain(text.get("remediation") or row["remediation"]),
                         "link": f"https://{row['link']}" if row["link"] else "",
-                        "control": control["name"] if control else "",
+                        # 適用除外の申請に書く、MCSB のポリシーの名前。MCSB のものでなければ、空。
+                        "mcsb": guid if guid in benchmark else "",
+                        "control": _control(control["name"]) if control else "",
                         # このコントロールを満たすと増える点数。同じコントロールの推奨事項で、共通。
                         "gain": (control["max"] - control["current"]) if control else 0.0,
                         "resources": [],
@@ -204,7 +246,10 @@ class Posture:
                     {**_score(scores[0]), "percentage": _percentage(scores[0])} if scores else None
                 ),
                 "controls": [
-                    {key: control[key] for key in ("name", "current", "max", "unhealthy")}
+                    {
+                        **{key: control[key] for key in ("current", "max", "unhealthy")},
+                        "name": _control(control["name"]),
+                    }
                     for control in sorted(controls, key=lambda c: c["current"] - c["max"])
                     if control["max"] > 0
                 ],
@@ -219,13 +264,18 @@ class Posture:
     def compliance(self, subscription: Subscription) -> dict[str, Any]:
         """ポリシーの非準拠と、いま効いている適用除外。"""
         definition = self._landing_zones().get(subscription.landing_zone, {})
-        return {
-            "groups": self._noncompliant(subscription.id),
-            # 適用除外は、払い出しの定義に書いたもののうち、期限が来ていないもの。
-            "exemptions": [
-                dict(item) for item in exemptions.active(definition, exemptions.today())
-            ],
-        }
+        # 適用除外は、払い出しの定義に書いたもののうち、期限が来ていないもの。
+        active = [dict(item) for item in exemptions.active(definition, exemptions.today())]
+        # MCSB のポリシーを書いたものには、ポリシーの名前を添える。
+        names = self._names(
+            {_definition_id(guid) for item in active for guid in item.get("mcsb", [])}
+        )
+        for item in active:
+            if "mcsb" in item:
+                item["titles"] = [
+                    names[_definition_id(guid)]["title"] or guid for guid in item["mcsb"]
+                ]
+        return {"groups": self._noncompliant(subscription.id), "exemptions": active}
 
     def _noncompliant(self, subscription_id: str) -> list[dict[str, Any]]:
         """割り当てごとにまとめた非準拠。止めるもの（拒否）を先に。"""
@@ -313,13 +363,14 @@ class Posture:
         """
         with ThreadPoolExecutor(max_workers=2) as pool:
             high, counts = pool.map(self._graph, (HIGH_QUERY, ASSIGNMENT_COUNT))
+        texts = self._texts({row["key"] for row in high})
         found: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for row in high:
             found[row["subscriptionId"]].append(
                 {
                     "kind": "security",
                     "key": row["key"],
-                    "title": row["title"],
+                    "title": texts.get(row["key"], {}).get("title") or row["title"],
                     "total": row["total"],
                 }
             )
@@ -368,6 +419,43 @@ class Posture:
         with ThreadPoolExecutor(max_workers=8) as pool:
             return dict(zip(wanted, pool.map(read, wanted), strict=True))
 
+    def _texts(self, keys: set[str]) -> dict[str, dict[str, str]]:
+        """推奨事項の、日本語の名前・説明・対策の手順。訳がないものは、空の文字列。"""
+
+        def read(key: str) -> dict[str, str]:
+            def load() -> dict[str, str]:
+                found = self._arm.get_or_none(
+                    f"/providers/Microsoft.Security/assessmentMetadata/{key}",
+                    ASSESSMENT_METADATA_API,
+                )
+                properties = (found or {}).get("properties", {})
+                return {
+                    "title": properties.get("displayName", ""),
+                    "description": properties.get("description", ""),
+                    "remediation": properties.get("remediationDescription", ""),
+                }
+
+            return self._definitions.get(("assessment", key), load)
+
+        wanted = sorted(keys)
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            return dict(zip(wanted, pool.map(read, wanted), strict=True))
+
+    def _benchmark(self) -> frozenset[str]:
+        """MCSB（どれかの版）にある、ポリシーの定義の名前（GUID、小文字）。"""
+
+        def load() -> frozenset[str]:
+            found: set[str] = set()
+            for version in naming.BENCHMARK:
+                initiative = self._arm.get_or_none(
+                    naming.benchmark_initiative_id(version), POLICY_SET_DEFINITION_API
+                )
+                for policy in (initiative or {}).get("properties", {}).get("policyDefinitions", []):
+                    found.add(policy["policyDefinitionId"].rsplit("/", 1)[-1].lower())
+            return frozenset(found)
+
+        return self._definitions.get("benchmark", load)
+
     def _exemptable(self, scope: str, assignment: str) -> str:
         group = scope.rsplit("/", 1)[-1]
         if "/managementgroups/" not in scope.lower():
@@ -379,6 +467,14 @@ class Posture:
             if group.startswith(self._prefix)
             else ""
         )
+
+
+def _control(name: str) -> str:
+    return CONTROLS.get(name, name)
+
+
+def _definition_id(guid: str) -> str:
+    return f"/providers/microsoft.authorization/policydefinitions/{guid.lower()}"
 
 
 def plain(html: str) -> list[str]:

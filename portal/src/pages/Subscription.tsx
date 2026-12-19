@@ -99,7 +99,7 @@ export function SubscriptionPage({ session }: { session: Session }) {
             ))}
           </nav>
           {tab === "costs" && <SubscriptionCosts subscription={found} />}
-          {tab === "security" && <Security subscription={found} />}
+          {tab === "security" && <Security subscription={found} requestable={requestable} />}
           {tab === "compliance" && <Compliance subscription={found} requestable={requestable} />}
           {tab === "advisor" && <Advisor subscription={found} />}
         </>

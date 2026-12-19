@@ -1,7 +1,8 @@
 """払い出しの定義に書いた、ポリシーの適用除外（config/landing-zones/<名前>.yaml の exemptions）。
 
 期限は任意。期限を書いたものは、期限の日の終わり（協定世界時）まで効き、過ぎたものは、次の実行で消える。
-期限のないものは、定義から外すまで効く。作るのは stacks/landing-zones。ここには、期限の規則を置く。
+期限のないものは、定義から外すまで効く。作るのは stacks/landing-zones。ここには、期限の規則と、
+MCSB のポリシー（mcsb）を書いたものを、Azure に作る適用除外に分ける規則を置く。
 """
 
 from __future__ import annotations
@@ -10,6 +11,8 @@ import datetime
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
+
+from alzkit import naming
 
 # 期限までこの日数以内になったら、知らせる。
 WARN_DAYS = 30
@@ -38,6 +41,47 @@ def active(definition: Mapping[str, Any], on: datetime.date) -> list[Mapping[str
         for item in definition.get("exemptions", [])
         if (last := expires(item)) is None or last >= on
     ]
+
+
+def names(item: Mapping[str, Any]) -> list[str]:
+    """Azure に作るかもしれない適用除外の名前。mcsb を書いたものは、MCSB の版ごとに 1 つ。"""
+    if "mcsb" not in item:
+        return [item["name"]]
+    return [f"{item['name']}-{version}" for version in naming.BENCHMARK]
+
+
+def expanded(
+    item: Mapping[str, Any], members: Mapping[str, Mapping[str, list[str]]]
+) -> list[dict[str, Any]]:
+    """Azure に作る適用除外。Terraform（stacks/landing-zones/exemptions.tf）と同じ規則。
+
+    assignment を書いたものは、そのまま 1 つ。mcsb を書いたものは、MCSB の版ごとに 1 つで、
+    名前は <名前>-<版>、対象は、その版の割り当てのうち、書いたポリシーの参照 ID。その版に、書いた
+    ポリシーが 1 つもなければ、作らない。`members` は、版ごとの、ポリシーの定義の名前
+    （GUID、小文字）=> 参照 ID。
+    """
+    if "mcsb" not in item:
+        return [dict(item)]
+    rest = {key: value for key, value in item.items() if key not in ("name", "mcsb")}
+    found = []
+    for version, (assignment, _) in naming.BENCHMARK.items():
+        references = sorted(
+            {
+                reference
+                for guid in item["mcsb"]
+                for reference in members.get(version, {}).get(guid.lower(), [])
+            }
+        )
+        if references:
+            found.append(
+                {
+                    **rest,
+                    "name": f"{item['name']}-{version}",
+                    "assignment": f"{naming.ROOT_GROUP}/{assignment}",
+                    "policies": references,
+                }
+            )
+    return found
 
 
 @dataclass(frozen=True)

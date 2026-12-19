@@ -417,6 +417,43 @@ def test_policy_gates_use_existing_toggles(scratch_repo: RepoPaths) -> None:
     assert any("割り当て B が重複" in message for message in messages)
 
 
+@pytest.mark.req("FR-SEC-08")
+def test_benchmark_exemptions_are_checked(scratch_repo: RepoPaths) -> None:
+    path = scratch_repo.config / "policy.yaml"
+    guid = "a451c1ef-c6ca-483d-87ed-f49761e3ffb5"
+    item = {"category": "waiver", "reason": "基盤の設計で決めた理由。", "policies": [guid]}
+
+    def messages(*items: dict) -> list[str]:
+        data = config.read_yaml(path)
+        data["benchmark_exemptions"] = list(items)
+        path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+        return _messages(scratch_repo)
+
+    assert messages({"name": "roles", **item}) == []
+    assert messages({"name": "roles", "management_groups": ["root", "corp"], **item}) == []
+    # 同じ名前、同じポリシーを、2 つの項目に書かない。
+    assert any(
+        "名前 'roles' が重複" in m
+        for m in messages({"name": "roles", **item}, {"name": "roles", **item})
+    )
+    assert any(
+        f"ポリシー {guid} が重複" in m
+        for m in messages({"name": "first", **item}, {"name": "second", **item})
+    )
+    # 自動で除外するもの（alz-overlap）と、同じ名前にしない。
+    assert messages({"name": "alz-overlap", **item})
+    assert any(
+        "管理グループ 'nowhere' はありません" in m
+        for m in messages({"name": "roles", "management_groups": ["nowhere"], **item})
+    )
+    assert any(
+        "切り替え項目 'nothing' はありません" in m
+        for m in messages({"name": "roles", "toggle": "nothing", **item})
+    )
+    # ポリシーは、定義の名前（GUID）で書く。
+    assert messages({"name": "roles", **{**item, "policies": ["useRbacRulesMonitoring"]}})
+
+
 @pytest.mark.req("FR-SEC-02")
 def test_defender_plan_tiers_are_exclusive(scratch_repo: RepoPaths, landing_zones) -> None:
     """同じプランの段階（サーバーの P1 と P2）は、どちらか 1 つだけ選べること。"""
@@ -670,3 +707,25 @@ def test_exemption_names_are_unique_and_scopes_are_well_formed(landing_zones) ->
     # リソースだけでは、場所が決まらない。
     assert found(_exemption(expires=_in(90), resource=resource))
     assert found(_exemption(expires=_in(90), resource_group="rg-web", resource="stweb001"))
+
+
+@pytest.mark.req("FR-GOV-04")
+def test_benchmark_exemption_names_policies_instead_of_an_assignment(landing_zones) -> None:
+    def found(*items: dict) -> str:
+        return "\n".join(landing_zones(shop__yaml=_zone(exemptions=list(items))))
+
+    guid = "a451c1ef-c6ca-483d-87ed-f49761e3ffb5"
+    benchmark = _exemption(name="custom-roles", assignment=None, policies=None, mcsb=[guid])
+
+    assert found(benchmark) == ""
+    assert found({**benchmark, "resource_group": "rg-web"}) == ""
+    # 割り当てか MCSB のポリシーの、どちらか一方。
+    assert "どちらか一方" in found({**benchmark, "assignment": "root/Deploy-ASC-Monitoring"})
+    assert "どちらか一方" in found(_exemption(assignment=None, policies=None))
+    # ポリシーの参照 ID（policies）は、割り当てを書いたときだけ。
+    assert found({**benchmark, "policies": ["useRbacRulesMonitoring"]})
+    # ポリシーの定義の名前（GUID）で書く。
+    assert found({**benchmark, "mcsb": ["useRbacRulesMonitoring"]})
+    assert found({**benchmark, "mcsb": []})
+    # Azure に作る名前（<名前>-<版>）が、ほかの適用除外と重ならないこと。
+    assert "重複" in found(benchmark, _exemption(name="custom-roles-v2", expires=_in(90)))

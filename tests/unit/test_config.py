@@ -149,6 +149,27 @@ def test_repository_hierarchy_follows_the_alz_architecture(repo: RepoPaths) -> N
     } == {name: (name,) for name in config.load(repo.config).subscriptions}
 
 
+@pytest.mark.req("FR-SEC-08")
+def test_benchmark_exemptions_follow_their_toggle(repo: RepoPaths) -> None:
+    """MCSB から除外するポリシーのうち、切り替え項目を書いたものは、その値のときだけ
+    除外すること。"""
+    platform = config.load(repo.config)
+
+    def names(**toggles: object) -> set[str]:
+        changed = dataclasses.replace(platform, toggles={**platform.toggles, **toggles})
+        return {item["name"] for item in config.benchmark_exemptions(changed, repo.config)}
+
+    # DDoS ネットワーク保護プランがあれば、ALZ のガードレールが VNet にプランを付ける
+    # （自動の除外になる）。
+    assert "ddos-plan" in names(ddos_protection="none")
+    assert "ddos-plan" not in names(ddos_protection="network")
+    assert {"defender-plans", "retired-databases"} <= names(ddos_protection="network")
+    # 管理グループを書かないものは、最上位（基盤全体）に掛ける。
+    found = {item["name"]: item for item in config.benchmark_exemptions(platform, repo.config)}
+    assert found["defender-plans"]["management_groups"] == ["root"]
+    assert found["redis-tls"]["management_groups"] == ["landingzones"]
+
+
 @pytest.mark.req("NFR-CST-01")
 def test_costly_policies_are_assigned_only_when_their_toggle_is_on(repo: RepoPaths) -> None:
     """費用のかかる機能を自動で有効にするポリシーは、切り替え項目が有効なときだけ割り当てること。"""

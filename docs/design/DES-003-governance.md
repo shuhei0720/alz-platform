@@ -192,6 +192,7 @@ Defender for Cloud のプランと通知先は、Terraform が設定する。ど
 設定（プロファイルの `defender_plans` と、払い出しの定義）で決め、plan に出す
 （[ADR-0016](../adr/ADR-0016-defender-for-cloud.md)）。
 無料の基本機能（セキュアスコア、推奨事項）は、ポリシーの割り当て（`Deploy-MCSB2-Monitoring`）で評価する。
+ALZ の割り当てと重なるものと、この基盤では意味のないものは、基盤全体で適用除外にする（3.9 節）。
 
 ### 3.5 修復用の ID とロール
 
@@ -310,6 +311,51 @@ ALZ のライブラリの割り当て 80 個のうち、28 個は、違反を拒
 | ない割り当て、割り当てにない参照 ID を定義に書いて、plan する | plan が失敗する。参照 ID のときは、書ける名前の一覧が出る。マージの前に分かる |
 | 作ったあとに、もう一度 plan する | 差分がない |
 
+### 3.9 ベンチマークの適用除外
+
+Microsoft Cloud Security Benchmark の v1（`Deploy-ASC-Monitoring`）と v2（`Deploy-MCSB2-Monitoring`）は、
+最上位の管理グループに割り当て、Defender for Cloud の推奨事項になる。そのままでは、ALZ の割り当てと同じ違反が、
+推奨事項と非準拠の 2 か所に出る。この基盤では直しようのない推奨事項も、出続ける。
+そこで、次の 2 種類を、基盤全体で適用除外にする。policy スタックが作る（`modules/policy/benchmark.tf`）。
+
+| 種類 | 適用除外の名前 | 除くポリシー | 置く場所 | 手入れ |
+|:--|:--|:--|:--|:--|
+| ALZ と重なるもの | `alz-overlap-v1`、`alz-overlap-v2` | ALZ の割り当てと同じポリシー定義。ALZ の割り当てで効果を `Disabled` にしているものは除かない | その割り当てのある管理グループ | いらない。ライブラリやベンチマークが変わると、plan のときに計算し直す |
+| 基盤の判断で除くもの | 定義の名前に `-v1`、`-v2` を付けたもの | `config/policy.yaml` の `benchmark_exemptions` に、理由と一緒に書く | 書いた管理グループ。書かなければ、最上位 | 定義を変える PR |
+
+- 割り当ての全体ではなく、ポリシーを参照 ID で指定する。全体を除くと、推奨事項がすべて消えるので、plan の検査で止める。
+- v1 と v2 の両方にあるポリシーは、両方で除く。片方にしかないものは、ある方だけで除く。
+  新しい版（v2）にないポリシーを書くと、plan が失敗する。
+- ALZ と重なるものの区分は `mitigated`。違反は、ALZ の割り当ての非準拠として、ポータルの準拠の画面に出る。
+- 切り替え項目を書いたものは、その値のときだけ置く。
+
+基盤の判断で除くもの。
+
+| 名前 | 区分 | 置く場所 | 理由 |
+|:--|:--|:--|:--|
+| `defender-plans` | `waiver` | 最上位 | Defender for Cloud のプランは、基盤が Terraform で決める（3.4 節）。有効にしていないプランを、推奨事項に出さない |
+| `service-health-alert` | `mitigated` | 最上位 | サービス正常性のアラートは、基盤が Terraform で、サブスクリプションごとに作る |
+| `activity-log-profile` | `mitigated` | 最上位 | ログ プロファイルは、廃止された仕組み。アクティビティログは、基盤が診断設定で送る |
+| `custom-roles` | `waiver` | 最上位 | 基盤は、権限を最小にするため、自前のカスタムロール（`alz-*`）を使う |
+| `legacy-solution` | `mitigated` | 最上位 | Security and Audit は、古い Log Analytics のソリューション。同じ働きは Defender for Cloud が持つ |
+| `nsg-flow-logs` | `waiver` | 最上位 | NSG フロー ログは、新しく作れない。代わりは VNet フロー ログ |
+| `retired-databases` | `waiver` | 最上位 | MySQL 単一サーバーと MariaDB は、廃止されたサービス |
+| `specified-gateway` | `waiver` | 最上位 | 使うゲートウェイを指定しないと、すべての VNet が非準拠になる。経路は AVNM が決める |
+| `classic-resources` | `mitigated` | 最上位 | ALZ のポリシー（`Deny-Classic-Resources`）が、クラシックのリソースを作らせない |
+| `ddos-plan` | `waiver` | 最上位 | `ddos_protection` が `none` のときだけ。DDoS ネットワーク保護プランは、費用が大きいので使わない |
+| `service-endpoints` | `mitigated` | `platform`、`landingzones` | ガードレール（`Enforce-GR-Network0`）が、サービス エンドポイントを禁止する |
+| `vm-nsg` | `mitigated` | `identity`、`landingzones` | ALZ のポリシー（`Deny-Subnet-Without-Nsg`）が、NSG のないサブネットを作らせない |
+| `management-ports` | `mitigated` | `identity`、`landingzones` | ALZ のポリシー（`Deny-MgmtPorts-Internet`）が、インターネットからの管理ポートを開けさせない |
+| `redis-tls` | `mitigated` | `landingzones` | ALZ のポリシー（`Enforce-TLS-SSL-Q225`）が、Redis の暗号化しない接続を閉じる |
+
+直すべきことが残っているものは、除かずに見せる。たとえば、ゲストのアカウントの削除、所有者を 2 人以上にすること、
+特定の操作のアクティビティログのアラート（AMBA を作るまで）、VNet フロー ログ、すべての種類の診断ログ（`free`）、
+Log Analytics のパブリック アクセス。ゲストのアカウントの推奨事項は、`free` では評価が出ないが、
+評価が出る環境では本当の指摘なので、除かない。
+
+払い出したサブスクリプションの中だけで除くものは、利用者の申請で、払い出しの定義に書く（3.8 節）。
+ベンチマークのポリシーは、割り当ての名前ではなく、ポリシーの ID を書く（`mcsb`）。v1 と v2 の両方に、まとめて作る。
+
 ## 4. デプロイと削除
 
 `landing-zone.yaml` が、スタックを `config/stacks.yaml` の順に扱う。きっかけごとの動作は
@@ -358,6 +404,6 @@ flowchart LR
 | AI サービスで許可するモデルとリージョン | フェーズ 5 |
 | ALZ の独自のロール定義 | フェーズ 7 |
 | 適用除外の申請を、ポータルの画面から出す（割り当てとポリシーを、非準拠の一覧や拒否のメッセージから選ぶ）。いまは、定義を変える PR を出す | フェーズ 6 |
-| Defender for Cloud の推奨事項の適用除外。ベンチマークの割り当て（`root/Deploy-ASC-Monitoring`）を対象にすれば同じ仕組みで書けるが、スコアへの反映は確かめていない。Defender for Cloud がサブスクリプションに自動で置く割り当て（`SecurityCenterBuiltIn`）の適用除外は、所有者が自分で作れる。どちらを見せ、どう扱うかを決める（[ADR-0016](../adr/ADR-0016-defender-for-cloud.md)） | フェーズ 6 |
+| 基盤全体の推奨事項を、基盤管理者がポータルで見て、基盤全体で適用除外にする画面。いまは、`benchmark_exemptions` を変える PR を出す。Defender for Cloud がサブスクリプションに自動で置く割り当て（`SecurityCenterBuiltIn`）が残っていたら、デプロイで消す（[ADR-0016](../adr/ADR-0016-defender-for-cloud.md)） | フェーズ 6 |
 | 期限が近い適用除外を、責任者にメールで知らせる。いまは、Issue だけ | フェーズ 6 |
 | 適用除外の API（2026-01-01-preview）には、管理の方式（`exemptionManagementMode`。`Admin` と `UserSelfServe`）の項目がある。何も指定しないと `Admin` になる（実環境で確かめた）。`UserSelfServe` は、公式の説明がまだ見つからないので使わない。説明が出たら、利用者が自分で作れる範囲を見直す | 説明が出たとき |
