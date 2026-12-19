@@ -24,7 +24,7 @@
 | ADR-0014 | [常設部分を基盤の外に置き、基盤は作って消せるようにする](adr/ADR-0014-control-plane-outside-landing-zone.md) | 作成中 | 2026-12-17 |
 | ADR-0015 | [基盤の費用を、利用者の費用に比例して配賦する](adr/ADR-0015-platform-cost-allocation.md) | 作成中 | 2026-12-18 |
 | ADR-0016 | [Defender for Cloud のプランと通知先は Terraform が設定し、適用除外は申請と PR で管理する](adr/ADR-0016-defender-for-cloud.md) | 作成中 | 2026-12-19 |
-| ADR-0017 | [費用と準拠のダッシュボード、定期通知は、ポータルが Azure から読んで作る](adr/ADR-0017-dashboards-and-notifications.md) | 作成中 | 2026-12-18 |
+| ADR-0017 | [費用と準拠のダッシュボード、定期通知は、ポータルが Azure から読んで作る](adr/ADR-0017-dashboards-and-notifications.md) | 作成中 | 2026-12-19 |
 | ADR-0018 | [同じ要件を満たせるなら安い方式を選ぶ](adr/ADR-0018-cost-efficiency.md) | 作成中 | 2026-12-19 |
 | ADR-0019 | [模擬利用者とサンプルアプリで、申請から利用までを通しで確認する](adr/ADR-0019-mock-users-and-sample-apps.md) | 作成中 | 2026-12-17 |
 | ADR-0020 | [構成図は、実環境と実行状況から毎回描く](adr/ADR-0020-live-architecture-diagram.md) | 作成中 | 2026-12-18 |
@@ -43,12 +43,12 @@
 | ADR-0033 | [利用者にはサブスクリプションの所有者を渡し、利用者が作るものは state に入れない](adr/ADR-0033-users-own-their-subscription.md) | 作成中 | 2026-12-18 |
 | ADR-0034 | [変更用の ID は、main の内容で動く apply のジョブだけを信頼する](adr/ADR-0034-apply-identities-trust-only-main.md) | 作成中 | 2026-12-18 |
 | DES-001 | [基本設計書（全体方式）](design/DES-001-architecture.md) | 作成中 | 2026-12-19 |
-| DES-002 | [詳細設計書（常設部分の土台）](design/DES-002-control-plane.md) | 作成中 | 2026-12-18 |
+| DES-002 | [詳細設計書（常設部分の土台）](design/DES-002-control-plane.md) | 作成中 | 2026-12-19 |
 | DES-003 | [詳細設計書（管理グループとポリシー）](design/DES-003-governance.md) | 作成中 | 2026-12-19 |
 | DES-004 | [詳細設計書（ログ基盤、通知、予算）](design/DES-004-management.md) | 作成中 | 2026-12-19 |
 | DES-005 | [詳細設計書（ネットワーク）](design/DES-005-network.md) | 作成中 | 2026-12-18 |
 | DES-006 | [詳細設計書（払い出し）](design/DES-006-vending.md) | 作成中 | 2026-12-19 |
-| DES-007 | [詳細設計書（ポータル）](design/DES-007-portal.md) | 作成中 | 2026-12-18 |
+| DES-007 | [詳細設計書（ポータル）](design/DES-007-portal.md) | 作成中 | 2026-12-19 |
 | GUIDE-001 | [ポータルの使い方](guide/GUIDE-001-portal.md) | 作成中 | 2026-12-19 |
 | GUIDE-002 | [基盤の決まり（ガードレール）と適用除外](guide/GUIDE-002-guardrails.md) | 作成中 | 2026-12-19 |
 | OPS-001 | [初期構築の手順（種まき）](operations/OPS-001-initial-setup.md) | 作成中 | 2026-12-18 |

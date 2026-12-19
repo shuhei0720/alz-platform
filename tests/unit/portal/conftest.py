@@ -23,6 +23,8 @@ from alzportal.directory import Directory
 from alzportal.documents import Library
 from alzportal.forms import Forms
 from alzportal.github import GitHubApp
+from alzportal.mail import Mail
+from alzportal.notices import Notices
 from alzportal.pipeline import Pipeline
 from alzportal.posture import Posture
 from alzportal.records import Records
@@ -174,6 +176,34 @@ def addresses(platform: Platform, arm: ArmClient, directory: Directory) -> Addre
 
 
 @pytest.fixture
+def notices(
+    platform: Platform,
+    azure: demo.DemoAzure,
+    directory: Directory,
+    posture: Posture,
+    records: Records,
+    hub: demo.DemoGitHub,
+) -> Notices:
+    """定期通知。見本と同じく、メールはオン。送ったメールは `azure.mails` に残る。"""
+    mail = Mail(
+        demo.MAIL_ENDPOINT,
+        demo.MAIL_SENDER,
+        demo.DemoCredential(),
+        transport=azure.transport(),
+        interval=0,
+    )
+    return Notices(
+        demo.demo_platform(platform),
+        directory,
+        posture,
+        records,
+        hub.definitions,
+        portal_url=PORTAL_URL,
+        mail=mail,
+    )
+
+
+@pytest.fixture
 def forms(repo: RepoPaths, platform: Platform) -> Forms:
     return Forms(repo, platform)
 
@@ -227,6 +257,7 @@ def services(
     costs: Costs,
     posture: Posture,
     addresses: Addresses,
+    notices: Notices,
     hub: demo.DemoGitHub,
     vault: demo.DemoVault,
     table: demo.DemoTable,
@@ -252,9 +283,10 @@ def services(
         costs=costs,
         posture=posture,
         addresses=addresses,
+        notices=notices,
         static_dir=screens,
         principal_header=demo.principal_header,
-        demo=demo.Demo(azure, hub, vault, table, forget),
+        demo=demo.Demo(azure, hub, vault, table, forget, notices),
     )
 
 

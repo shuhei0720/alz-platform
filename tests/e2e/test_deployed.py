@@ -232,6 +232,23 @@ def test_identity_that_is_not_an_administrator_cannot_deploy_or_destroy(page: Pa
     assert "operation" in page.request.get("/api/session").json()["platform"]
 
 
+@pytest.mark.req("FR-PRT-17")
+def test_notices_are_read_from_the_records_and_run_only_by_administrators(page: Page) -> None:
+    """お知らせは、ポータルの記録から読める。定期通知の設定と実行は、基盤管理者だけ。"""
+    found = page.request.get("/api/notices")
+    assert found.ok, found.text()
+    assert set(found.json()) == {"checked_at", "notices"}
+    assert page.request.get("/api/platform/notifications").status == 403
+    run = page.request.post("/api/platform/notifications/run", data={}, headers=REQUEST_MARK)
+    assert run.status == 403
+    mail = page.request.post(
+        "/api/platform/notifications/test-mail",
+        data={"to": "ops@example.com"},
+        headers=REQUEST_MARK,
+    )
+    assert mail.status == 403
+
+
 def test_requests_without_a_token_are_sent_to_sign_in(page: Page, base_url: str) -> None:
     anonymous = page.context.browser.new_context()
     try:

@@ -1,9 +1,10 @@
-// 基盤管理者の画面。基盤のデプロイと削除、基盤の設定、初期設定（GitHub との連携）。
+// 基盤管理者の画面。基盤のデプロイと削除、基盤の設定、定期通知、初期設定（GitHub との連携）。
 
 import { SlidersHorizontal } from "lucide-react";
 import { Link } from "react-router";
 import type { Session } from "../api";
 import { Empty } from "../components/States";
+import { NotificationsSection } from "./AdminNotifications";
 import { PlatformSection } from "./AdminPlatform";
 import { SetupSection } from "./AdminSetup";
 
@@ -29,13 +30,14 @@ export function Admin({ session }: { session: Session }) {
         <h1 className="entry__title">管理</h1>
         <div className="entry__body">
           <p>
-            基盤管理者のための画面です。基盤のデプロイと削除を起動し、進み具合を確かめられます。基盤の設定も、ここから変えます。
+            基盤管理者のための画面です。基盤のデプロイと削除を起動し、進み具合を確かめられます。基盤の設定と定期通知も、ここから扱います。
           </p>
         </div>
       </header>
       {!ready && <SetupSection platform={platform} />}
       <PlatformSection platform={platform} />
       <SettingsSection />
+      <NotificationsSection deployed={platform.deployed} />
       {ready && <SetupSection platform={platform} />}
     </>
   );
@@ -48,7 +50,7 @@ function SettingsSection() {
       <h2 className="entry__title" id="settings-title">
         基盤の設定
       </h2>
-      <p className="entry__note">リージョンとアドレス空間、予算、通知先、共通タグ</p>
+      <p className="entry__note">リージョンとアドレス空間、予算、通知先、定期通知、共通タグ</p>
       <div className="entry__body">
         <p>
           基盤全体の設定は、申請として変えます。検査に通ったあと、承認すると、基盤のパイプラインが

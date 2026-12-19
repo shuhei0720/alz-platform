@@ -5,7 +5,7 @@
   "description": "基盤全体の入力のうち、運用で変えるもの。config/settings.yaml に置く。ポータルの申請（基盤の設定、アドレスの予約と解放）が、このファイルを書き換える。種まきで決めるもの（テナント、サブスクリプション、リポジトリなど）は config/platform.yaml に置く。",
   "type": "object",
   "additionalProperties": false,
-  "required": ["regions", "budgets", "contacts", "tags"],
+  "required": ["regions", "budgets", "contacts", "notifications", "tags"],
   "properties": {
     "regions": {
       "title": "リージョン",
@@ -80,6 +80,36 @@
           "title": "基盤アラートの通知先",
           "description": "予算の超過、サービス正常性、基盤のアラートの通知先。",
           "$ref": "#/$defs/emails"
+        }
+      }
+    },
+    "notifications": {
+      "title": "定期通知",
+      "description": "リスクの高い項目を、サブスクリプションごとにまとめて、ポータルの「お知らせ」に出す。対象は、Defender for Cloud の重大度「高」の推奨事項と、ここで重要と定めたポリシーの非準拠。宛先は、払い出したサブスクリプションでは払い出しの定義の owner、ほかのサブスクリプションではセキュリティ連絡先。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["frequency", "email"],
+      "properties": {
+        "frequency": {
+          "title": "頻度",
+          "description": "weekly は毎週月曜、daily は毎日。どちらも朝 8 時すぎ（日本時間）に確かめる。",
+          "enum": ["weekly", "daily"]
+        },
+        "policies": {
+          "title": "重要と定めたポリシー",
+          "description": "非準拠を知らせるポリシーの割り当て。<管理グループ>/<割り当ての名前> の形で書く（例: landingzones/Deny-Subnet-Without-Nsg）。最上位の管理グループは root。書かなければ、ポリシーは知らせない。",
+          "type": "array",
+          "maxItems": 30,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*/[A-Za-z0-9][A-Za-z0-9-]{0,63}$"
+          }
+        },
+        "email": {
+          "title": "メールでも送る",
+          "description": "お知らせと同じ内容を、宛先にメールでも送る。Azure Communication Services のメール（Azure が管理するドメイン）から、ポータルのマネージド ID で送る。送れるのは 1 時間に 10 通まで。",
+          "type": "boolean"
         }
       }
     },

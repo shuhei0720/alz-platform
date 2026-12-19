@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import secrets
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass
@@ -33,6 +34,8 @@ from alzportal.github import (
     GitHubError,
     SetupError,
 )
+from alzportal.mail import MailError
+from alzportal.notices import Notices, StillRunning
 from alzportal.pipeline import DEPLOY, DESTROY, Busy, Pipeline
 from alzportal.posture import Posture
 from alzportal.records import RecordsError
@@ -43,6 +46,7 @@ log = logging.getLogger("alzportal")
 # 状態を変えるリクエストに必須のヘッダー。ブラウザーは、別のサイトからこのヘッダーを付けて送れない。
 REQUEST_MARK = "x-alzportal-request"
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 # GitHub App を作り始めてから、GitHub から戻ってくるまでの間だけ持たせる、当てられない文字列。
 # 戻ってきたリクエストが、この人がこの画面から始めたものであることを確かめる。
 SETUP_COOKIE = "alzportal_setup"
@@ -72,6 +76,7 @@ class Services:
     costs: Costs
     posture: Posture
     addresses: Addresses
+    notices: Notices
     static_dir: Path | None = None
     """ビルド済みの画面のファイル。なければ、API だけを返す。"""
     principal_header: Callable[[Request], str | None] = lambda request: from_sign_in(
@@ -272,7 +277,9 @@ def create_app(services: Services) -> FastAPI:
 
     @app.get("/api/subscriptions/{subscription_id}/security")
     def subscription_security(principal: Signed, subscription_id: str) -> dict[str, Any]:
-        return services.posture.security(insights_of(principal, subscription_id).id)
+        found = insights_of(principal, subscription_id).id
+        # スコアの推移は、定期通知の実行が残したもの（Azure は、過去のスコアを返さない）。
+        return {**services.posture.security(found), "history": services.notices.history(found)}
 
     @app.get("/api/subscriptions/{subscription_id}/compliance")
     def subscription_compliance(principal: Signed, subscription_id: str) -> dict[str, Any]:
@@ -281,6 +288,40 @@ def create_app(services: Services) -> FastAPI:
     @app.get("/api/subscriptions/{subscription_id}/advisor")
     def subscription_advisor(principal: Signed, subscription_id: str) -> dict[str, Any]:
         return services.posture.advisor(insights_of(principal, subscription_id).id)
+
+    @app.get("/api/notices")
+    def notices(principal: Signed) -> dict[str, Any]:
+        """お知らせ（FR-PRT-17）。見られるサブスクリプションの、リスクの高い項目。"""
+        if not services.directory.deployed():
+            return {"checked_at": None, "notices": []}
+        return services.notices.for_principal(principal)
+
+    @app.get("/api/platform/notifications")
+    def notification_runs(principal: Admin) -> dict[str, Any]:
+        """定期通知の設定と、実行の記録。"""
+        return {**services.notices.settings(), "runs": services.notices.runs()}
+
+    @app.post("/api/platform/notifications/run")
+    def run_notifications(principal: Admin) -> dict[str, str]:
+        """定期通知を、いますぐ 1 回実行する。"""
+        if not services.directory.deployed():
+            raise HTTPException(status_code=409, detail="基盤がデプロイされていません")
+        try:
+            services.notices.start(principal)
+        except StillRunning as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        return {"status": "started"}
+
+    @app.post("/api/platform/notifications/test-mail")
+    def test_mail(principal: Admin, body: dict[str, str]) -> dict[str, str]:
+        """試しのメールを 1 通送る。メールの設定を確かめるため。"""
+        to = (body.get("to") or "").strip()
+        if not EMAIL.fullmatch(to):
+            raise HTTPException(status_code=422, detail="宛先のメールアドレスを確かめてください")
+        try:
+            return {"id": services.notices.test_mail(principal, to)}
+        except MailError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
 
     @app.get("/api/costs")
     def allocation(principal: Signed, month: str = "") -> dict[str, Any]:

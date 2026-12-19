@@ -183,3 +183,12 @@ def test_row_is_rewritten_with_merge_whatever_its_version() -> None:
     assert (add.method, add.url.path) == ("POST", "/records")
     assert add.headers["Prefer"] == "return-no-content"
     assert json.loads(add.content)["RowKey"] == "270115-0002"
+
+
+def test_only_the_first_rows_are_read_when_limited(table: demo.DemoTable) -> None:
+    records = Records(table.URL, "records", demo.DemoCredential(), transport=table.transport())
+    for key in ("3", "1", "2"):
+        records.put("notify", key, {"State": "done"})
+
+    assert [row["RowKey"] for row in records.rows("notify", 2)] == ["1", "2"]
+    assert [row["RowKey"] for row in records.rows("notify")] == ["1", "2", "3"]

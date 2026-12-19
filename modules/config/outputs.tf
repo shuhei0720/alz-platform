@@ -73,7 +73,27 @@ output "portal" {
       "providers/Microsoft.Authorization/roleDefinitions",
       uuidv5("url", "${local.portal_resource_group_id}/${local.portal_signing_role}"),
     ])
+    # 定期通知のメールを送るだけのロール。種まきが、常設部分のサブスクリプションに作る。
+    mail_role_name = local.portal_mail_role
+    mail_role_id = join("/", [
+      "/subscriptions", local.control_plane_subscription_id,
+      "providers/Microsoft.Authorization/roleDefinitions",
+      uuidv5("url", "${local.portal_resource_group_id}/${local.portal_mail_role}"),
+    ])
+    # 定期通知のジョブ。
+    notify_job_name = local.portal_notify_job
+    notify_job_id   = "${local.portal_resource_group_id}/providers/Microsoft.App/jobs/${local.portal_notify_job}"
+    # 定期通知をメールでも送るときに作る、メールの送信元と送信の窓口。
+    email_service_name = local.portal_email_service
+    email_service_id   = "${local.portal_communication_provider}/emailServices/${local.portal_email_service}"
+    communication_name = local.portal_communication
+    communication_id   = "${local.portal_communication_provider}/communicationServices/${local.portal_communication}"
   }
+}
+
+output "notifications" {
+  description = "定期通知の設定（頻度、重要と定めたポリシー、メールでも送るか）と、ジョブを動かす時刻（cron、協定世界時）。"
+  value       = local.notifications
 }
 
 output "oidc_subject_prefix" {

@@ -86,6 +86,12 @@ def test_terraform_and_python_resolve_the_same_values(
     for key in ("root_id", "tenant_id", "subscriptions", "budgets", "contacts", "tags"):
         assert from_terraform[key] == getattr(from_python, key), key
     assert from_terraform["billing_scope"] == from_python.billing_scope
+    notifications = from_python.notifications
+    assert from_terraform["notifications"] == {
+        **asdict(notifications),
+        "policies": list(notifications.policies),
+        "schedule": notifications.schedule,
+    }
     assert from_terraform["landing_zones"] == config.read_landing_zones(scratch_repo.config)
     assert "gone" not in from_terraform["landing_zones"]
 

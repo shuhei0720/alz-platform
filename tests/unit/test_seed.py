@@ -397,6 +397,25 @@ def test_signing_role_imports_and_signs_but_cannot_take_the_key_out(
     ]
 
 
+@pytest.mark.req("FR-PRT-17", "NFR-SEC-01")
+def test_mail_role_sends_mail_but_cannot_read_keys_or_delete(platform: config.Platform) -> None:
+    portal = naming.portal(platform)
+    resource = seed.portal_mail_role(platform)
+    properties = resource.body["properties"]
+
+    assert resource.path == portal.mail_role_id
+    assert properties["roleName"] == f"{platform.root_id}-portal-mail"
+    assert properties["assignableScopes"] == [portal.resource_group_id]
+    (permission,) = properties["permissions"]
+    # Azure は、送信の権限を、送信の窓口の書き込みで判定する（実環境で確かめた）。
+    assert permission["actions"] == [
+        "Microsoft.Communication/CommunicationServices/Read",
+        "Microsoft.Communication/CommunicationServices/Write",
+    ]
+    assert permission["dataActions"] == []
+    assert "Microsoft.Communication" in seed.PROVIDERS
+
+
 @pytest.mark.req("NFR-CST-05")
 def test_portal_environment_has_no_fixed_cost(platform: config.Platform) -> None:
     properties = seed.portal_environment(platform).body["properties"]

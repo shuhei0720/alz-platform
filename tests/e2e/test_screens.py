@@ -87,6 +87,97 @@ def test_portal_works_without_the_platform(page: Page, platform_state: Any) -> N
     expect(page.get_by_role("heading", level=1)).to_have_text("ポータルの使い方")
 
 
+# --- 定期通知 ---------------------------------------------------------------
+
+
+@pytest.mark.req("FR-PRT-17")
+def test_home_notices_list_high_risks_with_new_ones_marked(page: Page) -> None:
+    page.goto("/")
+    notices = page.get_by_role("region", name="お知らせ")
+    expect(notices).to_contain_text("に確かめたもの")
+
+    # 新しい項目の多いものから。前回のお知らせになかった項目に、印が付く。
+    groups = notices.get_by_role("region")
+    expect(groups).to_have_count(2)
+    expect(groups.first).to_have_accessible_name("データ分析基盤")
+    expect(groups.first).to_contain_text("新しいもの 2 件")
+    sales = notices.get_by_role("region", name="営業ポータル")
+    expect(sales).to_contain_text("新しいもの 1 件")
+    shared_key = sales.get_by_role("listitem").filter(has_text="shared key access")
+    expect(shared_key).to_contain_text("セキュリティ・リソース 1 件")
+    expect(shared_key.get_by_text("新", exact=True)).to_have_count(0)
+    guardrail = sales.get_by_role("listitem").filter(has_text="guardrails for Storage")
+    expect(guardrail.get_by_text("新", exact=True)).to_be_visible()
+
+    # 項目から、対策の手順のあるタブへ。
+    guardrail.get_by_role("link").click()
+    expect(page).to_have_url(re.compile(f"/subscriptions/{SALES}\\?tab=compliance$"))
+    expect(page.get_by_role("heading", name="ポリシーの非準拠（3 件）")).to_be_visible()
+
+
+@pytest.mark.req("FR-PRT-17", "FR-PRT-11")
+def test_notices_wait_for_the_platform(page: Page, platform_state: Any) -> None:
+    platform_state("none")
+    page.goto("/")
+
+    expect(page.get_by_text("基盤はデプロイされていません")).to_be_visible()
+    expect(page.get_by_role("region", name="お知らせ")).to_have_count(0)
+
+
+@pytest.mark.req("FR-PRT-17", "FR-PRT-16")
+def test_security_shows_how_the_score_has_moved(page: Page) -> None:
+    _open(page, SALES, "security")
+    trend = page.get_by_role("figure").filter(has_text="セキュアスコアの推移（%）")
+    expect(trend.get_by_role("img", name=re.compile("セキュアスコアの推移"))).to_be_visible()
+    # 値は、文でも読める。
+    expect(trend).to_contain_text(
+        re.compile(r"の \d+% から、.+の 62% へ、\d+ ポイント上がりました")
+    )
+
+    trend.get_by_role("button", name="表で見る").click()
+
+    rows = trend.get_by_role("table").get_by_role("row")
+    expect(rows).to_have_count(10)
+    expect(rows.last).to_contain_text("62%")
+
+
+@pytest.mark.req("FR-PRT-17")
+def test_administrator_runs_the_notices_now_and_sends_a_test_mail(page: Page, sign_in: Any) -> None:
+    sign_in("tanaka")
+    page.goto("/admin")
+    section = page.get_by_role("region", name="定期通知")
+    expect(section).to_contain_text("毎週月曜の朝 8 時すぎ（日本時間）")
+    expect(section).to_contain_text("landingzones/Enforce-GR-Storage0")
+    expect(section).to_contain_text("差出人 DoNotReply@demo.azurecomm.net")
+    runs = section.get_by_role("table")
+    expect(runs.get_by_role("row").nth(1)).to_contain_text("定期")
+    expect(runs.get_by_role("row").nth(1)).to_contain_text("6 個のうち 3 個に、合わせて 5 件")
+
+    section.get_by_role("button", name="いますぐ実行する").click()
+    dialog = page.get_by_role("dialog", name="定期通知を、いますぐ実行しますか")
+    expect(dialog).to_contain_text("メールも届きます")
+    dialog.get_by_role("button", name="実行する").click()
+
+    expect(dialog).to_have_count(0)
+    newest = runs.get_by_role("row").nth(1)
+    expect(newest).to_contain_text("手動（田中 恵）")
+    expect(newest).to_contain_text("完了")
+    expect(newest).to_contain_text("メール 2 通")
+
+    mail = section.get_by_role("form", name="試しのメール")
+    mail.get_by_role("textbox", name="宛先").fill("ops@example.com")
+    mail.get_by_role("button", name="送る").click()
+    expect(mail.get_by_role("status")).to_contain_text("送りました")
+
+
+@pytest.mark.req("FR-PRT-17")
+def test_notification_settings_are_not_shown_to_users(page: Page) -> None:
+    found = page.request.get("/api/platform/notifications")
+    assert found.status == 403
+    run = page.request.post("/api/platform/notifications/run", data={}, headers=REQUEST_MARK)
+    assert run.status == 403
+
+
 # --- 管理 -------------------------------------------------------------------
 
 

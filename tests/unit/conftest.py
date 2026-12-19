@@ -37,7 +37,7 @@ def scratch_repo(tmp_path: Path) -> RepoPaths:
     return RepoPaths(tmp_path)
 
 
-SETTINGS = ("regions", "reservations", "budgets", "contacts", "tags")
+SETTINGS = ("regions", "reservations", "budgets", "contacts", "notifications", "tags")
 """基盤全体の入力のうち、settings.yaml に置く項目。ほかは platform.yaml。"""
 
 

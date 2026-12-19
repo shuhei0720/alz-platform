@@ -18,10 +18,11 @@ from conftest import PATHS
 from alzkit import config, naming
 from alzkit.arm import ArmClient
 from alzkit.config import Platform
-from alzkit.seed import KEY_VAULT_API, SIGNING_ACTIONS
+from alzkit.seed import KEY_VAULT_API, MAIL_ACTIONS, ROLE_DEFINITION_API, SIGNING_ACTIONS
 
 CONTAINER_APPS_API = "2026-07-01"
 STORAGE_API = "2026-09-01"
+COMMUNICATION_API = "2026-03-18"
 
 
 @pytest.fixture(scope="module")
@@ -214,3 +215,55 @@ def test_requests_without_sign_in_never_reach_the_app(
 
         # リビジョンを切り替えた直後は、レプリカが入れ替わるまで、応答が安定しないことがある。
         eventually(check)
+
+
+@pytest.mark.req("FR-PRT-17", "NFR-CST-05")
+def test_notifications_run_on_the_configured_schedule_as_the_portal(
+    arm: ArmClient, platform: Platform, app: dict[str, Any]
+) -> None:
+    """定期通知のジョブ。設定の頻度で、ポータルと同じ配布物と ID で動く。"""
+    portal = naming.portal(platform)
+    job = arm.get(portal.notify_job_id, CONTAINER_APPS_API)
+    configuration = job["properties"]["configuration"]
+    (container,) = job["properties"]["template"]["containers"]
+    (portal_container,) = app["properties"]["template"]["containers"]
+
+    assert configuration["triggerType"] == "Schedule"
+    assert configuration["scheduleTriggerConfig"]["cronExpression"] == (
+        platform.notifications.schedule
+    )
+    assert configuration["scheduleTriggerConfig"]["parallelism"] == 1
+    # 失敗しても、すぐには繰り返さない（同じメールが 2 通届かないように）。
+    assert configuration["replicaRetryLimit"] == 0
+    assert job["properties"]["workloadProfileName"] == "Consumption"
+    assert not configuration.get("secrets")
+    assert [key.lower() for key in job["identity"]["userAssignedIdentities"]] == [
+        portal.identity_id.lower()
+    ]
+    assert container["image"] == portal_container["image"]
+    assert container["command"][-1] == "notify"
+    names = {variable["name"] for variable in container["env"]}
+    assert all("secretRef" not in variable for variable in container["env"])
+    assert ("ALZPORTAL_MAIL_ENDPOINT" in names) is platform.notifications.email
+
+
+@pytest.mark.req("FR-PRT-17", "NFR-SEC-01")
+def test_mail_is_sent_only_with_the_portal_identity(arm: ArmClient, platform: Platform) -> None:
+    """メールの送信の窓口は、鍵では使えない。送れるのは、送信の操作だけを持つロールの ID。"""
+    portal = naming.portal(platform)
+    role = arm.get(portal.mail_role_id, ROLE_DEFINITION_API)["properties"]
+    assert role["assignableScopes"] == [portal.resource_group_id]
+    (permission,) = role["permissions"]
+    assert sorted(permission["actions"]) == sorted(MAIL_ACTIONS)
+    assert permission["dataActions"] == []
+    if not platform.notifications.email:
+        pytest.skip("メールでも送る設定ではない（送信の窓口を作らない）")
+
+    communication = arm.get(portal.communication_id, COMMUNICATION_API)["properties"]
+    (domain_id,) = communication["linkedDomains"]
+    domain = arm.get(domain_id, COMMUNICATION_API)["properties"]
+
+    assert communication["disableLocalAuth"] is True
+    assert domain["domainManagement"] == "AzureManaged"
+    assert domain["userEngagementTracking"] == "Disabled"
+    assert domain_id.lower().startswith(portal.email_service_id.lower() + "/")

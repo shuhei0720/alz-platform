@@ -696,8 +696,14 @@ def test_settings_change_only_what_the_form_offers(
 ) -> None:
     before = config.parse_yaml(hub.files[SETTINGS_FILE])
     form = requests.form("settings")
-    assert list(form["value"]) == ["regions", "budgets", "contacts", "tags"]
-    assert list(form["schema"]["properties"]) == ["regions", "budgets", "contacts", "tags"]
+    assert list(form["value"]) == ["regions", "budgets", "contacts", "notifications", "tags"]
+    assert list(form["schema"]["properties"]) == [
+        "regions",
+        "budgets",
+        "contacts",
+        "notifications",
+        "tags",
+    ]
     wanted = {
         **form["value"],
         "budgets": {**before["budgets"], "management": 4000},
@@ -710,7 +716,14 @@ def test_settings_change_only_what_the_form_offers(
     after = config.parse_yaml(pull["changed"][SETTINGS_FILE])
     # 種まきで決めた項目と、プロファイルは、別のファイル（config/platform.yaml）にある。
     assert list(pull["changed"]) == [SETTINGS_FILE]
-    assert list(after) == ["regions", "reservations", "budgets", "contacts", "tags"]
+    assert list(after) == [
+        "regions",
+        "reservations",
+        "budgets",
+        "contacts",
+        "notifications",
+        "tags",
+    ]
     assert after["reservations"] == before["reservations"]
     assert [(change.label, change.before, change.after) for change in found.changes] == [
         ("月ごとの予算 › 管理用", "3000", "4000"),

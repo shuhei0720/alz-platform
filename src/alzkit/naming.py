@@ -84,6 +84,14 @@ class Portal:
     vault_uri: str
     signing_role_name: str
     signing_role_id: str
+    mail_role_name: str
+    mail_role_id: str
+    notify_job_name: str
+    notify_job_id: str
+    email_service_name: str
+    email_service_id: str
+    communication_name: str
+    communication_id: str
 
 
 def portal(platform: Platform) -> Portal:
@@ -107,6 +115,12 @@ def portal(platform: Platform) -> Portal:
     # キーコンテナーの名前も、全世界で一意にする必要がある。
     vault_name = f"kv{root}pt{suffix}"
     signing_role_name = f"{root}-portal-signing"
+    mail_role_name = f"{root}-portal-mail"
+    mail_role_guid = uuid.uuid5(uuid.NAMESPACE_URL, f"{resource_group_id}/{mail_role_name}")
+    notify_job_name = f"caj-{root}-notify"
+    communication = f"{resource_group_id}/providers/Microsoft.Communication"
+    email_service_name = f"ecs-{root}-portal"
+    communication_name = f"acs-{root}-portal-{suffix}"
     # ロール定義の ID。置き場所と名前から決まるので、種まきと Terraform が同じ ID を使える。
     signing_role_guid = uuid.uuid5(uuid.NAMESPACE_URL, f"{resource_group_id}/{signing_role_name}")
     return Portal(
@@ -144,6 +158,21 @@ def portal(platform: Platform) -> Portal:
             f"/subscriptions/{control.subscription_id}/providers/Microsoft.Authorization/"
             f"roleDefinitions/{signing_role_guid}"
         ),
+        # 定期通知のメールを送るだけのロール。種まきが、常設部分のサブスクリプションに作る。
+        mail_role_name=mail_role_name,
+        mail_role_id=(
+            f"/subscriptions/{control.subscription_id}/providers/Microsoft.Authorization/"
+            f"roleDefinitions/{mail_role_guid}"
+        ),
+        # 定期通知のジョブ（Container Apps のジョブ）。
+        notify_job_name=notify_job_name,
+        notify_job_id=f"{resource_group_id}/providers/Microsoft.App/jobs/{notify_job_name}",
+        # 定期通知をメールでも送るときに作る、メールの送信元（Azure が管理するドメインを持つ）と、
+        # 送信の窓口。窓口の名前は、接続先のホスト名になるので、全世界で一意にする必要がある。
+        email_service_name=email_service_name,
+        email_service_id=f"{communication}/emailServices/{email_service_name}",
+        communication_name=communication_name,
+        communication_id=f"{communication}/communicationServices/{communication_name}",
     )
 
 

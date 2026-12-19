@@ -27,5 +27,8 @@ contacts:
   - shuhei@testcojp596.onmicrosoft.com
   platform_alerts:
   - shuhei@testcojp596.onmicrosoft.com
+notifications:
+  frequency: weekly
+  email: true
 tags:
   deployed_by: terraform

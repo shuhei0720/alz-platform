@@ -15,8 +15,8 @@ import os
 import re
 import time
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
-from datetime import timedelta
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -30,8 +30,9 @@ from alzkit import config, exemptions, naming, roles
 from alzkit.config import Hierarchy, Platform, Stack
 from alzportal.auth import Principal, encode_principal
 from alzportal.demo_addresses import Pools, reservations
-from alzportal.demo_insights import Insights
+from alzportal.demo_insights import PREVIOUS_NOTICE, Insights, score_history
 from alzportal.forms import PLATFORM_FILE
+from alzportal.notices import Notices
 from alzportal.pipeline import DRIFT_STEP
 from alzportal.vault import jwk
 
@@ -211,6 +212,8 @@ class DemoAzure:
         self._pools = Pools(platform)
         self.reservations = reservations(platform)
         """適用された、アドレスの予約。基盤の設定の申請が適用されると、変わる。"""
+        self.mails: list[dict[str, str]] = []
+        """送ったことにしたメール。宛先と件名。"""
         self._insights = Insights(
             platform.root_id,
             {
@@ -237,6 +240,7 @@ class DemoAzure:
         """適用された申請を、なかったことにする。"""
         self.applied = {}
         self.reservations = reservations(self._platform)
+        self.mails = []
 
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self._handle)
@@ -407,6 +411,16 @@ class DemoAzure:
         cost = _COST_PATH.fullmatch(path)
         if cost:
             return _json(self._insights.cost(cost.group(1), json.loads(request.content)))
+        if path == "/emails:send" and request.method == "POST":
+            # 見本のメールは、送らずに覚えておく。
+            sent = json.loads(request.content)
+            self.mails.append(
+                {
+                    "to": sent["recipients"]["to"][0]["address"],
+                    "subject": sent["content"]["subject"],
+                }
+            )
+            return _json({"id": request.headers["Operation-Id"], "status": "Running"}, 202)
         if "/providers/microsoft.authorization/policydefinitions/" in path.lower():
             definition = self._insights.definition(path)
             if definition:
@@ -961,6 +975,18 @@ class DemoGitHub:
         return claims.get("iss") == str(self.APP_ID) and claims.get("exp", 0) > time.time()
 
 
+MAIL_ENDPOINT = "https://demo.japan.communication.azure.com"
+MAIL_SENDER = "DoNotReply@demo.azurecomm.net"
+DEMO_POLICIES = ("landingzones/Enforce-GR-Storage0",)
+"""見本で、定期通知が非準拠を知らせるポリシー（重要と定めたもの）。"""
+
+
+def demo_platform(platform: Platform) -> Platform:
+    """見本の設定。定期通知をメールでも送る（送らずに覚えておく）。"""
+    settings = replace(platform.notifications, email=True, policies=list(DEMO_POLICIES))
+    return replace(platform, notifications=settings)
+
+
 _LANDING_ZONES = "config/landing-zones/"
 _VENDING_RUNS = 2000
 """払い出しのパイプラインの実行の番号は、これに PR の番号を足したもの。"""
@@ -978,8 +1004,26 @@ class DemoTable:
         self.reset()
 
     def reset(self) -> None:
-        """はじめからある記録だけにする。最初のデプロイを、基盤管理者が起動した。"""
+        """はじめからある記録だけにする。最初のデプロイを、基盤管理者が起動した。
+
+        これまでの定期通知が残した、スコアの推移と、前回のお知らせもある。
+        """
+        today = datetime.now(UTC).date()
+        subscription_id, key = PREVIOUS_NOTICE
+        before = {"kind": "security", "key": key, "title": "", "total": 1, "new": True}
         self.rows = [
+            *(
+                {"PartitionKey": f"score-{sub}", "RowKey": day, "Score": score}
+                for sub, day, score in score_history(today)
+            ),
+            {
+                "PartitionKey": "notice",
+                "RowKey": subscription_id,
+                "At": (today - timedelta(weeks=1)).isoformat() + "T23:17:00+00:00",
+                "Items": json.dumps([before]),
+                "Total": 1,
+                "New": 1,
+            },
             {
                 "PartitionKey": "event",
                 "RowKey": "9",
@@ -988,7 +1032,7 @@ class DemoTable:
                 "WhoId": BY_KEY["tanaka"].principal.object_id,
                 "What": "deploy",
                 "Target": DemoGitHub.FIRST_DEPLOY,
-            }
+            },
         ]
 
     def transport(self) -> httpx.MockTransport:
@@ -1003,13 +1047,13 @@ class DemoTable:
             self.rows.append(new)
             return httpx.Response(204)
         if path == "/records()" and method == "GET":
-            wanted = re.fullmatch(r"PartitionKey eq '(\w+)'", request.url.params["$filter"])
+            wanted = re.fullmatch(r"PartitionKey eq '([\w-]+)'", request.url.params["$filter"])
             assert wanted, "見本にない問い合わせ"
             rows = [row for row in self.rows if row["PartitionKey"] == wanted.group(1)]
             # 本物と同じく、行の名前の順に返す。
             rows.sort(key=lambda row: row["RowKey"])
             return _json({"value": rows[: int(request.url.params.get("$top", 1000))]})
-        one = re.fullmatch(r"/records\(PartitionKey='(\w+)',RowKey='([\w-]+)'\)", path)
+        one = re.fullmatch(r"/records\(PartitionKey='([\w-]+)',RowKey='([\w-]+)'\)", path)
         row = self._find(one.group(1), one.group(2)) if one else None
         if one and method == "PUT":
             if row is not None:
@@ -1053,8 +1097,10 @@ class Demo:
         vault: DemoVault,
         table: DemoTable,
         forget: Callable[[], None],
+        notices: Notices,
     ) -> None:
         self._azure = azure
+        self._notices = notices
         self.github = github
         self._vault = vault
         self._table = table
@@ -1085,6 +1131,8 @@ class Demo:
         self._table.reset()
         self._azure.reset()
         self._show(state)
+        # 今朝の定期通知が、もう動いたことにする（お知らせと、今日のスコアがある）。
+        self._notices.run("schedule")
 
     def _applied(self, path: str, definition: dict[str, Any]) -> None:
         """申請が適用された。見本の Azure に映す（権限、サブスクリプション、アドレスの予約）。"""

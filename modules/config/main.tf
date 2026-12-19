@@ -59,6 +59,22 @@ locals {
   # キーコンテナーの名前も、全世界で一意にする必要がある。
   portal_vault        = "kv${local.root_id}pt${substr(sha256(local.control_plane_subscription_id), 0, 8)}"
   portal_signing_role = "${local.root_id}-portal-signing"
+  portal_mail_role    = "${local.root_id}-portal-mail"
+  portal_notify_job   = "caj-${local.root_id}-notify"
+  # 定期通知をメールでも送るときに作る、メールの送信元と送信の窓口。
+  # 窓口の名前は、接続先のホスト名になるので、全世界で一意にする必要がある。
+  portal_communication_provider = "${local.portal_resource_group_id}/providers/Microsoft.Communication"
+  portal_email_service          = "ecs-${local.root_id}-portal"
+  portal_communication          = "acs-${local.root_id}-portal-${substr(sha256(local.control_plane_subscription_id), 0, 8)}"
+}
+
+# 定期通知（config/settings.yaml の notifications）。
+locals {
+  # 重要と定めたポリシー（policies）は、書かなければ、なし。
+  notifications = merge({ policies = [] }, local.platform.notifications, {
+    # ジョブを動かす時刻（協定世界時の cron）。日本時間の朝 8 時すぎ。週 1 回なら月曜。
+    schedule = local.platform.notifications.frequency == "daily" ? "17 23 * * *" : "17 23 * * 0"
+  })
 }
 
 # ポリシーのマネージド ID に割り当ててよいロール（config/policy-roles.yaml）。
