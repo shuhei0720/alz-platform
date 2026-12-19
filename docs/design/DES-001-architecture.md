@@ -96,7 +96,7 @@ flowchart TB
 高額な部品や任意の機能は切り替え項目にし、値の組をプロファイル（`config/profiles/<名前>.yaml`）に書く。
 `settings.yaml` の `profile` で、使うプロファイルを選ぶ。プロファイルから変える項目だけを、
 `settings.yaml` の `toggles` に書く（[ADR-0035](../adr/ADR-0035-toggles-can-be-changed-one-by-one.md)）。
-どちらも、ポータルの「基盤の構成」で選べる。まだ作っていない部品（下の表の右端が「まだ」）は、選べない。
+どちらも、ポータルの「基盤の構成」で選べる。
 
 `free` と `production` で値が違ってよいのは、費用のかかる項目だけ（NFR-CST-07）。
 費用のかからない設定は、`free` でも `production` と同じにする。`free` は、`production` と同じ決まりを、
