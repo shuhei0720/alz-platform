@@ -317,7 +317,7 @@ locals {
 }
 
 resource "azapi_resource_action" "commit" {
-  for_each = merge(local.commits, local.routing_commits)
+  for_each = local.commits
 
   type        = "Microsoft.Network/networkManagers@2026-03-01"
   resource_id = azapi_resource.network_manager.id
@@ -335,13 +335,37 @@ resource "azapi_resource_action" "commit" {
       azapi_resource.hub_and_spoke,
       azapi_resource.baseline_rules,
       azapi_resource.deny_from_internet,
-      azapi_resource.routing_rules,
-      azapi_resource.default_to_firewall,
     ]
   }
 
   # ハブのゲートウェイを使わせる接続構成は、ゲートウェイができてから反映する。
   depends_on = [azapi_resource.gateway]
+}
+
+# スポークの経路の反映。ファイアウォールがないときは、ルールが 1 つもないので、反映も置かない
+# （replace_triggered_by は、ないリソースを参照できない）。
+resource "azapi_resource_action" "routing_commit" {
+  for_each = local.routing_commits
+
+  type        = "Microsoft.Network/networkManagers@2026-03-01"
+  resource_id = azapi_resource.network_manager.id
+  action      = "commit"
+  method      = "POST"
+
+  body = {
+    commitType       = each.key
+    configurationIds = each.value.ids
+    targetLocations  = local.target_locations
+  }
+
+  lifecycle {
+    replace_triggered_by = [
+      azapi_resource.routing_rules,
+      azapi_resource.default_to_firewall,
+    ]
+  }
+
+  depends_on = [azapi_resource.default_to_firewall]
 }
 
 resource "azapi_resource_action" "uncommit" {
