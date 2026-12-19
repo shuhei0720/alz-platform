@@ -44,3 +44,8 @@ networks:
         size: 26
       - name: snet-data
         size: 27
+
+# カスタムの Private DNS ゾーン。基盤が接続用サブスクリプションに作り、すべてのハブと、この VNet にリンクする。
+# 使う人（所有者と共同作成者）は、レコードを自由に登録できる。名前は、基盤の設定の custom_dns_suffixes の下。
+private_dns_zones:
+  - sales-portal.internal
