@@ -46,6 +46,10 @@ def test_form_is_the_part_of_the_schema_the_request_may_change(
 
     for kind in KINDS:
         form = forms.schema(kind)
+        if kind.account:
+            # アカウントの申請は、ファイルを変えない。フォームは、ポータルが決める。
+            assert set(form["properties"]) == set(form["required"]) == set(kind.fields)
+            continue
         names = set(form["properties"]) - {"name"}
         assert names == set(kind.fields)
         assert names <= set(schemas[kind.target]["properties"])

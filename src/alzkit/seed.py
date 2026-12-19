@@ -44,7 +44,7 @@ from typing import Any
 from alzkit import naming, roles
 from alzkit.arm import PROVIDER_API_VERSION, ArmError, ArmWriter
 from alzkit.config import Platform
-from alzkit.graph import GraphClient, GraphError
+from alzkit.graph import GRAPH_BETA, GraphClient, GraphError
 
 RESOURCE_GROUP_API = "2025-04-01"
 STORAGE_API = "2026-09-01"
@@ -80,7 +80,7 @@ IDENTITIES = ("plan", "bootstrap", "directory")
 # - plan:      チームとアプリの登録の plan に、読むだけ
 # - directory: チームのグループとアプリの登録を作る。変えられるのは、自分が所有者のものだけ。
 #              読むのはテナント全体（削除済みの項目に、同じ名前のアプリが残っていないかを見る）
-# - ポータル:  チームのメンバーの足し引き（所有者のグループだけ）、アカウントの作成とゲストの招待
+# - ポータル:  チームのメンバーの足し引き（所有者のグループだけ）、アカウントの作成
 GRAPH_PERMISSIONS = {
     "plan": ("Application.Read.All", "Group.ReadBasic.All", "User.ReadBasic.All"),
     "directory": (
@@ -100,17 +100,19 @@ PORTAL_GRAPH_PERMISSIONS = (
     "Group.Create",
     "Group.ReadBasic.All",
     "User.Create",
-    "User.Invite.All",
     "User.ReadBasic.All",
 )
 
-# テナントの既定の利用者の権限。グループ、アプリの登録、テナントは、利用者に作らせない
-# （申請で作る）。
-# ゲストの招待は、管理者とゲストの招待元のロールを持つ人だけ（ポータルは、アプリの権限で招待する）。
-AUTHORIZATION_POLICY_PATH = "/policies/authorizationPolicy"
+# テナントの既定の利用者の権限。グループ、アプリの登録、テナント、エージェント ID の
+# ブループリントは、利用者に作らせない（グループとアプリの登録は、申請で作る）。
+# ゲストの招待は、管理者とゲストの招待元のロールを持つ人だけ（ポータルでは招待しない）。
+# allowedToCreateAgentIdentityBlueprints は beta にしかない（2026-12、実テナントで確かめた）。
+# v1.0 に入るまで、この設定は beta で読み書きする。
+AUTHORIZATION_POLICY_PATH = f"{GRAPH_BETA}/policies/authorizationPolicy/authorizationPolicy"
 AUTHORIZATION_POLICY = {
     "allowInvitesFrom": "adminsAndGuestInviters",
     "defaultUserRolePermissions": {
+        "allowedToCreateAgentIdentityBlueprints": False,
         "allowedToCreateApps": False,
         "allowedToCreateSecurityGroups": False,
         "allowedToCreateTenants": False,
@@ -1162,10 +1164,11 @@ class Seeder:
         return self._graph.list(path)
 
     def tenant_defaults(self) -> None:
-        """テナントの既定の利用者の権限。グループ、アプリの登録、テナントを作らせず、ゲストを招待させない。"""
-        title = (
-            "テナントの既定の利用者の権限（グループ、アプリの登録、テナントの作成と、ゲストの招待）"
-        )
+        """テナントの既定の利用者の権限。グループ、アプリの登録、テナント、ブループリントを作らせない。
+
+        ゲストも招待させない。
+        """
+        title = "テナントの既定の利用者の権限（作成できるものと、ゲストの招待）"
         current = self._graph.get(AUTHORIZATION_POLICY_PATH)
         found = tuple(differences(AUTHORIZATION_POLICY, current))
         self.result.changes.append(

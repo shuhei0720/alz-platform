@@ -183,7 +183,7 @@ Microsoft Graph の権限（アプリケーションの権限）は、種まき�
 | plan | `Application.Read.All`、`Group.ReadBasic.All`、`User.ReadBasic.All` | チームとアプリの登録の plan（読むだけ） |
 | directory | `Application.Read.All`、`Application.ReadWrite.OwnedBy`、`Group.Create`、`User.ReadBasic.All` | チームのグループとアプリの登録を作る。変えられるのは、自分が所有者のものだけ（[DES-008](DES-008-teams.md)） |
 | vending | `Group.ReadBasic.All` | 払い出しの使う人に書いたチームの、グループの ID を読む |
-| ポータルの ID | `Application.Read.All`、`Group.Create`、`Group.ReadBasic.All`、`User.Create`、`User.Invite.All`、`User.ReadBasic.All` | チームのメンバーの足し引き（所有者のグループだけ）、アカウントの作成とゲストの招待 |
+| ポータルの ID | `Application.Read.All`、`Group.Create`、`Group.ReadBasic.All`、`User.Create`、`User.ReadBasic.All` | チームのメンバーの足し引き（所有者のグループだけ）、アカウントの作成 |
 
 ほかの CI 用の ID は、Graph の権限を持たない。vending とポータルの ID は、最初のデプロイで bootstrap スタックが作るので、
 その後の種まきで与える。
@@ -247,7 +247,7 @@ governance がロールを割り当て・削除できるのは、次をすべて
   監視エージェントの配布のポリシーが使う）。所有者は、入れていない（使う割り当てを、この基盤は外している）。
   governance は、ポリシーの定義と割り当てを書き換えられるので、
   ポリシーのマネージド ID を通じて、`alz` の下でできることが広い。ALZ の方式に伴う性質で、なくせない。
-- directory の `Group.Create` と、ポータルの ID の `User.Create`・`User.Invite.All` は、テナントの範囲の権限。
+- directory の `Group.Create` と、ポータルの ID の `User.Create` は、テナントの範囲の権限。
   グループとアカウントを、いくつでも作れる。directory は `main` の apply のジョブでしか使えず、作るものは定義で決まる。
   ポータルの ID は、承認された申請の後にだけ、アカウントを作る（[DES-008](DES-008-teams.md)）。
 - GitHub の環境に承認者を設定していない間は、リポジトリに書き込める人が、ブランチのワークフローから

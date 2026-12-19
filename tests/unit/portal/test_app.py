@@ -714,3 +714,26 @@ def test_requests_tell_whose_they_are_without_the_identifier(client: TestClient)
     (listed,) = client.get("/api/requests").json()
     assert (listed["mine"], listed["who"]) == (False, "佐藤 花子")
     assert "who_id" not in listed
+
+
+@pytest.mark.req("FR-IAM-11")
+def test_password_is_answered_once_and_never_stored_by_the_browser(client: TestClient) -> None:
+    sign_in(client, "sato")
+    kinds = {item["key"]: item for item in client.get("/api/requests/kinds").json()}
+    assert (kinds["account"]["account"], kinds["account"]["team"]) == (True, True)
+    value = {"display_name": "木村 拓也", "name": "kimura"}
+    body = {"kind": "account", "team": "sales-portal", "value": value, "reason": REASON}
+    number = client.post("/api/requests", json=body).json()["id"]
+    sign_in(client, "tanaka")
+    assert client.post(f"/api/requests/{number}/approve").json()["state"] == "ready"
+    # 承認した人にも、パスワードは出さない。
+    assert client.post(f"/api/requests/{number}/account").status_code == 409
+
+    sign_in(client, "sato")
+    received = client.post(f"/api/requests/{number}/account")
+
+    assert received.headers["cache-control"] == "no-store"
+    assert (received.json()["state"], received.json()["joined"]) == ("done", True)
+    assert received.json()["password"]
+    assert "password" not in client.get(f"/api/requests/{number}").json()
+    assert client.post(f"/api/requests/{number}/account").status_code == 409

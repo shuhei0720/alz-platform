@@ -14,6 +14,8 @@ import httpx
 from alzkit.arm import TokenCredential
 
 GRAPH_ENDPOINT = "https://graph.microsoft.com/v1.0"
+# v1.0 にない設定だけ、beta で読み書きする（パスに、この URL を付けて渡す）。
+GRAPH_BETA = "https://graph.microsoft.com/beta"
 GRAPH_SCOPE = "https://graph.microsoft.com/.default"
 
 

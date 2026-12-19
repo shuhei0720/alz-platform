@@ -16,6 +16,7 @@ from alzkit.config import Platform
 from alzkit.graph import GraphClient
 from alzkit.paths import RepoPaths
 from alzportal import demo
+from alzportal.accounts import Accounts
 from alzportal.addresses import Addresses
 from alzportal.agents.conversations import Agents
 from alzportal.agents.foundry import Foundry
@@ -213,7 +214,8 @@ def notices(
 
 @pytest.fixture
 def forms(repo: RepoPaths, platform: Platform, hub: demo.DemoGitHub) -> Forms:
-    return Forms(repo, platform, teams=hub.teams)
+    # 作るアカウントのドメインは、見本の人と同じ（example.com）。
+    return Forms(repo, demo.demo_platform(platform), teams=hub.teams)
 
 
 @pytest.fixture
@@ -228,7 +230,9 @@ def teams(
 ) -> Teams:
     # 覚えておく時間を 0 にする。見本の Graph を変えたら、すぐに聞き直す。
     client = GraphClient(demo.DemoCredential(), transport=graph.transport())
-    return Teams(platform, client, hub.teams, hub.definitions, records, remember=0)
+    return Teams(
+        platform, client, hub.teams, hub.definitions, records, remember=0, sleep=lambda _: None
+    )
 
 
 @pytest.fixture
@@ -252,6 +256,7 @@ def requests(
     directory: Directory,
     prices: Prices,
     teams: Teams,
+    graph: demo.DemoGraph,
 ) -> Requests:
     # 覚えておく時間を 0 にする。テストが時間を進めたら、すぐに GitHub（の代わり）に聞き直す。
     return Requests(
@@ -264,6 +269,8 @@ def requests(
         deployed=directory.deployed,
         estimate=prices.estimate,
         unknown=teams.unknown,
+        accounts=Accounts(GraphClient(demo.DemoCredential(), transport=graph.transport())),
+        enroll=teams.enroll,
         remember=0,
     )
 

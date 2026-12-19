@@ -9,6 +9,10 @@ root_id: alz
 root_display_name: Azure Landing Zones
 tenant_id: d6dbddb8-cd0c-4335-baa7-12ad416687d9
 
+# ポータルの申請で作る、利用者のアカウントのドメイン（サインインの名前の @ のあと）。
+# 省略すると、アカウントの作成の申請は出せない。変えても、種まきは要らない。
+user_domain: testcojp596.onmicrosoft.com
+
 # identity（ID 用。ドメインコントローラーなどを置く）は、置くものがなければ省略できる。
 # この環境では省略し、その分のサブスクリプションを払い出しに回している。
 subscriptions:

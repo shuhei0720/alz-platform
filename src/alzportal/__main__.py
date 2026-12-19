@@ -37,6 +37,7 @@ from alzkit.arm import ArmClient, ArmWriter
 from alzkit.graph import GraphClient
 from alzkit.paths import RepoPaths, find_repo_root
 from alzportal import demo
+from alzportal.accounts import Accounts
 from alzportal.addresses import Addresses
 from alzportal.agents.conversations import Agents
 from alzportal.agents.foundry import Foundry
@@ -119,14 +120,8 @@ def build(args: argparse.Namespace) -> Services:
         # 小売価格の API も、見本の Azure が答える。
         prices = Prices(platform, arm, directory.all, transport=azure.transport())
         entra_logs = EntraLogs(platform, arm, entra_id_logs, remember=quick)
-        teams = Teams(
-            platform,
-            GraphClient(credential, transport=graph.transport()),
-            hub.teams,
-            hub.definitions,
-            records,
-            remember=quick,
-        )
+        graph_client = GraphClient(credential, transport=graph.transport())
+        teams = Teams(platform, graph_client, hub.teams, hub.definitions, records, remember=quick)
         requests = Requests(
             github,
             records,
@@ -137,6 +132,8 @@ def build(args: argparse.Namespace) -> Services:
             deployed=directory.deployed,
             estimate=prices.estimate,
             unknown=teams.unknown,
+            accounts=Accounts(graph_client),
+            enroll=teams.enroll,
         )
         diagram = Diagram(
             platform,
@@ -266,12 +263,9 @@ def build(args: argparse.Namespace) -> Services:
 
         prices = Prices(platform, arm, directory.all)
         entra_logs = EntraLogs(platform, arm, entra_id_logs)
+        graph_client = GraphClient(credential)
         teams = Teams(
-            platform,
-            GraphClient(credential),
-            lambda: config.read_teams(repo.config),
-            landing_zones,
-            records,
+            platform, graph_client, lambda: config.read_teams(repo.config), landing_zones, records
         )
         requests = Requests(
             github,
@@ -283,6 +277,8 @@ def build(args: argparse.Namespace) -> Services:
             deployed=directory.deployed,
             estimate=prices.estimate,
             unknown=teams.unknown,
+            accounts=Accounts(graph_client),
+            enroll=teams.enroll,
         )
         costs = Costs(platform, arm, records, directory, landing_zones)
         tools = Tools(

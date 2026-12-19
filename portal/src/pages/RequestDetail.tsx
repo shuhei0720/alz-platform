@@ -1,13 +1,15 @@
 // 申請 1 件。進み具合、変わるところ、理由、検査。
 // 基盤管理者は、ここで承認するか、差し戻す。申請した人は、決まる前なら、取り下げられる。
+// アカウントの作成は、承認のあと、申請した人がここで受け取る（はじめのパスワードを 1 回だけ出す）。
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowUpRight, Check, CircleDashed, Undo2, X } from "lucide-react";
+import { ArrowUpRight, Check, CircleDashed, Copy, KeyRound, Undo2, X } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import {
   ApiError,
   type Check as CheckRun,
   post,
+  type Received,
   type RequestItem,
   type RequestState,
   type Session,
@@ -27,6 +29,8 @@ export function RequestDetail({ session }: { session: Session }) {
   const { id } = useParams();
   const request = useRequest(id);
   const client = useQueryClient();
+  // 受け取ったアカウント。この画面にいる間だけ持つ（読み込み直すと、消える）。
+  const [received, setReceived] = useState<{ upn: string; password: string } | null>(null);
 
   // 適用が終わったら、サブスクリプションを読み直す（権限や、新しい払い出しが、変わっている）。
   const state = request.data?.state;
@@ -57,9 +61,16 @@ export function RequestDetail({ session }: { session: Session }) {
   }
 
   const item = request.data;
+  const account = item.kind === "account";
   const changed = (next: RequestItem) => {
     client.setQueryData(["requests", next.id], next);
     client.invalidateQueries({ queryKey: ["requests"], exact: true });
+  };
+  const receive = async () => {
+    // パスワードは、問い合わせの結果（キャッシュ）には入れない。
+    const { password, ...next } = await post<Received>(`/api/requests/${item.id}/account`, {});
+    setReceived({ upn: upnOf(next), password });
+    changed(next);
   };
   return (
     <>
@@ -91,10 +102,12 @@ export function RequestDetail({ session }: { session: Session }) {
             )}
             {item.team && (
               <>
-                <dt>対象</dt>
+                <dt>{account ? "入るチーム" : "対象"}</dt>
                 <dd>
-                  <Link to={`/teams/${item.team}`}>{item.display_name || item.team}</Link>{" "}
-                  <span className="mono">{item.team}</span>
+                  <Link to={`/teams/${item.team}`}>
+                    {account ? item.team : item.display_name || item.team}
+                  </Link>{" "}
+                  {!account && <span className="mono">{item.team}</span>}
                 </dd>
               </>
             )}
@@ -105,8 +118,12 @@ export function RequestDetail({ session }: { session: Session }) {
               </>
             )}
           </dl>
-          {item.kind !== "inquiry" && <Track state={item.state} />}
-          <Guide item={item} admin={session.user.admin} />
+          {item.kind !== "inquiry" && <Track item={item} />}
+          {received ? (
+            <Password {...received} />
+          ) : (
+            <Guide item={item} admin={session.user.admin} onReceive={receive} />
+          )}
           <Actions item={item} admin={session.user.admin} onChanged={changed} />
         </div>
       </article>
@@ -134,25 +151,46 @@ export function RequestDetail({ session }: { session: Session }) {
 
 // --- 進み具合 --------------------------------------------------------------
 
-const TRACK = ["提出", "検査", "承認", "適用", "完了"];
-
-/** いま、どこにいるか。`at` は、進んでいるところ（その前は、済んでいる）。 */
-const POSITIONS: Partial<Record<RequestState, { at: number; failed?: boolean }>> = {
-  checking: { at: 1 },
-  check_failed: { at: 1, failed: true },
-  waiting: { at: 2 },
-  applying: { at: 3 },
-  apply_failed: { at: 3, failed: true },
-  done: { at: 5 },
+/** 進み具合の段と、状態ごとの位置。`at` は、進んでいるところ（その前は、済んでいる）。 */
+type Steps = {
+  steps: string[];
+  at: Partial<Record<RequestState, { at: number; failed?: boolean }>>;
 };
 
-function Track({ state }: { state: RequestState }) {
-  const position = POSITIONS[state];
+/** PR にする申請。 */
+const PULL: Steps = {
+  steps: ["提出", "検査", "承認", "適用", "完了"],
+  at: {
+    checking: { at: 1 },
+    check_failed: { at: 1, failed: true },
+    waiting: { at: 2 },
+    applying: { at: 3 },
+    apply_failed: { at: 3, failed: true },
+    done: { at: 5 },
+  },
+};
+
+const TRACKS: Record<string, Steps> = {
+  // アカウントの作成は、PR にしない。承認のあと、申請した人が受け取る。
+  account: {
+    steps: ["提出", "承認", "受け取り", "完了"],
+    at: {
+      waiting: { at: 1 },
+      ready: { at: 2 },
+      apply_failed: { at: 2, failed: true },
+      done: { at: 4 },
+    },
+  },
+};
+
+function Track({ item }: { item: RequestItem }) {
+  const track = TRACKS[item.kind] ?? PULL;
+  const position = track.at[item.state];
   // 差し戻し、取り下げで終わったものには、出さない。
   if (!position) return null;
   return (
     <ol className="track" aria-label="申請の進み具合">
-      {TRACK.map((label, index) => {
+      {track.steps.map((label, index) => {
         const step =
           index < position.at
             ? "done"
@@ -192,7 +230,18 @@ function Track({ state }: { state: RequestState }) {
 }
 
 /** いまの状態と、次に起きること。 */
-function Guide({ item, admin }: { item: RequestItem; admin: boolean }) {
+function Guide({
+  item,
+  admin,
+  onReceive,
+}: {
+  item: RequestItem;
+  admin: boolean;
+  onReceive: () => Promise<void>;
+}) {
+  if (item.kind === "account" && ACCOUNT_STATES.includes(item.state)) {
+    return <AccountGuide item={item} admin={admin} onReceive={onReceive} />;
+  }
   const github = item.url && (
     <a href={item.url} target="_blank" rel="noreferrer">
       GitHub で見る
@@ -301,6 +350,138 @@ function Guide({ item, admin }: { item: RequestItem; admin: boolean }) {
   }
 }
 
+/** アカウントの作成の申請で、書き分ける状態。差し戻し、取り下げは、ほかの申請と同じ。 */
+const ACCOUNT_STATES: RequestState[] = ["waiting", "ready", "done", "apply_failed"];
+
+/** アカウントの作成の、いまの状態と、次に起きること。 */
+function AccountGuide({
+  item,
+  admin,
+  onReceive,
+}: {
+  item: RequestItem;
+  admin: boolean;
+  onReceive: () => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const team = <Link to={`/teams/${item.team}`}>チームの画面</Link>;
+  const receive = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await onReceive();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "受け取れませんでした。");
+      setBusy(false);
+    }
+  };
+  switch (item.state) {
+    case "waiting":
+      return (
+        <Callout tone={admin ? "warn" : "info"} title="承認を待っています">
+          <p>
+            {admin
+              ? "作る人と理由を確かめて、承認するか、差し戻してください。"
+              : "基盤管理者が承認すると、この画面で、アカウントを受け取れます。"}
+          </p>
+        </Callout>
+      );
+    case "ready":
+      if (!item.mine) {
+        return (
+          <Callout title="受け取りを待っています">
+            <p>
+              {item.decided_by}{" "}
+              が承認しました。申請した人が、この画面でアカウントを作り、はじめのパスワードを受け取ります。
+            </p>
+          </Callout>
+        );
+      }
+      return (
+        <Callout tone="warn" title="アカウントを受け取れます">
+          <p>
+            {item.decided_by} が承認しました。押すと、アカウントを作り、はじめのパスワードを 1
+            回だけ出します。あとから出し直すことはできないので、本人に渡せるときに押してください。
+          </p>
+          <p>
+            <button type="button" className="button" disabled={busy} onClick={receive}>
+              <KeyRound size={15} aria-hidden="true" />
+              {busy ? "作っています" : "アカウントを作って、パスワードを受け取る"}
+            </button>
+          </p>
+          {error && (
+            <p role="alert" className="form__error">
+              {error}
+            </p>
+          )}
+        </Callout>
+      );
+    case "done":
+      return (
+        <Callout title="アカウントを作りました">
+          <p>
+            パスワードは、受け取ったときに 1 回だけ出しました。忘れたときは、問い合わせてください。
+          </p>
+          <p>
+            {item.joined ? (
+              <>チームに入れました。{team}で確かめられます。</>
+            ) : (
+              <>チームには、まだ入っていません。{team}から、メンバーに足してください。</>
+            )}
+          </p>
+        </Callout>
+      );
+    case "apply_failed":
+      return (
+        <Callout tone="danger" title="アカウントを作れませんでした">
+          <p>{item.note}</p>
+        </Callout>
+      );
+    default:
+      return null;
+  }
+}
+
+/** 受け取ったアカウント。この画面を離れると、パスワードは二度と出ない。 */
+function Password({ upn, password }: { upn: string; password: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    // 閉じる、読み込み直す前に、確かめる。
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, []);
+  const copy = async () => {
+    await navigator.clipboard.writeText(password);
+    setCopied(true);
+  };
+  return (
+    <Callout tone="warn" title="はじめのパスワード（この画面を離れると、二度と出ません）">
+      <dl className="kv">
+        <dt>サインインの名前</dt>
+        <dd className="mono">{upn}</dd>
+        <dt>パスワード</dt>
+        <dd className="mono">{password}</dd>
+      </dl>
+      <p>
+        本人に、直接か、別々の経路で渡してください（チャットやメールに、サインインの名前と一緒に残さない）。本人は、はじめのサインインで、パスワードを変えます。
+      </p>
+      <p>
+        <button type="button" className="button button--ghost" onClick={copy}>
+          <Copy size={15} aria-hidden="true" />
+          {copied ? "コピーしました" : "パスワードをコピー"}
+        </button>
+      </p>
+    </Callout>
+  );
+}
+
+/** アカウントの申請の、作るサインインの名前。 */
+function upnOf(item: RequestItem) {
+  return item.changes.find((change) => change.label === "サインインの名前")?.after ?? "";
+}
+
 // --- 決める ----------------------------------------------------------------
 
 type Deciding = "approve" | "reject" | "withdraw" | null;
@@ -370,11 +551,17 @@ function Actions({
           onSubmit={() => decide("approve")}
           onClose={close}
         >
-          <p>
-            承認すると、この変更が <span className="mono">main</span> に入り、
-            {item.platform ? "基盤" : "払い出し"}
-            のパイプラインが、Azure に適用します。承認した人として、あなたの名前が記録に残ります。
-          </p>
+          {item.kind === "account" ? (
+            <p>
+              承認すると、申請した人が、アカウントを受け取れるようになります（はじめのパスワードは、申請した人だけに出ます）。承認した人として、あなたの名前が記録に残ります。
+            </p>
+          ) : (
+            <p>
+              承認すると、この変更が <span className="mono">main</span> に入り、
+              {item.platform ? "基盤" : "払い出し"}
+              のパイプラインが、Azure に適用します。承認した人として、あなたの名前が記録に残ります。
+            </p>
+          )}
           {item.kind === "purchase" && (
             <p>
               <strong>予約を買います。取り消せません。</strong>
@@ -426,7 +613,11 @@ function Changes({ item }: { item: RequestItem }) {
       <h2 className="entry__title" id="changes-title">
         変わるところ
       </h2>
-      <p className="entry__note">払い出しの定義のうち、この申請で変わる項目</p>
+      <p className="entry__note">
+        {item.kind === "account"
+          ? "作る人（名前は、ポータルの記録にだけ置き、リポジトリには出しません）"
+          : "定義のうち、この申請で変わる項目"}
+      </p>
       <div className="entry__body">
         <table className="plain stack" aria-label="変わるところ">
           <thead>

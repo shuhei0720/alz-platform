@@ -1,9 +1,10 @@
 """申請のフォームと、設定ファイルの読み書き。
 
-申請は、設定ファイルのうち、種類ごとに決まった項目だけを変える。変えるファイルは 3 種類。
+申請の多くは、設定ファイルのうち、種類ごとに決まった項目だけを変える。変えるファイルは 3 種類。
 払い出しの定義（config/landing-zones/<名前>.yaml）、チームの定義（config/teams/<名前>.yaml）、
 基盤の設定（config/settings.yaml）。種まきで決める設定（config/platform.yaml）は、申請では変えない。
 CI も、ポータルが出した PR が、これらのほかを変えていたら、通さない。
+アカウントの作成は、ファイルを変えない（名前を、リポジトリに出さない）。フォームは、ここで決める。
 
 - フォームは、CI が検証に使うスキーマ（schemas/*.schema.json）から作る（FR-PRT-03、FR-PRT-27）
 - 申請の値を、いまの内容に重ねて、CI と同じ検証をする（alzkit.validate）
@@ -31,6 +32,9 @@ from alzkit.paths import RepoPaths
 SCHEMA = "landing-zone.schema.json"
 PLATFORM_SCHEMA = "settings.schema.json"
 TEAM_SCHEMA = "team.schema.json"
+ACCOUNT = "account"
+ACCOUNT_NAME = r"^(?!.*\.\.)[a-z0-9](?:[a-z0-9._-]{0,38}[a-z0-9])?$"
+"""アカウントのサインインの名前の、@ の前。"""
 PLATFORM_FILE = f"config/{config.SETTINGS_FILE}"
 _FOLDER = "config/landing-zones/"
 _TEAM_FOLDER = f"config/{config.TEAMS_DIR}/"
@@ -53,7 +57,7 @@ class Kind:
     title: str
     summary: str
     fields: tuple[str, ...]
-    """払い出しの定義のうち、この申請で変えられる項目。"""
+    """定義のうち、この申請で変えられる項目。アカウントの申請では、フォームの項目。"""
     new: bool = False
     """新しい払い出しを作る申請か。"""
     platform: bool = False
@@ -64,6 +68,8 @@ class Kind:
     """基盤管理者だけが出せる申請か。"""
     append: bool = False
     """一覧に足すだけの申請か。いまある項目は、フォームに出さず、変えることも消すこともできない。"""
+    account: bool = False
+    """チームに入る人のアカウントを作る申請か。PR にせず、承認のあと、ポータルが作る。"""
 
     @property
     def schema(self) -> str:
@@ -146,6 +152,15 @@ KINDS = [
         team=True,
     ),
     Kind(
+        ACCOUNT,
+        "アカウントの作成",
+        "チームに入る人の、テナントのアカウントを作る。承認されると、申請した人が、はじめの"
+        "パスワードを 1 回だけ受け取り、本人に渡す。",
+        ("display_name", "name"),
+        team=True,
+        account=True,
+    ),
+    Kind(
         "reservation",
         "アドレスの予約と解放",
         "Azure の外（事業所など）で使っている範囲を、VNet に割り当てないように予約する。"
@@ -222,8 +237,15 @@ class Forms:
             for path in sorted((repo.config / "profiles").glob("*.yaml"))
         }
 
+    @property
+    def domain(self) -> str | None:
+        """申請で作るアカウントのドメイン（基盤の設定の user_domain）。"""
+        return self._platform.user_domain
+
     def schema(self, kind: Kind) -> dict[str, Any]:
         """この種類の申請のフォーム。スキーマから、変えられる項目だけを取り出す。"""
+        if kind.account:
+            return self._account_form()
         whole = self._schemas[kind.schema]
         properties = {name: copy.deepcopy(whole["properties"][name]) for name in kind.fields}
         required = [name for name in whole["required"] if name in kind.fields]
@@ -417,6 +439,15 @@ class Forms:
         self, kind: Kind, before: Mapping[str, Any] | None, after: Mapping[str, Any]
     ) -> list[Change]:
         """この申請で、何が変わるか。"""
+        if kind.account:
+            # 作る人。サインインの名前は、ドメインまで付けたもの。
+            titles = {
+                "display_name": "表示名",
+                "upn": "サインインの名前",
+                "email": "メールアドレス",
+            }
+            nodes = {name: {"title": title} for name, title in titles.items() if name in after}
+            return _changes(nodes, dict.fromkeys(nodes), {name: after[name] for name in nodes})
         schemas = {name: self._schemas[kind.schema]["properties"][name] for name in kind.fields}
         if "toggles" in kind.fields:
             # 変えた項目の書き方（プロファイルとの差）ではなく、どの値になるかで比べる。
@@ -428,6 +459,32 @@ class Forms:
             {name: (before or {}).get(name) for name in kind.fields},
             {name: after.get(name) for name in kind.fields},
         )
+
+    def _account_form(self) -> dict[str, Any]:
+        """アカウントの作成のフォーム。"""
+        properties = {
+            "display_name": {
+                "title": "表示名",
+                "description": "その人の名前（例: 山田 太郎）。",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+            },
+            "name": {
+                "title": "サインインの名前",
+                "description": "@ の前。英小文字と数字（間に、ピリオド、ハイフン、"
+                "アンダースコア）で 1〜40 文字。サインインの名前は "
+                f"<これ>@{self.domain or '（ドメイン）'} になり、後から変えられない。",
+                "type": "string",
+                "pattern": ACCOUNT_NAME,
+            },
+        }
+        return {
+            "type": "object",
+            "additionalProperties": False,
+            "required": list(properties),
+            "properties": properties,
+        }
 
     def _effective(self, settings: Mapping[str, Any]) -> dict[str, Any]:
         """この設定で決まる、切り替え項目の値。"""

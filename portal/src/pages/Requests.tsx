@@ -4,6 +4,7 @@ import {
   Check,
   CircleDashed,
   Hourglass,
+  KeyRound,
   type LucideIcon,
   MessageCircle,
   PenLine,
@@ -24,6 +25,7 @@ const STATES: Record<
   check_failed: { label: "検査で失敗", tone: "danger", icon: X },
   waiting: { label: "承認待ち", tone: "warn", icon: Hourglass },
   applying: { label: "適用中", tone: "info", icon: CircleDashed },
+  ready: { label: "受け取り待ち", tone: "warn", icon: KeyRound },
   done: { label: "完了", tone: "ok", icon: Check },
   apply_failed: { label: "適用で失敗", tone: "danger", icon: X },
   rejected: { label: "差し戻し", tone: "danger", icon: Undo2 },
@@ -39,6 +41,7 @@ export const UNFINISHED: RequestState[] = [
   "check_failed",
   "waiting",
   "applying",
+  "ready",
   "apply_failed",
   "open",
 ];

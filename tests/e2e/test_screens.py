@@ -1972,6 +1972,7 @@ def test_narrow_screen_folds_the_menu(page: Page) -> None:
         "/requests/new/reservation",
         "/requests/new/team",
         "/requests/new/application?team=sales-portal",
+        "/requests/new/account?team=sales-portal",
         "/admin/recommendations",
         f"/subscriptions/{DATA_LAB}",
         f"/subscriptions/{SALES}?tab=security",
@@ -2112,6 +2113,7 @@ def test_phone_enlarges_diagrams_to_a_readable_size(page: Page) -> None:
         "/requests/new/reservation",
         "/requests/new/team",
         "/requests/new/application?team=sales-portal",
+        "/requests/new/account?team=sales-portal",
         "/admin/recommendations",
         f"/subscriptions/{SALES}",
         "/costs",
@@ -2477,3 +2479,53 @@ def test_person_requests_a_new_team_and_runs_it_once_applied(
     expect(page.get_by_role("heading", level=1)).to_have_text("広報チーム")
     expect(page.get_by_text("メンバーは、まだいません。")).to_be_visible()
     expect(page.get_by_role("searchbox", name="名前かサインインの名前")).to_be_visible()
+
+
+@pytest.mark.req("FR-IAM-11")
+def test_team_admin_gets_a_new_account_and_sees_its_password_only_once(
+    page: Page, sign_in: Any, platform_state: Any
+) -> None:
+    platform_state("deployed")
+    sign_in("sato")
+    page.goto("/teams/sales-portal")
+    page.get_by_role("link", name="アカウントの作成", exact=True).click()
+
+    expect(page.get_by_role("heading", level=1)).to_have_text("アカウントの作成")
+    expect(page.get_by_label("対象のチーム")).to_have_value("sales-portal")
+    page.get_by_role("textbox", name=re.compile("^表示名")).fill("木村 拓也")
+    page.get_by_role("textbox", name=re.compile("^サインインの名前")).fill("kimura")
+    page.get_by_label("申請の理由").fill("営業ポータルの開発に、新しく入る人のアカウントが要る。")
+    page.get_by_role("button", name="申請を出す").click()
+
+    expect(page.get_by_role("heading", level=1)).to_have_text("アカウントの作成（木村 拓也）")
+    expect(page.get_by_role("table", name="変わるところ")).to_contain_text("kimura@example.com")
+    expect(page.get_by_text("承認を待っています")).to_be_visible()
+    number = page.url.rsplit("/", 1)[1]
+
+    sign_in("tanaka")
+    page.reload()
+    page.get_by_role("button", name="承認する").click()
+    page.get_by_role("dialog", name="この申請を承認しますか").get_by_role(
+        "button", name="承認する"
+    ).click()
+    # 承認した人には、パスワードは出ない。
+    expect(page.get_by_text("受け取りを待っています")).to_be_visible()
+
+    sign_in("sato")
+    page.goto(f"/requests/{number}")
+    page.get_by_role("button", name="アカウントを作って、パスワードを受け取る").click()
+    shown = page.get_by_role("definition").filter(has_text=re.compile(r"^\w{4}(-\w{4}){3}$"))
+    expect(shown).to_have_count(1)
+    expect(page.get_by_role("definition").filter(has_text="kimura@example.com")).to_be_visible()
+
+    # 離れると、二度と出ない。離れる前に、確かめられる。
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.reload()
+    expect(page.get_by_text("アカウントを作りました")).to_be_visible()
+    expect(shown).to_have_count(0)
+    expect(page.get_by_text("チームに入れました")).to_be_visible()
+    page.get_by_role("link", name="チームの画面").click()
+    members = page.get_by_role("table", name="メンバー", exact=True)
+    expect(members).to_contain_text("木村 拓也")
+    # だれが足したかは、履歴に残る。
+    expect(page.get_by_role("table", name="メンバーの変更の履歴")).to_contain_text("木村 拓也")

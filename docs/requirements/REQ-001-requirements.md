@@ -71,8 +71,9 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-IAM-06 | 人が行う初期作業は、最初の ID・フェデレーション・ロール割り当ての作成（種まき）に限る。それ以降の初期構築はパイプラインで行う |
 | FR-IAM-07 | 利用者のチームを、定義（`config/teams/`）から Entra ID のセキュリティグループとして作る。払い出しの権限は、チームに付けられる。メンバーの追加と削除は、チームの管理者が申請なしで行える |
 | FR-IAM-08 | チームのアプリの登録を、定義から作る。シークレットと証明書は作らず、認証はフェデレーション資格情報かマネージド ID で行う。チームの人は、シークレットを足せない |
-| FR-IAM-09 | Microsoft Graph の権限は、ID ごとに決めたものだけを持たせる。変更できるのは、基盤が作ったグループとアプリの登録だけにする。利用者には、グループ、アプリの登録、テナントを作らせない |
+| FR-IAM-09 | Microsoft Graph の権限は、ID ごとに決めたものだけを持たせる。変更できるのは、基盤が作ったグループとアプリの登録だけにする（例外は FR-IAM-11 のアカウントの作成）。利用者には、グループ、アプリの登録、テナント、エージェント ID のブループリントを作らせない |
 | FR-IAM-10 | チームの作成、チームの変更（表示名、説明、チームの管理者）、アプリの登録の追加と変更は、ポータルの申請で行い、ほかの申請と同じ経路（PR、検査、基盤管理者の承認、パイプラインでの適用）を通る。チームの作成はだれでも、チームの変更とアプリの登録は、そのチームの管理者と基盤管理者が申請できる。テナントにいない人は、チームの管理者にできない。アプリの登録を消す申請は受け付けない（アプリケーション ID が戻らないため。基盤管理者が PR で行う） |
+| FR-IAM-11 | チームに入る人のテナントのアカウントの作成は、ポータルの申請で行う。チームの管理者と基盤管理者が申請でき、基盤管理者が承認する。PR にはせず、名前はリポジトリに置かない。承認の後、申請した人が受け取るときにポータルが作り、はじめのパスワードを、その人に 1 回だけ見せる（保存しない）。作った人は、はじめのサインインでパスワードを変え、チームに入る。サインインの名前が、もう使われていれば受け付けない。ゲストの招待はしない（7 章） |
 
 ### 4.3 ネットワーク
 
@@ -139,9 +140,9 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | ID | 要件 |
 |:--|:--|
 | FR-PRT-01 | 利用者が Entra ID でサインインして使える。インターネットから利用できる |
-| FR-PRT-02 | 申請の種類: サブスクリプションの払い出し（通常、AI 用）、VNet の払い出しと拡張、ファイアウォールの穴あけ、ポリシーの適用除外、Defender for Cloud のプランの変更、Defender for Cloud の推奨事項の適用除外、権限の付与、予算の変更、予約の購入、DNS レコード、リソースプロバイダーの登録、廃止、チームの作成と変更、アプリの登録、問い合わせ |
+| FR-PRT-02 | 申請の種類: サブスクリプションの払い出し（通常、AI 用）、VNet の払い出しと拡張、ファイアウォールの穴あけ、ポリシーの適用除外、Defender for Cloud のプランの変更、Defender for Cloud の推奨事項の適用除外、権限の付与、予算の変更、予約の購入、DNS レコード、リソースプロバイダーの登録、廃止、チームの作成と変更、アプリの登録、アカウントの作成、問い合わせ |
 | FR-PRT-03 | 申請フォームは、CI の検証に使うものと同じ JSON Schema から生成する |
-| FR-PRT-04 | ポータルは Azure のリソースを直接変更しない。申請は設定ファイルの変更として PR になり、検査・承認・適用の同じ経路を通る。例外は、チームのメンバーの足し引き（FR-IAM-07）だけで、ポータルが Entra ID のグループを直接変える |
+| FR-PRT-04 | ポータルは Azure のリソースを直接変更しない。申請は設定ファイルの変更として PR になり、検査・承認・適用の同じ経路を通る。例外は、チームのメンバーの足し引き（FR-IAM-07）と、アカウントの作成（FR-IAM-11）だけで、ポータルが Entra ID を直接変える |
 | FR-PRT-05 | すべての申請は、基盤管理者の承認を必要とする |
 | FR-PRT-06 | 申請の進捗（提出、検査、承認待ち、適用中、完了、差し戻し）を表示する |
 | FR-PRT-07 | 利用者は、自分が権限を持つサブスクリプションに対してだけ申請できる |
@@ -305,6 +306,8 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 ## 7. 対象外
 
 - 条件付きアクセス、緊急用アカウントなど、Entra ID 側の設定。手順とチェックリストだけを用意する。
+- ゲスト（テナントの外の人）の招待。要るときは、基盤管理者が Entra 管理センターで招待する。検証用テナントでは、グローバル管理者でも招待が断られる（8 章）。
+- アカウントのパスワードのリセットと削除。基盤管理者が Entra 管理センターで行う。
 - Azure Virtual WAN。
 - AI Gateway（API Management によるモデルの共有）。基盤には含めず、払い出しの対象として扱う。
 - 払い出したサブスクリプションの中のワークロードの構築。
@@ -355,6 +358,9 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | グループの所有者を、作った後に変えられるか | `owners@odata.bind` での変更は 400 で断られる。所有者は作るときに付ける（2026-12-19、実環境） |
 | 消したアプリの登録と同じ一意な名前で、作り直せるか | 30 日間、削除済みの項目に残っている間は作れない（`ObjectConflict`）。削除済みの項目から完全に消すと作れる。グループは作り直せる（2026-12-19、実環境） |
 | アプリの登録に、フェデレーション資格情報を同時に足せるか | まれに「同じ値のプロパティがある」（400）で断られる。やり直せば通る（2026-12-19、実環境） |
+| アプリの権限で、ユーザーを作れるか | `User.Create` で作れる（はじめのサインインでパスワードを変えさせられる）。同じサインインの名前は 400、弱いパスワードと、テナントにないドメインも 400 で断られる。作った人の変更と削除は 403。作った直後は、サインインの名前で探しても見つからず、グループに足すと 1 秒ほどでは 400、10 秒ほどで通る（2026-12-19、実環境） |
+| ゲストを招待できるか | 検証用テナントでは、`User.Invite.All`、ゲストの招待元のロール、グローバル管理者のどれでも、403（Guest invitations not allowed for your company）で断られる。招待の設定を緩めても変わらない（2026-12-19、実環境。設定は戻した） |
+| エージェント ID のブループリントの作成を、利用者に禁止できるか | テナントの既定の利用者の権限（`authorizationPolicy` の `allowedToCreateAgentIdentityBlueprints`）で禁止できる。この項目は Microsoft Graph の beta にしかない（2026-12-19、実環境） |
 
 ## 9. テストとの対応
 
@@ -362,7 +368,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 テストのない要件は、対応するフェーズで実環境テストを先に書いて追加する。
 
 <!-- generated:traceability:start -->
-テストが対応している要件: 121 / 159
+テストが対応している要件: 122 / 160
 
 | 要件 | テスト |
 |:--|:--|
@@ -407,10 +413,11 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-IAM-04 | `tests/plan/test_resource_types.py::test_stack_touches_only_the_resource_types_it_declares`, `tests/plan/test_role_assignments.py::test_cicd_identities_do_not_get_owner_like_roles`, `tests/plan/test_role_assignments.py::test_created_roles_list_their_actions_one_by_one`, `tests/plan/test_role_assignments.py::test_policy_identities_get_only_allowed_roles`, `tests/plan/test_role_assignments.py::test_policy_roles_go_only_to_service_principals`, `tests/plan/test_role_assignments.py::test_role_delegation_is_always_conditional`, `tests/spec/policy_checks.py::test_remediation_identities_hold_only_allowed_roles`, `tests/spec/test_bootstrap.py::test_anchor_management_groups_sit_under_the_tenant_root`, `tests/spec/test_bootstrap.py::test_control_plane_subscription_stays_outside_the_hierarchy`, `tests/spec/test_bootstrap.py::test_role_delegation_is_limited_by_condition`, `tests/spec/test_bootstrap.py::test_seeded_identities_have_exactly_the_designed_roles`, `tests/spec/test_management_groups.py::test_only_the_bootstrap_identity_owns_the_groups_it_created`, `tests/unit/test_plan.py::test_changes_outside_the_declared_resource_types_are_reported`, `tests/unit/test_plan.py::test_created_roles_must_list_their_actions_one_by_one`, `tests/unit/test_plan.py::test_graph_objects_are_typed_by_their_url`, `tests/unit/test_plan.py::test_only_declared_resource_providers_can_be_registered`, `tests/unit/test_plan.py::test_principal_type_must_be_spelled_out`, `tests/unit/test_plan.py::test_role_assignment_rules`, `tests/unit/test_plan.py::test_role_assignments_are_read_from_the_plan`, `tests/unit/test_seed.py::test_bootstrap_identity_holds_only_the_documented_roles`, `tests/unit/test_seed.py::test_the_person_who_seeds_becomes_the_first_admin_and_no_app_can` |
 | FR-IAM-05 | `tests/spec/test_bootstrap.py::test_identities_trust_only_their_own_github_environment`, `tests/unit/test_ci.py::test_landing_zone_mode_refuses_unsafe_requests`, `tests/unit/test_seed.py::test_directory_identity_is_used_only_by_the_main_apply_job`, `tests/unit/test_seed.py::test_identities_trust_only_their_own_github_environment` |
 | FR-IAM-06 | `tests/spec/test_bootstrap.py::test_seeded_identities_have_exactly_the_designed_roles`, `tests/unit/test_seed.py::test_apply_is_idempotent`, `tests/unit/test_seed.py::test_plan_reads_only_and_lists_everything_to_create` |
-| FR-IAM-07 | `tests/e2e/test_deployed.py::test_teams_are_read_from_entra_and_outsiders_change_nothing`, `tests/e2e/test_screens.py::test_access_can_be_given_to_a_team`, `tests/e2e/test_screens.py::test_team_admin_adds_and_removes_a_member`, `tests/spec/test_entra.py::test_only_defined_teams_have_groups`, `tests/spec/test_entra.py::test_team_group_matches_the_definition`, `tests/spec/test_entra.py::test_team_groups_are_owned_by_the_platform_and_the_portal`, `tests/spec/test_landing_zones.py::test_people_in_the_definition_hold_their_roles`, `tests/unit/portal/test_teams.py`, `tests/unit/test_ci.py::test_request_pipeline_runs_the_team_stack_only_for_team_changes`, `tests/unit/test_plan.py::test_removing_a_team_or_an_application_needs_an_allowance`, `tests/unit/test_validate.py::test_landing_zone_access_can_name_a_defined_team`, `tests/unit/test_validate.py::test_team_definition_follows_the_schema`, `tests/unit/test_validate.py::test_team_definition_passes`, `tests/unit/test_validate.py::test_team_file_name_is_the_name` |
+| FR-IAM-07 | `tests/e2e/test_deployed.py::test_teams_are_read_from_entra_and_outsiders_change_nothing`, `tests/e2e/test_screens.py::test_access_can_be_given_to_a_team`, `tests/e2e/test_screens.py::test_team_admin_adds_and_removes_a_member`, `tests/spec/test_entra.py::test_only_defined_teams_have_groups`, `tests/spec/test_entra.py::test_team_group_matches_the_definition`, `tests/spec/test_entra.py::test_team_groups_are_owned_by_the_platform_and_the_portal`, `tests/spec/test_landing_zones.py::test_people_in_the_definition_hold_their_roles`, `tests/unit/portal/test_account_requests.py::test_requester_receives_the_account_and_its_password_once`, `tests/unit/portal/test_teams.py`, `tests/unit/test_ci.py::test_request_pipeline_runs_the_team_stack_only_for_team_changes`, `tests/unit/test_plan.py::test_removing_a_team_or_an_application_needs_an_allowance`, `tests/unit/test_validate.py::test_landing_zone_access_can_name_a_defined_team`, `tests/unit/test_validate.py::test_team_definition_follows_the_schema`, `tests/unit/test_validate.py::test_team_definition_passes`, `tests/unit/test_validate.py::test_team_file_name_is_the_name` |
 | FR-IAM-08 | `tests/spec/test_entra.py::test_application_matches_the_definition_and_has_no_secret`, `tests/unit/test_validate.py::test_team_application_and_credential_names_are_unique`, `tests/unit/test_validate.py::test_team_definition_follows_the_schema`, `tests/unit/test_validate.py::test_team_definition_passes` |
-| FR-IAM-09 | `tests/spec/test_bootstrap.py::test_directory_identity_has_exactly_the_designed_roles`, `tests/spec/test_entra.py::test_identities_hold_exactly_the_designed_graph_permissions`, `tests/spec/test_entra.py::test_team_groups_are_owned_by_the_platform_and_the_portal`, `tests/unit/test_seed.py::test_graph_permissions_wait_for_a_new_identity_to_appear`, `tests/unit/test_seed.py::test_identities_get_exactly_the_documented_graph_permissions`, `tests/unit/test_seed.py::test_tenant_defaults_keep_users_from_creating_groups_apps_and_tenants` |
+| FR-IAM-09 | `tests/spec/test_bootstrap.py::test_directory_identity_has_exactly_the_designed_roles`, `tests/spec/test_entra.py::test_identities_hold_exactly_the_designed_graph_permissions`, `tests/spec/test_entra.py::test_team_groups_are_owned_by_the_platform_and_the_portal`, `tests/unit/test_seed.py::test_graph_permissions_wait_for_a_new_identity_to_appear`, `tests/unit/test_seed.py::test_identities_get_exactly_the_documented_graph_permissions`, `tests/unit/test_seed.py::test_tenant_defaults_keep_users_from_creating_groups_apps_tenants_and_blueprints` |
 | FR-IAM-10 | `tests/e2e/test_screens.py::test_person_requests_a_new_team_and_runs_it_once_applied`, `tests/e2e/test_screens.py::test_team_admin_registers_an_application_and_gets_its_client_id`, `tests/unit/portal/test_app.py::test_new_team_gets_its_group_when_the_request_is_applied`, `tests/unit/portal/test_app.py::test_team_requests_are_for_the_admins_of_the_team`, `tests/unit/portal/test_team_requests.py` |
+| FR-IAM-11 | `tests/e2e/test_screens.py::test_team_admin_gets_a_new_account_and_sees_its_password_only_once`, `tests/unit/portal/test_account_requests.py`, `tests/unit/portal/test_app.py::test_password_is_answered_once_and_never_stored_by_the_browser` |
 | FR-MGT-01 | `tests/spec/test_management.py::test_workspace_sits_in_the_management_subscription_and_bills_by_usage`, `tests/spec/test_policy.py::test_remediation_identities_can_use_the_log_workspace` |
 | FR-MGT-02 | `tests/spec/test_management.py::test_audit_tables_are_kept_for_the_long_term`, `tests/unit/test_config.py::test_repository_logging_keeps_only_audit_tables_longer` |
 | FR-MGT-03 | `tests/spec/policy_checks.py::test_assignments_point_at_the_platform_resources`, `tests/spec/test_connectivity.py::test_activity_log_and_service_health_are_set_up`, `tests/spec/test_landing_zones.py::test_activity_log_and_service_health_are_set_up`, `tests/spec/test_management.py::test_activity_log_and_service_health_are_set_up`, `tests/unit/test_naming.py::test_subscription_settings_are_named_by_convention`, `tests/unit/test_validate.py::test_placeholders_are_warnings_by_default_and_errors_when_strict` |

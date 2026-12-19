@@ -1083,9 +1083,12 @@ DEMO_POLICIES = ("landingzones/Enforce-GR-Storage0",)
 
 
 def demo_platform(platform: Platform) -> Platform:
-    """見本の設定。定期通知をメールでも送る（送らずに覚えておく）。"""
+    """見本の設定。定期通知をメールでも送る（送らずに覚えておく）。
+
+    作るアカウントのドメインは、見本の人と同じ example.com。
+    """
     settings = replace(platform.notifications, email=True, policies=list(DEMO_POLICIES))
-    return replace(platform, notifications=settings)
+    return replace(platform, notifications=settings, user_domain="example.com")
 
 
 _LANDING_ZONES = "config/landing-zones/"
