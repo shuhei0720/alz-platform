@@ -63,6 +63,11 @@ class Addresses:
             "regions": found["regions"],
         }
 
+    def allocations(self) -> list[dict[str, Any]]:
+        """VNet への割り当て。だれに見せてよいかは、呼ぶ側が決める（台帳）。"""
+        found: list[dict[str, Any]] = self._read()["allocations"]
+        return found
+
     def room(self) -> dict[str, dict[str, Any]]:
         """リージョンごとの、払い出しに使える空き。VNet の申請が、大きさを選ぶのに使う。"""
         regions: dict[str, dict[str, Any]] = self._read()["regions"]

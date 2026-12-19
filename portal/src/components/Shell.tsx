@@ -10,6 +10,7 @@ import { Module, SearchText, SideSlot } from "./Frame";
 const ITEMS = [
   { to: "/", label: "ホーム", end: true },
   { to: "/diagram", label: "構成図" },
+  { to: "/ledger", label: "台帳" },
   { to: "/costs", label: "費用" },
   { to: "/addresses", label: "IP アドレス" },
   { to: "/teams", label: "チーム" },

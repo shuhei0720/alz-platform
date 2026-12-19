@@ -40,6 +40,7 @@ from alzportal.github import (
     GitHubError,
     SetupError,
 )
+from alzportal.ledger import Ledger
 from alzportal.mail import MailError
 from alzportal.notices import Notices, StillRunning
 from alzportal.pipeline import DEPLOY, DESTROY, Busy, Pipeline
@@ -123,6 +124,12 @@ Admin = Annotated[Principal, Depends(current_admin)]
 def create_app(services: Services) -> FastAPI:
     app = FastAPI(title="alzportal", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.services = services
+    ledger = Ledger(
+        services.platform,
+        services.directory,
+        services.addresses.allocations,
+        services.requests.approved,
+    )
 
     @app.middleware("http")
     async def guard(
@@ -420,6 +427,11 @@ def create_app(services: Services) -> FastAPI:
         if not services.directory.deployed():
             raise HTTPException(status_code=409, detail="基盤がデプロイされていません")
         return services.costs.allocation(principal, month)
+
+    @app.get("/api/ledger/subscriptions")
+    def subscription_ledger(principal: Signed) -> list[dict[str, Any]]:
+        """サブスクリプションの台帳（FR-PRT-30）。見られるものだけ。基盤管理者には、作成待ちも。"""
+        return ledger.subscriptions(principal)
 
     @app.get("/api/addresses")
     def addresses(principal: Signed) -> dict[str, Any]:

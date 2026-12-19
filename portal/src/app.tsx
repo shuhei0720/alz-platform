@@ -10,6 +10,7 @@ import { AllocationPage } from "./pages/Allocation";
 import { Diagram } from "./pages/Diagram";
 import { Docs } from "./pages/Docs";
 import { Home } from "./pages/Home";
+import { LedgerPage } from "./pages/Ledger";
 import { NotFound } from "./pages/NotFound";
 import { RequestDetail } from "./pages/RequestDetail";
 import { RequestNew } from "./pages/RequestNew";
@@ -45,6 +46,7 @@ export function App() {
         <Route path="/" element={<Home session={session.data} />} />
         <Route path="/diagram" element={<Diagram session={session.data} />} />
         <Route path="/subscriptions/:id" element={<SubscriptionPage session={session.data} />} />
+        <Route path="/ledger" element={<LedgerPage session={session.data} />} />
         <Route path="/costs" element={<AllocationPage session={session.data} />} />
         <Route path="/addresses" element={<AddressesPage session={session.data} />} />
         <Route path="/teams" element={<TeamsPage />} />

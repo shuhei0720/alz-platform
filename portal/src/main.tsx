@@ -15,6 +15,7 @@ import "./styles/insights.css";
 import "./styles/addresses.css";
 import "./styles/agents.css";
 import "./styles/teams.css";
+import "./styles/ledger.css";
 
 const queryClient = new QueryClient({
   defaultOptions: {

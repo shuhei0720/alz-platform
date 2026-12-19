@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -1980,6 +1981,7 @@ def test_narrow_screen_folds_the_menu(page: Page) -> None:
         f"/subscriptions/{DATA_LAB}?tab=advisor",
         "/costs",
         "/addresses",
+        "/ledger",
         "/consult",
         "/consult?agent=inquiry",
         "/admin/investigate",
@@ -2118,6 +2120,7 @@ def test_phone_enlarges_diagrams_to_a_readable_size(page: Page) -> None:
         f"/subscriptions/{SALES}",
         "/costs",
         "/addresses",
+        "/ledger",
         "/consult",
         "/consult?agent=inquiry",
         "/admin/investigate",
@@ -2247,7 +2250,7 @@ def test_keyboard_alone_reaches_the_documents(page: Page) -> None:
     page.goto("/")
     expect(page.get_by_role("heading", level=1)).to_be_visible()
     # メニューの項目が増えても通るように、回数は多めに取る。
-    for _ in range(12):
+    for _ in range(20):
         page.keyboard.press("Tab")
         if page.evaluate("document.activeElement.textContent.trim()") == "文書":
             break
@@ -2286,6 +2289,7 @@ def test_every_screen_has_one_main_heading_and_a_title(page: Page, sign_in: Any)
         f"/subscriptions/{SALES}?tab=compliance",
         "/costs",
         "/addresses",
+        "/ledger",
         "/consult",
         "/admin/investigate",
         "/teams",
@@ -2529,3 +2533,108 @@ def test_team_admin_gets_a_new_account_and_sees_its_password_only_once(
     expect(members).to_contain_text("木村 拓也")
     # だれが足したかは、履歴に残る。
     expect(page.get_by_role("table", name="メンバーの変更の履歴")).to_contain_text("木村 拓也")
+
+
+# --- 台帳 -------------------------------------------------------------------
+
+
+def _ledger(page: Page) -> Any:
+    return page.get_by_role("table", name="サブスクリプションの台帳")
+
+
+@pytest.mark.req("FR-PRT-30")
+def test_administrator_finds_a_subscription_in_the_ledger(page: Page, sign_in: Any) -> None:
+    sign_in("tanaka")
+    page.goto("/")
+    page.get_by_role("navigation", name="メニュー").get_by_role("link", name="台帳").click()
+
+    ledger = _ledger(page)
+    for name in ("営業ポータル", "データ分析基盤", "採用サイト", "管理用"):
+        expect(ledger.get_by_role("button", name=name, exact=True)).to_be_visible()
+    # 探す。名前、ID、責任者、チームで当たる。
+    page.get_by_role("searchbox", name="台帳の中を探す").fill("suzuki@")
+    expect(ledger.get_by_role("button", name="採用サイト", exact=True)).to_be_visible()
+    expect(ledger.get_by_role("button", name="営業ポータル", exact=True)).to_have_count(0)
+    page.get_by_role("searchbox", name="台帳の中を探す").fill("")
+    page.get_by_label("区分").select_option(label="基盤用")
+    expect(ledger.get_by_role("button", name="営業ポータル", exact=True)).to_have_count(0)
+    expect(ledger.get_by_role("button", name="管理用", exact=True)).to_be_visible()
+    page.get_by_label("区分").select_option(label="すべて")
+
+    # 行を開くと、定義の中身が出る。
+    row = ledger.get_by_role("button", name="営業ポータル", exact=True)
+    row.click()
+    expect(row).to_have_attribute("aria-expanded", "true")
+    expect(ledger.get_by_role("link", name="チーム sales-portal")).to_be_visible()
+    expect(ledger.get_by_text("Standard_D2s_v5 × 2（1 年）")).to_be_visible()
+    expect(ledger.get_by_text("gateway-subnet-without-nsg（期限なし）")).to_be_visible()
+    ledger.get_by_role("link", name="サブスクリプションの画面").click()
+    expect(page).to_have_url(re.compile(f"/subscriptions/{SALES}$"))
+
+
+@pytest.mark.req("FR-PRT-30", "FR-PRT-18")
+def test_person_sees_only_their_subscriptions_in_the_ledger(page: Page, sign_in: Any) -> None:
+    sign_in("sato")
+    page.goto("/ledger")
+
+    ledger = _ledger(page)
+    expect(ledger.get_by_role("button", name="営業ポータル", exact=True)).to_be_visible()
+    expect(ledger.get_by_role("button", name="データ分析基盤", exact=True)).to_be_visible()
+    expect(ledger.get_by_role("button", name="採用サイト", exact=True)).to_have_count(0)
+    expect(ledger.get_by_role("button", name="管理用", exact=True)).to_have_count(0)
+    expect(page.get_by_text("2 件を表示しています（全部で 2 件）。")).to_be_visible()
+
+
+@pytest.mark.req("FR-PRT-02", "FR-PRT-30")
+def test_person_changes_the_owner_from_the_ledger(page: Page, sign_in: Any) -> None:
+    sign_in("sato")
+    page.goto("/ledger")
+    _ledger(page).get_by_role("button", name="営業ポータル", exact=True).click()
+
+    # 項目ごとに、それを変える申請へ進める。台帳は、直接は書き換えない。
+    page.get_by_role("link", name="責任者を変える").click()
+    expect(page).to_have_url(re.compile(r"/requests/new/details\?landing_zone=sales-portal$"))
+    expect(page.get_by_label("対象の払い出し")).to_have_value("sales-portal")
+    expect(page.get_by_label("表示名")).to_have_value("営業ポータル")
+    expect(page.get_by_label("月の予算")).to_have_count(0)
+    page.get_by_label("責任者").fill("suzuki@example.com")
+    page.get_by_label("申請の理由").fill("担当を引き継いだので、責任者を変えたい。")
+    page.get_by_role("button", name="申請を出す").click()
+    expect(page.get_by_role("heading", level=1)).to_have_text(
+        "表示名と責任者の変更（営業ポータル）"
+    )
+    expect(page.get_by_role("main")).to_contain_text("suzuki@example.com")
+
+
+@pytest.mark.req("FR-PRT-30")
+def test_ledger_is_saved_as_csv(page: Page, sign_in: Any) -> None:
+    sign_in("tanaka")
+    page.goto("/ledger")
+    page.get_by_label("払い出し先").select_option(label="社内向け")
+    expect(page.get_by_text("2 件を表示しています")).to_be_visible()
+
+    with page.expect_download() as download:
+        page.get_by_role("button", name="CSV で保存").click()
+
+    text = Path(download.value.path()).read_text(encoding="utf-8")
+    # 表計算ソフトが日本語を読めるよう、BOM で始める。表示している行だけを書く。
+    assert text.startswith("\ufeff表示名,払い出しの名前,サブスクリプション ID")
+    lines = text.splitlines()
+    assert len(lines) == 3
+    assert any(line.startswith("営業ポータル,sales-portal,") for line in lines)
+    assert not any(line.startswith("採用サイト") for line in lines)
+
+
+@pytest.mark.req("FR-PRT-30", "FR-PRT-19")
+@pytest.mark.browser_context_args(**PHONE)
+def test_phone_reads_the_ledger_as_cards(page: Page, sign_in: Any) -> None:
+    sign_in("tanaka")
+    page.goto("/ledger")
+
+    ledger = _ledger(page)
+    expect(ledger).to_be_visible()
+    assert ledger.locator("thead").is_hidden()
+    ledger.get_by_role("button", name="営業ポータル", exact=True).tap()
+    expect(ledger.get_by_role("link", name="チーム sales-portal")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth - window.innerWidth") <= 0
+    _assert_room_for_fingers(page)

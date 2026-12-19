@@ -108,6 +108,10 @@ class Directory:
 
         return self._shared.get("groups", load)
 
+    def definitions(self) -> Mapping[str, Mapping[str, Any]]:
+        """払い出しの定義（`main` の config/landing-zones/）。キーは払い出しの名前。"""
+        return self._landing_zones()
+
     def deployed(self) -> bool:
         """基盤があるか。最上位の管理グループの下に、階層があるかで決める。"""
         return any(group["name"] != self._root for group in self.groups())
