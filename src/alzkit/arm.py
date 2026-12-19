@@ -260,6 +260,11 @@ class ArmWriter(ArmClient):
         self._wait(response)
         return response.json() if response.content else {}
 
+    def delete(self, path: str, api_version: str) -> None:
+        """リソースを消し、終わるまで待つ。"""
+        response = self._request("DELETE", path, params={"api-version": api_version})
+        self._wait(response)
+
     def begin(self, path: str, api_version: str, body: dict[str, Any] | None = None) -> None:
         """操作（ジョブの起動など）を始める。終わるのを待たない。"""
         self._request("POST", path, params={"api-version": api_version}, json=body)

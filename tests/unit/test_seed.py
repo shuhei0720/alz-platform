@@ -35,8 +35,10 @@ def test_plan_reads_only_and_lists_everything_to_create(
     assert fake_arm.writes == []
     assert fake_arm.resources == {}
     actions = {change.action for change in result.changes}
-    assert actions == {seed.CREATE, seed.UPDATE, seed.PENDING, seed.ALWAYS}
-    assert len(result.pending) == len(result.changes) - len(seed.GROUP_PROVIDERS)
+    # 自動で割り当てられた MCSB は、残っていないので、消すものがない。
+    assert actions == {seed.CREATE, seed.UPDATE, seed.PENDING, seed.ALWAYS, seed.NONE}
+    unchanged = len(seed.GROUP_PROVIDERS) + len(platform.subscriptions)
+    assert len(result.pending) == len(result.changes) - unchanged
     # ID がまだないので、ロール割り当ては中身を決められない。
     # Container Apps の環境がまだないので、サインインまわりの 4 つも決められない。
     pending = [change for change in result.changes if change.action == seed.PENDING]
@@ -48,7 +50,8 @@ def test_apply_is_idempotent(
     platform: config.Platform, arm_writer: ArmWriter, graph: GraphClient, fake_arm, fake_graph
 ) -> None:
     first = seed.run(platform, arm_writer, graph, apply=True)
-    assert len(first.pending) == len(first.changes) - len(seed.GROUP_PROVIDERS)
+    unchanged = len(seed.GROUP_PROVIDERS) + len(platform.subscriptions)
+    assert len(first.pending) == len(first.changes) - unchanged
     assert set(first.client_ids) == {"plan", "bootstrap"}
 
     writes_after_first = len(fake_arm.writes)
@@ -66,6 +69,32 @@ def test_apply_is_idempotent(
     ]
     assert second.client_ids == first.client_ids
     assert second.portal_client_id == first.portal_client_id
+
+
+@pytest.mark.req("FR-SEC-08")
+def test_default_benchmark_left_on_platform_subscriptions_is_removed(
+    platform: config.Platform, arm_writer: ArmWriter, graph: GraphClient, fake_arm
+) -> None:
+    """Defender for Cloud が基盤用のサブスクリプションに自動で割り当てた MCSB を、種まきで消すこと。
+
+    割り当てを消す権限は、CI 用の ID には与えない。
+    """
+    subscription_id = platform.subscriptions["connectivity"]
+    path = (
+        f"/subscriptions/{subscription_id}/providers/microsoft.authorization"
+        f"/policyassignments/{seed.DEFAULT_BENCHMARK}".lower()
+    )
+    fake_arm.resources[path] = {"id": path, "name": seed.DEFAULT_BENCHMARK, "properties": {}}
+
+    planned = seed.run(platform, arm_writer, graph, apply=False)
+    removals = [change for change in planned.changes if change.action == seed.DELETE]
+    assert [change.path.lower() for change in removals] == [path]
+    assert path in fake_arm.resources
+
+    seed.run(platform, arm_writer, graph, apply=True)
+    assert path not in fake_arm.resources
+    again = seed.run(platform, arm_writer, graph, apply=False)
+    assert not [change for change in again.changes if change.action == seed.DELETE]
 
 
 def test_apply_repairs_a_setting_changed_by_hand(

@@ -67,7 +67,6 @@ stacks:
       - Microsoft.OperationsManagement
       - Microsoft.Security
     resource_types:
-      - Microsoft.Authorization/policyAssignments
       - Microsoft.Consumption/budgets
       - Microsoft.Insights/actionGroups
       - Microsoft.Insights/activityLogAlerts
@@ -93,7 +92,6 @@ stacks:
       - Microsoft.Network
       - Microsoft.Security
     resource_types:
-      - Microsoft.Authorization/policyAssignments
       - Microsoft.Insights/actionGroups
       - Microsoft.Insights/activityLogAlerts
       - Microsoft.Insights/diagnosticSettings

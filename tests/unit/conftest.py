@@ -139,6 +139,10 @@ class FakeArm:
                 return httpx.Response(404, json={"error": {"code": "ResourceNotFound"}})
             return httpx.Response(200, json=self.resources[key])
 
+        if request.method == "DELETE":
+            self.resources.pop(key, None)
+            return httpx.Response(200)
+
         if request.method == "PUT":
             created = key not in self.resources
             resource = {"id": path, "name": path.rsplit("/", 1)[-1], **json.loads(request.content)}
