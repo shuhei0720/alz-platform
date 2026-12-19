@@ -49,9 +49,9 @@ locals {
     vending_network = {
       description = "払い出した VNet を、アドレスのプール、ネットワークグループ、Private DNS ゾーンに結び付け、ハブの VNet を Private DNS ゾーンにリンクし、ファイアウォールに払い出しごとの経路とルールを足す操作だけを持つ。"
       actions = [
-        # ファイアウォールがある構成（stacks/landing-zones/firewall.tf）。ファイアウォールの IP を読み、
+        # ファイアウォールがある構成（stacks/landing-zones/firewall.tf）。ファイアウォールの IP を出すのにハブの VNet を読み、
         # GatewaySubnet の経路表に払い出しの経路を足し、払い出しの IP グループとルールのまとまりを作る。
-        "Microsoft.Network/azureFirewalls/read",
+        "Microsoft.Network/virtualNetworks/read",
         "Microsoft.Network/firewallPolicies/read",
         "Microsoft.Network/firewallPolicies/ruleCollectionGroups/delete",
         "Microsoft.Network/firewallPolicies/ruleCollectionGroups/read",

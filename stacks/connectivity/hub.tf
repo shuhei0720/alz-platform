@@ -19,23 +19,23 @@
 locals {
   gateway = local.toggles.expressroute_gateway || local.toggles.vpn_gateway
 
-  # サブネットの位置。cidrsubnet(ハブの範囲, newbits, index)。
-  hub_subnet_layout = {
-    AzureFirewallSubnet           = { newbits = 4, index = 0, enabled = local.toggles.firewall, delegation = null }
-    AzureFirewallManagementSubnet = { newbits = 4, index = 1, enabled = local.toggles.firewall, delegation = null }
-    GatewaySubnet                 = { newbits = 4, index = 2, enabled = local.gateway, delegation = null }
-    AzureBastionSubnet            = { newbits = 4, index = 3, enabled = local.toggles.bastion, delegation = null }
-    snet-dns-in                   = { newbits = 6, index = 16, enabled = local.toggles.dns_private_resolver, delegation = "Microsoft.Network/dnsResolvers" }
-    snet-dns-out                  = { newbits = 6, index = 17, enabled = local.toggles.dns_private_resolver, delegation = "Microsoft.Network/dnsResolvers" }
+  # サブネットを置くか。位置は module.config の hub_network。
+  hub_subnet_enabled = {
+    AzureFirewallSubnet           = local.toggles.firewall
+    AzureFirewallManagementSubnet = local.toggles.firewall
+    GatewaySubnet                 = local.gateway
+    AzureBastionSubnet            = local.toggles.bastion
+    snet-dns-in                   = local.toggles.dns_private_resolver
+    snet-dns-out                  = local.toggles.dns_private_resolver
   }
   hub_subnets = merge([
     for region in keys(local.regions) : {
-      for name, layout in local.hub_subnet_layout : "${region}/${name}" => merge(layout, {
+      for name, layout in module.config.hub_network.subnet_layout : "${region}/${name}" => merge(layout, {
         region = region
         name   = name
         prefix = cidrsubnet(azapi_resource.hub[region].output.properties.addressSpace.addressPrefixes[0], layout.newbits, layout.index)
       })
-      if layout.enabled
+      if local.hub_subnet_enabled[name]
     }
   ]...)
 
@@ -70,10 +70,13 @@ locals {
   }
   zoned = { for region, zones in local.availability_zones : region => length(zones) > 0 ? { zones = zones } : {} }
 
-  # ファイアウォールのプライベート IP。ルーティング構成と、払い出し（スポークの DNS）が使う。
+  # ファイアウォールのプライベート IP。ルーティング構成と、払い出し（スポークの DNS、ゲートウェイの経路）が使う。
+  # Azure は、AzureFirewallSubnet の予約の次のアドレスを渡す。払い出しのスタックは、ファイアウォールを読まずに、
+  # 同じ式で IP を出す（ファイアウォールを足す変更の plan では、まだファイアウォールがない）。
+  # 作ったファイアウォールの IP がこれと違えば、apply を止める（azapi_resource.firewall の postcondition）。
   firewall_private_ip = {
     for region in keys(local.hub_regions.firewall) :
-    region => azapi_resource.firewall[region].output.properties.ipConfigurations[0].properties.privateIPAddress
+    region => cidrhost(local.hub_subnets["${region}/AzureFirewallSubnet"].prefix, module.config.hub_network.firewall_host)
   }
 
   # ファイアウォールのポリシーとルールのまとまりは、同時に 1 つしか変えられない。待ってやり直す。
@@ -249,6 +252,13 @@ resource "azapi_resource" "firewall" {
   response_export_values = ["properties.ipConfigurations"]
 
   retry = { error_message_regex = concat(local.retry_policy_busy, ["InUseSubnetCannotBeUpdated"]) }
+
+  lifecycle {
+    postcondition {
+      condition     = self.output.properties.ipConfigurations[0].properties.privateIPAddress == local.firewall_private_ip[each.key]
+      error_message = "ファイアウォールのプライベート IP が、AzureFirewallSubnet の ${module.config.hub_network.firewall_host} 番目のアドレスではありません。払い出しのスタックは、この位置を前提にしています。"
+    }
+  }
 
   timeouts {
     create = "90m"

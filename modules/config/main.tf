@@ -251,6 +251,18 @@ locals {
   network_resource_group  = "rg-${local.root_id}-network-${local.primary_short}"
   network_manager_id      = "${local.connectivity_subscription}/resourceGroups/${local.network_resource_group}/providers/Microsoft.Network/networkManagers/avnm-${local.root_id}"
 
+  # ハブのサブネットの位置。cidrsubnet(ハブの範囲, newbits, index)（DES-005 の 8.1）。部品を足しても外しても、
+  # ほかのサブネットの範囲は動かない。接続のスタックがサブネットを作り、払い出しのスタックが、
+  # ファイアウォールのプライベート IP を出すのに使う。
+  hub_subnet_layout = {
+    AzureFirewallSubnet           = { newbits = 4, index = 0, delegation = null }
+    AzureFirewallManagementSubnet = { newbits = 4, index = 1, delegation = null }
+    GatewaySubnet                 = { newbits = 4, index = 2, delegation = null }
+    AzureBastionSubnet            = { newbits = 4, index = 3, delegation = null }
+    snet-dns-in                   = { newbits = 6, index = 16, delegation = "Microsoft.Network/dnsResolvers" }
+    snet-dns-out                  = { newbits = 6, index = 17, delegation = "Microsoft.Network/dnsResolvers" }
+  }
+
   # アドレスのプール。リージョンの範囲のうち、先頭の 16 分の 1 を基盤用（ハブなど）、後ろ半分を払い出し用にする。
   ipam_pools = {
     for name, region in local.regions : name => {
@@ -330,8 +342,8 @@ locals {
         # VNet フローログの書き込み先（ADR-0041）。運用ログのリソースグループに、リージョンごとに置く
         flow_log_storage_account_name = "st${local.root_id}fl${region.short_name}${local.flow_log_storage_suffix}"
         flow_log_storage_account_id   = "${local.logs_resource_group_id}/providers/Microsoft.Storage/storageAccounts/st${local.root_id}fl${region.short_name}${local.flow_log_storage_suffix}"
-        # production だけの部品（firewall が有効なときだけ作る）。払い出しが、ファイアウォールの IP を読み、
-        # ポリシーに払い出しごとのルールを足し、ゲートウェイ用の経路表にスポークへの経路を足す
+        # production だけの部品（firewall が有効なときだけ作る）。払い出しが、ポリシーに払い出しごとのルールを足し、
+        # ゲートウェイ用の経路表にスポークへの経路を足す
         firewall_id            = "${local.connectivity_subscription}/resourceGroups/rg-${local.root_id}-network-${region.short_name}/providers/Microsoft.Network/azureFirewalls/afw-${local.root_id}-${region.short_name}"
         firewall_policy_id     = "${local.connectivity_subscription}/resourceGroups/rg-${local.root_id}-network-${region.short_name}/providers/Microsoft.Network/firewallPolicies/afwp-${local.root_id}-${region.short_name}"
         gateway_route_table_id = "${local.connectivity_subscription}/resourceGroups/rg-${local.root_id}-network-${region.short_name}/providers/Microsoft.Network/routeTables/rt-${local.root_id}-gateway-${region.short_name}"
