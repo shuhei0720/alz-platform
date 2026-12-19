@@ -50,7 +50,8 @@ locals {
     }
   ]...)
 
-  assignments = {
+  # ライブラリの割り当てと、ハブごとの割り当て（hub-links.tf）。
+  assignments = merge(local.hub_link_assignments, {
     for key, item in local.library_assignments : key => {
       group_id = item.group_id
       name     = item.content.name
@@ -90,10 +91,10 @@ locals {
         },
       )
     }
-  }
+  })
 
   # 修復（DeployIfNotExists、Modify）に必要なロール。割り当てのマネージド ID に与える。
-  role_assignments = {
+  role_assignments = merge(local.hub_link_role_assignments, {
     for item in data.alz_architecture.this.policy_role_assignments :
     "${item.management_group_id}/${item.policy_assignment_name}/${basename(item.role_definition_id)}@${item.scope}" => {
       assignment_key = "${item.management_group_id}/${item.policy_assignment_name}"
@@ -101,7 +102,7 @@ locals {
       scope          = item.scope
     }
     if !contains(local.excluded_assignments, item.policy_assignment_name)
-  }
+  })
 
   # 対象が管理グループのもの。
   role_assignments_on_groups = {

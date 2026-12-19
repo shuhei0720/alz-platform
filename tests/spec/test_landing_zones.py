@@ -382,6 +382,63 @@ def test_networks_outside_the_pool_are_denied_at_deployment(
     assert [label for label, space in allowed.items() if refused(space)] == []
 
 
+@pytest.mark.req("FR-NET-15")
+def test_only_service_made_private_dns_zones_are_allowed(
+    arm: ArmClient,
+    platform: Platform,
+    definition: dict,
+    subscription_id: str,
+    eventually: Callable[..., Any],
+) -> None:
+    """利用者のサブスクリプションには、サービス（AKS、PostgreSQL、MySQL）が作る名前の
+    Private DNS ゾーンだけを置けること。
+
+    ほかの名前（基盤が持つ Private Link 用のゾーンと同じ名前を含む）は、ポリシーが拒否する。
+    事前の判定（checkPolicyRestrictions）で確かめる。何も作らない。
+    """
+    if definition["management_group"] == "sandbox" or definition.get("decommissioned"):
+        pytest.skip("landingzones の下のサブスクリプションだけが対象")
+    region = platform.primary_region.name
+    # 名前 → 拒否されるはずか
+    expected = {
+        "contoso.internal": True,
+        "privatelink.blob.core.windows.net": True,
+        f"privatelink.{region}.azmk8s.io": True,
+        "privatelink.postgres.database.azure.com": True,
+        f"cluster.privatelink.{region}.azmk8s.io": False,
+        f"cluster.private.{region}.azmk8s.io": False,
+        "server.private.postgres.database.azure.com": False,
+        "server.private.mysql.database.azure.com": False,
+    }
+
+    def denied(zone_name: str) -> bool:
+        result = arm.check(
+            f"/subscriptions/{subscription_id}/providers/Microsoft.PolicyInsights"
+            "/checkPolicyRestrictions",
+            POLICY_CHECK_API,
+            {
+                "resourceDetails": {
+                    "apiVersion": DNS_ZONE_API,
+                    "resourceContent": {
+                        "type": "Microsoft.Network/privateDnsZones",
+                        "name": zone_name,
+                        "location": "global",
+                    },
+                }
+            },
+        )
+        return any(
+            item["policyInfo"]["policyAssignmentId"].endswith("/Deny-Spoke-Dns-Zones")
+            for item in result["contentEvaluationResult"]["policyEvaluations"]
+        )
+
+    def check() -> None:
+        assert {zone_name: denied(zone_name) for zone_name in expected} == expected
+
+    # 割り当てた直後は、効き始めるまで時間がかかる。
+    eventually(check, timeout=900)
+
+
 @pytest.mark.req("FR-VND-04")
 def test_platform_made_subnets_are_private_and_filtered(
     arm: ArmClient, definition: dict, zone: dict[str, Any]

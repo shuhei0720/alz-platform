@@ -6,10 +6,14 @@ locals {
 
   # このスタックより先にできているリソースグループ。修復用の ID に、この中のリソースを対象にした
   # ロールを割り当てる。config/stacks.yaml で、ポリシーより上にあるスタックが作るものだけを書く。
-  resource_groups_ready = [
-    local.resources.logs_resource_group_id, # management
-    local.resources.dns_resource_group_id,  # connectivity
-  ]
+  resource_groups_ready = concat(
+    [
+      local.resources.logs_resource_group_id, # management
+      local.resources.dns_resource_group_id,  # connectivity
+    ],
+    # ハブの VNet（connectivity）
+    [for network in local.resources.network_regions : network.resource_group_id],
+  )
 
   # ライブラリが「既定値」として受け取る値。参照先のリソースの ID は命名規則から組み立てるので、
   # リソースがまだなくても決まる（参照先のスタックが、同じ名前で作る）。
