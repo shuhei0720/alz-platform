@@ -194,25 +194,27 @@
       "additionalProperties": false,
       "required": [
         "name",
-        "assignment",
         "category",
         "reason"
       ],
       "dependentRequired": {
         "resource": [
           "resource_group"
+        ],
+        "policies": [
+          "assignment"
         ]
       },
       "properties": {
         "name": {
           "title": "名前",
-          "description": "この払い出しの中で重ならない名前。Azure の適用除外の名前になる。",
+          "description": "この払い出しの中で重ならない名前。Azure の適用除外の名前になる（mcsb を書いたものは、後ろに -v1、-v2 を付けた名前）。",
           "type": "string",
           "pattern": "^[a-z][a-z0-9-]{1,48}[a-z0-9]$"
         },
         "assignment": {
           "title": "対象の割り当て",
-          "description": "<管理グループ>/<割り当ての名前>。ポータルの準拠の画面に出る「適用除外の申請に書く、割り当ての名前」を、そのまま書く。拒否されたときのメッセージにある割り当ての ID から写すなら、管理グループは、ID の <root_id>-landingzones なら landingzones、最上位（<root_id>）なら root。割り当ての名前は、ID の末尾。",
+          "description": "<管理グループ>/<割り当ての名前>。mcsb を書かないときに書く。ポータルの準拠の画面に出る「適用除外の申請に書く、割り当ての名前」を、そのまま書く。拒否されたときのメッセージにある割り当ての ID から写すなら、管理グループは、ID の <root_id>-landingzones なら landingzones、最上位（<root_id>）なら root。割り当ての名前は、ID の末尾。",
           "type": "string",
           "pattern": "^[a-z][a-z0-9]*/[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
         },
@@ -226,6 +228,18 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 128
+          }
+        },
+        "mcsb": {
+          "title": "MCSB のポリシー",
+          "description": "Defender for Cloud の推奨事項のもとになる、Microsoft Cloud Security Benchmark のポリシーの定義の名前（GUID）。assignment の代わりに書く。MCSB の割り当て（v1 と v2）のうち、このポリシーを含むものに、まとめて掛ける。ポータルのセキュリティの画面から申請すると、入る。",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           }
         },
         "resource_group": {

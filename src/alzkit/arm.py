@@ -58,9 +58,21 @@ class ArmClient:
         transport: httpx.BaseTransport | None = None,
         max_attempts: int = 5,
         sleep: Any = time.sleep,
+        language: str | None = None,
     ) -> None:
+        """`language` は、Azure に頼む文の言語（ja-JP など）。
+
+        訳があるもの（Defender for Cloud の推奨事項、組み込みのポリシーの定義など）だけ、
+        その言語で返る。
+        Resource Graph の検索結果は、いつも英語。
+        """
         self._credential = credential
-        self._http = httpx.Client(base_url=ARM_ENDPOINT, transport=transport, timeout=60)
+        self._http = httpx.Client(
+            base_url=ARM_ENDPOINT,
+            transport=transport,
+            timeout=60,
+            headers={"Accept-Language": language} if language else None,
+        )
         self._max_attempts = max_attempts
         self._sleep = sleep
         self._token: AccessToken | None = None

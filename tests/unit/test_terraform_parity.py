@@ -125,4 +125,11 @@ def test_terraform_and_python_resolve_the_same_values(
         from_python, scratch_repo.config
     )
     assert from_terraform["defender_plans"] == naming.DEFENDER_PLANS
+    assert from_terraform["benchmark_exemptions"] == config.benchmark_exemptions(
+        from_python, scratch_repo.config
+    )
+    assert from_terraform["benchmark"] == {
+        version: {"assignment": assignment, "initiative": initiative}
+        for version, (assignment, initiative) in naming.BENCHMARK.items()
+    }
     assert from_terraform["policy_role_ids"] == list(config.load_policy_roles(scratch_repo.config))

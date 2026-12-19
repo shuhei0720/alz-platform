@@ -399,6 +399,8 @@ export type SecurityItem = {
   control: string;
   gain: number;
   resources: string[];
+  /** もとになった MCSB のポリシーの定義の名前（GUID）。MCSB のものでなければ、空（申請で除外できない）。 */
+  mcsb: string;
 };
 
 export type SecurityView = {
@@ -431,8 +433,12 @@ export type ComplianceGroup = {
 
 export type Exemption = {
   name: string;
-  assignment: string;
+  /** 割り当てを決めて除外するもの。MCSB のポリシー（mcsb）を除外するものには、ない。 */
+  assignment?: string;
   policies?: string[];
+  /** MCSB のポリシーの定義の名前（GUID）と、その名前。v1 と v2 の割り当てに、まとめて掛かる。 */
+  mcsb?: string[];
+  titles?: string[];
   resource_group?: string;
   resource?: string;
   category: "waiver" | "mitigated";

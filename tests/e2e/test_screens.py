@@ -103,7 +103,7 @@ def test_home_notices_list_high_risks_with_new_ones_marked(page: Page) -> None:
     expect(groups.first).to_contain_text("新しいもの 2 件")
     sales = notices.get_by_role("region", name="営業ポータル")
     expect(sales).to_contain_text("新しいもの 1 件")
-    shared_key = sales.get_by_role("listitem").filter(has_text="shared key access")
+    shared_key = sales.get_by_role("listitem").filter(has_text="共有キーによるアクセス")
     expect(shared_key).to_contain_text("セキュリティ・リソース 1 件")
     expect(shared_key.get_by_text("新", exact=True)).to_have_count(0)
     guardrail = sales.get_by_role("listitem").filter(has_text="guardrails for Storage")
@@ -112,7 +112,7 @@ def test_home_notices_list_high_risks_with_new_ones_marked(page: Page) -> None:
     # 項目から、対策の手順のあるタブへ。
     guardrail.get_by_role("link").click()
     expect(page).to_have_url(re.compile(f"/subscriptions/{SALES}\\?tab=compliance$"))
-    expect(page.get_by_role("heading", name="ポリシーの非準拠（3 件）")).to_be_visible()
+    expect(page.get_by_role("heading", name="ポリシーの非準拠（2 件）")).to_be_visible()
 
 
 @pytest.mark.req("FR-PRT-17", "FR-PRT-11")
@@ -618,7 +618,7 @@ def test_diagram_shows_the_shared_parts_and_own_subscriptions(page: Page) -> Non
     # 費用、スコア、件数も出て、くわしい画面へ進める。
     expect(chosen).to_contain_text(re.compile(r"今月の費用.+月末の見込み"))
     expect(chosen).to_contain_text(re.compile(r"セキュアスコア\s*62%"))
-    expect(chosen).to_contain_text(re.compile(r"ポリシーの非準拠\s*3 件"))
+    expect(chosen).to_contain_text(re.compile(r"ポリシーの非準拠\s*2 件"))
     expect(chosen.get_by_role("link", name="費用と準拠をくわしく見る")).to_have_attribute(
         "href", f"/subscriptions/{SALES}"
     )
@@ -768,7 +768,7 @@ def test_home_card_leads_to_the_numbers_of_a_subscription(page: Page) -> None:
     page.goto("/")
     sales = page.get_by_role("article", name="営業ポータル")
     expect(sales).to_contain_text(re.compile(r"スコア\s*62%"))
-    expect(sales).to_contain_text(re.compile(r"非準拠\s*3 件"))
+    expect(sales).to_contain_text(re.compile(r"非準拠\s*2 件"))
 
     sales.get_by_role("link", name="費用と準拠を見る").click()
 
@@ -780,7 +780,7 @@ def test_home_card_leads_to_the_numbers_of_a_subscription(page: Page) -> None:
     expect(summary.get_by_role("link", name=re.compile("セキュアスコア"))).to_contain_text("62%")
     # 札を押すと、その内容に替わる。
     summary.get_by_role("link", name=re.compile("ポリシーの非準拠")).click()
-    expect(page.get_by_role("heading", name="ポリシーの非準拠（3 件）")).to_be_visible()
+    expect(page.get_by_role("heading", name="ポリシーの非準拠（2 件）")).to_be_visible()
     contents = page.get_by_role("navigation", name="表示する内容")
     expect(contents.get_by_role("link", name="準拠")).to_have_attribute("aria-current", "page")
 
@@ -860,35 +860,84 @@ def test_security_shows_the_score_and_how_to_raise_it(page: Page) -> None:
     expect(page.get_by_role("heading", name="セキュアスコア")).to_be_visible()
     expect(page.get_by_text("31 ／ 50 点")).to_be_visible()
     controls = page.get_by_role("table", name="コントロールごとの得点")
-    expect(controls.get_by_role("rowheader").first).to_have_text("Manage access and permissions")
+    expect(controls.get_by_role("rowheader").first).to_have_text("アクセスと権限を管理する")
 
+    # 名前、説明、対策の手順は、日本語。
     found = page.get_by_role("region", name=re.compile("満たしていない推奨事項（3 件）"))
     first = found.get_by_role("listitem").first
     expect(first).to_contain_text("重大度 高")
-    first.get_by_text("Storage accounts should prevent shared key access").click()
+    first.get_by_text(
+        "ストレージ アカウントでは、共有キーによるアクセスを禁止する必要がある"
+    ).click()
 
     expect(first.get_by_role("heading", name="対策の手順")).to_be_visible()
-    expect(first.get_by_text("Go to the storage account.")).to_be_visible()
+    expect(first.get_by_text("ストレージ アカウントを開きます。")).to_be_visible()
     expect(first.get_by_role("link", name="stsalesdoc")).to_have_attribute(
         "href", re.compile(f"portal\\.azure\\.com/#@/resource/subscriptions/{SALES}/")
     )
     expect(first.get_by_role("link", name="Azure ポータルで、この推奨事項を開く")).to_be_visible()
+    # 訳のないものは、英語のまま。
+    expect(found.get_by_text("Diagnostic logs in App Service should be enabled")).to_be_visible()
+
+
+@pytest.mark.req("FR-PRT-16", "FR-PRT-07", "FR-GOV-04")
+def test_recommendation_leads_to_an_exemption_request_for_its_policy(
+    page: Page, sign_in: Any
+) -> None:
+    _open(page, SALES, "security")
+    found = page.get_by_role("region", name=re.compile("満たしていない推奨事項"))
+    expect(found).to_contain_text("v1 と v2 の両方にあるものは、まとめて除外します")
+    first = found.get_by_role("listitem").first
+    first.locator("summary").click()
+
+    # 推奨事項のもとの MCSB のポリシーを、除外する行が入ったフォームへ。
+    first.get_by_role("link", name="この推奨事項の適用除外を申請する").click()
+    expect(page).to_have_url(
+        re.compile(r"/requests/new/exemption\?landing_zone=sales-portal&mcsb=8c6a50c6-")
+    )
+    expect(page.get_by_label("対象の払い出し")).to_have_value("sales-portal")
+    expect(page.get_by_role("textbox", name="名前必須").last).to_have_value("mcsb-8c6a50c6")
+    expect(page.get_by_role("textbox", name="MCSB のポリシー 1").last).to_have_value(
+        re.compile("^8c6a50c6-")
+    )
+
+    # 読み取りだけの人には、申請への案内を出さない。
+    _open(page, DATA_LAB, "security")
+    expect(page.get_by_text("まとめて除外します")).to_have_count(0)
+    expect(page.get_by_role("link", name="この推奨事項の適用除外を申請する")).to_have_count(0)
+
+    # ポリシーから出たものでない推奨事項は、申請では除外できない。
+    sign_in("tanaka")
+    _open(page, DATA_LAB, "security")
+    vulnerability = page.get_by_role("listitem").filter(has_text="脆弱性の検出結果")
+    vulnerability.locator("summary").click()
+    expect(vulnerability).to_contain_text("ポータルの申請では除外できません")
 
 
 @pytest.mark.req("FR-PRT-16", "FR-PRT-07")
 def test_compliance_names_what_an_exemption_request_needs(page: Page) -> None:
     _open(page, SALES, "compliance")
+    # MCSB のものは出さない（セキュリティのタブの推奨事項に出る）。
+    noncompliant = page.get_by_role("region", name=re.compile("ポリシーの非準拠"))
+    expect(noncompliant.get_by_role("heading", level=3)).to_have_count(2)
+    expect(noncompliant.get_by_text("Microsoft Cloud Security Benchmark v2")).to_have_count(0)
     storage = page.get_by_role("region", name="Enforce recommended guardrails for Storage Account")
     expect(storage).to_contain_text("拒否")
     expect(storage).to_contain_text("landingzones/Enforce-GR-Storage0")
-    storage.get_by_text("Storage accounts should disable public network access").click()
+    storage.get_by_text(
+        "ストレージ アカウントでは、パブリック ネットワーク アクセスを無効にする必要がある"
+    ).click()
     expect(storage.get_by_text("Recommended guardrails must be enforced")).to_be_visible()
     expect(storage.get_by_text("Deny-Storage-Public")).to_be_visible()
     expect(storage.get_by_role("link", name="stsalesdoc")).to_be_visible()
 
-    in_force = page.get_by_role("region", name="効いている適用除外（2 件）")
+    in_force = page.get_by_role("region", name="効いている適用除外（3 件）")
     expect(in_force.get_by_role("rowheader")).to_have_text(
-        ["disks-without-customer-key", "gateway-subnet-without-nsg"]
+        ["disks-without-customer-key", "gateway-subnet-without-nsg", "custom-roles"]
+    )
+    # MCSB のポリシーを除外したものは、ポリシーの名前で出す。
+    expect(in_force.get_by_role("row").filter(has_text="custom-roles")).to_contain_text(
+        "Microsoft Cloud Security Benchmark（v1・v2）: カスタム RBAC ロールの使用状況を監査する"
     )
     # 期限のないものは「なし」。
     forever = in_force.get_by_role("row").filter(has_text="gateway-subnet-without-nsg")
@@ -1539,7 +1588,9 @@ def test_phone_keeps_the_menu_at_hand_while_reading(page: Page) -> None:
 
     home.tap()
 
+    # 移った先の画面は、先頭から読む。
     expect(page.get_by_role("heading", level=1)).to_contain_text("こんにちは")
+    page.wait_for_function("window.scrollY === 0")
 
 
 @pytest.mark.req("FR-PRT-19")

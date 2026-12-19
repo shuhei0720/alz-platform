@@ -231,6 +231,28 @@ def excluded_policy_assignments(platform: Platform, config_dir: Path) -> list[st
     return sorted({*load_removed_policy_assignments(config_dir), *closed})
 
 
+def benchmark_exemptions(platform: Platform, config_dir: Path) -> list[dict[str, Any]]:
+    """`config/policy.yaml` の benchmark_exemptions のうち、いまの切り替え項目で効くもの。
+
+    MCSB から基盤全体で除外するポリシー。toggle を書いたものは、項目が equals の値
+    （省略時は true）のときだけ効く。management_groups を省略したものは、最上位の管理グループ
+    （root）に掛ける。
+    Terraform の modules/config と同じ規則。
+    """
+    data = read_yaml(config_dir / "policy.yaml")
+    return [
+        {
+            "name": item["name"],
+            "category": item["category"],
+            "reason": item["reason"],
+            "policies": [guid.lower() for guid in item["policies"]],
+            "management_groups": item.get("management_groups", ["root"]),
+        }
+        for item in data.get("benchmark_exemptions", [])
+        if "toggle" not in item or platform.toggles[item["toggle"]] == item.get("equals", True)
+    ]
+
+
 def load_seed(config_dir: Path) -> dict[str, str]:
     """種まきの結果（config/seed.yaml）。種まきがまだなら、空。"""
     path = config_dir / "seed.yaml"

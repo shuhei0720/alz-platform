@@ -501,8 +501,10 @@ def landing_zone(
         "budget_id": f"{subscription}/providers/Microsoft.Consumption/budgets/budget-{name}",
         "networks": networks,
         # 定義にあるものすべて。どれが効いているかは alzkit.exemptions.active が決める。
+        # mcsb を書いたものは、MCSB の版ごと（<名前>-<版>）。
+        # その版に作るかは、alzkit.exemptions.expanded が決める。
         "exemptions": {
-            item["name"]: {
+            name: {
                 "id": (
                     subscription
                     + (
@@ -511,17 +513,39 @@ def landing_zone(
                         else ""
                     )
                     + (f"/providers/{item['resource']}" if "resource" in item else "")
-                    + f"/providers/Microsoft.Authorization/policyExemptions/{item['name']}"
+                    + f"/providers/Microsoft.Authorization/policyExemptions/{name}"
                 ),
-                "assignment_id": policy_assignment_id(platform, item["assignment"]),
+                "assignment_id": policy_assignment_id(platform, assignment),
             }
             for item in definition.get("exemptions", [])
+            for name, assignment in (
+                [(item["name"], item["assignment"])]
+                if "mcsb" not in item
+                else [
+                    (f"{item['name']}-{version}", f"{ROOT_GROUP}/{benchmark}")
+                    for version, (benchmark, _) in BENCHMARK.items()
+                ]
+            )
         },
     }
 
 
 # 適用除外の対象に書く、最上位の管理グループの名前。
 ROOT_GROUP = "root"
+
+# Microsoft Cloud Security Benchmark（MCSB）の割り当て。最上位の管理グループに、ALZ のライブラリが
+# 割り当てる（v1 は Defender for Cloud の既定、v2 は新しい版。
+# v1 のポリシーは、すべて v2 にもある）。
+# 版 => (割り当ての名前、イニシアティブの名前（GUID）)。Terraform の modules/config と同じ内容。
+BENCHMARK: Mapping[str, tuple[str, str]] = {
+    "v1": ("Deploy-ASC-Monitoring", "1f3afdf9-d0c9-4c3d-847f-89da613e70a8"),
+    "v2": ("Deploy-MCSB2-Monitoring", "e3ec7e09-768c-4b64-882c-fcada3772047"),
+}
+
+
+def benchmark_initiative_id(version: str) -> str:
+    """MCSB のイニシアティブの ID。"""
+    return f"/providers/Microsoft.Authorization/policySetDefinitions/{BENCHMARK[version][1]}"
 
 
 def policy_assignment_id(platform: Platform, reference: str) -> str:

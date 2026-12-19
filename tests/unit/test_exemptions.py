@@ -100,3 +100,53 @@ def test_command_fails_while_something_is_due(
     (line,) = [line for line in capsys.readouterr().out.splitlines() if line.startswith("- ")]
     assert line.startswith("- sales-portal の disks-without-customer-key: ")
     assert line.endswith(f"期限 {soon}（あと {exemptions.WARN_DAYS} 日）")
+
+
+GUID = "a451c1ef-c6ca-483d-87ed-f49761e3ffb5"
+ONLY_V2 = "f0e6e85b-9b9f-4a4b-b67b-f730d42f1b0b"
+MEMBERS = {
+    "v1": {GUID: ["customRbacV1"]},
+    "v2": {GUID: ["useRbacRulesMonitoring"], ONLY_V2: ["appServiceLatestTlsMonitoring"]},
+}
+
+
+@pytest.mark.req("FR-GOV-04")
+def test_benchmark_exemption_covers_every_version_that_has_the_policy() -> None:
+    item = {"name": "custom-roles", "mcsb": [GUID.upper()], "category": "waiver", "reason": "r"}
+
+    assert exemptions.names(item) == ["custom-roles-v1", "custom-roles-v2"]
+    # v1 と v2 の割り当ての、両方に掛ける。大文字で書いても、同じポリシー。
+    assert exemptions.expanded(item, MEMBERS) == [
+        {
+            "category": "waiver",
+            "reason": "r",
+            "name": "custom-roles-v1",
+            "assignment": "root/Deploy-ASC-Monitoring",
+            "policies": ["customRbacV1"],
+        },
+        {
+            "category": "waiver",
+            "reason": "r",
+            "name": "custom-roles-v2",
+            "assignment": "root/Deploy-MCSB2-Monitoring",
+            "policies": ["useRbacRulesMonitoring"],
+        },
+    ]
+
+
+@pytest.mark.req("FR-GOV-04")
+def test_benchmark_exemption_skips_a_version_without_the_policy() -> None:
+    item = {"name": "tls", "mcsb": [ONLY_V2], "category": "waiver", "reason": "r"}
+
+    assert [entry["name"] for entry in exemptions.expanded(item, MEMBERS)] == ["tls-v2"]
+    assert (
+        exemptions.expanded({**item, "mcsb": ["0" * 8 + "-0000-0000-0000-" + "0" * 12]}, MEMBERS)
+        == []
+    )
+
+
+def test_exemption_with_an_assignment_is_kept_as_written() -> None:
+    item = {"name": "one", "assignment": "corp/Deny-Public-Endpoints", "policies": ["a"]}
+
+    assert exemptions.names(item) == ["one"]
+    assert exemptions.expanded(item, MEMBERS) == [item]

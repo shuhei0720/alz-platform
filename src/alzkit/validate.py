@@ -164,6 +164,9 @@ def _check_optional_files(paths: RepoPaths) -> list[Problem]:
                 for name, count in names.items()
                 if count > 1
             ]
+            found += _check_benchmark_exemptions(
+                source, data.get("benchmark_exemptions", []), keys, paths
+            )
         problems += found
 
     logging_path = paths.config / "logging.yaml"
@@ -263,6 +266,40 @@ def fits(size: int, subnet_sizes: Iterable[int]) -> bool:
     return used <= 2 ** (32 - size)
 
 
+def _check_benchmark_exemptions(
+    source: str, items: list[dict[str, Any]], toggles: Mapping[str, Any], paths: RepoPaths
+) -> list[Problem]:
+    """MCSB から基盤全体で除外するポリシー（config/policy.yaml の benchmark_exemptions）。"""
+    # root は、最上位の管理グループ。
+    groups = {"root", *(group.name for group in config.load_hierarchy(paths.config).groups)}
+    problems = []
+    for name, count in Counter(item["name"] for item in items).items():
+        if count > 1:
+            problems.append(
+                Problem(source, "/benchmark_exemptions", f"名前 '{name}' が重複しています")
+            )
+    # 同じポリシーを、2 つの項目に書かない（どちらの理由で除外したのか、分からなくなる）。
+    for guid, count in Counter(guid.lower() for item in items for guid in item["policies"]).items():
+        if count > 1:
+            problems.append(
+                Problem(source, "/benchmark_exemptions", f"ポリシー {guid} が重複しています")
+            )
+    for index, item in enumerate(items):
+        pointer = f"/benchmark_exemptions/{index}"
+        if "toggle" in item and item["toggle"] not in toggles:
+            problems.append(
+                Problem(
+                    source, f"{pointer}/toggle", f"切り替え項目 '{item['toggle']}' はありません"
+                )
+            )
+        problems += [
+            Problem(source, f"{pointer}/management_groups", f"管理グループ '{group}' はありません")
+            for group in item.get("management_groups", [])
+            if group not in groups
+        ]
+    return problems
+
+
 def _check_exemptions(
     definition: Mapping[str, Any],
     source: str,
@@ -278,13 +315,23 @@ def _check_exemptions(
         group = parents.get(group)
 
     items = definition.get("exemptions", [])
-    names = Counter(item["name"] for item in items)
+    # Azure に作る名前で比べる（mcsb を書いたものは、<名前>-<版>）。
+    names = Counter(name for item in items for name in exemptions.names(item))
     for name, count in names.items():
         if count > 1:
             problems.append(Problem(source, "/exemptions", f"名前 '{name}' が重複しています"))
     for index, item in enumerate(items):
         pointer = f"/exemptions/{index}"
-        if item["assignment"].split("/")[0] not in above:
+        if ("assignment" in item) == ("mcsb" in item):
+            problems.append(
+                Problem(
+                    source,
+                    pointer,
+                    "対象の割り当て（assignment）か、MCSB のポリシー（mcsb）の、"
+                    "どちらか一方を書いてください",
+                )
+            )
+        if "assignment" in item and item["assignment"].split("/")[0] not in above:
             problems.append(
                 Problem(
                     source,

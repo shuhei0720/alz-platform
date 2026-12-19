@@ -16,7 +16,7 @@ from typing import Any
 import defender_checks
 import pytest
 import subscription_checks
-from conftest import exemptions_from_platform_policies
+from conftest import benchmark_members, exemptions_from_platform_policies
 from policy_checks import would_be_denied
 
 from alzkit import config, exemptions, naming, roles
@@ -404,6 +404,17 @@ def test_exemptions_are_exactly_what_the_definition_says(
     定義を通さずに作ったものがあれば、失敗する。期限を過ぎたものと、廃止した払い出しのものは、残らない。
     期限を書いたものだけに、Azure の期限が付く。
     """
+    written = exemptions.active(definition, exemptions.today())
+    # MCSB のポリシー（mcsb）を書いたものは、版ごとの割り当てに分かれる。
+    # どの版に入っているかを読む。
+    members = (
+        {
+            version: benchmark_members(arm, naming.benchmark_initiative_id(version))
+            for version in naming.BENCHMARK
+        }
+        if any("mcsb" in item for item in written)
+        else {}
+    )
     expected = {
         zone["exemptions"][item["name"]]["id"].lower(): {
             "assignment": zone["exemptions"][item["name"]]["assignment_id"].lower(),
@@ -413,7 +424,8 @@ def test_exemptions_are_exactly_what_the_definition_says(
             # 期限の日の終わり（協定世界時）まで。期限を書いていなければ、なし。
             "expires": f"{item['expires']}T23:59:59Z" if item.get("expires") else None,
         }
-        for item in exemptions.active(definition, exemptions.today())
+        for written_item in written
+        for item in exemptions.expanded(written_item, members)
     }
 
     def check() -> None:

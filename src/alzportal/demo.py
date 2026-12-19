@@ -30,7 +30,7 @@ from alzkit import config, exemptions, naming, roles
 from alzkit.config import Hierarchy, Platform, Stack
 from alzportal.auth import Principal, encode_principal
 from alzportal.demo_addresses import Pools, reservations
-from alzportal.demo_insights import PREVIOUS_NOTICE, Insights, score_history
+from alzportal.demo_insights import CUSTOM_RBAC, PREVIOUS_NOTICE, Insights, score_history
 from alzportal.forms import PLATFORM_FILE
 from alzportal.notices import Notices
 from alzportal.pipeline import DRIFT_STEP
@@ -115,6 +115,16 @@ LANDING_ZONES: dict[str, dict[str, Any]] = {
                 "reason": (
                     "ゲートウェイ用のサブネットには NSG を付けられない。"
                     "通信はファイアウォールで絞っている。"
+                ),
+            },
+            # MCSB のポリシー（セキュリティの画面から申請したもの）。
+            # v1 と v2 の割り当てに、まとめて掛かる。
+            {
+                "name": "custom-roles",
+                "mcsb": [CUSTOM_RBAC],
+                "category": "waiver",
+                "reason": (
+                    "アプリの配布だけを許す、狭いカスタムロールを使う。中身は基盤管理者が確かめた。"
                 ),
             },
         ],
@@ -425,6 +435,14 @@ class DemoAzure:
             definition = self._insights.definition(path)
             if definition:
                 return _json(definition)
+        if "/providers/microsoft.authorization/policysetdefinitions/" in path.lower():
+            initiative = self._insights.initiative(path)
+            if initiative:
+                return _json(initiative)
+        if path.startswith("/providers/Microsoft.Security/assessmentMetadata/"):
+            assessment = self._insights.assessment(path.rsplit("/", 1)[-1])
+            if assessment:
+                return _json(assessment)
         pools = _POOLS_PATH.fullmatch(path)
         if pools and self._has("connectivity"):
             name, action = pools.groups()

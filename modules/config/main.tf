@@ -99,6 +99,19 @@ locals {
       if tostring(local.toggles[gate.toggle]) != tostring(try(gate.equals, true))
     ],
   ))))
+
+  # MCSB から基盤全体で除外するポリシー（benchmark_exemptions）のうち、いまの切り替え項目で効くもの。
+  # management_groups を省略したものは、最上位の管理グループ（root）に掛ける。
+  benchmark_exemptions = [
+    for item in try(local.policy.benchmark_exemptions, []) : {
+      name              = item.name
+      category          = item.category
+      reason            = item.reason
+      policies          = [for guid in item.policies : lower(guid)]
+      management_groups = try(item.management_groups, ["root"])
+    }
+    if try(item.toggle, null) == null || tostring(try(local.toggles[item.toggle], "")) == tostring(try(item.equals, true))
+  ]
 }
 
 # Defender for Cloud の有料プラン。設定に書く名前 => Azure 側のプランの名前と、その中身。
@@ -129,6 +142,17 @@ locals {
         SensitiveDataDiscovery  = true
       }
     }
+  }
+}
+
+# Microsoft Cloud Security Benchmark（MCSB）の割り当て。最上位の管理グループに、ALZ のライブラリが
+# 割り当てる（v1 は Defender for Cloud の既定、v2 は新しい版。v1 のポリシーは、すべて v2 にもある）。
+# 版 => 割り当ての名前と、イニシアティブの名前（GUID）。適用除外の mcsb は、両方にまとめて掛ける。
+# Python の alzkit.naming.BENCHMARK と同じ内容（tests/unit/test_terraform_parity.py が一致を確認する）。
+locals {
+  benchmark = {
+    v1 = { assignment = "Deploy-ASC-Monitoring", initiative = "1f3afdf9-d0c9-4c3d-847f-89da613e70a8" }
+    v2 = { assignment = "Deploy-MCSB2-Monitoring", initiative = "e3ec7e09-768c-4b64-882c-fcada3772047" }
   }
 }
 

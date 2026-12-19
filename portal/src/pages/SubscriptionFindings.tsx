@@ -1,5 +1,5 @@
 // セキュリティ、準拠、推奨事項のタブ。項目ごとに、影響、対策の手順、該当するリソースを出す。
-// 説明と手順は、Azure が持っている文（英語）を、そのまま出す。
+// 説明と手順は、Azure が持っている文を出す（日本語の訳があれば日本語、なければ英語）。
 import {
   ArrowUpRight,
   Ban,
@@ -191,7 +191,14 @@ function Resources({ ids, total = ids.length }: { ids: string[]; total?: number 
   );
 }
 
-export function Security({ subscription }: { subscription: Subscription }) {
+export function Security({
+  subscription,
+  requestable,
+}: {
+  subscription: Subscription;
+  /** 見ている人が、このサブスクリプションについて申請できるか。 */
+  requestable: boolean;
+}) {
   const found = useFindings(subscription.id, "security");
   if (found.isPending) return <Loading label="セキュリティの状態を読み込んでいます" />;
   if (found.isError) return <ErrorState error={found.error} onRetry={() => found.refetch()} />;
@@ -257,8 +264,7 @@ export function Security({ subscription }: { subscription: Subscription }) {
           満たしていない推奨事項（{recommendations.length} 件）
         </h2>
         <p className="entry__note">
-          重大度の高い順です。開くと、説明、対策の手順、該当するリソースが出ます。文は、Azure
-          のもの（英語）のままです。
+          重大度の高い順です。開くと、説明、対策の手順、該当するリソースが出ます。
         </p>
         <div className="entry__body">
           {recommendations.length === 0 ? (
@@ -284,6 +290,19 @@ export function Security({ subscription }: { subscription: Subscription }) {
                   <Lines lines={item.remediation} />
                   <h3>該当するリソース</h3>
                   <Resources ids={item.resources} />
+                  {requestable && (
+                    <p>
+                      {item.mcsb ? (
+                        <Link
+                          to={`/requests/new/exemption?landing_zone=${subscription.landing_zone}&mcsb=${item.mcsb}`}
+                        >
+                          この推奨事項の適用除外を申請する
+                        </Link>
+                      ) : (
+                        "ポリシーから出たものではないので、ポータルの申請では除外できません。"
+                      )}
+                    </p>
+                  )}
                   {item.link && (
                     <p>
                       <a href={item.link} target="_blank" rel="noreferrer">
@@ -296,10 +315,12 @@ export function Security({ subscription }: { subscription: Subscription }) {
               ))}
             </ul>
           )}
-          <p className="entry__note">
-            承知のうえで受け入れる推奨事項は、準拠のタブの「Microsoft Cloud Security
-            Benchmark」の項目から、適用除外を申請できます。
-          </p>
+          {requestable && (
+            <p className="entry__note">
+              承知のうえで受け入れる推奨事項は、開いた中から、適用除外を申請できます。Microsoft
+              Cloud Security Benchmark の v1 と v2 の両方にあるものは、まとめて除外します。
+            </p>
+          )}
         </div>
       </section>
     </>
@@ -348,8 +369,9 @@ export function Compliance({
           ポリシーの非準拠（{total} 件）
         </h2>
         <p className="entry__note">
-          割り当てごとにまとめています。「拒否」は、同じものを新しく作ろうとすると止められるもの。「記録」は、止めずに記録だけするもの。文は、Azure
-          のもの（英語）のままです。
+          割り当てごとにまとめています。「拒否」は、同じものを新しく作ろうとすると止められるもの。「記録」は、止めずに記録だけするもの。Microsoft
+          Cloud Security Benchmark
+          のものは、ここには出さず、セキュリティのタブの推奨事項に出します。
         </p>
         <div className="entry__body">
           {groups.length === 0 ? (
@@ -462,7 +484,14 @@ function Exemptions({ exemptions }: { exemptions: Exemption[] }) {
               {item.name}
             </th>
             <td data-label="対象">
-              <code>{item.assignment}</code>
+              {item.mcsb ? (
+                <>
+                  Microsoft Cloud Security Benchmark（v1・v2）:{" "}
+                  {(item.titles ?? item.mcsb).join("、")}
+                </>
+              ) : (
+                <code>{item.assignment}</code>
+              )}
               {item.policies && <>（{item.policies.join("、")}）</>}
               {item.resource_group && (
                 <>
