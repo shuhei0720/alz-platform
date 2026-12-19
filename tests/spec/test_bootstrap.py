@@ -496,7 +496,7 @@ def test_vending_identity_has_exactly_the_designed_roles(
                 "Microsoft.Network/routeTables/routes/",
             )
         ) or action in {
-            "Microsoft.Network/azureFirewalls/read",
+            "Microsoft.Network/virtualNetworks/read",
             "Microsoft.Network/firewallPolicies/read",
             "Microsoft.Network/routeTables/read",
             "Microsoft.Network/virtualNetworks/join/action",

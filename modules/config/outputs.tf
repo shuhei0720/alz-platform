@@ -186,6 +186,14 @@ output "regions" {
   value       = local.regions
 }
 
+output "hub_network" {
+  description = "ハブのサブネットの位置（subnet_layout）と、ファイアウォールのプライベート IP が AzureFirewallSubnet の何番目のアドレスか（firewall_host。先頭の 4 つは Azure が予約するので、その次）。"
+  value = {
+    subnet_layout = local.hub_subnet_layout
+    firewall_host = 4
+  }
+}
+
 output "primary_region" {
   description = "primary のリージョン名。"
   value       = one(local.primary_regions)
