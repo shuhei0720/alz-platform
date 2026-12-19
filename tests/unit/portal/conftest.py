@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from alzkit import config, naming
 from alzkit.arm import ArmClient
 from alzkit.config import Platform
+from alzkit.graph import GraphClient
 from alzkit.paths import RepoPaths
 from alzportal import demo
 from alzportal.addresses import Addresses
@@ -34,6 +35,7 @@ from alzportal.posture import Posture
 from alzportal.prices import Prices
 from alzportal.records import Records
 from alzportal.requests import Requests
+from alzportal.teams import Teams
 from alzportal.vault import SigningKey
 
 PORTAL_URL = "https://portal.example.com"
@@ -210,8 +212,23 @@ def notices(
 
 
 @pytest.fixture
-def forms(repo: RepoPaths, platform: Platform) -> Forms:
-    return Forms(repo, platform)
+def forms(repo: RepoPaths, platform: Platform, hub: demo.DemoGitHub) -> Forms:
+    return Forms(repo, platform, teams=hub.teams)
+
+
+@pytest.fixture
+def graph(platform: Platform, hub: demo.DemoGitHub) -> demo.DemoGraph:
+    """Microsoft Graph の代わり。チームのグループ、人、アプリの登録。"""
+    return demo.DemoGraph(platform, hub.teams)
+
+
+@pytest.fixture
+def teams(
+    platform: Platform, graph: demo.DemoGraph, hub: demo.DemoGitHub, records: Records
+) -> Teams:
+    # 覚えておく時間を 0 にする。見本の Graph を変えたら、すぐに聞き直す。
+    client = GraphClient(demo.DemoCredential(), transport=graph.transport())
+    return Teams(platform, client, hub.teams, hub.definitions, records, remember=0)
 
 
 @pytest.fixture
@@ -351,6 +368,8 @@ def services(
     agents: Agents,
     prices: Prices,
     entra_logs: EntraLogs,
+    teams: Teams,
+    graph: demo.DemoGraph,
     hub: demo.DemoGitHub,
     vault: demo.DemoVault,
     table: demo.DemoTable,
@@ -364,6 +383,7 @@ def services(
         github.forget()
         pipeline.forget()
         requests.forget()
+        teams.forget()
 
     return Services(
         platform=platform,
@@ -380,9 +400,10 @@ def services(
         agents=agents,
         prices=prices,
         entra_logs=entra_logs,
+        teams=teams,
         static_dir=screens,
         principal_header=demo.principal_header,
-        demo=demo.Demo(azure, hub, vault, table, forget, notices),
+        demo=demo.Demo(azure, hub, vault, table, forget, notices, graph=graph),
     )
 
 

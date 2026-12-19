@@ -34,6 +34,7 @@ import uvicorn
 
 from alzkit import config, naming
 from alzkit.arm import ArmClient, ArmWriter
+from alzkit.graph import GraphClient
 from alzkit.paths import RepoPaths, find_repo_root
 from alzportal import demo
 from alzportal.addresses import Addresses
@@ -56,6 +57,7 @@ from alzportal.posture import LANGUAGE, Posture
 from alzportal.prices import Prices
 from alzportal.records import Records
 from alzportal.requests import Requests
+from alzportal.teams import Teams
 from alzportal.vault import SigningKey
 
 JOB_API = "2026-07-01"
@@ -92,6 +94,10 @@ def build(args: argparse.Namespace) -> Services:
             platform, stacks, config.read_yaml(repo.config / config.SETTINGS_FILE)
         )
         vault, table = demo.DemoVault(), demo.DemoTable()
+        # チームは、見本の GitHub の `main` にあるもの。グループとメンバーは、見本の Graph が
+        # 答える。
+        forms = Forms(repo, platform, teams=hub.teams)
+        graph = demo.DemoGraph(platform, hub.teams)
         # 見本のパイプラインは、数秒で 1 段進む。読み取り結果を覚えておく時間を、それに合わせる。
         quick = demo.PACE / 2
         arm = ArmClient(credential, transport=azure.transport(), language=LANGUAGE)
@@ -113,6 +119,14 @@ def build(args: argparse.Namespace) -> Services:
         # 小売価格の API も、見本の Azure が答える。
         prices = Prices(platform, arm, directory.all, transport=azure.transport())
         entra_logs = EntraLogs(platform, arm, entra_id_logs, remember=quick)
+        teams = Teams(
+            platform,
+            GraphClient(credential, transport=graph.transport()),
+            hub.teams,
+            hub.definitions,
+            records,
+            remember=quick,
+        )
         requests = Requests(
             github,
             records,
@@ -195,6 +209,7 @@ def build(args: argparse.Namespace) -> Services:
             github.forget()
             pipeline.forget()
             requests.forget()
+            teams.forget()
 
         return Services(
             platform=platform,
@@ -212,9 +227,10 @@ def build(args: argparse.Namespace) -> Services:
             agents=agents,
             prices=prices,
             entra_logs=entra_logs,
+            teams=teams,
             static_dir=static_dir,
             principal_header=demo.principal_header,
-            demo=demo.Demo(azure, hub, vault, table, forget, notices),
+            demo=demo.Demo(azure, hub, vault, table, forget, notices, graph=graph),
         )
 
     def landing_zones() -> dict[str, dict[str, Any]]:
@@ -249,6 +265,13 @@ def build(args: argparse.Namespace) -> Services:
 
         prices = Prices(platform, arm, directory.all)
         entra_logs = EntraLogs(platform, arm, entra_id_logs)
+        teams = Teams(
+            platform,
+            GraphClient(credential),
+            lambda: config.read_teams(repo.config),
+            landing_zones,
+            records,
+        )
         requests = Requests(
             github,
             records,
@@ -307,6 +330,7 @@ def build(args: argparse.Namespace) -> Services:
             agents=agents,
             prices=prices,
             entra_logs=entra_logs,
+            teams=teams,
             static_dir=static_dir,
             **more,
         )

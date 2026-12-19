@@ -243,7 +243,7 @@ function Control({ schema, value, onChange, path, required, problems }: FieldPro
         </option>
         {schema.enum.map((option) => (
           <option key={option} value={option}>
-            {option}
+            {schema["x-labels"]?.[option] ?? option}
           </option>
         ))}
       </select>
