@@ -107,11 +107,7 @@ def test_terraform_and_python_resolve_the_same_values(
         }
         for stack in config.load_stacks(scratch_repo.config)
     ]
-    logging = config.load_logging(scratch_repo.config)
-    assert from_terraform["logging"] == {
-        **asdict(logging),
-        "daily_cap_alert_gb": logging.daily_cap_alert_gb,
-    }
+    assert from_terraform["logging"] == asdict(config.load_logging(scratch_repo.config))
     hierarchy = config.load_hierarchy(scratch_repo.config)
     assert from_terraform["hierarchies"] == naming.hierarchies(from_python, hierarchy)
     assert from_terraform["platform_resources"] == naming.platform_resources(from_python)

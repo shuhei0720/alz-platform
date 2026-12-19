@@ -130,11 +130,7 @@ locals {
 locals {
   logging_raw = yamldecode(file("${var.config_dir}/logging.yaml"))
   logging = {
-    retention_days          = local.logging_raw.workspace.retention_days
-    daily_cap_gb            = local.logging_raw.workspace.daily_cap_gb
-    daily_cap_alert_percent = local.logging_raw.workspace.daily_cap_alert_percent
-    # 通知するしきい値（GB）。
-    daily_cap_alert_gb  = local.logging_raw.workspace.daily_cap_gb * local.logging_raw.workspace.daily_cap_alert_percent / 100
+    retention_days      = local.logging_raw.workspace.retention_days
     long_term_retention = local.logging_raw.long_term_retention
   }
 }
@@ -229,11 +225,6 @@ locals {
       for name in ["vminsights", "changetracking"] :
       name => "${local.logs_resource_group_id}/providers/Microsoft.Insights/dataCollectionRules/dcr-${local.root_id}-${name}-${local.primary_short}"
     }
-    # 基盤管理者への通知先と、ログの取り込み量の通知
-    platform_action_group_name = "ag-${local.root_id}-platform"
-    platform_action_group_id   = "${local.logs_resource_group_id}/providers/Microsoft.Insights/actionGroups/ag-${local.root_id}-platform"
-    log_cap_alert_name         = "alert-${local.root_id}-log-daily-cap"
-    log_cap_alert_id           = "${local.logs_resource_group_id}/providers/Microsoft.Insights/scheduledQueryRules/alert-${local.root_id}-log-daily-cap"
     # 基盤用サブスクリプションの予算
     budget_ids = {
       for name, subscription_id in local.platform.subscriptions :

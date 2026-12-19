@@ -163,11 +163,10 @@ def test_costly_policies_are_assigned_only_when_their_toggle_is_on(repo: RepoPat
     assert "Deploy-VM-Backup" in excluded(**{**on, "vm_backup": False})
 
 
-@pytest.mark.req("FR-MGT-07")
-def test_repository_logging_alerts_before_the_daily_cap_is_reached(repo: RepoPaths) -> None:
+@pytest.mark.req("FR-MGT-02")
+def test_repository_logging_keeps_only_audit_tables_longer(repo: RepoPaths) -> None:
     logging = config.load_logging(repo.config)
 
-    assert 0 < logging.daily_cap_alert_gb < logging.daily_cap_gb
     # 取り込み料金に含まれる保持の範囲を超えない（費用を増やさない）。
     assert logging.retention_days == 30
     assert all(days > logging.retention_days for days in logging.long_term_retention.values())

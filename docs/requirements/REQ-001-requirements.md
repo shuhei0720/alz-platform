@@ -94,11 +94,10 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 |:--|:--|
 | FR-MGT-01 | 運用ログ用の Log Analytics ワークスペースを、管理用サブスクリプションに置く |
 | FR-MGT-02 | ログの長期保管は、テーブルの合計保持期間で行う。不変ストレージへの書き出しは切り替え項目にする |
-| FR-MGT-03 | 基盤の異常を基盤管理者に通知する。既定は、サービス正常性の通知、ログの取り込み量のアラート、予算の通知。Azure Monitor Baseline Alerts（AMBA）のアラートは、ほとんどが従量課金なので `production` だけの部品にする。通知先は実在のアドレスにし、仮のアドレスはデプロイ前の検証で拒否する |
+| FR-MGT-03 | 基盤の異常を基盤管理者に通知する。既定は、サービス正常性の通知と、予算の通知。Azure Monitor Baseline Alerts（AMBA）のアラートは、ほとんどが従量課金なので `production` だけの部品にする。通知先は実在のアドレスにし、仮のアドレスはデプロイ前の検証で拒否する |
 | FR-MGT-04 | 管理グループと Entra ID の診断ログを収集する |
 | FR-MGT-05 | 仮想マシンの監視に使うデータ収集ルールと、Azure Monitor エージェント用の ID を用意する |
 | FR-MGT-06 | 既定で集めるログは、無料で取り込める種類と、監査に必要な種類に限る。それ以外は切り替え項目か、払い出しごとの指定で有効にする |
-| FR-MGT-07 | ワークスペースに 1 日あたりの取り込み上限を設定し、上限に近づいたら基盤管理者に通知する |
 | FR-MGT-08 | どのプロファイルでも、すべてのログを Log Analytics の分析用のテーブルに集めない。検索と通知に使うログだけを分析用に入れる。保管が目的のログは、取り込みの安い置き場所（Basic・Auxiliary のテーブル、ストレージ）に置く |
 | FR-MGT-09 | 利用者のサブスクリプションから運用ログ用のワークスペースに集めるのは、アクティビティログと、監査とセキュリティに要る種類の診断ログに限る。アプリケーションの詳細なログ（実行ログ、性能、トレース）は、利用者が自分のサブスクリプションのワークスペースに持ち、費用は利用者に直接かかる |
 
@@ -323,7 +322,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 テストのない要件は、対応するフェーズで実環境テストを先に書いて追加する。
 
 <!-- generated:traceability:start -->
-テストが対応している要件: 95 / 139
+テストが対応している要件: 94 / 138
 
 | 要件 | テスト |
 |:--|:--|
@@ -354,12 +353,11 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-IAM-05 | `tests/spec/test_bootstrap.py::test_identities_trust_only_their_own_github_environment`, `tests/unit/test_ci.py::test_landing_zone_mode_refuses_unsafe_requests`, `tests/unit/test_seed.py::test_identities_trust_only_their_own_github_environment` |
 | FR-IAM-06 | `tests/spec/test_bootstrap.py::test_seeded_identities_have_exactly_the_designed_roles`, `tests/unit/test_seed.py::test_apply_is_idempotent`, `tests/unit/test_seed.py::test_plan_reads_only_and_lists_everything_to_create` |
 | FR-MGT-01 | `tests/spec/test_management.py::test_workspace_sits_in_the_management_subscription_and_bills_by_usage`, `tests/spec/test_policy.py::test_remediation_identities_can_use_the_log_workspace` |
-| FR-MGT-02 | `tests/spec/test_management.py::test_audit_tables_are_kept_for_the_long_term` |
+| FR-MGT-02 | `tests/spec/test_management.py::test_audit_tables_are_kept_for_the_long_term`, `tests/unit/test_config.py::test_repository_logging_keeps_only_audit_tables_longer` |
 | FR-MGT-03 | `tests/spec/policy_checks.py::test_assignments_point_at_the_platform_resources`, `tests/spec/test_connectivity.py::test_activity_log_and_service_health_are_set_up`, `tests/spec/test_landing_zones.py::test_activity_log_and_service_health_are_set_up`, `tests/spec/test_management.py::test_activity_log_and_service_health_are_set_up`, `tests/unit/test_naming.py::test_subscription_settings_are_named_by_convention`, `tests/unit/test_validate.py::test_placeholders_are_warnings_by_default_and_errors_when_strict` |
 | FR-MGT-04 | `tests/spec/test_management.py::test_management_group_activity_goes_to_the_workspace` |
 | FR-MGT-05 | `tests/spec/test_management.py::test_data_collection_rules_follow_the_profile`, `tests/spec/test_management.py::test_monitor_agent_identity_is_ready` |
 | FR-MGT-06 | `tests/spec/test_connectivity.py::test_activity_log_and_service_health_are_set_up`, `tests/spec/test_management.py::test_activity_log_and_service_health_are_set_up`, `tests/unit/test_naming.py::test_subscription_settings_are_named_by_convention` |
-| FR-MGT-07 | `tests/spec/test_management.py::test_daily_ingestion_is_capped`, `tests/spec/test_management.py::test_platform_admins_are_told_when_ingestion_nears_the_cap`, `tests/unit/test_config.py::test_repository_logging_alerts_before_the_daily_cap_is_reached` |
 | FR-MGT-09 | `tests/spec/test_landing_zones.py::test_activity_log_and_service_health_are_set_up` |
 | FR-NET-01 | `tests/spec/test_connectivity.py::test_corp_spokes_connect_only_to_the_hub_of_their_region`, `tests/spec/test_connectivity.py::test_every_region_has_a_hub_with_an_address_from_the_platform_pool`, `tests/spec/test_landing_zones.py::test_only_corp_networks_are_connected_to_the_hub` |
 | FR-NET-02 | `tests/spec/test_connectivity.py::test_address_pools_form_three_levels`, `tests/spec/test_connectivity.py::test_every_region_has_a_hub_with_an_address_from_the_platform_pool`, `tests/spec/test_landing_zones.py::test_networks_take_their_address_from_the_landing_zone_pool`, `tests/unit/test_naming.py::test_network_resources_are_named_by_convention`, `tests/unit/test_validate.py::test_region_address_spaces_are_private_large_enough_and_distinct` |
