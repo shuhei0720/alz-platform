@@ -278,7 +278,7 @@ function Table({
               {expanded && (
                 <tr className="ledger__more" id={more}>
                   <td colSpan={5}>
-                    <Details row={row} session={session} />
+                    <Details row={row} insight={insights[row.id]} session={session} />
                   </td>
                 </tr>
               )}
@@ -290,12 +290,17 @@ function Table({
   );
 }
 
+/** 予算は、請求の通貨で書く。通貨は、費用が読めたときに分かる。 */
+function budgetName(budget: number, insight: Insight | undefined) {
+  const cost = insight?.cost;
+  return cost?.state === "ready" ? money(budget, cost.currency) : count(budget);
+}
+
 /** 予算と、今月のここまでの費用。費用は、読めたものだけ。 */
 function Money({ row, insight }: { row: LedgerRow; insight: Insight | undefined }) {
   const cost = insight?.cost;
   const ready = cost?.state === "ready" ? cost : null;
-  const budget =
-    row.budget === null ? "" : ready ? money(row.budget, ready.currency) : count(row.budget);
+  const budget = row.budget === null ? "" : budgetName(row.budget, insight);
   return (
     <>
       {budget && <span className="ledger__line">予算 {budget}</span>}
@@ -310,10 +315,32 @@ function Money({ row, insight }: { row: LedgerRow; insight: Insight | undefined 
   );
 }
 
-function Details({ row, session }: { row: LedgerRow; session: Session }) {
+function Details({
+  row,
+  insight,
+  session,
+}: {
+  row: LedgerRow;
+  insight: Insight | undefined;
+  session: Session;
+}) {
   const exists = row.id !== "" && row.status !== "pending";
   const requestable =
     closedReason(session.platform) === "" && row.landing_zone !== "" && row.can_request;
+  // 項目ごとに、それを変える申請へ進む。台帳を直接は書き換えない。
+  const change = (kind: string, what: string, label = "変える") =>
+    requestable ? (
+      <>
+        {" "}
+        <Link
+          className="ledger__change"
+          to={`/requests/new/${kind}?landing_zone=${encodeURIComponent(row.landing_zone)}`}
+          aria-label={`${what}を${label}`}
+        >
+          {label}
+        </Link>
+      </>
+    ) : null;
   return (
     <>
       <dl className="kv">
@@ -336,55 +363,87 @@ function Details({ row, session }: { row: LedgerRow; session: Session }) {
             </dd>
           </>
         )}
+        {row.kind === "landing-zone" && (
+          <>
+            <dt>表示名</dt>
+            <dd>
+              {row.display_name}
+              {change("details", "表示名")}
+            </dd>
+            <dt>責任者</dt>
+            <dd>
+              {row.owner || "なし"}
+              {change("details", "責任者")}
+            </dd>
+            <dt>月の予算</dt>
+            <dd>
+              {row.budget === null ? "なし" : budgetName(row.budget, insight)}
+              {change("budget", "予算")}
+            </dd>
+          </>
+        )}
         {row.workload && (
           <>
             <dt>種類</dt>
             <dd>{row.workload}</dd>
           </>
         )}
-        {row.access.length > 0 && (
+        {(row.kind === "landing-zone" || row.access.length > 0) && (
           <>
             <dt>使う人</dt>
             <dd>
-              <ul className="ledger__list">
-                {row.access.map((item) => (
-                  <li key={`${item.team ?? item.principal_id}-${item.role}`}>
-                    {item.team ? (
-                      <Link to={`/teams/${item.team}`}>チーム {item.team}</Link>
-                    ) : (
-                      <span className="mono">{item.principal_id}</span>
-                    )}
-                    （{ROLES[item.role] ?? item.role}）
-                  </li>
-                ))}
-              </ul>
+              {row.access.length === 0 ? (
+                "なし"
+              ) : (
+                <ul className="ledger__list">
+                  {row.access.map((item) => (
+                    <li key={`${item.team ?? item.principal_id}-${item.role}`}>
+                      {item.team ? (
+                        <Link to={`/teams/${item.team}`}>チーム {item.team}</Link>
+                      ) : (
+                        <span className="mono">{item.principal_id}</span>
+                      )}
+                      （{ROLES[item.role] ?? item.role}）
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {change("access", "使う人")}
             </dd>
           </>
         )}
-        {(row.networks.length > 0 || row.vnets.length > 0) && (
+        {(row.kind === "landing-zone" || row.vnets.length > 0) && (
           <>
             <dt>VNet</dt>
             <dd>
-              <ul className="ledger__list">
-                {row.networks.map((item) => (
-                  <li key={item.region}>
-                    {item.region}、/{item.size}、サブネット {item.subnets} 個
-                  </li>
-                ))}
-                {row.vnets.map((vnet) => (
-                  <li key={vnet.name}>
-                    <span className="mono">{vnet.name}</span>{" "}
-                    <span className="mono">{vnet.prefixes.join("、")}</span>
-                  </li>
-                ))}
-              </ul>
+              {row.networks.length === 0 && row.vnets.length === 0 ? (
+                "なし"
+              ) : (
+                <ul className="ledger__list">
+                  {row.networks.map((item) => (
+                    <li key={item.region}>
+                      {item.region}、/{item.size}、サブネット {item.subnets} 個
+                    </li>
+                  ))}
+                  {row.vnets.map((vnet) => (
+                    <li key={vnet.name}>
+                      <span className="mono">{vnet.name}</span>{" "}
+                      <span className="mono">{vnet.prefixes.join("、")}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {change("network", "VNet")}
             </dd>
           </>
         )}
         {row.kind === "landing-zone" && (
           <>
             <dt>Defender のプラン</dt>
-            <dd>{plans(row.defender_plans)}</dd>
+            <dd>
+              {plans(row.defender_plans)}
+              {change("defender", "Defender のプラン")}
+            </dd>
             <dt>適用除外</dt>
             <dd>
               {row.exemptions.length === 0 ? (
@@ -399,6 +458,7 @@ function Details({ row, session }: { row: LedgerRow; session: Session }) {
                   ))}
                 </ul>
               )}
+              {change("exemption", "適用除外")}
             </dd>
             <dt>予約</dt>
             <dd>
@@ -413,6 +473,7 @@ function Details({ row, session }: { row: LedgerRow; session: Session }) {
                   ))}
                 </ul>
               )}
+              {change("purchase", "予約", "買う")}
             </dd>
             <dt>承認された申請</dt>
             <dd>
@@ -436,9 +497,20 @@ function Details({ row, session }: { row: LedgerRow; session: Session }) {
           </>
         )}
       </dl>
+      {row.kind === "landing-zone" && !requestable && row.status !== "pending" && (
+        <p className="muted">
+          {row.can_request
+            ? "いまは、申請を受け付けていません。"
+            : "変えるときは、所有者か共同作成者に、申請を頼みます。"}
+        </p>
+      )}
       <p className="entry__foot">
         {exists && <Link to={`/subscriptions/${row.id}`}>サブスクリプションの画面</Link>}
-        {requestable && <Link to={`/requests/new?landing_zone=${row.landing_zone}`}>申請する</Link>}
+        {requestable && (
+          <Link to={`/requests/new?landing_zone=${encodeURIComponent(row.landing_zone)}`}>
+            ほかの申請
+          </Link>
+        )}
         {exists && (
           <a
             href={`https://portal.azure.com/#@/resource/subscriptions/${row.id}/overview`}

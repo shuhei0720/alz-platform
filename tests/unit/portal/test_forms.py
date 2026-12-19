@@ -227,6 +227,13 @@ def test_changes_are_told_in_the_words_of_the_form(forms: Forms) -> None:
     assert forms.changes(KIND["retire"], SALES, {**SALES, "decommissioned": True}) == [
         Change("廃止", "", "する")
     ]
+    # 表示名と責任者は、2 つだけを変える。ほかの項目は、フォームに出ない。
+    renamed = {**SALES, "display_name": "営業サイト", "owner": "suzuki@example.com"}
+    assert forms.changes(KIND["details"], SALES, renamed) == [
+        Change("表示名", "営業ポータル", "営業サイト"),
+        Change("責任者", SALES["owner"], "suzuki@example.com"),
+    ]
+    assert forms.merged(KIND["details"], SALES, renamed)["budget"] == SALES["budget"]
     # 新しい払い出しでは、書いたものが、すべて「足す」になる。
     new = forms.changes(KIND["subscription"], None, demo.LANDING_ZONES["recruit-site"])
     assert Change("表示名", "", "採用サイト") in new

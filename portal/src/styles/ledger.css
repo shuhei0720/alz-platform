@@ -128,3 +128,10 @@
     font-size: 16px;
   }
 }
+
+/* 項目を変える申請へのリンク。項目の値のすぐ後ろに、小さく置く。 */
+.ledger__change {
+  margin-left: 6px;
+  font-size: 13px;
+  white-space: nowrap;
+}

@@ -2585,6 +2585,27 @@ def test_person_sees_only_their_subscriptions_in_the_ledger(page: Page, sign_in:
     expect(page.get_by_text("2 件を表示しています（全部で 2 件）。")).to_be_visible()
 
 
+@pytest.mark.req("FR-PRT-02", "FR-PRT-30")
+def test_person_changes_the_owner_from_the_ledger(page: Page, sign_in: Any) -> None:
+    sign_in("sato")
+    page.goto("/ledger")
+    _ledger(page).get_by_role("button", name="営業ポータル", exact=True).click()
+
+    # 項目ごとに、それを変える申請へ進める。台帳は、直接は書き換えない。
+    page.get_by_role("link", name="責任者を変える").click()
+    expect(page).to_have_url(re.compile(r"/requests/new/details\?landing_zone=sales-portal$"))
+    expect(page.get_by_label("対象の払い出し")).to_have_value("sales-portal")
+    expect(page.get_by_label("表示名")).to_have_value("営業ポータル")
+    expect(page.get_by_label("月の予算")).to_have_count(0)
+    page.get_by_label("責任者").fill("suzuki@example.com")
+    page.get_by_label("申請の理由").fill("担当を引き継いだので、責任者を変えたい。")
+    page.get_by_role("button", name="申請を出す").click()
+    expect(page.get_by_role("heading", level=1)).to_have_text(
+        "表示名と責任者の変更（営業ポータル）"
+    )
+    expect(page.get_by_role("main")).to_contain_text("suzuki@example.com")
+
+
 @pytest.mark.req("FR-PRT-30")
 def test_ledger_is_saved_as_csv(page: Page, sign_in: Any) -> None:
     sign_in("tanaka")
