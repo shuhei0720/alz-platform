@@ -104,6 +104,7 @@ exemptions: # 省略できる。ポリシーの適用除外
 | `access` | ○ | ロール割り当てを足し引きする |
 | `networks.<リージョン>.size` | | **反映しない**。払い出した後に広げる方法は、まだ用意していない（12 章） |
 | `networks.<リージョン>.subnets` | | 最後に足したものを作る。途中に足す、順序を変える、大きさを変えるのは不可 |
+| `private_dns_zones` | | 足したゾーンを、接続用サブスクリプションに作り、リンクと使う人のロールを付ける（7 章）。外すのは基盤管理者だけ（`config/destroy-allowlist.yaml` が要る） |
 | `exemptions` | | 適用除外を足し引きする。期限を書いたものは、期限を過ぎると次の実行で消える（[DES-003](DES-003-governance.md) の 3.8） |
 | `decommissioned` | | `true` で、廃止用の管理グループへ移す（6 章）。適用除外は消す |
 | `removed` | | `true` で、この払い出しのために作ったものを消す（8 章） |
@@ -117,6 +118,8 @@ exemptions: # 省略できる。ポリシーの適用除外
 - Defender for Cloud のプランで、同じプランの段階（`servers_p1` と `servers_p2`）を両方書いていないこと
 - `sandbox` に VNet がないこと、リージョンが `config/settings.yaml` にあること
 - サブネットの名前が重ならず、VNet の大きさに収まること
+- カスタムの Private DNS ゾーンの名前が、基盤の設定（`custom_dns_suffixes`）の末尾の下にあり、ほかのゾーン
+  （基盤の Private Link 用のゾーン、ほかの払い出しのカスタムのゾーン）と重ならないこと。`sandbox` にないこと
 - 適用除外の名前が重ならないこと（`mcsb` のものは、`-v1`、`-v2` を付けた名前で）、期限を書いたなら、ある日付であること、
   対象の割り当てが、払い出し先の管理グループか、その上の管理グループのものであること、
   `assignment` と `mcsb` の、どちらか一方だけを書いていること
@@ -247,6 +250,13 @@ VNet は、リージョンごとに 1 つ。
   （ポリシー `Enforce-Subnet-Private` と同じ状態）。
 - 足すときは、最後に足す。途中に足すと、アドレスの計算がずれて、既存のサブネットと重なる。
 
+カスタムの Private DNS ゾーン（`private_dns_zones`）は、接続用サブスクリプションの
+`rg-<root_id>-dns-custom-<短縮名>` に作る（[DES-005](DES-005-network.md) の 6.2）。
+
+- すべてのハブの VNet（リンクの名前は `hub-<短縮名>`）と、この払い出しの VNet（`<払い出し>-<短縮名>`）にリンクする。
+- 使う人のうち、所有者と共同作成者に `alz-dns-records`（レコードの登録・変更・削除）を、閲覧者に閲覧者を、ゾーンごとに割り当てる。
+- ゾーンには、タグ `landing_zone`（払い出しの名前）を付ける。
+
 **利用者に任せる範囲。** VNet、サブネット、ネットワークセキュリティグループは、作った後は差分の対象にしない
 （`ignore_changes`）。利用者は、サブネットの追加、委任、サービスエンドポイント、NSG のルールを、自分で変えてよい。
 基盤が管理し続けるのは、ネットワークグループの所属と、DNS のリンク。
@@ -334,13 +344,16 @@ purchases:
 |:--|:--|:--|
 | 最上位の管理グループ（`alz`） | 管理グループ共同作成者 | サブスクリプションを、管理グループの間で動かす |
 | 最上位の管理グループ（`alz`） | `alz-policy-exemption`（`bootstrap` スタックが作るロール） | ポリシーの割り当てとイニシアティブを読み、割り当てを適用除外の対象に指定する。操作は 3 個。割り当てや定義そのものは変えられない |
-| 接続用サブスクリプション | `alz-vending-network`（`bootstrap` スタックが作るロール） | プールからの割り当て、ネットワークグループの所属、DNS のリンク |
+| 接続用サブスクリプション | `alz-vending-network`（`bootstrap` スタックが作るロール） | プールからの割り当て、ネットワークグループの所属、DNS のリンク、ハブの VNet をリンクの相手にする |
+| カスタムの Private DNS ゾーンの置き場所（`rg-alz-dns-custom-jpe`） | `alz-vending-dns`（`bootstrap` スタックが作るロール） | カスタムのゾーンとリンクの作成・変更・削除。`connectivity` スタックが与える（[DES-005](DES-005-network.md) の 6.2） |
+| 同上 | ロールベースのアクセス制御の管理者 | 使う人に、ゾーンのレコードのロール（`alz-dns-records`）と閲覧者を割り当てる。ほかのロールは割り当てられない（条件）。`connectivity` スタックが与える |
 | 管理用サブスクリプション | `alz-log-destination`（`bootstrap` スタックが作るロール） | アクティビティログの送り先に、運用ログのワークスペースを指定する。操作は 2 個（ワークスペースの読み取りと、送り先への指定）。ログは読めない |
 | `tfstate-landing-zones` | ストレージ BLOB データ共同作成者 | state の読み書き |
 | 購入用の ID（`id-alz-cicd-purchasing`） | 閲覧者 | 購入のあるサブスクリプションに、予約の購入者のロールを付けるため、ID のオブジェクト ID を読む |
 | 払い出したサブスクリプション | 所有者 | 初期構成のすべて。新しく作ったものは作成者として得る。既存のものは、人が割り当てる |
 
-`alz-vending-network` の操作は、次の 8 個。この 8 個で、作成、変更、削除が通ることを、実環境で確かめた。
+`alz-vending-network` の操作は、次の 9 個。はじめの 8 個で、作成、変更、削除が通ることを、実環境で確かめた。
+最後の 1 つは、カスタムの Private DNS ゾーンを、ハブの VNet にリンクするためのもの。
 
 ```text
 Microsoft.Network/networkManagers/ipamPools/read
@@ -351,6 +364,7 @@ Microsoft.Network/networkManagers/networkGroups/staticMembers/delete
 Microsoft.Network/privateDnsZones/virtualNetworkLinks/read
 Microsoft.Network/privateDnsZones/virtualNetworkLinks/write
 Microsoft.Network/privateDnsZones/virtualNetworkLinks/delete
+Microsoft.Network/virtualNetworks/join/action
 ```
 
 - 所有者が要るのは、サブスクリプションを管理グループの間で動かすのに、条件のないロール割り当ての権限が要るため

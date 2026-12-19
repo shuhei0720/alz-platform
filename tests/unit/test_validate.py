@@ -825,6 +825,85 @@ def test_landing_zone_networks_are_checked(landing_zones) -> None:
     )
 
 
+@pytest.mark.req("FR-NET-17")
+def test_custom_dns_zones_sit_under_the_suffixes_and_do_not_overlap(landing_zones) -> None:
+    """カスタムの Private DNS ゾーンは、決めた末尾の下にだけ作れ、ほかのゾーンと重ならないこと。"""
+
+    def found(**files: list[str]) -> list[str]:
+        return landing_zones(
+            **{
+                f"{name}__yaml": _zone(
+                    private_dns_zones=zones,
+                    subscription_id=f"7777777{index}-7777-7777-7777-777777777777",
+                )
+                for index, (name, zones) in enumerate(files.items())
+            }
+        )
+
+    # 既定の末尾は internal（config/settings.yaml）。
+    assert found(shop=["shop.internal", "app.billing.internal"]) == []
+    assert "internal" in "".join(found(shop=["shop.example.com"]))
+    # 末尾そのものは作れない（スキーマが、ラベル 2 つ以上を求める）。
+    assert found(shop=["internal"]) != []
+    # Private Link の名前。
+    assert "privatelink" in "".join(found(shop=["privatelink.shop.internal"]))
+    # ほかの払い出しと、同じ名前と、上下の関係にある名前。両方に出る。
+    same = found(shop=["shop.internal"], sales=["shop.internal"])
+    assert len(same) == 2
+    assert all("同じ名前" in message for message in same)
+    nested = found(shop=["app.shop.internal"], sales=["shop.internal"])
+    assert len(nested) == 2
+    assert all("重なります" in message for message in nested)
+    # 同じ払い出しの中でも、上下の関係にある名前は作れない。
+    assert len(found(shop=["shop.internal", "app.shop.internal"])) == 2
+    # 取り消した払い出しのゾーンは、数えない（次の apply で消える）。
+    assert (
+        landing_zones(
+            shop__yaml=_zone(private_dns_zones=["shop.internal"]),
+            sales__yaml=_zone(
+                private_dns_zones=["shop.internal"],
+                subscription_id="77777770-7777-7777-7777-777777777777",
+                removed=True,
+            ),
+        )
+        == []
+    )
+    # sandbox には作れない。
+    assert "sandbox" in "".join(
+        landing_zones(
+            shop__yaml=_zone(
+                management_group="sandbox", networks=None, private_dns_zones=["shop.internal"]
+            )
+        )
+    )
+
+
+@pytest.mark.req("FR-NET-17")
+def test_custom_dns_suffixes_do_not_overlap_the_shared_zones(
+    scratch_repo: RepoPaths, edit_platform
+) -> None:
+    """カスタムのゾーンの末尾に、基盤の共有のゾーンと重なる名前（Azure の名前）を書けないこと。"""
+    edit_platform(lambda data: data.update(custom_dns_suffixes=["internal", "windows.net"]))
+    messages = _messages(scratch_repo)
+
+    assert any(
+        "custom_dns_suffixes/1" in message and "重なります" in message for message in messages
+    )
+    assert not any("custom_dns_suffixes/0" in message for message in messages)
+
+
+@pytest.mark.req("FR-NET-17")
+def test_custom_dns_zones_need_suffixes(
+    scratch_repo: RepoPaths, edit_platform, landing_zones
+) -> None:
+    """末尾を決めていなければ、カスタムのゾーンは作れないこと。"""
+    edit_platform(lambda data: data.pop("custom_dns_suffixes", None))
+
+    assert "custom_dns_suffixes" in "".join(
+        landing_zones(shop__yaml=_zone(private_dns_zones=["shop.internal"]))
+    )
+
+
 @pytest.mark.req("FR-VND-04")
 @pytest.mark.parametrize(
     ("size", "subnets", "expected"),

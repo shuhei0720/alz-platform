@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from alzkit import config, plan
+from alzkit import config, naming, plan
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -77,6 +77,12 @@ def removing(instance: str | None) -> bool:
 @pytest.fixture(scope="session")
 def stacks() -> dict[str, config.Stack]:
     return {item.name: item for item in config.load_stacks(REPO_ROOT / "config")}
+
+
+@pytest.fixture(scope="session")
+def custom_role_ids() -> dict[str, str]:
+    """bootstrap スタックが作るロールの ID。"""
+    return naming.custom_role_ids(config.load(REPO_ROOT / "config"))
 
 
 @pytest.fixture(scope="session")

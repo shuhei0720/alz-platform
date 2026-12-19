@@ -237,6 +237,7 @@ locals {
   logs_resource_group    = "rg-${local.root_id}-logs-${local.primary_short}"
   logs_resource_group_id = "${local.management_subscription}/resourceGroups/${local.logs_resource_group}"
   dns_resource_group     = "rg-${local.root_id}-dns-${local.primary_short}"
+  custom_dns_group       = "rg-${local.root_id}-dns-custom-${local.primary_short}"
   network_resource_group = "rg-${local.root_id}-network-${local.primary_short}"
   network_manager_id     = "${local.connectivity_subscription}/resourceGroups/${local.network_resource_group}/providers/Microsoft.Network/networkManagers/avnm-${local.root_id}"
 
@@ -291,6 +292,10 @@ locals {
     # Private DNS ゾーン（接続用サブスクリプション）
     dns_resource_group_name = local.dns_resource_group
     dns_resource_group_id   = "${local.connectivity_subscription}/resourceGroups/${local.dns_resource_group}"
+    # カスタムの Private DNS ゾーン（払い出しの定義の private_dns_zones）。接続のスタックが作り、
+    # 払い出しのスタックが、この中にゾーンを作る
+    custom_dns_resource_group_name = local.custom_dns_group
+    custom_dns_resource_group_id   = "${local.connectivity_subscription}/resourceGroups/${local.custom_dns_group}"
     # ネットワークの管理（AVNM）と、アドレスのプール。接続用サブスクリプションに置く
     network_manager_id = local.network_manager_id
     ipam_root_pool_id  = "${local.network_manager_id}/ipamPools/ipam-${local.root_id}"
@@ -328,92 +333,34 @@ locals {
   }
 }
 
-# Private Link 用の Private DNS ゾーン。接続のスタックが作り、払い出しのスタックがスポークにリンクする。
-# 一覧は、ALZ のポリシー（Deploy-Private-DNS-Zones）が登録先にするものと同じにする（実環境テストが、一致を確かめる）。
+# bootstrap スタックが作るロール（stacks/bootstrap/roles.tf の custom_roles）の ID。
+# 本番の階層の最上位の管理グループに定義する。ほかのスタックも、ロールを割り当てるときに使う。
+# 名前空間を変えると、ロールが作り直しになる。
 locals {
-  # Azure Backup のゾーン名に入る、リージョンの略号。ALZ のポリシーが持つ表と同じ値にする。
-  backup_region_codes = {
-    japaneast = "jpe"
-    japanwest = "jpw"
+  custom_role_keys = [
+    "dns_records",
+    "log_destination",
+    "network_manager_scope",
+    "policy_exemption",
+    "portal_addresses",
+    "vending_dns",
+    "vending_network",
+  ]
+  custom_role_ids = {
+    for key in local.custom_role_keys :
+    key => uuidv5("0f3b4e0c-63b4-4b0e-9d8e-3f2f3d5b7c21", "${local.hierarchies["root"].top_resource_id}/${replace(key, "_", "-")}")
   }
+}
+
+# Private Link 用の Private DNS ゾーン（config/private-dns-zones.yaml）。接続のスタックが作り、
+# 払い出しのスタックがスポークにリンクする。
+locals {
+  private_dns = yamldecode(file("${var.config_dir}/private-dns-zones.yaml"))
 
   # {regionName} と {regionCode} は、主リージョンの名前と略号に置き換える（ポリシーと同じ規則）。
-  zone_names = [
-    "privatelink.adf.azure.com",
-    "privatelink.afs.azure.net",
-    "privatelink.agentsvc.azure-automation.net",
-    "privatelink.analysis.windows.net",
-    "privatelink.api.azureml.ms",
-    "privatelink.azconfig.io",
-    "privatelink.azure-api.net",
-    "privatelink.azure-automation.net",
-    "privatelink.azure-devices-provisioning.net",
-    "privatelink.azure-devices.net",
-    "privatelink.azurecr.io",
-    "privatelink.azuredatabricks.net",
-    "privatelink.azurehdinsight.net",
-    "privatelink.azurehealthcareapis.com",
-    "privatelink.azureiotcentral.com",
-    "privatelink.azurewebsites.net",
-    "privatelink.batch.azure.com",
-    "privatelink.blob.core.windows.net",
-    "privatelink.cassandra.cosmos.azure.com",
-    "privatelink.cognitiveservices.azure.com",
-    "privatelink.database.windows.net",
-    "privatelink.datafactory.azure.net",
-    "privatelink.dev.azuresynapse.net",
-    "privatelink.dfs.core.windows.net",
-    "privatelink.dicom.azurehealthcareapis.com",
-    "privatelink.digitaltwins.azure.net",
-    "privatelink.directline.botframework.com",
-    "privatelink.documents.azure.com",
-    "privatelink.dp.kubernetesconfiguration.azure.com",
-    "privatelink.eventgrid.azure.net",
-    "privatelink.file.core.windows.net",
-    "privatelink.grafana.azure.com",
-    "privatelink.gremlin.cosmos.azure.com",
-    "privatelink.guestconfiguration.azure.com",
-    "privatelink.his.arc.azure.com",
-    "privatelink.managedhsm.azure.net",
-    "privatelink.media.azure.net",
-    "privatelink.mongo.cosmos.azure.com",
-    "privatelink.monitor.azure.com",
-    "privatelink.mysql.database.azure.com",
-    "privatelink.notebooks.azure.net",
-    "privatelink.ods.opinsights.azure.com",
-    "privatelink.oms.opinsights.azure.com",
-    "privatelink.openai.azure.com",
-    "privatelink.pbidedicated.windows.net",
-    "privatelink.postgres.cosmos.azure.com",
-    "privatelink.postgres.database.azure.com",
-    "privatelink.prod.migration.windowsazure.com",
-    "privatelink.purview.azure.com",
-    "privatelink.purviewstudio.azure.com",
-    "privatelink.queue.core.windows.net",
-    "privatelink.redis.azure.net",
-    "privatelink.redis.cache.windows.net",
-    "privatelink.search.windows.net",
-    "privatelink.service.signalr.net",
-    "privatelink.servicebus.windows.net",
-    "privatelink.services.ai.azure.com",
-    "privatelink.siterecovery.windowsazure.com",
-    "privatelink.sql.azuresynapse.net",
-    "privatelink.table.core.windows.net",
-    "privatelink.table.cosmos.azure.com",
-    "privatelink.token.botframework.com",
-    "privatelink.vaultcore.azure.net",
-    "privatelink.web.core.windows.net",
-    "privatelink.webpubsub.azure.com",
-    "privatelink.wvd.microsoft.com",
-    "privatelink.{regionCode}.backup.windowsazure.com",
-    "privatelink.{regionName}.azmk8s.io",
-    "privatelink.{regionName}.kusto.windows.net",
-    "{regionName}.data.privatelink.azurecr.io",
-  ]
-
   private_dns_zone_names = [
-    for name in local.zone_names :
-    replace(replace(name, "{regionName}", one(local.primary_regions)), "{regionCode}", local.backup_region_codes[one(local.primary_regions)])
+    for name in local.private_dns.zones :
+    replace(replace(name, "{regionName}", one(local.primary_regions)), "{regionCode}", local.private_dns.backup_region_codes[one(local.primary_regions)])
   ]
 }
 

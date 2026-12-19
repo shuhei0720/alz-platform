@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from alzkit import config, naming, seed
+from alzkit import config, dns, naming, seed
 from alzkit.paths import RepoPaths
 
 TERRAFORM = shutil.which("terraform")
@@ -165,3 +165,7 @@ def test_terraform_and_python_resolve_the_same_values(
         for version, (assignment, initiative) in naming.BENCHMARK.items()
     }
     assert from_terraform["policy_role_ids"] == list(config.load_policy_roles(scratch_repo.config))
+    assert from_terraform["custom_role_ids"] == naming.custom_role_ids(from_python)
+    assert from_terraform["private_dns_zone_names"] == dns.shared_zone_names(
+        scratch_repo.config, from_python.primary_region.name
+    )

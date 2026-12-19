@@ -40,6 +40,7 @@ def scratch_repo(tmp_path: Path) -> RepoPaths:
 SETTINGS = (
     "regions",
     "reservations",
+    "custom_dns_suffixes",
     "budgets",
     "contacts",
     "notifications",

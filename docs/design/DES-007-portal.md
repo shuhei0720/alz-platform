@@ -665,7 +665,7 @@ Azure と基盤のことを、AI のエージェントに相談する（FR-AGT-0
 | `ip_addresses` | すべて | アドレスのプールの使用量と空き、割り当て（基盤のものと、見られるサブスクリプションのもの。ほかは数だけ）、予約。IP アドレスの画面と同じ |
 | `cost_allocation` | すべて | 基盤の費用と、配賦（見られるサブスクリプションの分だけ）。費用の画面と同じ |
 | `submit_proposal` | 構成の相談、問い合わせ | 推奨の構成を出す。ポータルが形を検査し（払い出し先、大きさ、サブネットが VNet に収まるか）、記録に残す |
-| `platform_settings` | 調査 | `main` にある基盤の設定（プロファイルと部品の切り替え、リージョン、予算、通知先、定期通知、エージェントの上限、タグ、予約、基盤全体の適用除外）と、メールの窓口があるか。基盤の設定の申請のフォームと同じ |
+| `platform_settings` | 調査 | `main` にある基盤の設定（プロファイルと部品の切り替え、リージョン、カスタムの Private DNS ゾーンの名前の末尾、予算、通知先、定期通知、エージェントの上限、タグ、予約、基盤全体の適用除外）と、メールの窓口があるか。基盤の設定の申請のフォームと同じ |
 | `platform_security` | 調査 | 基盤全体の推奨事項と、基盤全体の適用除外。管理の画面と同じ |
 | `query_logs` | 調査 | 運用ログのワークスペースへの検索（KQL）。31 日まで、200 行まで。ポータルの ID で読む |
 | `pipeline_runs`、`platform_events` | 調査 | 基盤のパイプラインの実行と、ポータルの操作の記録 |
@@ -778,7 +778,7 @@ sequenceDiagram
 | アプリの登録 | チームの定義の `applications`（足す、変える。消せない） | 同上 |
 | アカウントの作成 | （PR にしない。承認の後、ポータルが Entra ID に作る） | 同上 |
 | アドレスの予約と解放 | 基盤の設定の `reservations` | サインインした人 |
-| 基盤の設定 | 基盤の設定の `regions`、`budgets`、`contacts`、`tags` | 基盤管理者 |
+| 基盤の設定 | 基盤の設定の `regions`、`custom_dns_suffixes`、`budgets`、`contacts`、`notifications`、`agents`、`purchases`、`tags` | 基盤管理者 |
 | 問い合わせ | （PR にしない） | サインインした人 |
 
 - チームの 3 種類は、チームの定義を変える（[DES-008](DES-008-teams.md) の 10.5）。アカウントの作成は、定義を変えない。
@@ -902,7 +902,7 @@ sequenceDiagram
 | 種類 | 出せる人 | 変える項目 |
 |:--|:--|:--|
 | アドレスの予約と解放 | サインインした人 | `reservations`（Azure の外で使っている範囲。名前、範囲、使いみち） |
-| 基盤の設定 | 基盤管理者 | `regions`、`budgets`、`contacts`、`notifications`、`tags` |
+| 基盤の設定 | 基盤管理者 | `regions`、`custom_dns_suffixes`、`budgets`、`contacts`、`notifications`、`agents`、`purchases`、`tags` |
 | 基盤の構成 | 基盤管理者 | `profile`（`free` / `production`）と `toggles`（プロファイルから変える切り替え項目。[ADR-0035](../adr/ADR-0035-toggles-can-be-changed-one-by-one.md)） |
 | 基盤全体の適用除外 | 基盤管理者 | `benchmark_exemptions`（Microsoft Cloud Security Benchmark から、基盤のすべてのサブスクリプションで除外するポリシー。[DES-003](DES-003-governance.md) 3.9 節） |
 

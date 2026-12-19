@@ -7,19 +7,22 @@ from __future__ import annotations
 
 import ipaddress
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import defender_checks
 import pytest
 import subscription_checks
 
-from alzkit import naming
+from alzkit import config, naming
 from alzkit.arm import ArmClient
 from alzkit.config import Platform
+from alzkit.paths import RepoPaths
 
 NETWORK_API = "2026-03-01"
 DNS_ZONE_API = "2024-06-01"
 RESOURCES_API = "2025-04-01"
+PATHS = RepoPaths(Path(__file__).resolve().parents[2])
 
 # 切り替え項目が無効なら、接続用サブスクリプションに 1 つもあってはいけない種類。
 COSTLY_TYPES = {
@@ -245,6 +248,37 @@ def test_management_ports_are_denied_from_the_internet_on_every_spoke(
         ] == [("ServiceTag", "Internet")], rule["name"]
         denied.update(properties["destinationPortRanges"])
     assert denied == DENIED_PORTS
+
+
+@pytest.mark.req("FR-NET-17")
+def test_custom_dns_zones_belong_to_landing_zones(
+    arm: ArmClient, resources: dict[str, Any], eventually: Callable[..., Any]
+) -> None:
+    """カスタムの Private DNS ゾーンの置き場所には、払い出しの定義に書いたゾーンだけがあること。
+
+    ゾーンのタグ landing_zone が、そのゾーンを定義に書いた払い出しの名前になっていること。
+    ゾーンのほかにあってよいのは、VNet へのリンクだけ。
+    """
+    group = resources["custom_dns_resource_group_id"]
+    expected = {
+        zone.lower(): name
+        for name, definition in config.read_landing_zones(PATHS.config).items()
+        for zone in definition.get("private_dns_zones", [])
+    }
+    links = "microsoft.network/privatednszones/virtualnetworklinks"
+
+    def check() -> None:
+        found = [
+            item
+            for item in arm.list(f"{group}/resources", RESOURCES_API)
+            if item["type"].lower() != links
+        ]
+        assert {item["type"].lower() for item in found} <= {"microsoft.network/privatednszones"}
+        assert {
+            item["name"].lower(): (item.get("tags") or {}).get("landing_zone") for item in found
+        } == expected
+
+    eventually(check)
 
 
 @pytest.mark.req("FR-NET-09")

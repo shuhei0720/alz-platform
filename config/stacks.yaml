@@ -93,6 +93,7 @@ stacks:
       - Microsoft.Network
       - Microsoft.Security
     resource_types:
+      - Microsoft.Authorization/roleAssignments
       - Microsoft.Insights/actionGroups
       - Microsoft.Insights/activityLogAlerts
       - Microsoft.Insights/diagnosticSettings
@@ -164,6 +165,7 @@ stacks:
       - Microsoft.Management/managementGroups/subscriptions
       - Microsoft.Network/networkManagers/networkGroups/staticMembers
       - Microsoft.Network/networkSecurityGroups
+      - Microsoft.Network/privateDnsZones
       - Microsoft.Network/privateDnsZones/virtualNetworkLinks
       - Microsoft.Network/virtualNetworks
       - Microsoft.Network/virtualNetworks/subnets

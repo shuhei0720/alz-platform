@@ -29,8 +29,8 @@ locals {
       # 種まきが作るロール。エージェントのモデルとコンテンツフィルターを置くことだけができる。
       agent_models = basename(local.portal.agent_models_role_id)
     },
-    # このスタックが作るロール（下の custom_roles）。
-    { for key in keys(local.custom_roles) : key => uuidv5(local.assignment_namespace, "${local.anchors["root"]}/${replace(key, "_", "-")}") },
+    # このスタックが作るロール（下の custom_roles）。ID は modules/config が決める（ほかのスタックも使う）。
+    { for key in keys(local.custom_roles) : key => module.config.custom_role_ids[key] },
   )
 
   # 組み込みロールでは範囲が広すぎるところに使う、操作を 1 つずつ列挙したロール。
@@ -44,9 +44,10 @@ locals {
     }
     # 払い出した VNet を、接続用サブスクリプションの共有リソースに結び付ける。
     # アドレスのプールからの割り当て、ネットワークグループへの出し入れ、Private DNS ゾーンへのリンク。
-    # この 8 個で、作成、変更、削除が通ることを、実環境で確かめた。
+    # はじめの 8 個で、作成、変更、削除が通ることを、実環境で確かめた。
+    # 最後の 1 つは、カスタムの Private DNS ゾーンを、ハブの VNet にリンクするためのもの。
     vending_network = {
-      description = "払い出した VNet を、アドレスのプール、ネットワークグループ、Private DNS ゾーンに結び付ける操作だけを持つ。"
+      description = "払い出した VNet を、アドレスのプール、ネットワークグループ、Private DNS ゾーンに結び付け、ハブの VNet を Private DNS ゾーンにリンクする操作だけを持つ。"
       actions = [
         "Microsoft.Network/networkManagers/ipamPools/associateResourcesToPool/action",
         "Microsoft.Network/networkManagers/ipamPools/read",
@@ -56,7 +57,46 @@ locals {
         "Microsoft.Network/privateDnsZones/virtualNetworkLinks/delete",
         "Microsoft.Network/privateDnsZones/virtualNetworkLinks/read",
         "Microsoft.Network/privateDnsZones/virtualNetworkLinks/write",
+        "Microsoft.Network/virtualNetworks/join/action",
       ]
+    }
+    # 払い出しの定義に書いたカスタムの Private DNS ゾーン（private_dns_zones）を、接続用サブスクリプションの
+    # 専用のリソースグループに作り、VNet にリンクする。範囲は、そのリソースグループだけ
+    # （接続のスタックが割り当てる。stacks/connectivity/dns.tf）。
+    vending_dns = {
+      description = "カスタムの Private DNS ゾーンと、その VNet へのリンクを、作成・変更・削除する操作だけを持つ。"
+      actions = [
+        "Microsoft.Network/privateDnsOperationResults/read",
+        "Microsoft.Network/privateDnsOperationStatuses/read",
+        "Microsoft.Network/privateDnsZones/delete",
+        "Microsoft.Network/privateDnsZones/read",
+        "Microsoft.Network/privateDnsZones/virtualNetworkLinks/delete",
+        "Microsoft.Network/privateDnsZones/virtualNetworkLinks/read",
+        "Microsoft.Network/privateDnsZones/virtualNetworkLinks/write",
+        "Microsoft.Network/privateDnsZones/write",
+        "Microsoft.Resources/subscriptions/resourceGroups/read",
+      ]
+    }
+    # 使う人が、カスタムの Private DNS ゾーンのレコードを、登録・変更・削除する。払い出しのスタックが、
+    # ゾーンごとに割り当てる。ゾーンそのもの（SOA を含む）と、VNet へのリンクは変えられない。
+    dns_records = {
+      description = "Private DNS ゾーンを読み、レコード（A、AAAA、CNAME、MX、PTR、SRV、TXT）を登録・変更・削除する操作だけを持つ。"
+      actions = concat(
+        [
+          "Microsoft.Network/privateDnsOperationResults/read",
+          "Microsoft.Network/privateDnsOperationStatuses/read",
+          "Microsoft.Network/privateDnsZones/ALL/read",
+          "Microsoft.Network/privateDnsZones/SOA/read",
+          "Microsoft.Network/privateDnsZones/read",
+          "Microsoft.Network/privateDnsZones/recordsets/read",
+          "Microsoft.Network/privateDnsZones/virtualNetworkLinks/read",
+        ],
+        flatten([
+          for type in ["A", "AAAA", "CNAME", "MX", "PTR", "SRV", "TXT"] : [
+            for operation in ["delete", "read", "write"] : "Microsoft.Network/privateDnsZones/${type}/${operation}"
+          ]
+        ]),
+      )
     }
     # 払い出しの定義に書いたポリシーの適用除外を作るために、管理グループの割り当てを読み、適用除外の対象に指定する。
     # 割り当てているイニシアティブも読む（除外するポリシーの名前を、plan で確かめる）。
@@ -151,11 +191,28 @@ locals {
   # その管理グループで仮想ネットワークに書き込める必要があるので、その操作だけのロールを与える。
   # 管理グループへのリソースプロバイダーの登録は、種まきが行う。
   # 接続用サブスクリプションのアクティビティログを、管理用サブスクリプションのワークスペースへ送る。
+  # カスタムの Private DNS ゾーンの置き場所（専用のリソースグループ）で、vending に権限を渡す
+  # （stacks/connectivity/dns.tf）。渡せるのは vending にだけで、ゾーンを作るロールと、ロールを割り当てる権限だけ。
+  # vending が使う人に割り当てられるロールは、接続のスタックが条件で絞る（plan の検査が確かめる）。
+  # vending のオブジェクト ID を、vending の ID から読む。
   connectivity_assignments = [
     { scope_key = "connectivity", scope = "/subscriptions/${module.config.subscriptions.connectivity}", role = "contributor", condition = null },
+    { scope_key = "connectivity", scope = "/subscriptions/${module.config.subscriptions.connectivity}", role = "rbac_administrator", condition = local.vending_delegation_condition },
     { scope_key = "root", scope = local.anchors["root"], role = "network_manager_scope", condition = null },
     { scope_key = "management", scope = "/subscriptions/${module.config.subscriptions.management}", role = "log_destination", condition = null },
+    { scope_key = "vending", scope = "${local.control.cicd_identity_id_prefix}vending", role = "reader", condition = null },
   ]
+  vending_delegation_rule = {
+    for target in ["Request", "Resource"] : target => join(" AND ", [
+      "@${target}[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {${local.role["vending_dns"]}, ${local.role["rbac_administrator"]}}",
+      "@${target}[Microsoft.Authorization/roleAssignments:PrincipalType] ForAnyOfAnyValues:StringEqualsIgnoreCase {'ServicePrincipal'}",
+      "@${target}[Microsoft.Authorization/roleAssignments:PrincipalId] ForAnyOfAnyValues:GuidEquals {${try(local.principal_ids["vending"], "00000000-0000-0000-0000-000000000000")}}",
+    ])
+  }
+  vending_delegation_condition = join(" AND ", [
+    "((!(ActionMatches{'Microsoft.Authorization/roleAssignments/write'})) OR (${local.vending_delegation_rule["Request"]}))",
+    "((!(ActionMatches{'Microsoft.Authorization/roleAssignments/delete'})) OR (${local.vending_delegation_rule["Resource"]}))",
+  ])
 
   # vending は、払い出したサブスクリプションを本番の階層の管理グループに置き、払い出した VNet を
   # 接続用サブスクリプションの共有リソースに結び付け、払い出したサブスクリプションのアクティビティログを
