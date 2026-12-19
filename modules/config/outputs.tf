@@ -237,6 +237,19 @@ output "landing_zones" {
   value       = local.landing_zones
 }
 
+output "teams" {
+  description = "チームの定義（config/teams/<名前>.yaml の中身）。キーはチームの名前。"
+  value       = local.teams
+}
+
+output "entra_names" {
+  description = "チームの Entra ID のオブジェクトの名前の頭。グループは <team_group_prefix><チーム>、アプリの登録の一意の名前は <application_name_prefix><チーム>-<アプリ>。"
+  value = {
+    team_group_prefix       = local.team_group_prefix
+    application_name_prefix = local.application_name_prefix
+  }
+}
+
 output "billing_scope" {
   description = "サブスクリプションを新しく作るときの請求先。設定していなければ null。"
   value       = try(local.platform.billing.scope, null)

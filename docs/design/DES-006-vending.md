@@ -67,9 +67,11 @@ subscription_id: 00000000-0000-0000-0000-000000000000 # 既存のものを使う
 budget: 3000 # 1 か月の予算（請求の通貨）
 defender_plans: [resource_manager, key_vault, storage] # 省略できる。省略すると、全体の既定と同じ
 access:
-  - principal_id: 00000000-0000-0000-0000-000000000000 # Entra ID のオブジェクト ID
-    principal_type: Group # Group、User、ServicePrincipal
+  - team: sales-portal # チーム（config/teams/）。メンバーは、チームの管理者が変える
     role: owner # owner、contributor、reader
+  - principal_id: 00000000-0000-0000-0000-000000000000 # または、Entra ID のオブジェクト ID
+    principal_type: User # Group、User、ServicePrincipal
+    role: reader
 networks: # 省略できる
   japaneast:
     size: 24 # VNet の大きさ（プレフィックス長）
@@ -178,8 +180,9 @@ exemptions: # 省略できる。ポリシーの適用除外
 ## 5. 使う人、予算、リソースプロバイダー、サブスクリプションごとの設定
 
 - **使う人**: `access` の相手に、サブスクリプションの範囲でロールを割り当てる。ロールは所有者、共同作成者、閲覧者の 3 つ。
-  相手の種類（グループ、ユーザー、サービスプリンシパル）は、定義に書く。人ではなくグループに割り当てることを勧める。
-  責任者のグループには、所有者を渡す。利用者が作るリソースと、利用者が自分で足したロールの割り当ては、
+  相手は、チーム（`team`）か、オブジェクト ID と種類（グループ、ユーザー、サービスプリンシパル）で書く。
+  人ではなくチームに割り当てることを勧める。責任者のチームには、所有者を渡す。チームのグループの ID は、
+  命名規則で決まる一意な名前で Microsoft Graph から読む（[DES-008](DES-008-teams.md) の 6 章）。利用者が作るリソースと、利用者が自分で足したロールの割り当ては、
   state に入れず、基盤は触らない。利用者が越えられない枠は、管理グループのポリシーで決める
   （[ADR-0033](../adr/ADR-0033-users-own-their-subscription.md)）。
 - **予算**: 月ごとの予算を 1 つ置く。月末の見込みが 100% を超えたとき、実際の費用が 80%、100% を超えたときに、

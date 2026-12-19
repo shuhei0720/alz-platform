@@ -206,6 +206,19 @@ def read_landing_zones(config_dir: Path) -> dict[str, dict[str, Any]]:
     }
 
 
+TEAM_NAME = r"^[a-z][a-z0-9-]{1,18}[a-z0-9]$"
+TEAMS_DIR = "teams"
+
+
+def read_teams(config_dir: Path) -> dict[str, dict[str, Any]]:
+    """チームの定義（config/teams/<名前>.yaml）。キーはチームの名前。
+
+    検証は `alzkit.validate` が行う。Terraform の modules/config の teams と同じ値。
+    """
+    directory = config_dir / TEAMS_DIR
+    return {path.stem: read_yaml(path) for path in sorted(directory.glob("*.yaml"))}
+
+
 def load_policy_roles(config_dir: Path) -> dict[str, str]:
     """ポリシーのマネージド ID に割り当ててよいロール。ID から名前への対応。"""
     data = read_yaml(config_dir / "policy-roles.yaml")

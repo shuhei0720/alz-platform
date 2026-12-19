@@ -91,17 +91,19 @@ locals {
   }
 
   # ロールの割り当て先。CI 用の ID（名前は GitHub の環境と同じ）と、ポータルの ID（portal-app）。
+  # 種まきが作った ID のうち、directory にも、ここでロールを割り当てる。
   principal_ids = merge(
     { for name, identity in azapi_resource.identity : name => identity.output.properties.principalId },
     { portal-app = azapi_resource.portal_identity.output.properties.principalId },
+    { directory = data.azapi_resource.seed_identity["directory"].output.properties.principalId },
   )
 
   # すべての CI 用の ID と、ポータルの ID。governance は、これらにロールを割り当てられない
   # （自分の権限も、ポータルの権限も広げられない）。
-  cicd_principal_ids = sort(concat(
+  cicd_principal_ids = sort(distinct(concat(
     [for identity in data.azapi_resource.seed_identity : identity.output.properties.principalId],
     values(local.principal_ids),
-  ))
+  )))
 
   # governance がロールを割り当て・削除できる相手と、ロールの範囲。
   # - 割り当て先は、サービスプリンシパル（ポリシーのマネージド ID）だけ。人やグループは不可
@@ -176,6 +178,14 @@ locals {
   # 予約の購入のスタックを apply する ID の名前（config/stacks.yaml）。
   purchasing_identity = local.stacks["purchases"]
 
+  # directory は、チームとアプリの登録（Entra ID）を作る（stacks/entra）。Graph の権限は種まきが与える。
+  # Azure では、チームのグループの所有者にする 2 つの ID（自分とポータルの ID）のオブジェクト ID を読むだけ。
+  entra_identity = local.stacks["entra"]
+  directory_assignments = [
+    { scope_key = local.entra_identity, scope = "${local.control.cicd_identity_id_prefix}${local.entra_identity}", role = "reader", condition = null },
+    { scope_key = "portal-app", scope = local.portal.identity_id, role = "reader", condition = null },
+  ]
+
   # portal は、ポータルの配布物をストレージに置き、Container App と定期通知のジョブを作り直す。
   # メールでも送る設定のときは、送信の窓口（Communication Services）も作る。
   # ポータルの置き場所（リソースグループ、ストレージ、Container Apps の環境）は、種まきが作る。
@@ -238,6 +248,10 @@ locals {
       if contains(local.identities, "portal")
     },
     {
+      for item in local.directory_assignments :
+      "${local.entra_identity}/${item.scope_key}/${item.role}" => merge(item, { identity = local.entra_identity })
+    },
+    {
       for item in local.portal_app_assignments :
       "portal-app/${item.scope_key}/${item.role}" => merge(item, { identity = "portal-app" })
     },
@@ -251,7 +265,7 @@ locals {
         scope     = "${local.state_containers_parent}/containers/${module.config.state_container_prefix}${stack}"
         role      = "storage_blob_data_contributor"
         condition = null
-      } if contains(local.identities, identity)
+      } if contains(keys(local.principal_ids), identity)
     },
   )
 

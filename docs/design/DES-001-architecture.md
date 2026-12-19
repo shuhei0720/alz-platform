@@ -60,7 +60,7 @@ flowchart TB
 
 | 場所 | 内容 |
 |:--|:--|
-| `config/` | 入力のすべて。`platform.yaml`、`settings.yaml`、`profiles/`、スタックの一覧、管理グループの階層、ポリシーの設定とロールの一覧、払い出しの定義 |
+| `config/` | 入力のすべて。`platform.yaml`、`settings.yaml`、`profiles/`、スタックの一覧、管理グループの階層、ポリシーの設定とロールの一覧、払い出しの定義、チームの定義 |
 | `schemas/` | 入力と文書の見出し情報の JSON Schema。ポータルのフォームもここから作る |
 | `modules/config/` | 設定を読み、命名規則からリソースの名前と ID を組み立てる Terraform モジュール。全スタックが使う |
 | `modules/policy/` | ポリシーの定義、割り当て、ロール割り当て。本番と検証用のスタックが、同じものを使う |
@@ -145,12 +145,13 @@ state はスタックごとに分ける。あるスタックの失敗や誤操�
 | `management` | 基盤 | 運用ログ用のワークスペース、データ収集ルール、Azure Monitor エージェント用の ID、基盤管理者への通知、予算、管理グループの診断設定、管理用とセキュリティ用のサブスクリプションの Defender for Cloud の設定 | management |
 | `connectivity` | 基盤 | AVNM（IPAM プール、接続とセキュリティ管理の構成）、ハブ VNet、Private DNS ゾーン、接続用サブスクリプションの Defender for Cloud の設定。`production` では、Azure Firewall、Bastion、ゲートウェイ、DNS Private Resolver も置く（`free` の完成後） | connectivity |
 | `policy` | 基盤 | 検証用の階層で確かめたポリシーを、本番の階層に適用。修復用の ID へのロール割り当て。修復タスクの実行 | governance |
+| `entra` | 基盤 | チーム（Entra ID のセキュリティグループ）とアプリの登録。消すとメンバーとロールの割り当てが失われるので、基盤を削除しても削除しない（[DES-008](DES-008-teams.md)） | directory |
 | `landing-zones` | 基盤 | 払い出し。1 件につき state 1 つ。払い出したサブスクリプションの Defender for Cloud の設定も行う | vending |
 | `purchases` | 基盤 | 予約の購入。購入のある払い出し 1 件につき state 1 つ。予約は取り消せないので、基盤を削除しても削除しない | purchasing |
 
 state 用のストレージ、最初の ID、最上位の管理グループ（基盤の置き場所）は、スタックではなく種まき
 （人が 1 回実行する処理）で作る。スタックの一覧は `config/stacks.yaml` にあり、上から順にデプロイし、下から順に削除する
-（取り消せないものを持つ `purchases` は削除しない）。
+（取り消せないものを持つ `purchases` と、チームの `entra` は削除しない）。
 スタックごとに、扱ってよいリソースの種類と、登録するリソースプロバイダーを同じファイルに書く。
 plan にそれ以外があれば、検査が失敗する。詳細は [DES-002](DES-002-control-plane.md)。
 
@@ -179,6 +180,7 @@ plan にそれ以外があれば、検査が失敗する。詳細は [DES-002](D
 | connectivity | `connectivity` の apply | 接続用サブスクリプションでのリソース管理 |
 | vending | `landing-zones` の apply | サブスクリプションの作成と管理グループへの配置、払い出したサブスクリプションの初期構成（その中では所有者）、払い出した VNet を共有のネットワークに結び付ける操作 |
 | purchasing | `purchases` の apply | 予約の購入。購入のある払い出しのサブスクリプションの、予約の購入者だけ（払い出しのスタックが付ける） |
+| directory | `entra` の apply | チームのグループとアプリの登録の作成（Microsoft Graph）。変えられるのは、自分が作ったものだけ。Azure では、自分の state のほかは読むだけ |
 
 - どの ID もシークレットを持たず、GitHub Actions の OIDC で認証する。
 - 動いているポータルが Azure を読むのに使う ID（`id-<root_id>-portal`）は、CI 用の ID と別に持つ。
@@ -186,8 +188,8 @@ plan にそれ以外があれば、検査が失敗する。詳細は [DES-002](D
   （[DES-007](DES-007-portal.md) の 3 章）。
 - apply 用の ID のフェデレーションは、その ID 専用の GitHub の環境に結び付ける。apply は `main` からだけ行う。
   環境に承認者を設定すると、apply の前に承認で止まる（[OPS-001](../operations/OPS-001-initial-setup.md)）。
-- 人が行うのは種まきだけ。state 用のストレージ、最初の ID（plan と bootstrap）とそのフェデレーション、
-  ロール割り当てを 1 回作る。それより後の `bootstrap` スタックはパイプラインが適用する。
+- 人が行うのは種まきだけ。state 用のストレージ、最初の ID（plan、bootstrap、directory）とそのフェデレーション、
+  ロール割り当て、Microsoft Graph の権限を 1 回作る。それより後の `bootstrap` スタックはパイプラインが適用する。
 - plan 用以外の ID のクライアント ID は、ワークフローが実行のたびに Azure から読む。設定ファイルには書かない。
 - ロール割り当てを作れる ID（bootstrap、governance）は権限昇格の経路になる。
   governance は、割り当て先とロールを条件で絞る。bootstrap は、サブスクリプションを動かすために条件のない権限が要るので、
@@ -254,6 +256,9 @@ VNet の中は、作った後は利用者が変えてよい。
 - 予約（リザーブドインスタンス）の購入も、定義に書く。承認の後に `purchases` スタックが買う。買ったものは変えられず、
   新しく買う分の合計には上限がある（[ADR-0037](../adr/ADR-0037-reservation-purchases.md)）。
 - ファイアウォールのルール用の IP グループ、AI ワークロード用の種別、問い合わせエージェント用の読み取り ID は、まだ作っていない。
+- 使う人は、チームか、Entra ID のオブジェクト ID で書く。チームは `config/teams/` の定義から `entra` スタックが
+  セキュリティグループとして作り、メンバーはチームの管理者が変える。チームのアプリの登録も、同じ定義から作る
+  （[ADR-0038](../adr/ADR-0038-teams-in-entra.md)、[DES-008](DES-008-teams.md)）。
 
 詳細は [DES-006](DES-006-vending.md)、手順は [OPS-004](../operations/OPS-004-vending.md)。
 

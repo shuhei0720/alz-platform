@@ -4,9 +4,14 @@
 
 - state 用のストレージアカウントと、`bootstrap` スタックの state を置くコンテナー
 - state 用のストレージアカウントを削除させないポリシー
-- CI 用の ID のうち `plan` と `bootstrap`。このリポジトリの GitHub Actions だけを信頼する
+- CI 用の ID のうち `plan`、`bootstrap`、`directory`。このリポジトリの GitHub Actions だけを信頼する
+- CI 用の ID とポータルの ID への、Microsoft Graph の権限（チームとアプリの登録。
+  docs/adr/ADR-0038）。Graph の権限を与えられるのは、テナントの管理者だけ。`directory` は、
+  この権限を使ってすぐに動けるように、bootstrap スタックではなく、ここで作る
+- テナントの既定の利用者の権限。グループ、アプリの登録、テナントは、申請（チームの定義）で
+  だけ作る
 - 最上位の管理グループ（基盤の置き場所）と、テナント全体の管理グループの設定
-- 上の 2 つの ID へのロール割り当て
+- 上の ID へのロール割り当て
 - ポータルの置き場所（リソースグループ、ストレージアカウント、Container Apps の環境）と、
   サインイン用のアプリ登録。アプリ登録は Entra ID のオブジェクトで、パイプラインの ID には作れない。
   サインイン先の URL が Container Apps の環境ごとに決まるので、環境もここで作る
@@ -29,8 +34,9 @@ Terraform の state を置く場所そのものを作るので、Terraform で�
 
 from __future__ import annotations
 
+import time
 import uuid
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -38,7 +44,7 @@ from typing import Any
 from alzkit import naming, roles
 from alzkit.arm import PROVIDER_API_VERSION, ArmError, ArmWriter
 from alzkit.config import Platform
-from alzkit.graph import GraphClient
+from alzkit.graph import GraphClient, GraphError
 
 RESOURCE_GROUP_API = "2025-04-01"
 STORAGE_API = "2026-09-01"
@@ -67,7 +73,52 @@ ARM_MCP_URL = "https://mcp.management.azure.com"
 ARM_MCP_CONNECTION = "arm-mcp"
 
 # 種まきが作る ID。ほかの ID は bootstrap スタックが作る。
-IDENTITIES = ("plan", "bootstrap")
+IDENTITIES = ("plan", "bootstrap", "directory")
+
+# Microsoft Graph の権限（アプリケーションの権限）。ID ごとに、ここにあるものだけを与え、
+# ほかは外す。
+# - plan:      チームとアプリの登録の plan に、読むだけ
+# - directory: チームのグループとアプリの登録を作る。変えられるのは、自分が所有者のものだけ。
+#              読むのはテナント全体（削除済みの項目に、同じ名前のアプリが残っていないかを見る）
+# - ポータル:  チームのメンバーの足し引き（所有者のグループだけ）、アカウントの作成とゲストの招待
+GRAPH_PERMISSIONS = {
+    "plan": ("Application.Read.All", "Group.ReadBasic.All", "User.ReadBasic.All"),
+    "directory": (
+        "Application.Read.All",
+        "Application.ReadWrite.OwnedBy",
+        "Group.Create",
+        "User.ReadBasic.All",
+    ),
+}
+# 最初のデプロイで bootstrap スタックが作る CI 用の ID。それまでは与えられない。
+# - vending: 払い出しの使う人に書いたチームの、グループの ID を、一意な名前で探す
+DEPLOYED_GRAPH_PERMISSIONS = {
+    "vending": ("Group.ReadBasic.All",),
+}
+PORTAL_GRAPH_PERMISSIONS = (
+    "Application.Read.All",
+    "Group.Create",
+    "Group.ReadBasic.All",
+    "User.Create",
+    "User.Invite.All",
+    "User.ReadBasic.All",
+)
+
+# テナントの既定の利用者の権限。グループ、アプリの登録、テナントは、利用者に作らせない
+# （申請で作る）。
+# ゲストの招待は、管理者とゲストの招待元のロールを持つ人だけ（ポータルは、アプリの権限で招待する）。
+AUTHORIZATION_POLICY_PATH = "/policies/authorizationPolicy"
+AUTHORIZATION_POLICY = {
+    "allowInvitesFrom": "adminsAndGuestInviters",
+    "defaultUserRolePermissions": {
+        "allowedToCreateApps": False,
+        "allowedToCreateSecurityGroups": False,
+        "allowedToCreateTenants": False,
+    },
+}
+# 作ったばかりの ID は、Graph からまだ見えないことがある。見えるまで待つ回数と間隔（秒）。
+GRAPH_WAIT_TRIES = 12
+GRAPH_WAIT_SECONDS = 10
 # 常設部分のサブスクリプションで、種まきが作るリソースに必要なリソースプロバイダー。
 PROVIDERS = (
     "Microsoft.Storage",
@@ -915,10 +966,18 @@ def _same(path: str, desired: Any, actual: Any) -> bool:
 
 
 class Seeder:
-    def __init__(self, arm: ArmWriter, graph: GraphClient, *, apply: bool) -> None:
+    def __init__(
+        self,
+        arm: ArmWriter,
+        graph: GraphClient,
+        *,
+        apply: bool,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
         self._arm = arm
         self._graph = graph
         self._apply = apply
+        self._sleep = sleep
         self.result = Result()
 
     def provider(self, subscription_id: str, namespace: str) -> None:
@@ -1044,6 +1103,76 @@ class Seeder:
         self.result.changes.append(Change(NONE if found else CREATE, title, path))
         if not found and self._apply:
             self._graph.post("/servicePrincipals", {"appId": app_id})
+
+    def graph_permissions(
+        self, name: str, principal_id: str | None, permissions: Sequence[str], *, deployed: bool
+    ) -> None:
+        """ID に、Microsoft Graph の権限（アプリケーションの権限）を与える。
+
+        ほかの Graph の権限は外す。
+
+        `principal_id` が None なら、ID がまだない。
+        `deployed` が False なら、その ID は最初のデプロイで作る（それまでは与えられない）。
+        """
+        title = f"{name} に Microsoft Graph の権限: {', '.join(permissions)}"
+        if principal_id is None:
+            if deployed:
+                self.pending(title)
+            else:
+                self.result.changes.append(Change(AFTER_DEPLOY, title, ""))
+            return
+        graph = self._graph.get(
+            f"/servicePrincipals(appId='{MICROSOFT_GRAPH_APP_ID}')", **{"$select": "id,appRoles"}
+        )
+        role_ids = {role["value"]: role["id"] for role in graph["appRoles"]}
+        names = {role_id: value for value, role_id in role_ids.items()}
+        path = f"/servicePrincipals/{principal_id}/appRoleAssignments"
+        held = {
+            item["appRoleId"]: item["id"]
+            for item in self._wait_for(path)
+            if item["resourceId"] == graph["id"]
+        }
+        missing = [permission for permission in permissions if role_ids[permission] not in held]
+        extra = {
+            role_id: item for role_id, item in held.items() if names.get(role_id) not in permissions
+        }
+        found = tuple(
+            [f"足す: {permission}" for permission in missing]
+            + [f"外す: {names.get(role_id, role_id)}" for role_id in extra]
+        )
+        action = CREATE if not held else UPDATE if found else NONE
+        self.result.changes.append(Change(action, title, path, found))
+        if not self._apply:
+            return
+        for permission in missing:
+            body = {"principalId": principal_id, "resourceId": graph["id"]}
+            self._graph.post(path, {**body, "appRoleId": role_ids[permission]})
+        for item in extra.values():
+            self._graph.delete(f"{path}/{item}")
+
+    def _wait_for(self, path: str) -> list[dict[str, Any]]:
+        """作ったばかりの ID のサービスプリンシパルが、Graph から見えるまで待って、一覧を読む。"""
+        for _ in range(GRAPH_WAIT_TRIES - 1):
+            try:
+                return self._graph.list(path)
+            except GraphError as error:
+                if error.status_code != 404:
+                    raise
+                self._sleep(GRAPH_WAIT_SECONDS)
+        return self._graph.list(path)
+
+    def tenant_defaults(self) -> None:
+        """テナントの既定の利用者の権限。グループ、アプリの登録、テナントを作らせず、ゲストを招待させない。"""
+        title = (
+            "テナントの既定の利用者の権限（グループ、アプリの登録、テナントの作成と、ゲストの招待）"
+        )
+        current = self._graph.get(AUTHORIZATION_POLICY_PATH)
+        found = tuple(differences(AUTHORIZATION_POLICY, current))
+        self.result.changes.append(
+            Change(UPDATE if found else NONE, title, AUTHORIZATION_POLICY_PATH, found)
+        )
+        if found and self._apply:
+            self._graph.patch(AUTHORIZATION_POLICY_PATH, AUTHORIZATION_POLICY)
 
     def pending(self, title: str) -> None:
         """前のリソースがまだないので、中身を決められないもの。plan でだけ起こる。"""
@@ -1204,13 +1333,14 @@ def run(
     *,
     apply: bool,
     entra_id_logs: Sequence[str] = (),
+    sleep: Callable[[float], None] = time.sleep,
 ) -> Result:
     """種まきを実行する。`apply` が False なら、読み取りだけで差分を返す。
 
     `entra_id_logs` は、Entra ID から運用ログのワークスペースへ送るログの種類
     （config/logging.yaml）。空なら、Entra ID の診断設定には触れない。
     """
-    seeder = Seeder(arm, graph, apply=apply)
+    seeder = Seeder(arm, graph, apply=apply, sleep=sleep)
     control = naming.control_plane(platform)
 
     for namespace in PROVIDERS:
@@ -1262,6 +1392,23 @@ def run(
     environment = seeder.ensure(portal_environment(platform))
     seeder.sign_in(platform, environment and portal_hostname(platform, environment))
     seeder.agents(platform)
+
+    # Graph の権限。vending とポータルの ID は、最初のデプロイで bootstrap スタックが作る。
+    seeder.tenant_defaults()
+    for name, permissions in GRAPH_PERMISSIONS.items():
+        seeder.graph_permissions(name, principal_ids.get(name), permissions, deployed=True)
+    for name, permissions in DEPLOYED_GRAPH_PERMISSIONS.items():
+        deployed = arm.get_or_none(naming.cicd_identity_id(platform, name), IDENTITY_API)
+        seeder.graph_permissions(
+            name, deployed and deployed["properties"]["principalId"], permissions, deployed=False
+        )
+    portal = arm.get_or_none(naming.portal(platform).identity_id, IDENTITY_API)
+    seeder.graph_permissions(
+        "ポータルの ID",
+        portal and portal["properties"]["principalId"],
+        PORTAL_GRAPH_PERMISSIONS,
+        deployed=False,
+    )
     if entra_id_logs:
         seeder.entra_logs(platform, entra_id_logs)
 

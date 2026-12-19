@@ -216,8 +216,12 @@ def test_seeded_identities_have_exactly_the_designed_roles(
             for assignment in seed.role_assignments(platform)
             if assignment.identity == name
         }
-        # 種まきが与えたもの以外に持ってよいのは、自分で作った管理グループの所有者だけ。
-        tolerated = _created_group_ownership(hierarchies) if name == "bootstrap" else set()
+        # 種まきが与えたもの以外に持ってよいのは、bootstrap は自分で作った管理グループの所有者だけ。
+        # directory は、bootstrap スタックが与えるもの（下の test_directory_identity_...）だけ。
+        tolerated = {
+            "bootstrap": _created_group_ownership(hierarchies),
+            "directory": _directory_roles(platform),
+        }.get(name, set())
 
         def check(
             principal_id: str = principal_id, expected: set = expected, tolerated: set = tolerated
@@ -227,6 +231,38 @@ def test_seeded_identities_have_exactly_the_designed_roles(
             assert actual - expected <= tolerated
 
         eventually(check)
+
+
+def _directory_roles(platform: Platform) -> set[tuple[str, str]]:
+    """directory（チームとアプリの登録）が Azure で持つロール。
+
+    読むのは、グループの所有者にする 2 つの ID と、自分の state だけ。
+    """
+    control = naming.control_plane(platform)
+    return {
+        (naming.cicd_identity_id(platform, "directory").lower(), roles.READER),
+        (naming.portal(platform).identity_id.lower(), roles.READER),
+        (
+            f"{control.state_storage_account_id}/blobServices/default/containers/"
+            f"{naming.state_container('entra')}".lower(),
+            roles.STORAGE_BLOB_DATA_CONTRIBUTOR,
+        ),
+    }
+
+
+@pytest.mark.req("FR-IAM-03", "FR-IAM-09")
+def test_directory_identity_has_exactly_the_designed_roles(
+    arm: ArmClient,
+    platform: Platform,
+    granted: Callable[[str], list[Any]],
+    eventually: Callable[..., Any],
+) -> None:
+    principal_id = _identity(arm, platform, "directory")["properties"]["principalId"]
+
+    def check() -> None:
+        assert {item.key for item in granted(principal_id)} == _directory_roles(platform)
+
+    eventually(check)
 
 
 @pytest.mark.req("FR-IAM-02")

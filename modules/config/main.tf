@@ -436,3 +436,14 @@ locals {
     if !try(definition.removed, false)
   }
 }
+
+# チームの定義（config/teams/<名前>.yaml）。キーはチームの名前。
+# チームは Entra ID のセキュリティグループになる（stacks/entra）。名前は命名規則で決める。
+locals {
+  teams = {
+    for file in fileset("${var.config_dir}/teams", "*.yaml") :
+    trimsuffix(file, ".yaml") => yamldecode(file("${var.config_dir}/teams/${file}"))
+  }
+  team_group_prefix       = "${local.root_id}-team-"
+  application_name_prefix = "${local.root_id}-app-"
+}

@@ -185,13 +185,50 @@ class FakeGraph:
 
     ME = "99999999-9999-9999-9999-999999999999"
     MICROSOFT_GRAPH_ID = "00000000-aaaa-bbbb-cccc-000000000003"
+    # Microsoft Graph のアプリケーションの権限（アプリロール）。ID は、名前から決める。
+    GRAPH_ROLES = (
+        "Application.Read.All",
+        "Application.ReadWrite.OwnedBy",
+        "Directory.Read.All",
+        "Group.Create",
+        "Group.ReadBasic.All",
+        "User.Create",
+        "User.Invite.All",
+        "User.ReadBasic.All",
+    )
 
     def __init__(self) -> None:
         self.applications: dict[str, dict[str, Any]] = {}
         self.principals: dict[str, dict[str, Any]] = {}
         self.role_assignments: list[dict[str, Any]] = []
+        # ID（サービスプリンシパル）ごとの、アプリケーションの権限の割り当て。
+        self.app_role_assignments: dict[str, list[dict[str, Any]]] = {}
         self.grants: list[dict[str, Any]] = []
+        # 作ったばかりのテナントの既定（だれでも、グループやアプリの登録を作れる）。
+        self.authorization_policy: dict[str, Any] = {
+            "id": "authorizationPolicy",
+            "allowInvitesFrom": "everyone",
+            "defaultUserRolePermissions": {
+                "allowedToCreateApps": True,
+                "allowedToCreateSecurityGroups": True,
+                "allowedToCreateTenants": True,
+                "allowedToReadOtherUsers": True,
+            },
+        }
         self.requests: list[httpx.Request] = []
+
+    @classmethod
+    def graph_role_id(cls, value: str) -> str:
+        return str(uuid.uuid5(uuid.NAMESPACE_URL, f"graph-role:{value}"))
+
+    def permissions(self, principal_id: str) -> set[str]:
+        """ID が持つ Microsoft Graph の権限の名前。"""
+        names = {self.graph_role_id(value): value for value in self.GRAPH_ROLES}
+        return {
+            names[item["appRoleId"]]
+            for item in self.app_role_assignments.get(principal_id, [])
+            if item["resourceId"] == self.MICROSOFT_GRAPH_ID
+        }
 
     @property
     def writes(self) -> list[httpx.Request]:
@@ -207,7 +244,10 @@ class FakeGraph:
             return self._keyed(request, self.applications, match[1], body, missing, with_app=True)
         if match := re.fullmatch(r"/servicePrincipals\(appId='([^']+)'\)", path):
             if match[1] == "00000003-0000-0000-c000-000000000000":
-                return httpx.Response(200, json={"id": self.MICROSOFT_GRAPH_ID})
+                roles = [
+                    {"id": self.graph_role_id(value), "value": value} for value in self.GRAPH_ROLES
+                ]
+                return httpx.Response(200, json={"id": self.MICROSOFT_GRAPH_ID, "appRoles": roles})
             return self._keyed(request, self.principals, match[1], body, missing, with_app=False)
         if path == "/servicePrincipals" and request.method == "POST":
             # 外のアプリ（ARM MCP サーバーなど）を、テナントに入れる。
@@ -216,6 +256,22 @@ class FakeGraph:
             return httpx.Response(201, json=self.principals[body["appId"]])
         if path == "/me":
             return httpx.Response(200, json={"id": self.ME})
+        if match := re.fullmatch(
+            r"/servicePrincipals/([^/]+)/appRoleAssignments(?:/([^/]+))?", path
+        ):
+            held = self.app_role_assignments.setdefault(match[1], [])
+            if request.method == "POST":
+                held.append({"id": f"assignment-{uuid.uuid4()}", **body})
+                return httpx.Response(201, json=held[-1])
+            if request.method == "DELETE":
+                held[:] = [item for item in held if item["id"] != match[2]]
+                return httpx.Response(204)
+            return httpx.Response(200, json={"value": held})
+        if path == "/policies/authorizationPolicy":
+            if request.method == "PATCH":
+                _merge(self.authorization_policy, body)
+                return httpx.Response(204)
+            return httpx.Response(200, json=self.authorization_policy)
         if path.endswith("/appRoleAssignedTo"):
             if request.method == "POST":
                 self.role_assignments.append(body)
@@ -261,6 +317,15 @@ class FakeGraph:
         return httpx.Response(204)
 
 
+def _merge(target: dict[str, Any], patch: dict[str, Any]) -> None:
+    """Graph の PATCH と同じく、書いた項目だけを上書きする。"""
+    for key, value in patch.items():
+        if isinstance(value, dict) and isinstance(target.get(key), dict):
+            _merge(target[key], value)
+        else:
+            target[key] = value
+
+
 @pytest.fixture
 def fake_arm() -> FakeArm:
     return FakeArm()
@@ -269,6 +334,11 @@ def fake_arm() -> FakeArm:
 @pytest.fixture
 def fake_graph() -> FakeGraph:
     return FakeGraph()
+
+
+@pytest.fixture
+def credential() -> FakeCredential:
+    return FakeCredential()
 
 
 @pytest.fixture
