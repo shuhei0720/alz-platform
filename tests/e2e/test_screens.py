@@ -1252,6 +1252,71 @@ def test_phone_fills_the_settings_without_scrolling_sideways(page: Page, sign_in
     _assert_room_for_fingers(page)
 
 
+@pytest.mark.req("FR-PRT-27")
+def test_administrator_chooses_the_composition_of_the_platform(
+    page: Page, sign_in: Any, platform_state: Any
+) -> None:
+    platform_state("deployed")
+    sign_in("tanaka")
+    page.goto("/admin")
+    page.get_by_role("link", name="基盤の構成を変える").click()
+
+    # いまのプロファイルと、その値が入っている。
+    expect(page.get_by_role("heading", level=1)).to_have_text("基盤の構成")
+    profile = page.get_by_label("プロファイル")
+    expect(profile).to_have_value("free")
+    toggles = page.get_by_role("group", name="切り替え項目")
+    # 切り替え項目は、いつも書く（書くかどうかを選ぶ欄はない）。
+    expect(toggles.get_by_role("checkbox", name="切り替え項目")).to_have_count(0)
+    plans = toggles.get_by_role("group", name="Defender for Cloud の有料プラン")
+    expect(plans.get_by_role("checkbox", name="key_vault")).to_be_checked()
+    expect(plans.get_by_role("checkbox", name="cspm")).not_to_be_checked()
+
+    # 費用のかかる項目には、何に費用がかかるかが出る。まだ作っていない部品は、選べない。
+    firewall = toggles.get_by_role("checkbox", name="Azure Firewall", exact=True)
+    expect(firewall).to_be_disabled()
+    expect(toggles).to_contain_text("費用がかかる: Azure Firewall の時間料金と、通したデータの量")
+    expect(toggles).to_contain_text("まだ作っていない部品なので、選べません。")
+
+    # プロファイルを選び直すと、そのプロファイルの値が入る。まだない部品は、置かないまま。
+    profile.select_option("production")
+    expect(plans.get_by_role("checkbox", name="cspm")).to_be_checked()
+    expect(toggles.get_by_role("checkbox", name="VM Insights")).to_be_checked()
+    expect(firewall).not_to_be_checked()
+
+    # 項目ごとに変える。
+    toggles.get_by_role("checkbox", name="仮想マシンの自動バックアップ").uncheck()
+    page.get_by_label("申請の理由").fill("本番に近い構成で、ログの集め方を確かめる。")
+    page.get_by_role("button", name="申請を出す").click()
+
+    # 変わるところは、どの値になるかで出る。
+    expect(page.get_by_role("heading", level=1)).to_have_text("基盤の構成")
+    changes = page.get_by_role("table", name="変わるところ")
+    expect(changes).to_contain_text("プロファイル")
+    expect(changes).to_contain_text("切り替え項目 › VM Insights")
+    expect(changes).not_to_contain_text("仮想マシンの自動バックアップ")
+    _approve(page)
+
+    # 次に開くと、選んだ構成が入っている。
+    page.goto("/requests/new/toggles")
+    expect(page.get_by_label("プロファイル")).to_have_value("production")
+    expect(toggles.get_by_role("checkbox", name="VM Insights")).to_be_checked()
+    expect(toggles.get_by_role("checkbox", name="仮想マシンの自動バックアップ")).not_to_be_checked()
+
+
+@pytest.mark.req("FR-PRT-19", "FR-PRT-27")
+@pytest.mark.browser_context_args(**PHONE)
+def test_phone_chooses_the_composition_without_scrolling_sideways(page: Page, sign_in: Any) -> None:
+    sign_in("tanaka")
+    page.goto("/requests/new/toggles")
+    toggles = page.get_by_role("group", name="切り替え項目")
+    toggles.get_by_role("checkbox", name="VM Insights").tap()
+    expect(toggles.get_by_role("checkbox", name="VM Insights")).to_be_checked()
+
+    assert page.evaluate("document.documentElement.scrollWidth - window.innerWidth") <= 0
+    _assert_room_for_fingers(page)
+
+
 # --- 文書 -------------------------------------------------------------------
 
 

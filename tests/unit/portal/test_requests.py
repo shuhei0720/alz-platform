@@ -714,7 +714,7 @@ def test_settings_change_only_what_the_form_offers(
 
     (pull,) = hub.pulls.values()
     after = config.parse_yaml(pull["changed"][SETTINGS_FILE])
-    # 種まきで決めた項目と、プロファイルは、別のファイル（config/platform.yaml）にある。
+    # 種まきで決めた項目は、別のファイル（config/platform.yaml）にある。
     assert list(pull["changed"]) == [SETTINGS_FILE]
     assert list(after) == [
         "regions",
@@ -723,8 +723,10 @@ def test_settings_change_only_what_the_form_offers(
         "contacts",
         "notifications",
         "tags",
+        "profile",
     ]
     assert after["reservations"] == before["reservations"]
+    assert after["profile"] == before["profile"]
     assert [(change.label, change.before, change.after) for change in found.changes] == [
         ("月ごとの予算 › 管理用", "3000", "4000"),
         ("共通タグ › cost_center", "", "it-001"),
@@ -770,3 +772,82 @@ def test_regions_in_use_keep_their_names_and_addresses(
         changed("japanwest", address_space="10.30.0.0/16"),
         "デプロイの前に、アドレス空間を決め直す。",
     ).url
+
+
+@pytest.mark.req("FR-PRT-27")
+def test_composition_writes_only_what_differs_from_the_profile(
+    requests: Requests, hub: demo.DemoGitHub
+) -> None:
+    form = requests.form("toggles")
+    assert list(form["value"]) == ["profile", "toggles"]
+    # 画面には、プロファイルの値を、すべて入れておく。
+    assert form["value"]["profile"] == "free"
+    assert form["value"]["toggles"]["defender_plans"] == ["resource_manager", "key_vault"]
+    assert form["value"]["toggles"]["firewall"] is False
+    # プロファイルを選び直したときの値。まだ作っていない部品は、選べる値にしてある。
+    production = form["schema"]["properties"]["profile"]["x-presets"]["production"]["toggles"]
+    assert production["firewall"] is False
+    assert production["ddos_protection"] == "none"
+    assert production["vm_insights"] is True
+    assert form["schema"]["properties"]["toggles"]["properties"]["firewall"]["x-planned"] is False
+
+    # 画面は、しないにした項目（vm_backup）を送らない。
+    toggles = {key: item for key, item in production.items() if key != "vm_backup"}
+    wanted = {"profile": "production", "toggles": toggles}
+    found = requests.submit(
+        TANAKA, "toggles", "", wanted, "本番に近い構成で、ログの集め方を確かめる。"
+    )
+
+    (pull,) = hub.pulls.values()
+    assert list(pull["changed"]) == [SETTINGS_FILE]
+    after = config.parse_yaml(pull["changed"][SETTINGS_FILE])
+    assert after["profile"] == "production"
+    # 書くのは、production の値から変えたものだけ。
+    assert after["toggles"] == {
+        "firewall": False,
+        "bastion": False,
+        "dns_private_resolver": False,
+        "expressroute_gateway": False,
+        "vpn_gateway": False,
+        "ddos_protection": "none",
+        "sentinel": False,
+        "log_immutable_export": False,
+        "network_security_perimeter": False,
+        "traffic_analytics": False,
+        "vm_backup": False,
+    }
+    # 何が変わるかは、どの値になるかで出す。
+    changes = [(change.label, change.before, change.after) for change in found.changes]
+    assert ("プロファイル", "free", "production") in changes
+    assert ("切り替え項目 › VM Insights", "しない", "する") in changes
+    # 変わらないもの（Azure Firewall は、どちらも置かない）は出さない。
+    assert [label for label, _, _ in changes if label.endswith("Azure Firewall")] == []
+
+
+@pytest.mark.req("FR-PRT-27")
+def test_composition_refuses_parts_not_built_yet(requests: Requests) -> None:
+    form = requests.form("toggles")
+    toggles = form["value"]["toggles"]
+
+    with pytest.raises(Invalid) as raised:
+        requests.submit(
+            TANAKA, "toggles", "", {"profile": "free", "toggles": toggles}, "変えずに出してみる。"
+        )
+    assert raised.value.problems == [
+        {"location": "", "message": "いまの内容と、変わるところがありません"}
+    ]
+
+    with pytest.raises(Invalid) as raised:
+        requests.submit(
+            TANAKA,
+            "toggles",
+            "",
+            {"profile": "free", "toggles": {**toggles, "bastion": True}},
+            "踏み台で仮想マシンに入りたい。",
+        )
+    assert raised.value.problems == [
+        {
+            "location": "/toggles/bastion",
+            "message": "「Azure Bastion」は、まだ作っていない部品なので、使えません",
+        }
+    ]

@@ -9,8 +9,12 @@ locals {
     yamldecode(file("${var.config_dir}/settings.yaml")),
   )
 
-  # 切り替え項目の値は、プロファイルで決まる。
-  toggles = yamldecode(file("${var.config_dir}/profiles/${local.platform.profile}.yaml")).toggles
+  # 切り替え項目の値は、プロファイルで決まる。settings.yaml の toggles に書いた項目だけは、
+  # プロファイルの値に替わる（ADR-0035）。
+  toggles = merge(
+    yamldecode(file("${var.config_dir}/profiles/${local.platform.profile}.yaml")).toggles,
+    try(local.platform.toggles, {}),
+  )
 
   regions         = local.platform.regions
   primary_regions = [for name, region in local.regions : name if region.role == "primary"]

@@ -1,6 +1,6 @@
 // 基盤管理者の画面。基盤のデプロイと削除、基盤の設定、定期通知、初期設定（GitHub との連携）。
 
-import { SlidersHorizontal } from "lucide-react";
+import { Blocks, SlidersHorizontal } from "lucide-react";
 import { Link } from "react-router";
 import type { Session } from "../api";
 import { Empty } from "../components/States";
@@ -50,7 +50,9 @@ function SettingsSection() {
       <h2 className="entry__title" id="settings-title">
         基盤の設定
       </h2>
-      <p className="entry__note">リージョンとアドレス空間、予算、通知先、定期通知、共通タグ</p>
+      <p className="entry__note">
+        リージョンとアドレス空間、予算、通知先、定期通知、共通タグ、基盤の構成（プロファイルと部品の切り替え）
+      </p>
       <div className="entry__body">
         <p>
           基盤全体の設定は、申請として変えます。検査に通ったあと、承認すると、基盤のパイプラインが
@@ -61,14 +63,20 @@ function SettingsSection() {
             <SlidersHorizontal size={15} aria-hidden="true" />
             基盤の設定を変える
           </Link>
+          <Link className="button" to="/requests/new/toggles">
+            <Blocks size={15} aria-hidden="true" />
+            基盤の構成を変える
+          </Link>
           <Link className="button button--ghost" to="/requests/new/reservation">
             アドレスの予約を変える
           </Link>
         </p>
+        <p>
+          基盤の構成では、プロファイル（free、production）を選び、部品を置くか、どの SKU
+          にするかを、項目ごとに変えられます。費用のかかる項目には、何に費用がかかるかが出ます。まだ作っていない部品は、選べません。
+        </p>
         <p className="entry__note">
-          最上位の管理グループ、テナント、基盤用のサブスクリプション、リポジトリ、請求先、プロファイル（free
-          /
-          production）は、種まきで決めるもので、ここからは変えられません。変えるときは、リポジトリの
+          最上位の管理グループ、テナント、基盤用のサブスクリプション、リポジトリ、請求先は、種まきで決めるもので、ここからは変えられません。変えるときは、リポジトリの
           config/platform.yaml
           を変えて、種まきをやり直します。主リージョンも、種まきの後は変えられません。
         </p>

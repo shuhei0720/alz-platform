@@ -2,10 +2,10 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "settings.schema.json",
   "title": "基盤の設定",
-  "description": "基盤全体の入力のうち、運用で変えるもの。config/settings.yaml に置く。ポータルの申請（基盤の設定、アドレスの予約と解放）が、このファイルを書き換える。種まきで決めるもの（テナント、サブスクリプション、リポジトリなど）は config/platform.yaml に置く。",
+  "description": "基盤全体の入力のうち、運用で変えるもの。config/settings.yaml に置く。ポータルの申請（基盤の設定、アドレスの予約と解放）が、このファイルを書き換える。基盤の構成（プロファイルと、そこから変える切り替え項目）も、ここに置く。種まきで決めるもの（テナント、サブスクリプション、リポジトリなど）は config/platform.yaml に置く。",
   "type": "object",
   "additionalProperties": false,
-  "required": ["regions", "budgets", "contacts", "notifications", "tags"],
+  "required": ["regions", "budgets", "contacts", "notifications", "tags", "profile"],
   "properties": {
     "regions": {
       "title": "リージョン",
@@ -123,6 +123,16 @@
         "deployed_by": { "const": "terraform" }
       },
       "additionalProperties": { "type": "string", "maxLength": 256 }
+    },
+    "profile": {
+      "title": "プロファイル",
+      "description": "切り替え項目の値の組。free は、費用のかかる部品を置かない。production は、すべての部品を上位の SKU で置く。",
+      "enum": ["free", "production"]
+    },
+    "toggles": {
+      "title": "プロファイルから変える項目",
+      "description": "プロファイルの値のうち、この基盤だけ変える切り替え項目。書いた項目だけが、プロファイルの値に替わる。",
+      "$ref": "toggles.schema.json"
     }
   },
   "$defs": {

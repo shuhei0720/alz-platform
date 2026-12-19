@@ -1,5 +1,6 @@
-# 基盤全体の入力のうち、運用で変えるもの。ポータルの申請（「基盤の設定」と
-# 「アドレスの予約と解放」）が、このファイルを書き換える。コメントは残らない。
+# 基盤全体の入力のうち、運用で変えるもの。ポータルの申請（「基盤の設定」、
+# 「基盤の構成」、「アドレスの予約と解放」）が、このファイルを書き換える。
+# コメントは残らない。
 # 項目の意味と制約は schemas/settings.schema.json にある。
 # 手で変えるときは、PR にする。検証: uv run alzkit validate --strict
 #
@@ -32,3 +33,4 @@ notifications:
   email: true
 tags:
   deployed_by: terraform
+profile: free

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "toggles.schema.json",
   "title": "切り替え項目",
-  "description": "高額な部品や任意の機能を有効・無効にする項目。項目の定義はこのファイルだけに置き、Terraform と Python の両方がここから読む。プロファイル（config/profiles/*.yaml）は、すべての項目に値を書く。x-cost は、有効にしたときに何に費用がかかるか。x-cost のない項目は費用がかからないので、free と production で同じ値にする。",
+  "description": "高額な部品や任意の機能を有効・無効にする項目。項目の定義はこのファイルだけに置き、Terraform と Python の両方がここから読む。プロファイル（config/profiles/*.yaml）は、すべての項目に値を書く。x-cost は、有効にしたときに何に費用がかかるか。x-cost のない項目は費用がかからないので、free と production で同じ値にする。x-planned は、まだ作っていない部品。作るまでは、その値しか選べない（検証で止める）。",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -10,7 +10,8 @@
       "title": "Azure Firewall",
       "description": "ハブに Azure Firewall を置く。無効のときは、corp のスポークはインターネットへの出口を持たない。",
       "x-cost": "Azure Firewall の時間料金と、通したデータの量",
-      "type": "boolean"
+      "type": "boolean",
+      "x-planned": false
     },
     "firewall_sku": {
       "title": "Azure Firewall の SKU",
@@ -26,7 +27,8 @@
       "title": "Azure Bastion",
       "description": "ハブに Azure Bastion を置く。",
       "x-cost": "Azure Bastion の時間料金",
-      "type": "boolean"
+      "type": "boolean",
+      "x-planned": false
     },
     "bastion_sku": {
       "title": "Azure Bastion の SKU",
@@ -42,19 +44,22 @@
       "title": "DNS Private Resolver",
       "description": "オンプレミスとの名前解決と、Foundry Agent Service を閉域で使う払い出しに必要。",
       "x-cost": "エンドポイントごとの月額",
-      "type": "boolean"
+      "type": "boolean",
+      "x-planned": false
     },
     "expressroute_gateway": {
       "title": "ExpressRoute ゲートウェイ",
       "description": "ハブに ExpressRoute ゲートウェイを置く。",
       "x-cost": "ゲートウェイの時間料金",
-      "type": "boolean"
+      "type": "boolean",
+      "x-planned": false
     },
     "vpn_gateway": {
       "title": "VPN ゲートウェイ",
       "description": "ハブに VPN ゲートウェイを置く。",
       "x-cost": "ゲートウェイの時間料金",
-      "type": "boolean"
+      "type": "boolean",
+      "x-planned": false
     },
     "ddos_protection": {
       "title": "DDoS 保護",
@@ -64,13 +69,15 @@
         "none",
         "ip",
         "network"
-      ]
+      ],
+      "x-planned": "none"
     },
     "sentinel": {
       "title": "Microsoft Sentinel",
       "description": "セキュリティ用サブスクリプションのワークスペースで Sentinel を有効にする。",
       "x-cost": "ワークスペースに取り込むログの量",
-      "type": "boolean"
+      "type": "boolean",
+      "x-planned": false
     },
     "defender_plans": {
       "title": "Defender for Cloud の有料プラン",
@@ -92,7 +99,8 @@
       "title": "不変ストレージへのログ書き出し",
       "description": "テーブルの長期保持に加えて、不変ストレージへ書き出す。",
       "x-cost": "書き出すログの量と、ストレージの保管料",
-      "type": "boolean"
+      "type": "boolean",
+      "x-planned": false
     },
     "resource_logs_all": {
       "title": "リソースの診断ログをすべて集める",
@@ -103,13 +111,15 @@
     "network_security_perimeter": {
       "title": "Network Security Perimeter",
       "description": "基盤の PaaS（ワークスペース、ストレージ）を Network Security Perimeter で囲む。",
-      "type": "boolean"
+      "type": "boolean",
+      "x-planned": false
     },
     "traffic_analytics": {
       "title": "Traffic Analytics",
       "description": "VNet フローログを Traffic Analytics で分析する。",
       "x-cost": "分析するフローログの量",
-      "type": "boolean"
+      "type": "boolean",
+      "x-planned": false
     },
     "vm_insights": {
       "title": "VM Insights",

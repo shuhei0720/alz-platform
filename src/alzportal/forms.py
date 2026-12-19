@@ -33,8 +33,9 @@ PLATFORM_FILE = f"config/{config.SETTINGS_FILE}"
 _FOLDER = "config/landing-zones/"
 _HEADER = "# 払い出しの定義。ポータルの申請で書いた。書き方: docs/design/DES-006-vending.md\n"
 _PLATFORM_HEADER = (
-    "# 基盤全体の入力のうち、運用で変えるもの。ポータルの申請（「基盤の設定」と\n"
-    "# 「アドレスの予約と解放」）が、このファイルを書き換える。コメントは残らない。\n"
+    "# 基盤全体の入力のうち、運用で変えるもの。ポータルの申請（「基盤の設定」、\n"
+    "# 「基盤の構成」、「アドレスの予約と解放」）が、このファイルを書き換える。\n"
+    "# コメントは残らない。\n"
     "# 項目の意味と制約は schemas/settings.schema.json にある。\n"
     "# 手で変えるときは、PR にする。検証: uv run alzkit validate --strict\n"
     "#\n"
@@ -108,13 +109,22 @@ KINDS = [
         platform=True,
     ),
     # 種まきで決める項目（config/platform.yaml。テナント、基盤のサブスクリプション、リポジトリ、
-    # 請求先、プロファイルなど）は、申請では変えない。
+    # 請求先など）は、申請では変えない。
     Kind(
         "settings",
         "基盤の設定",
         "リージョンとアドレス空間、予算、通知先、定期通知、共通タグを変える。"
         "リポジトリを公開しているなら、ここに書いた内容は、だれでも読める。",
         ("regions", "budgets", "contacts", "notifications", "tags"),
+        platform=True,
+        admin=True,
+    ),
+    Kind(
+        "toggles",
+        "基盤の構成",
+        "プロファイル（free、production）を選ぶ。部品を置くか、どの SKU にするか、どの機能を"
+        "使うかを、項目ごとに変える。費用のかかる項目には、何に費用がかかるかが出る。",
+        ("profile", "toggles"),
         platform=True,
         admin=True,
     ),
@@ -144,6 +154,10 @@ class Forms:
         self._platform = platform
         schemas = schema.load_schemas(repo.schemas)
         self._schemas = {name: _resolved(schemas, name) for name in (SCHEMA, PLATFORM_SCHEMA)}
+        self._profiles = {
+            path.stem: config.read_yaml(path)
+            for path in sorted((repo.config / "profiles").glob("*.yaml"))
+        }
 
     def schema(self, kind: Kind) -> dict[str, Any]:
         """この種類の申請のフォーム。スキーマから、変えられる項目だけを取り出す。"""
@@ -158,6 +172,22 @@ class Forms:
                 for region in self._platform.regions
             }
             properties["networks"]["additionalProperties"] = False
+        if "toggles" in properties:
+            # 画面には、プロファイルの値に、変えた項目を重ねたものを、すべて出す（`initial`）。
+            # 出すときに、プロファイルの値と同じ項目を落とす（`merged`）。
+            toggles = properties["toggles"]
+            toggles["title"] = "切り替え項目"
+            toggles["description"] = (
+                "プロファイルの値が入っている。変えた項目だけが、プロファイルの値に替わる。"
+            )
+            toggles["required"] = list(toggles["properties"])
+            required.append("toggles")
+            # プロファイルを選び直すと、画面が、そのプロファイルの値を入れ直す。
+            # まだ作っていない部品は、選べる値のままにする。
+            properties["profile"]["x-presets"] = {
+                name: {"toggles": self._clamped(profile["toggles"])}
+                for name, profile in self._profiles.items()
+            }
         if kind.new:
             name = {
                 "title": "名前",
@@ -193,13 +223,37 @@ class Forms:
             for name, item in value.items()
             if item != [] or not form["properties"].get(name, {}).get("minItems")
         }
+        if "toggles" in kind.fields:
+            # 切っておいた項目（しない、なし）は、送られてこない。
+            sent = value.get("toggles", {})
+            empty = {"boolean": False, "array": []}
+            defined = form["properties"]["toggles"]["properties"]
+            value["toggles"] = {
+                key: sent[key] if key in sent else empty[node.get("type")]
+                for key, node in defined.items()
+                if key in sent or node.get("type") in empty
+            }
         problems = _form_problems(form, value)
         if problems:
             raise Invalid(problems)
         return value
 
+    def initial(self, kind: Kind, current: Mapping[str, Any]) -> dict[str, Any]:
+        """フォームに、はじめに入れておく値。いまの内容の、この申請で変えられる項目。"""
+        value = {name: current[name] for name in kind.fields if name in current}
+        if "toggles" in kind.fields:
+            value["toggles"] = self._effective(current)
+        return value
+
     def merged(self, kind: Kind, current: dict[str, Any], value: dict[str, Any]) -> dict[str, Any]:
         """いまの内容の、この申請で変えられる項目だけを、申請の値に置き換える。"""
+        if "toggles" in value:
+            # 書くのは、プロファイルの値から変えた項目だけ。
+            preset = self._profiles[value["profile"]]["toggles"]
+            changed = {key: item for key, item in value["toggles"].items() if preset[key] != item}
+            value = {name: item for name, item in value.items() if name != "toggles"}
+            if changed:
+                value["toggles"] = changed
         definition = {name: item for name, item in current.items() if name not in kind.fields}
         definition.update({name: value[name] for name in kind.fields if name in value})
         if kind.platform:
@@ -242,11 +296,26 @@ class Forms:
         self, kind: Kind, before: Mapping[str, Any] | None, after: Mapping[str, Any]
     ) -> list[Change]:
         """この申請で、何が変わるか。"""
+        schemas = {name: self._schemas[kind.schema]["properties"][name] for name in kind.fields}
+        if "toggles" in kind.fields:
+            # 変えた項目の書き方（プロファイルとの差）ではなく、どの値になるかで比べる。
+            schemas["toggles"] = {**schemas["toggles"], "title": "切り替え項目"}
+            before = before and {**before, "toggles": self._effective(before)}
+            after = {**after, "toggles": self._effective(after)}
         return _changes(
-            {name: self._schemas[kind.schema]["properties"][name] for name in kind.fields},
+            schemas,
             {name: (before or {}).get(name) for name in kind.fields},
             {name: after.get(name) for name in kind.fields},
         )
+
+    def _effective(self, settings: Mapping[str, Any]) -> dict[str, Any]:
+        """この設定で決まる、切り替え項目の値。"""
+        return config.effective_toggles(self._profiles[settings["profile"]], settings)
+
+    def _clamped(self, toggles: Mapping[str, Any]) -> dict[str, Any]:
+        """まだ作っていない部品（x-planned）を、選べる値にした切り替え項目。"""
+        defined = self._schemas[PLATFORM_SCHEMA]["properties"]["toggles"]["properties"]
+        return {key: defined[key].get("x-planned", item) for key, item in toggles.items()}
 
 
 def path(kind: Kind, name: str) -> str:
@@ -302,7 +371,7 @@ def _resolved(schemas: Mapping[str, Mapping[str, Any]], name: str) -> dict[str, 
         if "$ref" in node:
             file, _, pointer = node["$ref"].partition("#")
             target: Any = schemas[file or home]
-            for part in pointer.strip("/").split("/"):
+            for part in filter(None, pointer.strip("/").split("/")):
                 target = target[part]
             rest = {key: value for key, value in node.items() if key != "$ref"}
             return {**resolve(target, file or home), **resolve(rest, home)}

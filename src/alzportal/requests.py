@@ -143,7 +143,7 @@ class Requests:
         """申請のフォームのスキーマと、はじめに入れておく値（いまの定義）。"""
         kind = _kind(kind_key)
         current = {} if kind.new else self._existing(kind, landing_zone)[0]
-        value = {name: current[name] for name in kind.fields if name in current}
+        value = self._forms.initial(kind, current)
         schema = self._forms.schema(kind)
         if "networks" in kind.fields:
             # 大きさを選ぶところに、いまの空きを書き添える（FR-PRT-28）。

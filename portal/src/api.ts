@@ -175,6 +175,12 @@ export type Schema = {
   maximum?: number;
   maxLength?: number;
   pattern?: string;
+  /** 有効にしたときに、何に費用がかかるか（切り替え項目）。 */
+  "x-cost"?: string;
+  /** まだ作っていない部品（切り替え項目）。作るまでは、この値しか選べない。 */
+  "x-planned"?: unknown;
+  /** 選んだ値ごとの、ほかの項目の値（プロファイルを選ぶと、切り替え項目の値が決まる）。 */
+  "x-presets"?: Record<string, Record<string, unknown>>;
 };
 
 export type RequestForm = { schema: Schema; value: Record<string, unknown> };

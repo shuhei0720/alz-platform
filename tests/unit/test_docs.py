@@ -166,12 +166,14 @@ def test_generated_toggles_table_follows_schema_and_profiles(scratch_repo: RepoP
     table = docs.render_toggles(scratch_repo, scratch_repo.docs / "x.md")
 
     lines = table.splitlines()
-    assert lines[0] == "| 項目 | キー | free | production | 説明 | 費用がかかるもの |"
+    assert lines[0] == "| 項目 | キー | free | production | 説明 | 費用がかかるもの | 部品 |"
     assert any(line.startswith("| Azure Firewall | `firewall` | 無効 | 有効 |") for line in lines)
     # 費用のかかる項目には何にかかるかを、かからない項目には「なし」を書く。
-    costs = {line.split(" | ")[1]: line.rstrip(" |").rsplit(" | ", 1)[-1] for line in lines[2:]}
-    assert costs["`guardrails_enforced`"] == "なし"
-    assert costs["`firewall`"] not in ("", "なし")
+    cells = {line.split(" | ")[1]: line.rstrip(" |").split(" | ")[-2:] for line in lines[2:]}
+    assert cells["`guardrails_enforced`"] == ["なし", "済み"]
+    assert cells["`firewall`"][0] not in ("", "なし")
+    # まだ作っていない部品は、そう書く（選べない）。
+    assert cells["`firewall`"][1] == "まだ（選べない）"
     assert any(
         line.startswith("| DDoS 保護 | `ddos_protection` | none | network |")
         for line in table.splitlines()
