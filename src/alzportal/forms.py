@@ -113,9 +113,9 @@ KINDS = [
     Kind(
         "settings",
         "基盤の設定",
-        "リージョンとアドレス空間、予算、通知先、定期通知、共通タグを変える。"
-        "リポジトリを公開しているなら、ここに書いた内容は、だれでも読める。",
-        ("regions", "budgets", "contacts", "notifications", "tags"),
+        "リージョンとアドレス空間、予算、通知先、定期通知、エージェントの利用の上限、共通タグを"
+        "変える。リポジトリを公開しているなら、ここに書いた内容は、だれでも読める。",
+        ("regions", "budgets", "contacts", "notifications", "agents", "tags"),
         platform=True,
         admin=True,
     ),

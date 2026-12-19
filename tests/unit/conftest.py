@@ -43,6 +43,7 @@ SETTINGS = (
     "budgets",
     "contacts",
     "notifications",
+    "agents",
     "tags",
     "profile",
     "toggles",
@@ -151,6 +152,10 @@ class FakeArm:
                     "principalId": str(uuid.uuid5(uuid.NAMESPACE_URL, f"principal:{key}")),
                     "clientId": str(uuid.uuid5(uuid.NAMESPACE_URL, f"client:{key}")),
                 }
+            if resource.get("identity", {}).get("type") == "SystemAssigned":
+                # システム割り当てのマネージド ID。Azure が作り、ID を返す。
+                principal = str(uuid.uuid5(uuid.NAMESPACE_URL, f"principal:{key}"))
+                resource["identity"] = {**resource["identity"], "principalId": principal}
             if "/managedenvironments/" in key:
                 # 環境ごとに決まるドメイン。Azure が決める。
                 resource["properties"]["defaultDomain"] = "fake-0a1b2c3d.japaneast.example.io"
@@ -189,6 +194,11 @@ class FakeGraph:
             if match[1] == "00000003-0000-0000-c000-000000000000":
                 return httpx.Response(200, json={"id": self.MICROSOFT_GRAPH_ID})
             return self._keyed(request, self.principals, match[1], body, missing, with_app=False)
+        if path == "/servicePrincipals" and request.method == "POST":
+            # 外のアプリ（ARM MCP サーバーなど）を、テナントに入れる。
+            principal = {"id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"object:{body['appId']}"))}
+            self.principals[body["appId"]] = principal | body
+            return httpx.Response(201, json=self.principals[body["appId"]])
         if path == "/me":
             return httpx.Response(200, json={"id": self.ME})
         if path.endswith("/appRoleAssignedTo"):

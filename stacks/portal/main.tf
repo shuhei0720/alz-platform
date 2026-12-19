@@ -5,6 +5,7 @@
 # - サインインの設定（Container Apps の組み込み認証）
 # - 定期通知のジョブ（Container Apps のジョブ）。アプリと同じ配布物で、`python -m alzportal notify` を実行する
 # - 定期通知をメールでも送る設定のときは、メールの送信元と送信の窓口（Communication Services）
+# - エージェントのモデルと、そのコンテンツフィルター（config/agents.yaml、docs/adr/ADR-0036）
 #
 # 置き場所（リソースグループ、ストレージ、Container Apps の環境）とサインイン用のアプリ登録は種まきが、
 # ID と権限は bootstrap スタックが作る。このスタックは、それらを命名規則から決まる ID で参照する。
@@ -29,6 +30,7 @@ locals {
   portal        = module.config.portal
   seed          = module.config.seed
   notifications = module.config.notifications
+  agents        = module.config.agents
 
   # Python の版は、配布物を作るときの版（src/alzkit/release.py の PYTHON_VERSION）と合わせる。
   # 版の末尾（修正の番号）は固定しない。OS と Python の修正は、次の起動から入る。
@@ -46,6 +48,8 @@ locals {
         name  = "ALZPORTAL_RELEASE_URL"
         value = "https://${local.portal.storage_account_name}.blob.core.windows.net/${local.portal.releases_container_name}/${var.release}.tar.gz"
       },
+      # エージェントの置き場所。モデルとプロジェクトの名前は、設定と命名規則から、ポータルが決める。
+      { name = "ALZPORTAL_FOUNDRY_ENDPOINT", value = local.portal.foundry_endpoint },
     ],
     local.notifications.email ? [
       { name = "ALZPORTAL_MAIL_ENDPOINT", value = "https://${azapi_resource.communication[0].output.properties.hostName}" },
@@ -283,3 +287,65 @@ resource "azapi_resource" "communication" {
 
   response_export_values = ["properties.hostName"]
 }
+
+# --- エージェントのモデル ---------------------------------------------------------
+# 置き場所（Foundry のリソース）とプロジェクトは、種まきが作る。払い出しごとのプロジェクトは、払い出しのスタックが作る。
+
+# コンテンツフィルター。既定（Microsoft.DefaultV2）に、間接的な攻撃（ツールの結果に紛れ込ませた指示）の検出を足す。
+# 既定には、それがない。エージェントは、Azure の資源の中身や Microsoft Learn の文書を読むので、要る。
+resource "azapi_resource" "content_filter" {
+  type      = "Microsoft.CognitiveServices/accounts/raiPolicies@2026-11-01"
+  parent_id = local.portal.foundry_id
+  name      = "agents"
+
+  body = {
+    properties = {
+      basePolicyName = "Microsoft.DefaultV2"
+      mode           = "Blocking"
+      contentFilters = concat(
+        flatten([
+          for name in ["Hate", "Sexual", "Violence", "Selfharm"] : [
+            for source in ["Prompt", "Completion"] : {
+              name = name, source = source, severityThreshold = "Medium", blocking = true, enabled = true
+            }
+          ]
+        ]),
+        [
+          { name = "Jailbreak", source = "Prompt", blocking = true, enabled = true },
+          { name = "Indirect Attack", source = "Prompt", blocking = true, enabled = true },
+          { name = "Protected Material Text", source = "Completion", blocking = true, enabled = true },
+          { name = "Protected Material Code", source = "Completion", blocking = false, enabled = true },
+        ],
+      )
+    }
+  }
+
+  retry = {
+    error_message_regex = ["AuthorizationFailed", "LinkedAuthorizationFailed"]
+  }
+}
+
+# モデル。使った分だけの課金（Global Standard）で、置いておくだけなら費用はかからない。
+# 版は固定する。自動で替わるのは、その版が廃止される日だけ。新しい版へは、評価に合格してから PR で替える。
+resource "azapi_resource" "model" {
+  for_each = { for model in local.agents.models : model.name => model }
+
+  type      = "Microsoft.CognitiveServices/accounts/deployments@2026-11-01"
+  parent_id = local.portal.foundry_id
+  name      = each.key
+
+  body = {
+    sku = { name = "GlobalStandard", capacity = each.value.capacity }
+    properties = {
+      model                = { format = "OpenAI", name = each.key, version = each.value.version }
+      versionUpgradeOption = "OnceCurrentVersionExpired"
+      raiPolicyName        = azapi_resource.content_filter.name
+    }
+  }
+
+  # 同じリソースの配置は、1 つずつしか変えられない（ほかの変更の途中だと、断られる）。
+  retry = {
+    error_message_regex = ["AuthorizationFailed", "LinkedAuthorizationFailed", "RequestConflict", "AnotherOperationInProgress"]
+  }
+}
+

@@ -5,7 +5,7 @@
   "description": "基盤全体の入力のうち、運用で変えるもの。config/settings.yaml に置く。ポータルの申請（基盤の設定、アドレスの予約と解放）が、このファイルを書き換える。基盤の構成（プロファイルと、そこから変える切り替え項目）も、ここに置く。種まきで決めるもの（テナント、サブスクリプション、リポジトリなど）は config/platform.yaml に置く。",
   "type": "object",
   "additionalProperties": false,
-  "required": ["regions", "budgets", "contacts", "notifications", "tags", "profile"],
+  "required": ["regions", "budgets", "contacts", "notifications", "agents", "tags", "profile"],
   "properties": {
     "regions": {
       "title": "リージョン",
@@ -110,6 +110,35 @@
           "title": "メールでも送る",
           "description": "お知らせと同じ内容を、宛先にメールでも送る。Azure Communication Services のメール（Azure が管理するドメイン）から、ポータルのマネージド ID で送る。送れるのは 1 時間に 10 通まで。",
           "type": "boolean"
+        }
+      }
+    },
+    "agents": {
+      "title": "エージェントの利用の上限",
+      "description": "基盤管理者ではない利用者ごとに、エージェント（構成の相談、問い合わせ）に使った量を数え、上限を超えたら、戻るまで質問を受け付けない。量は、使ったトークン数をモデルの単価（config/agents.yaml）で円に換算したもの。枠は 2 つある。短い枠は、枠の外で最初に質問したときから数え、決めた時間がたつと 0 に戻る。週の枠は、同じように 7 日で戻る。画面には、それぞれの枠で使った割合と、戻る時刻が出る。基盤管理者には掛けない。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["window_hours", "window_yen", "weekly_yen"],
+      "properties": {
+        "window_hours": {
+          "title": "短い枠の長さ（時間）",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24
+        },
+        "window_yen": {
+          "title": "短い枠で使える量（円）",
+          "description": "1 人が、短い枠のあいだに使える量。",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "weekly_yen": {
+          "title": "週の枠で使える量（円）",
+          "description": "1 人が、7 日のあいだに使える量。短い枠で使える量より少なくはできない。",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
         }
       }
     },

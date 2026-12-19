@@ -46,7 +46,7 @@ flowchart TB
 
 | 主体 | 作るもの | 実行する人 |
 |:--|:--|:--|
-| 種まき（`uv run alzkit seed apply`） | リソースグループ、state 用ストレージと、それを削除させないポリシー、`bootstrap` の state コンテナー、ID `plan`・`bootstrap` と GitHub への信頼、最上位の管理グループ、管理グループの設定、最上位の管理グループへのリソースプロバイダー（`Microsoft.Network`）の登録、基盤用サブスクリプションの最上位の管理グループへの移動、2 つの ID へのロール割り当て、ポータルの置き場所とサインイン用のアプリ登録、ポータルの記録を置くテーブル、GitHub App の鍵を置くキーコンテナーと、その鍵の取り込みと署名だけができるロール、定期通知のメールを送ることだけができるロール（[DES-007](DES-007-portal.md) の 12 章） | 人（テナントルートの所有者）。最初の 1 回と、種まきの内容を変えたとき |
+| 種まき（`uv run alzkit seed apply`） | リソースグループ、state 用ストレージと、それを削除させないポリシー、`bootstrap` の state コンテナー、ID `plan`・`bootstrap` と GitHub への信頼、最上位の管理グループ、管理グループの設定、最上位の管理グループへのリソースプロバイダー（`Microsoft.Network`）の登録、基盤用サブスクリプションの最上位の管理グループへの移動、2 つの ID へのロール割り当て、ポータルの置き場所とサインイン用のアプリ登録、ポータルの記録を置くテーブル、GitHub App の鍵を置くキーコンテナーと、その鍵の取り込みと署名だけができるロール、定期通知のメールを送ることだけができるロール（[DES-007](DES-007-portal.md) の 12 章）、エージェントの置き場所（Foundry のリソース）と、共通と基盤管理者用のプロジェクト、その ID の権限、ARM MCP サーバーのサービスプリンシパル、払い出しのスタックとポータルのスタックがエージェントの部品を作るためのロール 2 つ（[ADR-0036](../adr/ADR-0036-agents-on-foundry-projects.md)） | 人（テナントルートの所有者）。最初の 1 回と、種まきの内容を変えたとき |
 | `bootstrap` スタック | 残りのスタックの state コンテナー、残りの ID と GitHub への信頼、ポータルが Azure を読むのに使う ID、それらの ID へのロール割り当て | パイプライン |
 
 種まきは Terraform を使わない。Terraform の state を置く場所そのものを作るため。
@@ -151,6 +151,7 @@ job_workflow_ref: <所有者>/<リポジトリ>/.github/workflows/terraform.yaml
 | vending | `alz-policy-exemption`（このスタックが作るロール） | `alz` | 操作は 3 個。ポリシーの割り当てとイニシアティブを読み、割り当てを適用除外の対象に指定する（[DES-003](DES-003-governance.md) の 3.8） |
 | vending | `alz-vending-network`（このスタックが作るロール） | 接続用のサブスクリプション | 操作は 8 個。プールからの割り当て、ネットワークグループの所属、DNS のリンク（[DES-006](DES-006-vending.md) の 9 章） |
 | vending | `alz-log-destination`（このスタックが作るロール） | 管理用のサブスクリプション | 同上 |
+| vending | `alz-agent-projects`（種まきが作るロール） | エージェントの置き場所（Foundry のリソース） | 操作は 7 個。払い出しごとのエージェントのプロジェクトと、ARM MCP サーバーへの接続を作る・消す。モデルを呼ぶ操作も、ロールを割り当てる操作もない。プロジェクトの ID に、払い出したサブスクリプションの閲覧者を付けるのは、所有者の権限で行う（[ADR-0036](../adr/ADR-0036-agents-on-foundry-projects.md)） |
 | vending | ストレージ BLOB データ共同作成者 | `tfstate-landing-zones` | |
 | vending | 所有者 | 払い出したサブスクリプション | このスタックは与えない。新しく作ったものは作成者として得る。既存のものは、人が割り当てる |
 | portal | Container Apps 共同作成者 | ポータルのリソースグループ | Container App と、そのサインインの設定を作る・変える |
@@ -158,6 +159,8 @@ job_workflow_ref: <所有者>/<リポジトリ>/.github/workflows/terraform.yaml
 | portal | Communication and Email Service Owner | ポータルのリソースグループ | 定期通知をメールでも送る設定のとき、メールの送信元と送信の窓口（Communication Services）を作る・変える・消す |
 | portal | マネージド ID オペレーター | ポータルの ID（`id-alz-portal`） | Container App に、この ID を持たせるため |
 | portal | ストレージ BLOB データ共同作成者 | ポータルの配布物のコンテナー（`releases`）、`tfstate-portal` | |
+| portal | `alz-agent-models`（種まきが作るロール） | エージェントの置き場所 | 操作は 7 個。エージェントのモデルとコンテンツフィルターを置く・変える・消す。リソースの設定を変える操作も、ロールを割り当てる操作もない |
+| portal | Foundry User | エージェントの置き場所 | ポータルを配る前に、エージェントを評価する（評価用の版を作り、呼び出す）。PR では使わない（`main` の内容で動くジョブだけ） |
 | ポータルの ID（`id-alz-portal`） | 閲覧者 | `alz` | 基盤と、払い出したサブスクリプションを読む。GitHub Actions からは使えない（信頼を作らない） |
 | ポータルの ID（`id-alz-portal`） | Cost Management 閲覧者 | 常設部分用のサブスクリプション | 階層の外にあるので、費用だけを読めるようにする。基盤の費用の配賦に入れるため（[ADR-0015](../adr/ADR-0015-platform-cost-allocation.md)） |
 | ポータルの ID（`id-alz-portal`） | `alz-portal-addresses`（`bootstrap` スタックが作るロール） | 接続用のサブスクリプション | 操作は 2 個。アドレスのプールの使用量と、プールに結び付いたリソース（VNet と予約）を読む。閲覧者のロールには入らない操作。アドレスを割り当てる操作も、プールを変える操作もない（[DES-007](DES-007-portal.md) 9.3） |
@@ -165,6 +168,7 @@ job_workflow_ref: <所有者>/<リポジトリ>/.github/workflows/terraform.yaml
 | ポータルの ID（`id-alz-portal`） | ストレージ テーブル データ共同作成者 | ポータルの記録のテーブル（`records`） | 申請と、操作の記録を書く |
 | ポータルの ID（`id-alz-portal`） | `alz-portal-signing`（種まきが作るロール） | ポータルのキーコンテナー | 操作は 3 個。GitHub App の鍵を取り込み、公開の部分と札を読み、署名を依頼する。鍵を取り出す操作も、消す操作もない |
 | ポータルの ID（`id-alz-portal`） | Container Apps ジョブ オペレーター | ポータルのリソースグループ | 基盤管理者が画面から、定期通知のジョブを起動する。ジョブを作る・変える・消す操作はない |
+| ポータルの ID（`id-alz-portal`） | Foundry User | エージェントの置き場所 | エージェントの版を、リポジトリの定義に合わせて作り、呼び出す。エージェントが Azure を読むのは、プロジェクトの ID で、この ID ではない（[ADR-0036](../adr/ADR-0036-agents-on-foundry-projects.md)） |
 | ポータルの ID（`id-alz-portal`） | `alz-portal-mail`（種まきが作るロール） | ポータルのリソースグループ | 操作は 2 個（送信の窓口の読み取りと書き込み）。Azure は、メールの送信の権限を、窓口の書き込みで判定する（閲覧者では断られ、この 2 つで送れることを実環境で確かめた）。窓口の設定は書き換えられるが、鍵を読む操作も、消す操作もない（書き換えは、毎日の差分の確認で見つかり、パイプラインが戻す）。ジョブと窓口は、このロールより後にできるので、範囲はリソースグループにする（中にあるのは 1 つずつ） |
 
 governance がロールを割り当て・削除できるのは、次をすべて満たす場合だけ。

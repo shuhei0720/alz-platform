@@ -18,7 +18,7 @@
 | ADR-0008 | [Terraform 以外のコードは Python で書く](adr/ADR-0008-python.md) | 承認済み | 2026-12-17 |
 | ADR-0009 | [ポータルは申請を PR にし、Azure を直接変更しない](adr/ADR-0009-portal-requests-become-pull-requests.md) | 承認済み | 2026-12-18 |
 | ADR-0010 | [認証はマネージド ID と OIDC で行い、シークレットを持たない](adr/ADR-0010-no-secrets.md) | 承認済み | 2026-12-17 |
-| ADR-0011 | [エージェントが読める範囲を、Azure の権限とポータルの絞り込みで強制する](adr/ADR-0011-agent-read-scope.md) | 承認済み | 2026-12-17 |
+| ADR-0011 | [エージェントが読める範囲を、Azure の権限とポータルの絞り込みで強制する](adr/ADR-0011-agent-read-scope.md) | 承認済み | 2026-12-19 |
 | ADR-0012 | [AI ワークロードは既存の管理グループ階層に載せる](adr/ADR-0012-ai-workloads.md) | 承認済み | 2026-12-17 |
 | ADR-0013 | [文書はリポジトリで管理し、ポータルで見せる](adr/ADR-0013-documentation.md) | 承認済み | 2026-12-17 |
 | ADR-0014 | [常設部分を基盤の外に置き、基盤は作って消せるようにする](adr/ADR-0014-control-plane-outside-landing-zone.md) | 作成中 | 2026-12-17 |
@@ -43,6 +43,7 @@
 | ADR-0033 | [利用者にはサブスクリプションの所有者を渡し、利用者が作るものは state に入れない](adr/ADR-0033-users-own-their-subscription.md) | 作成中 | 2026-12-18 |
 | ADR-0034 | [変更用の ID は、main の内容で動く apply のジョブだけを信頼する](adr/ADR-0034-apply-identities-trust-only-main.md) | 作成中 | 2026-12-18 |
 | ADR-0035 | [切り替え項目は、ポータルで項目ごとに変えられるようにする](adr/ADR-0035-toggles-can-be-changed-one-by-one.md) | 作成中 | 2026-12-19 |
+| ADR-0036 | [エージェントは、Foundry のプロジェクトを読む範囲の単位にし、定義とモデルをリポジトリで決める](adr/ADR-0036-agents-on-foundry-projects.md) | 承認済み | 2026-12-19 |
 | DES-001 | [基本設計書（全体方式）](design/DES-001-architecture.md) | 作成中 | 2026-12-19 |
 | DES-002 | [詳細設計書（常設部分の土台）](design/DES-002-control-plane.md) | 作成中 | 2026-12-19 |
 | DES-003 | [詳細設計書（管理グループとポリシー）](design/DES-003-governance.md) | 作成中 | 2026-12-19 |

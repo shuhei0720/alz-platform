@@ -88,6 +88,25 @@ output "portal" {
     email_service_id   = "${local.portal_communication_provider}/emailServices/${local.portal_email_service}"
     communication_name = local.portal_communication
     communication_id   = "${local.portal_communication_provider}/communicationServices/${local.portal_communication}"
+    # エージェントの置き場所（Foundry のリソース）。種まきが作る。
+    foundry_name     = local.portal_foundry
+    foundry_id       = "${local.portal_resource_group_id}/providers/Microsoft.CognitiveServices/accounts/${local.portal_foundry}"
+    foundry_endpoint = "https://${local.portal_foundry}.services.ai.azure.com"
+    # 払い出しごとのプロジェクトを作るロールと、モデルとコンテンツフィルターを置くロール。種まきが作る。
+    agent_projects_role_name = local.portal_agent_projects
+    agent_projects_role_id = join("/", [
+      "/subscriptions", local.control_plane_subscription_id,
+      "providers/Microsoft.Authorization/roleDefinitions",
+      uuidv5("url", "${local.portal_resource_group_id}/${local.portal_agent_projects}"),
+    ])
+    agent_models_role_name = local.portal_agent_models
+    agent_models_role_id = join("/", [
+      "/subscriptions", local.control_plane_subscription_id,
+      "providers/Microsoft.Authorization/roleDefinitions",
+      uuidv5("url", "${local.portal_resource_group_id}/${local.portal_agent_models}"),
+    ])
+    # 払い出しごとのプロジェクトの名前は、これに払い出しの名前を続けたもの。払い出しのスタックが作る。
+    agent_project_prefix = "lz-"
   }
 }
 
@@ -180,6 +199,22 @@ output "budgets" {
 output "logging" {
   description = "運用ログ用のワークスペースの設定（config/logging.yaml）。"
   value       = local.logging
+}
+
+output "arm_mcp" {
+  description = "Azure Resource Manager の MCP サーバー。エージェントが、プロジェクトのマネージド ID で Azure を読む（ADR-0036）。"
+  value = {
+    url      = "https://mcp.management.azure.com"
+    app_id   = "22bfbae3-f4e7-485f-be43-8cee15065084"
+    audience = "api://22bfbae3-f4e7-485f-be43-8cee15065084"
+    # プロジェクトの中の接続の名前。
+    connection = "arm-mcp"
+  }
+}
+
+output "agents" {
+  description = "エージェントのモデル（名前、版、処理量の上限、単価）、エージェントごとのモデル、1 回の回答の上限（config/agents.yaml）。"
+  value       = local.agents
 }
 
 output "contacts" {

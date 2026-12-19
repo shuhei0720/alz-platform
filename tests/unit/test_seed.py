@@ -41,8 +41,9 @@ def test_plan_reads_only_and_lists_everything_to_create(
     assert len(result.pending) == len(result.changes) - unchanged
     # ID がまだないので、ロール割り当ては中身を決められない。
     # Container Apps の環境がまだないので、サインインまわりの 4 つも決められない。
+    # Foundry のリソースがまだないので、2 つのプロジェクトと、admin の ID のロールも決められない。
     pending = [change for change in result.changes if change.action == seed.PENDING]
-    assert len(pending) == len(seed.role_assignments(platform)) + 4
+    assert len(pending) == len(seed.role_assignments(platform)) + 4 + 3
 
 
 @pytest.mark.req("FR-IAM-06")
@@ -513,3 +514,66 @@ def test_sign_in_registration_is_repaired_when_changed_by_hand(
     seed.run(platform, arm_writer, graph, apply=True)
     assert seed.run(platform, arm_writer, graph, apply=False).pending == []
     assert "elsewhere" not in str(fake_graph.applications["alz-portal"]["web"])
+
+
+def _assignments_of(fake_arm, principal_id: str) -> list[dict]:
+    return [
+        resource["properties"]
+        | {"scope": key.split("/providers/microsoft.authorization/roleassignments/")[0]}
+        for key, resource in fake_arm.resources.items()
+        if "/roleassignments/" in key and resource["properties"]["principalId"] == principal_id
+    ]
+
+
+@pytest.mark.req("FR-AGT-05", "NFR-SEC-01")
+def test_agent_projects_read_azure_only_through_their_own_identity(
+    platform: config.Platform, arm_writer: ArmWriter, graph: GraphClient, fake_arm, fake_graph
+) -> None:
+    seed.run(platform, arm_writer, graph, apply=True)
+    portal = naming.portal(platform)
+
+    account = fake_arm.resources[portal.foundry_id.lower()]
+    assert account["kind"] == "AIServices"
+    # 鍵では認証できない。エンドポイントの名前は、ポータルが接続先にする名前。
+    assert account["properties"]["disableLocalAuth"] is True
+    assert account["properties"]["customSubDomainName"] == portal.foundry_name
+    # ARM MCP サーバーのトークンを取るには、テナントにサービスプリンシパルが要る。
+    assert seed.ARM_MCP_APP_ID in fake_graph.principals
+
+    root = naming.management_group_resource_id(naming.management_group_ids(platform)["root"])
+    readable = {}
+    for name in (naming.SHARED_PROJECT, naming.ADMIN_PROJECT):
+        project = fake_arm.resources[f"{portal.foundry_id}/projects/{name}".lower()]
+        assert project["identity"]["type"] == "SystemAssigned"
+        connection = fake_arm.resources[
+            f"{portal.foundry_id}/projects/{name}/connections/{seed.ARM_MCP_CONNECTION}".lower()
+        ]["properties"]
+        # 鍵を持たない。プロジェクトのマネージド ID で、ARM MCP サーバーに入る。
+        assert connection["authType"] == "ProjectManagedIdentity"
+        assert connection["target"] == seed.ARM_MCP_URL
+        assert connection["audience"] == f"api://{seed.ARM_MCP_APP_ID}"
+        readable[name] = [
+            (item["scope"], item["roleDefinitionId"].rsplit("/", 1)[-1])
+            for item in _assignments_of(fake_arm, project["identity"]["principalId"])
+        ]
+    # 共通のプロジェクトは、Azure の資源を読めない。基盤管理者用は、本番の階層を読むだけ。
+    assert readable == {
+        naming.SHARED_PROJECT: [],
+        naming.ADMIN_PROJECT: [(root.lower(), roles.READER)],
+    }
+
+
+@pytest.mark.req("NFR-SEC-01")
+@pytest.mark.parametrize("role", [seed.agent_projects_role, seed.agent_models_role])
+def test_agent_roles_cannot_call_models_or_grant_access(platform: config.Platform, role) -> None:
+    """払い出しのスタックとポータルのスタックに与えるロール。モデルを呼べず、権限も配れない。"""
+    properties = role(platform).body["properties"]
+
+    assert properties["assignableScopes"] == [naming.portal(platform).resource_group_id]
+    (permission,) = properties["permissions"]
+    assert permission["dataActions"] == []
+    assert all(
+        action.startswith("Microsoft.CognitiveServices/accounts/")
+        and not action.startswith("Microsoft.CognitiveServices/accounts/write")
+        for action in permission["actions"]
+    )

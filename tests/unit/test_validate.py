@@ -804,3 +804,28 @@ def test_benchmark_exemption_names_policies_instead_of_an_assignment(landing_zon
     assert found({**benchmark, "mcsb": []})
     # Azure に作る名前（<名前>-<版>）が、ほかの適用除外と重ならないこと。
     assert "重複" in found(benchmark, _exemption(name="custom-roles-v2", expires=_in(90)))
+
+
+@pytest.mark.req("FR-AGT-13")
+def test_weekly_agent_limit_cannot_be_below_the_window(
+    scratch_repo: RepoPaths, edit_platform
+) -> None:
+    edit_platform(lambda data: data["agents"].update(window_yen=600, weekly_yen=500))
+    assert any("週の枠で使える量は" in message for message in _messages(scratch_repo))
+
+
+@pytest.mark.req("NFR-CST-08")
+def test_agents_use_only_listed_models_with_prices(scratch_repo: RepoPaths) -> None:
+    path = scratch_repo.config / config.AGENTS_FILE
+    data = config.read_yaml(path)
+    data["agents"]["consult"] = "gpt-unknown"
+    data["models"].append(dict(data["models"][0]))
+    path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+
+    messages = _messages(scratch_repo)
+    assert any("モデル gpt-unknown は models にありません" in message for message in messages)
+    assert any(f"モデル {data['models'][0]['name']} が重複しています" in m for m in messages)
+
+    del data["models"][0]["price"]
+    path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+    assert any("price" in message for message in _messages(scratch_repo))

@@ -134,6 +134,8 @@ stacks:
       - Microsoft.Authorization/policyAssignments
       - Microsoft.Authorization/policyExemptions
       - Microsoft.Authorization/roleAssignments
+      - Microsoft.CognitiveServices/accounts/projects
+      - Microsoft.CognitiveServices/accounts/projects/connections
       - Microsoft.Consumption/budgets
       - Microsoft.Insights/actionGroups
       - Microsoft.Insights/activityLogAlerts
@@ -152,8 +154,8 @@ stacks:
   # --- ポータル ---------------------------------------------------------------
   # セルフサービスポータル。基盤を削除しても残す。基盤がなくても動く。
   # 置き場所（リソースグループ、ストレージ、Container Apps の環境）とサインイン用のアプリ登録は種まきが、
-  # ID と権限は bootstrap スタックが作る。このスタックは、アプリとサインインの設定、定期通知のジョブと、
-  # メールの送信元と送信の窓口（メールでも送る設定のときだけ）を持つ。
+  # ID と権限は bootstrap スタックが作る。このスタックは、アプリとサインインの設定、定期通知のジョブ、
+  # メールの送信元と送信の窓口（メールでも送る設定のときだけ）、エージェントのモデルとコンテンツフィルターを持つ。
   - name: portal
     identity: portal
     layer: portal
@@ -161,6 +163,8 @@ stacks:
       - Microsoft.App/containerApps
       - Microsoft.App/containerApps/authConfigs
       - Microsoft.App/jobs
+      - Microsoft.CognitiveServices/accounts/deployments
+      - Microsoft.CognitiveServices/accounts/raiPolicies
       - Microsoft.Communication/communicationServices
       - Microsoft.Communication/emailServices
       - Microsoft.Communication/emailServices/domains

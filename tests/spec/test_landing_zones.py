@@ -19,7 +19,7 @@ import subscription_checks
 from conftest import benchmark_members, exemptions_from_platform_policies
 from policy_checks import would_be_denied
 
-from alzkit import config, exemptions, naming, roles
+from alzkit import config, exemptions, naming, roles, seed
 from alzkit.arm import ArmClient, ArmError
 from alzkit.config import Platform, Stack
 from alzkit.paths import RepoPaths
@@ -103,6 +103,48 @@ def test_people_in_the_definition_hold_their_roles(
             if item["properties"]["scope"].lower() == scope.lower()
         }
         assert expected <= live
+
+    eventually(check)
+
+
+@pytest.mark.req("FR-AGT-05", "FR-AGT-10")
+def test_agent_project_reads_only_this_subscription(
+    arm: ArmClient,
+    platform: Platform,
+    name: str,
+    definition: dict,
+    subscription_id: str,
+    eventually: Callable[..., Any],
+) -> None:
+    """相談と問い合わせのエージェントは、プロジェクトの ID で、このサブスクリプションだけを読む。
+
+    廃止した払い出しには、プロジェクトを置かない。
+    """
+    path = f"{naming.portal(platform).foundry_id}/projects/{naming.agent_project(name)}"
+    project = arm.get_or_none(path, seed.COGNITIVE_SERVICES_API)
+    if definition.get("decommissioned", False):
+        assert project is None
+        return
+    assert project is not None, "エージェントのプロジェクトがありません"
+    connection = arm.get(
+        f"{path}/connections/{seed.ARM_MCP_CONNECTION}", seed.COGNITIVE_SERVICES_API
+    )
+    # 鍵を持たない。プロジェクトの ID で、ARM MCP サーバーに入る。
+    assert connection["properties"]["authType"] == "ProjectManagedIdentity"
+    assert connection["properties"]["target"] == seed.ARM_MCP_URL
+    principal_id = project["identity"]["principalId"]
+    scope = f"/subscriptions/{subscription_id}"
+
+    def check() -> None:
+        found = arm.list(
+            f"{scope}/providers/Microsoft.Authorization/roleAssignments",
+            ROLE_ASSIGNMENT_API,
+            **{"$filter": f"principalId eq '{principal_id}'"},
+        )
+        assert [
+            (item["properties"]["scope"].lower(), item["properties"]["roleDefinitionId"][-36:])
+            for item in found
+        ] == [(scope.lower(), roles.READER)]
 
     eventually(check)
 

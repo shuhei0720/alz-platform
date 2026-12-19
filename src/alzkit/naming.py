@@ -92,6 +92,28 @@ class Portal:
     email_service_id: str
     communication_name: str
     communication_id: str
+    foundry_name: str
+    foundry_id: str
+    foundry_endpoint: str
+    agent_projects_role_name: str
+    agent_projects_role_id: str
+    agent_models_role_name: str
+    agent_models_role_id: str
+    agent_project_prefix: str
+    """払い出しごとのプロジェクトの名前は、これに払い出しの名前を続けたもの。"""
+
+
+# エージェントのプロジェクト。払い出しごとのものは、払い出しの名前の前に付ける（ADR-0036）。
+SHARED_PROJECT = "shared"
+ADMIN_PROJECT = "admin"
+LANDING_ZONE_PROJECT_PREFIX = "lz-"
+
+
+def agent_project(landing_zone: str | None) -> str:
+    """エージェントのプロジェクトの名前。払い出しを選ばない相談は、共通のプロジェクト。"""
+    return (
+        SHARED_PROJECT if landing_zone is None else f"{LANDING_ZONE_PROJECT_PREFIX}{landing_zone}"
+    )
 
 
 def portal(platform: Platform) -> Portal:
@@ -123,6 +145,19 @@ def portal(platform: Platform) -> Portal:
     communication_name = f"acs-{root}-portal-{suffix}"
     # ロール定義の ID。置き場所と名前から決まるので、種まきと Terraform が同じ ID を使える。
     signing_role_guid = uuid.uuid5(uuid.NAMESPACE_URL, f"{resource_group_id}/{signing_role_name}")
+    # エージェントの置き場所（Foundry のリソース）。名前は接続先のホスト名になるので、
+    # 全世界で一意にする。
+    foundry_name = f"aif-{root}-portal-{suffix}"
+    agent_projects_role_name = f"{root}-agent-projects"
+    agent_models_role_name = f"{root}-agent-models"
+
+    def role_id(name: str) -> str:
+        guid = uuid.uuid5(uuid.NAMESPACE_URL, f"{resource_group_id}/{name}")
+        return (
+            f"/subscriptions/{control.subscription_id}/providers/Microsoft.Authorization/"
+            f"roleDefinitions/{guid}"
+        )
+
     return Portal(
         resource_group_name=resource_group_name,
         resource_group_id=resource_group_id,
@@ -173,6 +208,18 @@ def portal(platform: Platform) -> Portal:
         email_service_id=f"{communication}/emailServices/{email_service_name}",
         communication_name=communication_name,
         communication_id=f"{communication}/communicationServices/{communication_name}",
+        # エージェント（ADR-0036）。種まきが作る。プロジェクトは、種まき（共通と管理者用）と
+        # 払い出しのスタック（払い出しごと）が作る。
+        foundry_name=foundry_name,
+        foundry_id=f"{resource_group_id}/providers/Microsoft.CognitiveServices/accounts/{foundry_name}",
+        foundry_endpoint=f"https://{foundry_name}.services.ai.azure.com",
+        # 払い出しのスタックが、払い出しごとのプロジェクトを作るためのロール。種まきが作る。
+        agent_projects_role_name=agent_projects_role_name,
+        agent_projects_role_id=role_id(agent_projects_role_name),
+        # ポータルのスタックが、モデルとコンテンツフィルターを置くためのロール。種まきが作る。
+        agent_models_role_name=agent_models_role_name,
+        agent_models_role_id=role_id(agent_models_role_name),
+        agent_project_prefix=LANDING_ZONE_PROJECT_PREFIX,
     )
 
 

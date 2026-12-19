@@ -91,6 +91,14 @@ def validate_config(paths: RepoPaths, *, strict: bool = False) -> list[Problem]:
         )
         for key in sorted(set(platform["subscriptions"]) ^ set(settings["budgets"]))
     ]
+    if settings["agents"]["weekly_yen"] < settings["agents"]["window_yen"]:
+        problems.append(
+            Problem(
+                settings_source,
+                "/agents/weekly_yen",
+                "週の枠で使える量は、短い枠で使える量より少なくはできません",
+            )
+        )
     problems += _check_placeholders(platform, platform_source, strict=strict)
     problems += _check_placeholder_emails(settings, settings_source, strict=strict)
     policy_path = paths.config / "policy.yaml"
@@ -188,6 +196,15 @@ def _check_optional_files(paths: RepoPaths) -> list[Problem]:
             paths.relative(logging_path),
         )
 
+    agents_path = paths.config / config.AGENTS_FILE
+    if agents_path.is_file():
+        source = paths.relative(agents_path)
+        data = config.read_yaml(agents_path)
+        found = schema.validate(data, "agents.schema.json", paths.schemas, source)
+        if not found:
+            found = _check_agent_models(data, source)
+        problems += found
+
     seed_path = paths.config / "seed.yaml"
     if seed_path.is_file():
         problems += schema.validate(
@@ -196,6 +213,24 @@ def _check_optional_files(paths: RepoPaths) -> list[Problem]:
             paths.schemas,
             paths.relative(seed_path),
         )
+    return problems
+
+
+def _check_agent_models(data: Mapping[str, Any], source: str) -> list[Problem]:
+    """エージェントと採点に使うモデルは、置くモデル（models）の中から選ぶ。"""
+    names = Counter(model["name"] for model in data["models"])
+    problems = [
+        Problem(source, "/models", f"モデル {name} が重複しています")
+        for name, count in names.items()
+        if count > 1
+    ]
+    uses = {f"/agents/{kind}": name for kind, name in data["agents"].items()}
+    uses["/judge"] = data["judge"]
+    problems += [
+        Problem(source, pointer, f"モデル {name} は models にありません")
+        for pointer, name in uses.items()
+        if name not in names
+    ]
     return problems
 
 
