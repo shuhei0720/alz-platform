@@ -49,6 +49,10 @@ export function App() {
         <Route path="/ledger" element={<LedgerPage session={session.data} />} />
         <Route path="/ledger/dns" element={<LedgerPage session={session.data} view="dns" />} />
         <Route
+          path="/ledger/firewall"
+          element={<LedgerPage session={session.data} view="firewall" />}
+        />
+        <Route
           path="/ledger/exemptions"
           element={<LedgerPage session={session.data} view="exemptions" />}
         />

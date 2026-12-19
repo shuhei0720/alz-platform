@@ -401,10 +401,11 @@ def test_agents_read_the_ledgers_the_person_sees(tools: Tools, client: TestClien
     # 台帳の画面と同じものを返す（client を作ると、払い出しの定義を GitHub から読める）。
     for persona in ("sato", "tanaka"):
         signed = sign_in(client, persona)
-        assert (
-            _ask(tools, persona, "ledger", view="exemptions")
-            == signed.get("/api/ledger/exemptions").json()
-        )
+        for view in ("exemptions", "firewall"):
+            assert (
+                _ask(tools, persona, "ledger", view=view)
+                == signed.get(f"/api/ledger/{view}").json()
+            )
         # DNS は、ゾーンが多いので、ID を省いて短くする。ゾーンは画面と同じ。
         screen = signed.get("/api/ledger/dns").json()
         text = tools.run(

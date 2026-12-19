@@ -15,6 +15,7 @@ import {
   type RequestKind,
   type Schema,
   type Session,
+  useFirewallLedger,
   useProposal,
   useRequestForm,
   useRequestKinds,
@@ -380,6 +381,7 @@ function Filling({
           </p>
         </section>
       )}
+      {kind.key === "firewall" && <CommonRules />}
       {purchase && (
         <>
           <Callout tone="warn" title="承認されると、そのまま買います">
@@ -419,6 +421,42 @@ function Filling({
       />
       {sending.actions("申請を出す")}
     </form>
+  );
+}
+
+/** 穴あけの申請の前に、共通ルールで通っている通信を見せる（同じ通信を、申請しなくてよいように）。 */
+function CommonRules() {
+  const ledger = useFirewallLedger();
+  const common = (ledger.data?.rules ?? []).filter((rule) => rule.scope === "common");
+  return (
+    <section aria-labelledby="common-rules">
+      <h2 className="form__legend" id="common-rules">
+        共通ルールで、もう通っている通信
+      </h2>
+      {ledger.isPending ? (
+        <p className="form__help">読み込んでいます。</p>
+      ) : common.length === 0 ? (
+        <p className="form__help">ありません。</p>
+      ) : (
+        <ul className="ledger__list">
+          {common.map((rule) => (
+            <li key={rule.name}>
+              <span className="mono">{rule.name}</span>: {rule.description}
+            </li>
+          ))}
+        </ul>
+      )}
+      {ledger.data && !ledger.data.firewall && (
+        <p className="form__help">
+          この基盤には、いま Azure Firewall がありません（free）。書いたルールは、Azure Firewall
+          を置く構成になると効きます。
+        </p>
+      )}
+      <p className="form__help">
+        宛先と送信元の詳しい中身は、<Link to="/ledger/firewall">台帳</Link>
+        で確かめられます。要らなくなったルールは、「外す」で消せます。
+      </p>
+    </section>
   );
 }
 

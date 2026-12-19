@@ -2750,6 +2750,97 @@ def test_phone_reads_the_dns_ledger_as_cards(page: Page, sign_in: Any) -> None:
     _assert_room_for_fingers(page)
 
 
+# --- 台帳: ファイアウォールのルール ------------------------------------------
+
+
+def _firewall(page: Page) -> Any:
+    return page.get_by_role("table", name="ファイアウォールのルールの台帳")
+
+
+@pytest.mark.req("FR-PRT-34")
+def test_administrator_reads_every_firewall_rule(page: Page, sign_in: Any) -> None:
+    sign_in("tanaka")
+    page.goto("/ledger")
+    tabs = page.get_by_role("navigation", name="台帳の種類")
+    tabs.get_by_role("link", name="ファイアウォール").click()
+    expect(page).to_have_url(re.compile(r"/ledger/firewall$"))
+
+    # free には、ファイアウォールがない。ルールは定義に残り、効いていない。
+    expect(page.get_by_text("この基盤には、いま Azure Firewall がありません")).to_be_visible()
+    expect(page.get_by_role("link", name="共通ルールを変える")).to_be_visible()
+    expect(page.get_by_text("japaneast 1 件、japanwest 0 件")).to_be_visible()
+    rules = _firewall(page)
+    for name in ("windows-update", "time", "payment-api", "partner-sftp"):
+        expect(rules.get_by_role("button", name=name, exact=True)).to_be_visible()
+    sftp = rules.get_by_role("row").filter(has=page.get_by_role("button", name="partner-sftp"))
+    expect(sftp).to_contain_text("営業ポータル")
+    expect(sftp).to_contain_text("効いていない")
+
+    # 区分で絞る。
+    page.get_by_role("combobox", name="区分").select_option(label="払い出しのルール")
+    expect(rules.get_by_role("button", name="windows-update")).to_have_count(0)
+    row = rules.get_by_role("button", name="partner-sftp", exact=True)
+    row.click()
+    expect(row).to_have_attribute("aria-expanded", "true")
+    details = rules.get_by_role("definition")
+    expect(details.filter(has_text="TCP / 22")).to_be_visible()
+    expect(details.filter(has_text="203.0.113.10")).to_be_visible()
+
+
+@pytest.mark.req("FR-PRT-34", "FR-NET-18", "FR-PRT-02")
+def test_person_requests_a_firewall_rule_from_the_ledger(
+    page: Page, sign_in: Any, platform_state: Any
+) -> None:
+    platform_state("deployed")
+    sign_in("sato")
+    page.goto("/ledger/firewall")
+    rules = _firewall(page)
+    # 共通ルールは見られるが、変えられない。
+    expect(page.get_by_role("link", name="共通ルールを変える")).to_have_count(0)
+    rules.get_by_role("button", name="windows-update", exact=True).click()
+    expect(rules.get_by_role("link", name="共通ルールを変える")).to_have_count(0)
+    page.get_by_role("link", name="営業ポータル のルールを申請する").click()
+
+    expect(page).to_have_url(re.compile(r"/requests/new/firewall\?landing_zone=sales-portal$"))
+    expect(page.get_by_label("対象の払い出し")).to_have_value("sales-portal")
+    common = page.get_by_role("region", name="共通ルールで、もう通っている通信")
+    expect(common).to_contain_text("windows-update")
+
+    # いまあるルールの後ろに、1 つ足す。
+    page.get_by_role("button", name="ファイアウォールのルール（穴あけ）を足す").click()
+    added = page.locator("li.form__item").filter(
+        has=page.get_by_text("ファイアウォールのルール（穴あけ） 3", exact=True)
+    )
+    added.get_by_label(re.compile(r"^名前")).fill("partner-api")
+    added.get_by_label(re.compile(r"^目的")).fill("取引先の在庫の API を呼ぶ")
+    added.get_by_label(re.compile(r"^種類")).select_option("application")
+    added.get_by_role("button", name="宛先の名前を足す").click()
+    added.get_by_label("宛先の名前 1", exact=True).fill("api.partner.example.com")
+    page.get_by_label("申請の理由").fill("取引先の在庫を、画面に出したい。")
+    page.get_by_role("button", name="申請を出す").click()
+
+    expect(page.get_by_role("heading", level=1)).to_have_text(
+        "ファイアウォールの穴あけ（営業ポータル）"
+    )
+    changes = page.get_by_role("table", name="変わるところ")
+    expect(changes).to_contain_text("partner-api")
+
+
+@pytest.mark.req("FR-PRT-34", "FR-PRT-19")
+@pytest.mark.browser_context_args(**PHONE)
+def test_phone_reads_the_firewall_ledger_as_cards(page: Page, sign_in: Any) -> None:
+    sign_in("sato")
+    page.goto("/ledger/firewall")
+
+    rules = _firewall(page)
+    expect(rules).to_be_visible()
+    assert rules.locator("thead").is_hidden()
+    rules.get_by_role("button", name="payment-api", exact=True).tap()
+    expect(rules.get_by_role("link", name="この払い出しのルールを変える")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth - window.innerWidth") <= 0
+    _assert_room_for_fingers(page)
+
+
 # --- 台帳: 適用除外 ---------------------------------------------------------
 
 

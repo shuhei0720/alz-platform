@@ -339,6 +339,8 @@ export type LedgerRow = {
   purchases: { name: string; resource_type: string; sku: string; quantity: number; term: string }[];
   /** 定義のカスタムの Private DNS ゾーン。 */
   private_dns_zones: string[];
+  /** ファイアウォールのルール（穴あけ）の名前。 */
+  firewall_rules: string[];
   /** IPAM が割り当てた VNet。 */
   vnets: { name: string; prefixes: string[] }[];
   /** 承認された申請。承認の古い順。mine は、申請の画面を開けるか。 */
@@ -390,6 +392,61 @@ export function useDnsLedger() {
   return useQuery({
     queryKey: ["ledger", "dns"],
     queryFn: () => get<DnsLedger>("/api/ledger/dns"),
+  });
+}
+
+/** ファイアウォールのルールの台帳の 1 行（FR-PRT-34）。共通ルールと、払い出しのルール。 */
+export type FirewallRule = {
+  scope: "common" | "landing_zone";
+  name: string;
+  description: string;
+  type: "application" | "network";
+  direction: "outbound" | "inbound";
+  /** 書いた送信元。書いていなければ、空（networks から）。 */
+  sources: string[];
+  fqdns: string[];
+  fqdn_tags: string[];
+  addresses: string[];
+  /** 書いていなければ、空（application は Https）。 */
+  protocols: string[];
+  /** 書いていなければ、空（application は Https が 443、Http が 80）。 */
+  ports: string[];
+  /** 共通ルールは、空。 */
+  landing_zone: string;
+  display_name: string;
+  /** ルールを入れるファイアウォールのリージョン。 */
+  regions: string[];
+  /**
+   * 共通ルールは、払い出し用のプール（送信元を書いていないときの送信元）。払い出しのルールは、
+   * その払い出しの VNet の範囲（outbound の送信元、inbound の宛先）。
+   */
+  networks: string[];
+  status: "active" | "pending" | "inactive" | "removing";
+  /** 変える申請を出せるか（共通ルールは、基盤管理者だけ）。 */
+  can_request: boolean;
+};
+
+export type FirewallLedger = {
+  /** ファイアウォールのある構成か。ない（free）なら、どのルールも効いていない。 */
+  firewall: boolean;
+  rules: FirewallRule[];
+  /** ルールを書ける払い出し（corp で VNet のあるもの）のうち、見られるもの。 */
+  landing_zones: {
+    landing_zone: string;
+    display_name: string;
+    rules: number;
+    can_request: boolean;
+  }[];
+  /** ファイアウォールのポリシー 1 つに置ける、払い出しのルールのまとまりの数。 */
+  limit: number;
+  /** リージョンごとの、ルールのまとまりのある払い出しの数（基盤管理者だけ）。 */
+  used: Record<string, number>;
+};
+
+export function useFirewallLedger() {
+  return useQuery({
+    queryKey: ["ledger", "firewall"],
+    queryFn: () => get<FirewallLedger>("/api/ledger/firewall"),
   });
 }
 

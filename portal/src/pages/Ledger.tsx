@@ -20,6 +20,7 @@ import { count, csvCell, dateName, money, percent } from "../format";
 import { AccessLedger } from "./AccessLedger";
 import { DnsLedger } from "./DnsLedger";
 import { ExemptionLedger } from "./ExemptionLedger";
+import { FirewallLedger } from "./FirewallLedger";
 import { closedReason } from "./Requests";
 
 const PLACEMENTS: Record<string, string> = {
@@ -55,11 +56,12 @@ const TERMS: Record<string, string> = { P1Y: "1 年", P3Y: "3 年", P5Y: "5 年"
 
 type Filter = { text: string; kind: string; placement: string; status: string };
 
-export type LedgerView = "subscriptions" | "dns" | "exemptions" | "access";
+export type LedgerView = "subscriptions" | "dns" | "firewall" | "exemptions" | "access";
 
 const VIEWS: { key: LedgerView; to: string; label: string }[] = [
   { key: "subscriptions", to: "/ledger", label: "サブスクリプション" },
   { key: "dns", to: "/ledger/dns", label: "DNS ゾーン" },
+  { key: "firewall", to: "/ledger/firewall", label: "ファイアウォール" },
   { key: "exemptions", to: "/ledger/exemptions", label: "適用除外" },
   { key: "access", to: "/ledger/access", label: "権限" },
 ];
@@ -77,6 +79,12 @@ const INTROS: Record<LedgerView, { admin: string; person: string }> = {
       "基盤にある Private DNS ゾーンの一覧です。基盤の共有のゾーン、申請で作ったゾーン、サービスがスポークに作ったゾーンを並べています。",
     person:
       "基盤の共有の Private DNS ゾーンと、あなたが使う払い出しのゾーン（申請で作ったもの、サービスが作ったもの）の一覧です。",
+  },
+  firewall: {
+    admin:
+      "Azure Firewall のルールの一覧です。どのスポークにも効く共通ルールと、払い出しごとに申請で足したルールを並べています。ファイアウォールのポリシーに入ったかも確かめています。",
+    person:
+      "どのスポークにも効く共通ルールと、あなたが使う払い出しのルールの一覧です。通したい通信が足りなければ、ここから申請できます。",
   },
   exemptions: {
     admin:
@@ -121,6 +129,8 @@ export function LedgerPage({
       </nav>
       {view === "dns" ? (
         <DnsLedger session={session} />
+      ) : view === "firewall" ? (
+        <FirewallLedger session={session} />
       ) : view === "exemptions" ? (
         <ExemptionLedger session={session} />
       ) : view === "access" ? (
@@ -542,6 +552,28 @@ function Details({
               )}
               {row.placement !== "sandbox" && change("dns", "Private DNS ゾーン", "足す")}
             </dd>
+            {row.placement === "corp" && (
+              <>
+                <dt>ファイアウォールのルール</dt>
+                <dd>
+                  {row.firewall_rules.length === 0 ? (
+                    "なし（共通ルールだけ）"
+                  ) : (
+                    <ul className="ledger__list">
+                      {row.firewall_rules.map((name) => (
+                        <li key={name} className="mono">
+                          {name}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {change("firewall", "ファイアウォールのルール")}{" "}
+                  <Link className="ledger__change" to="/ledger/firewall">
+                    台帳
+                  </Link>
+                </dd>
+              </>
+            )}
             <dt>予約</dt>
             <dd>
               {row.purchases.length === 0 ? (

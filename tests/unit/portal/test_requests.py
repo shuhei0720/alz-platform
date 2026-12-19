@@ -101,7 +101,7 @@ def test_form_starts_from_the_definition_on_main(requests: Requests, hub: demo.D
     with pytest.raises(Refused, match="見つかりません"):
         requests.form("network", "no-such-zone")
     with pytest.raises(Refused, match="種類"):
-        requests.form("firewall", "sales-portal")
+        requests.form("no-such-kind", "sales-portal")
 
 
 @pytest.mark.req("FR-PRT-04", "FR-PRT-08", "FR-PRT-09")

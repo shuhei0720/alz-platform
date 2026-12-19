@@ -144,3 +144,10 @@
   font-size: 13px;
   white-space: nowrap;
 }
+
+/* 台帳から申請への入口が、いくつも並ぶとき（ファイアウォールのルール）。 */
+.ledger__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
