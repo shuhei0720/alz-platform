@@ -117,6 +117,17 @@ def test_no_platform_resource_group_is_left(
     eventually(check)
 
 
+@pytest.mark.req("FR-CICD-09", "FR-NET-13")
+def test_no_hub_flow_log_is_left(arm: ArmClient, platform: Platform) -> None:
+    """ハブのフローログが残っていないこと。Network Watcher は Azure のものなので、残ってよい。"""
+    resources = naming.platform_resources(platform)
+    flow_logs = [
+        naming.flow_log_id(region["hub_virtual_network_id"], name)
+        for name, region in resources["network_regions"].items()
+    ]
+    assert [item for item in flow_logs if arm.get_or_none(item, "2026-03-01") is not None] == []
+
+
 @pytest.mark.req("FR-CICD-09")
 def test_no_budget_is_left(arm: ArmClient, platform: Platform) -> None:
     """基盤用サブスクリプションに、基盤の予算が残っていないこと。"""

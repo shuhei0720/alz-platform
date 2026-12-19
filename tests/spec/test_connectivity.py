@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import defender_checks
+import flow_log_checks
 import pytest
 import subscription_checks
 
@@ -140,6 +141,24 @@ def test_every_region_has_a_hub_with_an_address_from_the_platform_pool(
         pool = ipaddress.IPv4Network(region["ipam_pools"]["platform"]["address_prefix"])
         for prefix in space["addressPrefixes"]:
             assert ipaddress.IPv4Network(prefix).subnet_of(pool), (name, prefix)
+
+
+@pytest.mark.req("FR-NET-13", "NFR-CST-01")
+def test_every_hub_keeps_flow_logs(
+    arm: ArmClient, platform: Platform, resources: dict[str, Any]
+) -> None:
+    """ハブごとに、そのリージョンのストレージへフローログを書く。
+
+    Traffic Analytics は、切り替え項目による。
+    """
+    found = [
+        problem
+        for name, region in resources["network_regions"].items()
+        for problem in flow_log_checks.problems(
+            arm, platform, region["hub_virtual_network_id"], name
+        )
+    ]
+    assert found == []
 
 
 @pytest.mark.req("FR-NET-12", "NFR-CST-01")

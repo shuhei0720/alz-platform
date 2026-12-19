@@ -234,15 +234,18 @@ locals {
   management_subscription   = "/subscriptions/${local.platform.subscriptions.management}"
   connectivity_subscription = "/subscriptions/${local.platform.subscriptions.connectivity}"
 
-  logs_resource_group    = "rg-${local.root_id}-logs-${local.primary_short}"
-  logs_resource_group_id = "${local.management_subscription}/resourceGroups/${local.logs_resource_group}"
-  security_group         = "rg-${local.root_id}-security-${local.primary_short}"
-  security_group_id      = "/subscriptions/${local.platform.subscriptions.security}/resourceGroups/${local.security_group}"
-  sentinel_workspace     = "law-${local.root_id}-sentinel-${local.primary_short}"
-  dns_resource_group     = "rg-${local.root_id}-dns-${local.primary_short}"
-  custom_dns_group       = "rg-${local.root_id}-dns-custom-${local.primary_short}"
-  network_resource_group = "rg-${local.root_id}-network-${local.primary_short}"
-  network_manager_id     = "${local.connectivity_subscription}/resourceGroups/${local.network_resource_group}/providers/Microsoft.Network/networkManagers/avnm-${local.root_id}"
+  logs_resource_group = "rg-${local.root_id}-logs-${local.primary_short}"
+  # フローログの書き込み先のストレージの名前の末尾。名前は全世界で一意にする必要があるので、
+  # 管理用サブスクリプションの ID から決める（名前の上限の 24 文字に収まるよう、6 文字）。
+  flow_log_storage_suffix = substr(sha256(local.platform.subscriptions.management), 0, 6)
+  logs_resource_group_id  = "${local.management_subscription}/resourceGroups/${local.logs_resource_group}"
+  security_group          = "rg-${local.root_id}-security-${local.primary_short}"
+  security_group_id       = "/subscriptions/${local.platform.subscriptions.security}/resourceGroups/${local.security_group}"
+  sentinel_workspace      = "law-${local.root_id}-sentinel-${local.primary_short}"
+  dns_resource_group      = "rg-${local.root_id}-dns-${local.primary_short}"
+  custom_dns_group        = "rg-${local.root_id}-dns-custom-${local.primary_short}"
+  network_resource_group  = "rg-${local.root_id}-network-${local.primary_short}"
+  network_manager_id      = "${local.connectivity_subscription}/resourceGroups/${local.network_resource_group}/providers/Microsoft.Network/networkManagers/avnm-${local.root_id}"
 
   # アドレスのプール。リージョンの範囲のうち、先頭の 16 分の 1 を基盤用（ハブなど）、後ろ半分を払い出し用にする。
   ipam_pools = {
@@ -312,6 +315,9 @@ locals {
       for name, region in local.regions : name => {
         resource_group_id      = "${local.connectivity_subscription}/resourceGroups/rg-${local.root_id}-network-${region.short_name}"
         hub_virtual_network_id = "${local.connectivity_subscription}/resourceGroups/rg-${local.root_id}-network-${region.short_name}/providers/Microsoft.Network/virtualNetworks/vnet-${local.root_id}-hub-${region.short_name}"
+        # VNet フローログの書き込み先（ADR-0041）。運用ログのリソースグループに、リージョンごとに置く
+        flow_log_storage_account_name = "st${local.root_id}fl${region.short_name}${local.flow_log_storage_suffix}"
+        flow_log_storage_account_id   = "${local.logs_resource_group_id}/providers/Microsoft.Storage/storageAccounts/st${local.root_id}fl${region.short_name}${local.flow_log_storage_suffix}"
         # production だけの部品（firewall が有効なときだけ作る）。払い出しが、ファイアウォールの IP を読み、
         # ポリシーに払い出しごとのルールを足し、ゲートウェイ用の経路表にスポークへの経路を足す
         firewall_id            = "${local.connectivity_subscription}/resourceGroups/rg-${local.root_id}-network-${region.short_name}/providers/Microsoft.Network/azureFirewalls/afw-${local.root_id}-${region.short_name}"
@@ -334,6 +340,12 @@ locals {
         description    = item.description
       }
     }
+    # Azure が、VNet のあるサブスクリプションのリージョンごとに自動で作る Network Watcher。
+    # VNet フローログは、この下に置く（名前は name_prefix にリージョンを続けたもの）
+    network_watcher = {
+      resource_group_name = "NetworkWatcherRG"
+      name_prefix         = "NetworkWatcher_"
+    }
     # DDoS ネットワーク保護プラン（ddos_protection が network のときだけ作る）
     ddos_protection_plan_id = "${local.connectivity_subscription}/resourceGroups/${local.network_resource_group}/providers/Microsoft.Network/ddosProtectionPlans/ddos-${local.root_id}-${local.primary_short}"
     # サブスクリプションごとに 1 つずつ置く設定（modules/subscription-settings）。名前は、どのサブスクリプションでも同じ
@@ -353,6 +365,7 @@ locals {
 locals {
   custom_role_keys = [
     "dns_records",
+    "flow_log_destination",
     "log_destination",
     "network_manager_scope",
     "policy_exemption",

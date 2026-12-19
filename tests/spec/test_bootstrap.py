@@ -49,6 +49,41 @@ def _log_destination_role(arm: ArmClient, platform: Platform) -> dict[str, Any]:
     return role
 
 
+def _flow_log_destination_role(arm: ArmClient, platform: Platform) -> dict[str, Any]:
+    """VNet のフローログの書き込み先に、ストレージを指定するためのロール（ADR-0041）。
+
+    Traffic Analytics が有効なときだけ、データ収集ルールとエンドポイントを作れる。
+    ストレージのデータには触れない（データの操作がなく、ストレージは共有キーを禁止している）。
+    """
+    root = naming.management_group_resource_id(naming.management_group_ids(platform)["root"])
+    (role,) = arm.list(
+        f"{root}/providers/Microsoft.Authorization/roleDefinitions",
+        ROLE_DEFINITION_API,
+        **{"$filter": f"roleName eq '{platform.root_id}-flow-log-destination'"},
+    )
+    analytics = [
+        f"Microsoft.Insights/{kind}/{operation}"
+        for kind in ("dataCollectionEndpoints", "dataCollectionRules")
+        for operation in ("delete", "read", "write")
+    ]
+    assert role["properties"]["assignableScopes"] == [root]
+    assert role["properties"]["permissions"] == [
+        {
+            "actions": [
+                "Microsoft.Storage/storageAccounts/listAccountSas/action",
+                "Microsoft.Storage/storageAccounts/listKeys/action",
+                "Microsoft.Storage/storageAccounts/listServiceSas/action",
+                "Microsoft.Storage/storageAccounts/read",
+                *(analytics if platform.toggles["traffic_analytics"] else []),
+            ],
+            "notActions": [],
+            "dataActions": [],
+            "notDataActions": [],
+        }
+    ]
+    return role
+
+
 def _identity_names(stacks: list[Stack]) -> list[str]:
     return sorted({"plan", *(stack.identity for stack in stacks)})
 
@@ -385,13 +420,15 @@ def test_connectivity_identity_has_exactly_the_designed_roles(
         }
     ]
     log_role = _log_destination_role(arm, platform)
+    flow_log_role = _flow_log_destination_role(arm, platform)
+    management = f"/subscriptions/{platform.subscriptions['management']}".lower()
     connectivity = f"/subscriptions/{platform.subscriptions['connectivity']}".lower()
     # 接続用サブスクリプションにリソースを作る。ロールの割り当ては、カスタムの Private DNS
     # ゾーンの置き場所で、vending に権限を渡すときだけ
     # （条件は test_role_delegation_is_limited_by_condition）。
     # vending のオブジェクト ID を読む。
     # 管理用とセキュリティ用のサブスクリプションでは、ワークスペース（運用ログと Sentinel）を
-    # ログの送り先に指定できるだけ。
+    # ログの送り先に指定できるだけ。管理用では、ハブのフローログの書き込み先も指定できる。
     expected = {
         (connectivity, roles.CONTRIBUTOR),
         (connectivity, roles.RBAC_ADMINISTRATOR),
@@ -401,6 +438,7 @@ def test_connectivity_identity_has_exactly_the_designed_roles(
             (f"/subscriptions/{platform.subscriptions[name]}".lower(), log_role["name"].lower())
             for name in ("management", "security")
         ),
+        (management, flow_log_role["name"].lower()),
         *((scope.lower(), roles.STORAGE_BLOB_DATA_CONTRIBUTOR) for scope in containers),
     }
 
@@ -495,6 +533,7 @@ def test_vending_identity_has_exactly_the_designed_roles(
         and action.split("/")[2] not in {"A", "AAAA", "CNAME", "MX", "PTR", "SRV", "TXT"}
     ] == []
     log_role = _log_destination_role(arm, platform)
+    flow_log_role = _flow_log_destination_role(arm, platform)
     custom_dns = naming.platform_resources(platform)["custom_dns_resource_group_id"].lower()
     # ポリシーの割り当てを、適用除外の対象に指定するロール。割り当てそのものは変えられない。
     (exemption_role,) = arm.list(
@@ -516,7 +555,7 @@ def test_vending_identity_has_exactly_the_designed_roles(
         }
     ]
     # サブスクリプションを本番の階層の管理グループに置く。共有のリソースには、上のロールと、
-    # ワークスペースをログの送り先に指定するロールだけ。
+    # ワークスペースをログの送り先に、ストレージをフローログの書き込み先に指定するロールだけ。
     expected = {
         (root.lower(), roles.MANAGEMENT_GROUP_CONTRIBUTOR),
         (root.lower(), exemption_role["name"].lower()),
@@ -527,6 +566,10 @@ def test_vending_identity_has_exactly_the_designed_roles(
         *(
             (f"/subscriptions/{platform.subscriptions[name]}".lower(), log_role["name"].lower())
             for name in ("management", "security")
+        ),
+        (
+            f"/subscriptions/{platform.subscriptions['management']}".lower(),
+            flow_log_role["name"].lower(),
         ),
         # 払い出しごとのエージェントのプロジェクトを作る。モデルは呼べない。
         (portal.foundry_id.lower(), portal.agent_projects_role_id.rsplit("/", 1)[-1]),

@@ -134,6 +134,26 @@ locals {
         "Microsoft.OperationalInsights/workspaces/sharedKeys/action",
       ]
     }
+    # VNet のフローログの書き込み先に、運用ログのリソースグループのストレージを指定する（ADR-0041）。
+    # Azure の文書が、書き込み先に指定するための組として挙げている 4 つ。ストレージは共有キーを禁止しているので、
+    # キーではデータに触れない。Traffic Analytics が有効なときは、Azure がワークスペースのリソースグループに
+    # 作るデータ収集ルールとデータ収集エンドポイントの操作も持つ。
+    flow_log_destination = {
+      description = "VNet のフローログの書き込み先にストレージを指定し、Traffic Analytics が有効なときは、そのデータ収集ルールとエンドポイントを作る操作だけを持つ。"
+      actions = concat(
+        [
+          "Microsoft.Storage/storageAccounts/listAccountSas/action",
+          "Microsoft.Storage/storageAccounts/listKeys/action",
+          "Microsoft.Storage/storageAccounts/listServiceSas/action",
+          "Microsoft.Storage/storageAccounts/read",
+        ],
+        module.config.toggles.traffic_analytics ? flatten([
+          for type in ["dataCollectionEndpoints", "dataCollectionRules"] : [
+            for operation in ["delete", "read", "write"] : "Microsoft.Insights/${type}/${operation}"
+          ]
+        ]) : [],
+      )
+    }
     # ポータルが、アドレスのプールの使用量と、プールに結び付いたリソース（VNet と予約）を読む。
     # Azure は、この 2 つを「操作」（POST）として扱うので、閲覧者では読めない。プールも割り当ても変えられない。
     portal_addresses = {
@@ -207,6 +227,7 @@ locals {
   # 管理グループへのリソースプロバイダーの登録は、種まきが行う。
   # 接続用サブスクリプションのアクティビティログを、管理用サブスクリプションのワークスペースと、
   # Sentinel のワークスペース（セキュリティ用サブスクリプション。sentinel が有効なとき）へ送る。
+  # ハブの VNet のフローログを、管理用サブスクリプションのストレージに書かせる（ADR-0041）。
   # カスタムの Private DNS ゾーンの置き場所（専用のリソースグループ）で、vending に権限を渡す
   # （stacks/connectivity/dns.tf）。渡せるのは vending にだけで、ゾーンを作るロールと、ロールを割り当てる権限だけ。
   # vending が使う人に割り当てられるロールは、接続のスタックが条件で絞る（plan の検査が確かめる）。
@@ -216,6 +237,7 @@ locals {
     { scope_key = "connectivity", scope = "/subscriptions/${module.config.subscriptions.connectivity}", role = "rbac_administrator", condition = local.vending_delegation_condition },
     { scope_key = "root", scope = local.anchors["root"], role = "network_manager_scope", condition = null },
     { scope_key = "management", scope = "/subscriptions/${module.config.subscriptions.management}", role = "log_destination", condition = null },
+    { scope_key = "management", scope = "/subscriptions/${module.config.subscriptions.management}", role = "flow_log_destination", condition = null },
     { scope_key = "security", scope = "/subscriptions/${module.config.subscriptions.security}", role = "log_destination", condition = null },
     { scope_key = "vending", scope = "${local.control.cicd_identity_id_prefix}vending", role = "reader", condition = null },
   ]
@@ -233,7 +255,8 @@ locals {
 
   # vending は、払い出したサブスクリプションを本番の階層の管理グループに置き、払い出した VNet を
   # 接続用サブスクリプションの共有リソースに結び付け、払い出したサブスクリプションのアクティビティログを
-  # 管理用サブスクリプションのワークスペースと、Sentinel のワークスペース（sentinel が有効なとき）へ送る。定義に書いたポリシーの適用除外を作る。
+  # 管理用サブスクリプションのワークスペースと、Sentinel のワークスペース（sentinel が有効なとき）へ送る。
+  # 払い出した VNet のフローログを、管理用サブスクリプションのストレージに書かせる（ADR-0041）。定義に書いたポリシーの適用除外を作る。
   # 払い出しごとに、エージェントのプロジェクトを作り、その ID に、払い出したサブスクリプションの閲覧者を付ける
   # （所有者なので付けられる。docs/adr/ADR-0036）。
   # 払い出すサブスクリプションの所有者には、作成者としてなる（新しく作るとき）か、前もって人が割り当てる
@@ -245,6 +268,7 @@ locals {
     { scope_key = "root", scope = local.anchors["root"], role = "policy_exemption", condition = null },
     { scope_key = "connectivity", scope = "/subscriptions/${module.config.subscriptions.connectivity}", role = "vending_network", condition = null },
     { scope_key = "management", scope = "/subscriptions/${module.config.subscriptions.management}", role = "log_destination", condition = null },
+    { scope_key = "management", scope = "/subscriptions/${module.config.subscriptions.management}", role = "flow_log_destination", condition = null },
     { scope_key = "security", scope = "/subscriptions/${module.config.subscriptions.security}", role = "log_destination", condition = null },
     { scope_key = "foundry", scope = local.portal.foundry_id, role = "agent_projects", condition = null },
     { scope_key = "purchasing", scope = "${local.control.cicd_identity_id_prefix}${local.purchasing_identity}", role = "reader", condition = null },

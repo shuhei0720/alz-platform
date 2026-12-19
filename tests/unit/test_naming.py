@@ -202,6 +202,35 @@ def test_network_resources_are_named_by_convention(repo: RepoPaths) -> None:
     assert west["ipam_pools"]["region"]["id"] == f"{manager}/ipamPools/ipam-alz-jpw"
 
 
+@pytest.mark.req("FR-NET-13")
+def test_flow_logs_go_to_a_storage_account_per_region(repo: RepoPaths) -> None:
+    """フローログの書き込み先は、運用ログのリソースグループに置く、リージョンごとのストレージ。
+
+    名前は全世界で一意で、24 文字に収まる。フローログは、VNet と同じサブスクリプションの
+    Network Watcher（Azure が自動で作るもの）の下に置く。
+    """
+    platform = _platform(repo)
+    resources = naming.platform_resources(platform)
+    logs = resources["logs_resource_group_id"]
+    names = set()
+    for region, network in resources["network_regions"].items():
+        name = network["flow_log_storage_account_name"]
+        short = platform.regions[region].short_name
+        assert name.startswith(f"stalzfl{short}") and len(name) <= 24 and name.isalnum(), name
+        assert network["flow_log_storage_account_id"] == (
+            f"{logs}/providers/Microsoft.Storage/storageAccounts/{name}"
+        )
+        names.add(name)
+    assert len(names) == len(resources["network_regions"])
+
+    hub = resources["network_regions"]["japaneast"]["hub_virtual_network_id"]
+    connectivity = platform.subscriptions["connectivity"]
+    assert naming.flow_log_id(hub, "japaneast") == (
+        f"/subscriptions/{connectivity}/resourceGroups/NetworkWatcherRG/providers/"
+        "Microsoft.Network/networkWatchers/NetworkWatcher_japaneast/flowLogs/fl-vnet-alz-hub-jpe"
+    )
+
+
 @pytest.mark.req("FR-PRT-28")
 def test_reservations_go_to_the_narrowest_pool_that_holds_them(repo: RepoPaths) -> None:
     """アドレスの予約は、範囲を含むプールのうち、いちばん狭いものの下に作る。"""

@@ -1426,6 +1426,7 @@ def test_administrator_chooses_the_composition_of_the_platform(
     expect(toggles.get_by_role("checkbox", name="VM Insights")).to_be_checked()
     expect(toggles.get_by_role("checkbox", name="Azure Firewall", exact=True)).to_be_checked()
     expect(toggles.get_by_role("checkbox", name="Microsoft Sentinel", exact=True)).to_be_checked()
+    expect(toggles.get_by_role("checkbox", name="Traffic Analytics", exact=True)).to_be_checked()
     expect(planned).not_to_be_checked()
 
     # 項目ごとに変える。

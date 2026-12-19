@@ -47,10 +47,12 @@ VNet を通る通信の記録を取る（[要件定義書](../requirements/REQ-0
 - フローログのリソースは、VNet と同じサブスクリプションの Network Watcher（Azure が自動で作る
   `NetworkWatcherRG` の `NetworkWatcher_<リージョン>`）の下に置く。ハブは `connectivity`、スポークは `landing-zones` が作る。
 - フローログを作る ID（`connectivity` と `vending`）には、ストレージを書き込み先に指定する操作（ストレージの読み取りと、
-  SAS とキーの取得）を、管理用サブスクリプションで与える。共有キーは禁止なので、キーではデータに触れない。
+  SAS とキーの取得）だけのロール `<root_id>-flow-log-destination` を、管理用サブスクリプションで与える。
+  共有キーは禁止なので、キーではデータに触れない。範囲を運用ログのリソースグループに絞らないのは、
+  ロールを与える `bootstrap` スタックが、そのリソースグループより先に動くため。
 - Traffic Analytics は切り替え項目にする（`free` では無効、`production` では有効）。運用ログのワークスペースへ、
-  60 分ごとに送る（10 分ごとは 1.5 倍の料金）。有効なときだけ、フローログを作る ID に、データ収集ルールと
-  データ収集エンドポイントを作る操作を、管理用サブスクリプションで与える。
+  60 分ごとに送る（10 分ごとは 1.5 倍の料金）。有効なときだけ、上のロールに、データ収集ルールと
+  データ収集エンドポイントの作成・変更・削除の操作を足す。
 - ストレージのガードレールにある、クラシックの Defender for Storage をストレージごとに有効にするポリシー
   （`Dine-Storage-Threat-Protection`。Azure では非推奨）は、`platform` と `landingzones` で止める。
   Defender for Cloud のプランは、基盤が Terraform で決める（FR-SEC-02）。

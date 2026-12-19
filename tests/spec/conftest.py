@@ -200,8 +200,8 @@ def landing_zone_leftovers(
 ) -> Callable[[str], list[str]]:
     """払い出しのために作ったもののうち、残っているもの。
 
-    予算、ネットワークのリソースグループ、エージェントのプロジェクト、カスタムの Private DNS
-    ゾーン、ポリシーの適用除外、Defender for Cloud のプランと通知先。
+    予算、ネットワークのリソースグループ、フローログ、エージェントのプロジェクト、
+    カスタムの Private DNS ゾーン、ポリシーの適用除外、Defender for Cloud のプランと通知先。
     """
     files = config.read_landing_zone_files(PATHS.config)
 
@@ -215,6 +215,12 @@ def landing_zone_leftovers(
             *(
                 (network["resource_group_id"], "2021-04-01")
                 for network in zone["networks"].values()
+            ),
+            # フローログは、Azure が作る Network Watcher の下にあり、
+            # ネットワークのリソースグループと一緒には消えない。
+            *(
+                (naming.flow_log_id(network["virtual_network_id"], region), "2026-03-01")
+                for region, network in zone["networks"].items()
             ),
             (
                 f"{naming.portal(platform).foundry_id}/projects/{project}",

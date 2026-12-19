@@ -184,9 +184,59 @@ def test_resources_carry_the_common_tags(
     found = list(arm.list(f"{resources['logs_resource_group_id']}/resources", RESOURCE_GROUP_API))
     assert found, "リソースグループが空"
     untagged = [
-        item["id"] for item in found if not platform.tags.items() <= item.get("tags", {}).items()
+        item["id"]
+        for item in found
+        if not platform.tags.items() <= item.get("tags", {}).items()
+        and not _made_by_traffic_analytics(item)
     ]
     assert untagged == []
+
+
+def _made_by_traffic_analytics(item: dict[str, Any]) -> bool:
+    """Traffic Analytics が、ワークスペースのリソースグループに作るもの（タグなし。ADR-0041）。"""
+    return item["name"].startswith("NWTA-") and item["type"].lower() in {
+        "microsoft.insights/datacollectionrules",
+        "microsoft.insights/datacollectionendpoints",
+    }
+
+
+STORAGE_API = "2026-09-01"
+FLOW_LOG_CONTAINER = "insights-logs-flowlogflowevent"
+
+
+@pytest.mark.req("FR-NET-13")
+def test_flow_log_storage_is_closed_and_keeps_logs_for_90_days(
+    arm: ArmClient, resources: dict[str, Any]
+) -> None:
+    """リージョンごとのフローログの書き込み先。
+
+    公開アクセスなし、共有キーなし、記録は 90 日で消す。
+    """
+    for name, region in resources["network_regions"].items():
+        storage_id = region["flow_log_storage_account_id"]
+        storage = arm.get(storage_id, STORAGE_API)
+        assert storage["location"] == name
+        properties = storage["properties"]
+        assert properties["publicNetworkAccess"] == "Disabled"
+        assert properties["allowSharedKeyAccess"] is False
+        assert properties["allowBlobPublicAccess"] is False
+        assert properties["minimumTlsVersion"] == "TLS1_2"
+        assert properties["encryption"]["requireInfrastructureEncryption"] is True
+        # Network Watcher は、信頼済みの Azure サービスの例外で書く。ほかの穴はない。
+        acls = properties["networkAcls"]
+        assert (acls["defaultAction"], acls["bypass"]) == ("Deny", "AzureServices")
+        assert acls.get("ipRules", []) == [] and acls.get("virtualNetworkRules", []) == []
+        assert acls.get("resourceAccessRules", []) == []
+
+        blob = arm.get(f"{storage_id}/blobServices/default", STORAGE_API)
+        assert blob["properties"]["containerDeleteRetentionPolicy"] == {"enabled": True, "days": 7}
+
+        policy = arm.get(f"{storage_id}/managementPolicies/default", STORAGE_API)
+        (rule,) = policy["properties"]["policy"]["rules"]
+        assert rule["enabled"] is True
+        assert rule["definition"]["filters"]["prefixMatch"] == [f"{FLOW_LOG_CONTAINER}/"]
+        delete = rule["definition"]["actions"]["baseBlob"]["delete"]
+        assert delete == {"daysAfterModificationGreaterThan": 90}
 
 
 @pytest.mark.req("NFR-CST-01")
