@@ -114,6 +114,10 @@ def test_terraform_and_python_resolve_the_same_values(
     assert from_terraform["billing_scope"] == from_python.billing_scope
     assert from_terraform["firewall_rules"] == list(from_python.firewall_rules)
     assert from_terraform["dns_forwarding_rules"] == list(from_python.dns_forwarding_rules)
+    assert from_terraform["ai_models"] == {
+        "publishers": list(from_python.ai_models.publishers),
+        "assets": list(from_python.ai_models.assets),
+    }
     notifications = from_python.notifications
     assert from_terraform["notifications"] == {
         **asdict(notifications),

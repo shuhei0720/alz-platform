@@ -2,7 +2,7 @@
 id: DES-003
 title: 詳細設計書（管理グループとポリシー）
 status: draft
-updated: 2026-12-19
+updated: 2026-12-20
 ---
 
 # 詳細設計書（管理グループとポリシー）
@@ -121,6 +121,7 @@ flowchart LR
 | `platform_custom` | `platform` | `Audit-Tag-DeployedBy`、`Audit-Tag-DeployedBy-Rg` | 基盤のサブスクリプションで、共通タグ `deployed_by` のないリソースとリソースグループを検出する。Terraform で管理していないものを見つける。リソースの検出は独自の定義で、作り手の分かるタグ（AMBA のアラートのルールに付く `_deployed_by_amba`）があるものを除く（[ADR-0044](../adr/ADR-0044-amba.md)） |
 | `root_custom` | 最上位 | `Deploy-Diag-LogsAudit` | リソースの診断ログのうち、監査の種類だけをログの保存先へ送る（3.4） |
 | `landing_zones_custom` | `landingzones` | `Deny-VNet-Without-Ipam` | 利用者の VNet に、基盤の IPAM プール以外からアドレスを取らせない（[DES-005](DES-005-network.md) 2 章） |
+| `landing_zones_custom` | `landingzones` | `Deny-AI-Unapproved-Models` | 利用者のサブスクリプションの Foundry に、基盤の設定（`ai_models`）で認めた発行元とモデルだけを置かせる（3.10） |
 | `landing_zones_custom` | `landingzones` | `Deny-Spoke-Dns-Zones` | 利用者のサブスクリプションに、サービスが作るもの以外の Private DNS ゾーンを置かせない（[DES-005](DES-005-network.md) 6.1） |
 | （ライブラリの外） | `landingzones` | `Deploy-Hub-Dns-Link-<短縮名>` | 利用者のサブスクリプションの Private DNS ゾーンを、そのリージョンのハブの VNet にリンクする。ハブごとに 1 つ（[DES-005](DES-005-network.md) 6.1） |
 
@@ -380,6 +381,27 @@ Log Analytics のパブリック アクセス。ゲストのアカウントの�
 払い出したサブスクリプションの中だけで除くものは、利用者の申請で、払い出しの定義に書く（3.8 節）。
 ベンチマークのポリシーは、割り当ての名前ではなく、ポリシーの ID を書く（`mcsb`）。v1 と v2 の両方に、まとめて作る。
 
+### 3.10 AI のモデル
+
+利用者のサブスクリプションの Foundry（Azure AI Services）に置いてよいモデルを、基盤の設定（`config/settings.yaml` の
+`ai_models`）で決める（FR-GOV-08、[ADR-0012](../adr/ADR-0012-ai-workloads.md)）。変えるのは基盤管理者で、ポータルの「基盤の設定」から申請する。
+
+```yaml
+ai_models:
+  publishers: [OpenAI, Microsoft]   # この発行元のモデルは、すべて置ける
+  assets:                           # 発行元とは別に、1 つずつ認めるモデル（前方一致）
+    - azureml://registries/azure-openai/models/gpt-5/   # 例。発行元に OpenAI があれば要らない
+```
+
+| 項目 | 決まり |
+|:--|:--|
+| ポリシー | 組み込みの「Foundry model deployments should only use approved models」（`aafe3651-…`、モードは `Microsoft.CognitiveServices.Data`）。割り当ては `Deny-AI-Unapproved-Models`（`landingzones`） |
+| 効果 | 発行元か、モデルの ID のどちらかに当たらないモデルの配置を拒否する。両方とも空なら、割り当ては置いたまま、効果を `Disabled` にする（何でも拒否する状態を作らない） |
+| モデルの ID | 前方一致で比べる。末尾を `/` で終えると、そのモデルの全部の版。版まで書くと（`.../versions/<版>`）、その版だけ。末尾の `/` がないと、名前が同じ文字で始まるほかのモデルにも当たるので、スキーマで書かせない |
+| 既定 | `OpenAI` と `Microsoft`。ほかの発行元（Anthropic、Meta、Mistral AI など）は、使う理由を確かめてから足す |
+| 掛けないところ | 基盤（`platform`）と、ポータルのモデル（常設部分。管理グループの階層の外）。ポータルのモデルは、版を固定して評価してから替える（[DES-007](DES-007-portal.md) の 9.5） |
+| 場所 | AI のリソースの場所は制限しない。モデルによっては、日本のリージョンにない。データを処理する場所は、リソースの場所ではなく、デプロイの種類（Global、DataZone、Standard）で決まる。処理を日本の中に限りたい払い出しは、Standard（リージョン）のデプロイを使う |
+
 ## 4. デプロイと削除
 
 `landing-zone.yaml` が、スタックを `config/stacks.yaml` の順に扱う。きっかけごとの動作は
@@ -424,7 +446,6 @@ flowchart LR
 |:--|:--|
 | 払い出したサブスクリプションの修復。本番の階層の下に置けば、毎日の修復の対象になる。払い出しの直後に実行するかを決める | フェーズ 5 |
 | Private DNS ゾーンを対象にしたロール割り当て | フェーズ 4 |
-| AI サービスで許可するモデルとリージョン | フェーズ 5 |
 | ALZ の独自のロール定義 | フェーズ 7 |
 | 適用除外の申請を、ポータルの画面から出す（割り当てとポリシーを、非準拠の一覧や拒否のメッセージから選ぶ）。いまは、定義を変える PR を出す | フェーズ 6 |
 | 期限が近い適用除外を、責任者にメールで知らせる。いまは、Issue だけ | フェーズ 6 |

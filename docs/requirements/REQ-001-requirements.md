@@ -55,7 +55,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-GOV-05 | 管理グループを指定せずに作られたサブスクリプションが、階層の外に置かれないようにする。既定の配置先を基盤の最上位の管理グループにし、管理グループの作成には権限を求める |
 | FR-GOV-06 | Terraform で管理していないリソースを、共通タグ `deployed_by` で検出する |
 | FR-GOV-07 | 自動修復型のポリシーの非準拠を、修復タスクで解消する手段を持つ |
-| FR-GOV-08 | AI サービス向けのガードレール（OpenAI、Cognitive Services、Machine Learning）を適用し、利用を許可するモデルとリージョンを設定で決める |
+| FR-GOV-08 | AI サービス向けのガードレール（OpenAI、Cognitive Services、Machine Learning）を適用し、利用者のサブスクリプションで使ってよいモデル（発行元とモデル）を設定で決める。AI のリソースの場所は制限しない（データを処理する場所は、デプロイの種類で決まる） |
 | FR-GOV-09 | AI ワークロード専用の管理グループは作らない。社内向けは `corp`、インターネット向けは `online` に置く |
 | FR-GOV-10 | ALZ のサービス別のガードレール（ストレージ、Key Vault、コンピュート、AI サービスなど 28 個）は、基本の拒否（管理ポートの公開、NSG のないサブネット、暗号化なしの通信など）と同じく、どちらのプロファイルでも違反を拒否する。通したいものは、適用除外を申請する。基盤が作るリソースは、どれにも違反させない |
 
@@ -414,7 +414,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-GOV-05 | `tests/spec/test_bootstrap.py::test_new_subscriptions_land_inside_the_hierarchy`, `tests/spec/test_bootstrap.py::test_platform_subscriptions_are_inside_the_hierarchy`, `tests/spec/test_destroyed.py::test_platform_subscriptions_return_to_the_top_group`, `tests/unit/test_seed.py::test_new_subscriptions_default_into_the_hierarchy`, `tests/unit/test_seed.py::test_platform_subscriptions_outside_the_hierarchy_are_moved_under_the_root` |
 | FR-GOV-06 | `tests/spec/policy_checks.py::test_untagged_platform_resources_are_audited`, `tests/spec/test_log_archive.py::test_archive_group_sits_in_the_management_subscription`, `tests/spec/test_management.py::test_resources_carry_the_common_tags`, `tests/unit/test_library.py::test_platform_resources_without_the_common_tag_are_audited` |
 | FR-GOV-07 | `tests/spec/policy_checks.py::test_remediation_identities_hold_only_allowed_roles`, `tests/spec/test_policy.py::test_remediation_identities_can_use_the_log_workspace`, `tests/unit/test_remediate.py::test_a_failed_task_is_reported`, `tests/unit/test_remediate.py::test_non_compliant_resources_get_a_remediation_task_per_policy`, `tests/unit/test_remediate.py::test_nothing_is_created_when_everything_is_compliant` |
-| FR-GOV-08 | `tests/spec/policy_checks.py::test_ai_guardrails_cover_platform_and_landing_zones` |
+| FR-GOV-08 | `tests/spec/policy_checks.py::test_ai_guardrails_cover_platform_and_landing_zones`, `tests/spec/policy_checks.py::test_landing_zones_deploy_only_the_approved_models` |
 | FR-GOV-09 | `tests/unit/test_config.py::test_repository_hierarchy_follows_the_alz_architecture` |
 | FR-GOV-10 | `tests/spec/policy_checks.py::test_network_guardrails_need_only_what_the_platform_has`, `tests/spec/policy_checks.py::test_service_guardrails_follow_the_profile`, `tests/spec/test_landing_zones.py::test_people_in_the_definition_cannot_exempt_policies_themselves`, `tests/spec/test_landing_zones.py::test_what_the_platform_made_passes_the_enforced_guardrails`, `tests/spec/test_policy.py::test_platform_resources_pass_the_enforced_guardrails`, `tests/spec/test_policy.py::test_platform_subscriptions_carry_only_the_designed_exemptions` |
 | FR-IAM-01 | `tests/spec/test_bootstrap.py::test_identities_trust_only_their_own_github_environment`, `tests/unit/test_ci.py::test_sign_in_environment_uses_oidc_and_carries_no_secret`, `tests/unit/test_seed.py::test_identities_trust_only_their_own_github_environment` |

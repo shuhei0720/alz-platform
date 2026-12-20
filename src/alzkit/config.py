@@ -107,6 +107,19 @@ class PurchaseLimit:
 
 
 @dataclass(frozen=True)
+class AiModels:
+    """払い出したサブスクリプションで、Foundry に置いてよいモデル。
+
+    config/settings.yaml の ai_models。両方とも空なら、制限しない。
+    """
+
+    publishers: Sequence[str] = ()
+    """モデルの発行元の名前。"""
+    assets: Sequence[str] = ()
+    """モデルの ID（前方一致）。"""
+
+
+@dataclass(frozen=True)
 class Platform:
     root_id: str
     root_display_name: str
@@ -139,6 +152,7 @@ class Platform:
     """ファイアウォールの共通ルール（schemas/firewall-rules.schema.json の形）。"""
     dns_forwarding_rules: Sequence[Mapping[str, Any]] = ()
     """DNS Private Resolver の転送ルール。`name`、`domain`、`servers`。"""
+    ai_models: AiModels = AiModels()
 
     @property
     def primary_region(self) -> Region:
@@ -185,6 +199,10 @@ def resolve(platform: Mapping[str, Any], profile: Mapping[str, Any]) -> Platform
         custom_dns_suffixes=list(platform.get("custom_dns_suffixes", [])),
         firewall_rules=[dict(item) for item in platform.get("firewall_rules", [])],
         dns_forwarding_rules=[dict(item) for item in platform.get("dns_forwarding_rules", [])],
+        ai_models=AiModels(
+            publishers=list(platform.get("ai_models", {}).get("publishers", [])),
+            assets=list(platform.get("ai_models", {}).get("assets", [])),
+        ),
     )
 
 

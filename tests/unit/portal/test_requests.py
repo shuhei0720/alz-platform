@@ -739,6 +739,7 @@ def test_settings_change_only_what_the_form_offers(
         "notifications",
         "agents",
         "purchases",
+        "ai_models",
         "tags",
     ]
     assert list(form["value"]) == offered
@@ -766,6 +767,7 @@ def test_settings_change_only_what_the_form_offers(
         "notifications",
         "agents",
         "purchases",
+        "ai_models",
         "tags",
         "profile",
         "firewall_rules",

@@ -110,6 +110,11 @@ output "portal" {
   }
 }
 
+output "ai_models" {
+  description = "払い出したサブスクリプションで、Foundry に置いてよいモデル（発行元と、モデルの ID）。両方とも空なら、制限しない。"
+  value       = local.ai_models
+}
+
 output "notifications" {
   description = "定期通知の設定（頻度、重要と定めたポリシー、メールでも送るか）と、ジョブを動かす時刻（cron、協定世界時）。"
   value       = local.notifications

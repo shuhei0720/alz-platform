@@ -40,6 +40,10 @@ agents:
 purchases:
   currency: JPY
   limit: 300000
+ai_models:
+  publishers:
+  - OpenAI
+  - Microsoft
 tags:
   deployed_by: terraform
 profile: production
