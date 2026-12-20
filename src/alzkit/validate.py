@@ -131,10 +131,13 @@ def validate_config(paths: RepoPaths, *, strict: bool = False) -> list[Problem]:
     return problems
 
 
-def _check_teams(paths: RepoPaths) -> tuple[set[str], list[Problem]]:
-    """チームの定義（config/teams/<名前>.yaml）。正しく書けたチームの名前と、問題を返す。"""
+def _check_teams(paths: RepoPaths) -> tuple[dict[str, set[str]], list[Problem]]:
+    """チームの定義（config/teams/<名前>.yaml）。正しく書けたチームと、問題を返す。
+
+    チームは、名前から、そのチームのアプリの名前。
+    """
     problems: list[Problem] = []
-    teams: set[str] = set()
+    teams: dict[str, set[str]] = {}
     for path in sorted((paths.config / config.TEAMS_DIR).glob("*")):
         source = paths.relative(path)
         if path.suffix != ".yaml" or not re.fullmatch(config.TEAM_NAME, path.stem):
@@ -152,8 +155,8 @@ def _check_teams(paths: RepoPaths) -> tuple[set[str], list[Problem]]:
         if found:
             problems += found
             continue
-        teams.add(path.stem)
         applications = definition.get("applications", [])
+        teams[path.stem] = {application["name"] for application in applications}
         names = Counter(application["name"] for application in applications)
         problems += [
             Problem(source, "/applications", f"アプリの名前 {name} が重複しています")
@@ -500,10 +503,22 @@ def _check_purchases(
     return problems
 
 
+def _grantee(item: Mapping[str, Any]) -> str:
+    """使う人の相手。重複の検査と、問題の文に使う。"""
+    if "team" in item:
+        return f"チーム {item['team']}"
+    if "application" in item:
+        return f"アプリ {item['application']}"
+    return str(item["principal_id"])
+
+
 def _check_landing_zones(
-    paths: RepoPaths, platform: Mapping[str, Any], teams: set[str]
+    paths: RepoPaths, platform: Mapping[str, Any], teams: Mapping[str, set[str]]
 ) -> list[Problem]:
-    """払い出しの定義（config/landing-zones/<名前>.yaml）。`teams` は、定義のあるチーム。"""
+    """払い出しの定義（config/landing-zones/<名前>.yaml）。
+
+    `teams` は、定義のあるチーム（名前から、そのチームのアプリの名前）。
+    """
     problems: list[Problem] = []
     hierarchy_path = paths.config / "management-groups.yaml"
     hierarchy = config.read_yaml(hierarchy_path) if hierarchy_path.is_file() else {}
@@ -567,10 +582,7 @@ def _check_landing_zones(
         problems += _check_exemptions(definition, source, parents)
         problems += _check_purchases(definition, source, platform)
 
-        grants = Counter(
-            (f"チーム {item['team']}" if "team" in item else item["principal_id"], item["role"])
-            for item in definition["access"]
-        )
+        grants = Counter((_grantee(item), item["role"]) for item in definition["access"])
         for (principal, role), count in grants.items():
             if count > 1:
                 problems.append(
@@ -586,6 +598,25 @@ def _check_landing_zones(
                         f"（config/teams/{item['team']}.yaml）がありません",
                     )
                 )
+            elif "team" not in item and "application" in item:
+                team, application = item["application"].split("/", 1)
+                if team not in teams:
+                    problems.append(
+                        Problem(
+                            source,
+                            f"/access/{index}/application",
+                            f"チーム {team} の定義（config/teams/{team}.yaml）がありません",
+                        )
+                    )
+                elif application not in teams[team]:
+                    problems.append(
+                        Problem(
+                            source,
+                            f"/access/{index}/application",
+                            f"チーム {team} の定義（config/teams/{team}.yaml）の applications に、"
+                            f"アプリ {application} がありません",
+                        )
+                    )
 
         networks = definition.get("networks", {})
         if networks and definition["management_group"] == "sandbox":

@@ -250,14 +250,17 @@ class Requests:
         definition = self._forms.merged(kind, current or {}, value)
         if definition == current:
             raise Invalid([{"location": "", "message": "いまの内容と、変わるところがありません"}])
-        problems = self._forms.problems(kind, name, definition, current)
+        # アプリの登録を消す申請は、ほかの検査（払い出しの使う人が、そのアプリを指しているなど）
+        # より先に断る。申請では、どう直しても通らないので、その理由だけを知らせる。
+        problems = _removed_applications(kind, current, definition)
+        if not problems:
+            problems = self._forms.problems(kind, name, definition, current)
         if not problems:
             # Azure のいまの様子と合うかは、形が正しいと分かってから、確かめる。
             problems = (
                 self._no_room(current, definition)
                 + self._taken(current, definition)
                 + self._in_use(current, definition)
-                + _removed_applications(kind, current, definition)
                 + self._strangers(current, definition)
                 + self._zones_requested(kind, name, current, definition)
             )

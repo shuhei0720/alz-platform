@@ -314,13 +314,25 @@ class Forms:
                 name: {"toggles": profile["toggles"]} for name, profile in self._profiles.items()
             }
         if "access" in properties and (teams := self._teams()):
-            # チームは、定義のあるものだけ。表示名を添える。
-            team = properties["access"]["items"]["properties"]["team"]
-            team["enum"] = sorted(teams)
-            team["x-labels"] = {
+            # チームとアプリは、定義のあるものだけ。表示名を添える。
+            fields = properties["access"]["items"]["properties"]
+            fields["team"]["enum"] = sorted(teams)
+            fields["team"]["x-labels"] = {
                 name: f"{definition.get('display_name', name)}（{name}）"
                 for name, definition in sorted(teams.items())
             }
+            applications = {
+                f"{name}/{application['name']}": (
+                    f"{definition.get('display_name', name)} の "
+                    f"{application.get('display_name', application['name'])}"
+                    f"（{name}/{application['name']}）"
+                )
+                for name, definition in sorted(teams.items())
+                for application in definition.get("applications", [])
+            }
+            if applications:
+                fields["application"]["enum"] = sorted(applications)
+                fields["application"]["x-labels"] = dict(sorted(applications.items()))
         if "purchases" in properties and not kind.platform:
             # リージョンは、基盤にあるものだけ。
             item = properties["purchases"]["items"]["properties"]
@@ -582,7 +594,7 @@ def _form_problems(form: Mapping[str, Any], value: Any) -> list[dict[str, str]]:
     for error in Draft202012Validator(form).iter_errors(value):
         location = "".join(f"/{part}" for part in error.absolute_path)
         if error.validator == "oneOf":
-            # どちらか一方だけを書く項目（チームか相手の ID か、GitHub かマネージド ID か）。
+            # どれか 1 つだけを書く項目（チームかアプリか相手の ID か、GitHub かマネージド ID か）。
             titles = error.schema.get("properties", {})
             choices = [
                 "と".join(
@@ -590,7 +602,8 @@ def _form_problems(form: Mapping[str, Any], value: Any) -> list[dict[str, str]]:
                 )
                 for choice in error.validator_value
             ]
-            message = f"{'か、'.join(choices)}の、どちらか一方を書いてください"
+            which = "どちらか一方" if len(choices) == 2 else "どれか 1 つ"
+            message = f"{'か、'.join(choices)}の、{which}を書いてください"
             problems.append({"location": location, "message": message})
         elif error.validator == "not" and set(error.validator_value) == {"required"}:
             # 書いてはいけない項目（リージョンを書かない種類の、リージョン）。

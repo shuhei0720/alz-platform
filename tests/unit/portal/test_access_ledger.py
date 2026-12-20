@@ -8,6 +8,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from alzkit import naming
 from alzkit.arm import ArmError
 from alzkit.config import Platform
 from alzkit.graph import GraphClient
@@ -136,6 +137,46 @@ def test_access_not_yet_made_is_pending(client: TestClient, graph: demo.DemoGrap
     assert not [
         row for row in rows if row["entry"] and row["entry"]["zone"] and row["status"] == "pending"
     ]
+
+
+@pytest.mark.req("FR-PRT-33", "FR-IAM-08")
+def test_team_application_in_the_definition_is_named_after_the_definition(
+    client: TestClient,
+) -> None:
+    """定義の使う人のアプリ（<チーム>/<アプリ>）は、そのサービスプリンシパルへの割り当てになる。
+
+    サービスプリンシパルには一意な名前がないので、定義から作ったものに、定義の書き方を添える。
+    """
+    rows = _rows(client, "tanaka")
+
+    found = [row for row in rows if row["principal"].get("application") == "sales-portal/web"]
+    assert {_summary(row) for row in found} == {
+        ("sales-portal", demo_access.SALES, "Contributor", "営業ポータル", "definition"),
+        ("sales-portal", "sales-portal.internal", "alz-dns-records", "営業ポータル", "definition"),
+    }
+    assert {row["status"] for row in found} == {"active"}
+    (subscription,) = [row for row in found if row["scope_kind"] == "subscription"]
+    assert subscription["principal"]["type"] == "ServicePrincipal"
+    assert "team" not in subscription["principal"]
+    assert (subscription["entry"]["application"], subscription["entry"]["role"]) == (
+        "sales-portal/web",
+        "contributor",
+    )
+
+
+@pytest.mark.req("FR-PRT-33", "FR-IAM-08")
+def test_application_not_yet_registered_is_pending(
+    client: TestClient, graph: demo.DemoGraph, platform: Platform
+) -> None:
+    # アプリの登録がまだない。払い出しのパイプラインは、その使う人を飛ばす。
+    graph.registered.discard(naming.application_unique_name(platform, "sales-portal", "web"))
+
+    waiting = [row for row in _rows(client, "tanaka") if row["status"] == "pending"]
+
+    assert [
+        (row["principal"].get("application"), row["principal"]["type"], row["role"], row["origin"])
+        for row in waiting
+    ] == [("sales-portal/web", "ServicePrincipal", "Contributor", "definition")]
 
 
 @pytest.mark.req("FR-PRT-33")

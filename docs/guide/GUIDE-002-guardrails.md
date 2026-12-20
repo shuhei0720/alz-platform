@@ -2,7 +2,7 @@
 id: GUIDE-002
 title: 基盤の決まり（ガードレール）と適用除外
 status: draft
-updated: 2026-12-19
+updated: 2026-12-20
 ---
 
 # 基盤の決まり（ガードレール）と適用除外
@@ -61,6 +61,18 @@ updated: 2026-12-19
 - ファイアウォールがある構成では、サブネットに経路表を付ける。基盤が作った経路表 `rt-<払い出し>-<リージョンの短縮名>` を使えます
   （基盤が作ったサブネットには、最初から付いています）。経路表に、宛先が `0.0.0.0/0` の経路は書かないでください。
   書くと、インターネットへの通信がファイアウォールを通らなくなります（基盤が書く経路が入らなくなります）。
+
+### 拒否されない書き方の例
+
+見本のアプリ（`samples/sales-portal/main.bicep`）は、どれにも拒否されずにデプロイできます。よく掛かる設定は次のとおりです。
+デプロイの前に `az deployment group validate` を実行すると、作らずに、拒否されるかどうかだけを確かめられます。
+
+| リソース | 足す設定 |
+|:--|:--|
+| ストレージ アカウント | `allowedCopyScope: 'AAD'`、`allowCrossTenantReplication: false`、`encryption.requireInfrastructureEncryption: true`、`encryption.services` の `blob`、`file`、`queue`、`table` をすべて有効にして `keyType: 'Account'` |
+| Blob サービス | `containerDeleteRetentionPolicy`（削除したコンテナーを保持する）を有効にする |
+| 仮想マシン | `securityProfile.encryptionAtHost: true`（ホストでの暗号化。払い出したサブスクリプションには、必要な機能が登録してあります） |
+| 仮想マシンのディスク | 顧客管理の鍵を使う。使わないときは、適用除外を申請する（下の例） |
 
 ## 適用除外を申請する
 

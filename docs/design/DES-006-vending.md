@@ -69,6 +69,8 @@ defender_plans: [resource_manager, key_vault, storage] # 省略できる。省�
 access:
   - team: sales-portal # チーム（config/teams/）。メンバーは、チームの管理者が変える
     role: owner # owner、contributor、reader
+  - application: sales-portal/web # または、チームのアプリ（<チーム>/<アプリ>）。GitHub Actions などからのデプロイに使う
+    role: contributor
   - principal_id: 00000000-0000-0000-0000-000000000000 # または、Entra ID のオブジェクト ID
     principal_type: User # Group、User、ServicePrincipal
     role: reader
@@ -128,6 +130,7 @@ exemptions: # 省略できる。ポリシーの適用除外
 - 新しく作る払い出しがあるなら、請求先が設定されていること
 - 基盤用・常設部分のサブスクリプションや、ほかの払い出しと同じサブスクリプションを指していないこと
 - 同じ相手に同じロールを 2 回書いていないこと
+- `access` のチーム（`team`）とアプリ（`application`）が、チームの定義（`config/teams/`）にあるものを指すこと
 - Defender for Cloud のプランで、同じプランの段階（`servers_p1` と `servers_p2`）を両方書いていないこと
 - `sandbox` に VNet がないこと、リージョンが `config/settings.yaml` にあること
 - サブネットの名前が重ならず、VNet の大きさに収まること
@@ -198,8 +201,10 @@ exemptions: # 省略できる。ポリシーの適用除外
 ## 5. 使う人、予算、リソースプロバイダー、サブスクリプションごとの設定
 
 - **使う人**: `access` の相手に、サブスクリプションの範囲でロールを割り当てる。ロールは所有者、共同作成者、閲覧者の 3 つ。
-  相手は、チーム（`team`）か、オブジェクト ID と種類（グループ、ユーザー、サービスプリンシパル）で書く。
-  人ではなくチームに割り当てることを勧める。責任者のチームには、所有者を渡す。チームのグループの ID は、
+  相手は、チーム（`team`）、チームのアプリ（`application`）、オブジェクト ID と種類（グループ、ユーザー、サービスプリンシパル）の
+  どれかで書く。人ではなくチームに割り当てることを勧める。責任者のチームには、所有者を渡す。
+  GitHub Actions などのパイプラインが、アプリとして Azure を操作するときは、チームのアプリを `<チーム>/<アプリ>` で書く。
+  アプリのサービスプリンシパルに、ロールが付く。チームのグループと、アプリのサービスプリンシパルの ID は、
   命名規則で決まる一意な名前で Microsoft Graph から読む（[DES-008](DES-008-teams.md) の 6 章）。利用者が作るリソースと、利用者が自分で足したロールの割り当ては、
   state に入れず、基盤は触らない。利用者が越えられない枠は、管理グループのポリシーで決める
   （[ADR-0033](../adr/ADR-0033-users-own-their-subscription.md)）。

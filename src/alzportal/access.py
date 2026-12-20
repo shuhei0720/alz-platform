@@ -9,7 +9,8 @@ Azure のロールの割り当て（Resource Graph の authorizationresources）
 
 - definition: 払い出しの定義の「使う人」（access）。払い出しのパイプラインが、定義から決まる名前
   （stacks/landing-zones の assignment_namespace の uuidv5）で作る。カスタムの Private DNS ゾーンの
-  レコードの権限も、使う人から作る
+  レコードの権限も、使う人から作る。チームのグループにはチームの名前を、チームのアプリの
+  サービスプリンシパルには <チーム>/<アプリ> を添える
 - platform: 基盤の IaC。どのスタックと種まきも、割り当ての名前を UUID の版 5（uuidv5）で決める。
   相手が基盤の ID（制御用のサブスクリプションにあるマネージド ID）のものも、ここに入れる
   （サブスクリプションを作った ID に、Azure が所有者を付ける）
@@ -230,11 +231,22 @@ class Access:
         dns_roles = {"owner": records, "contributor": records, "reader": roles.READER}
         found: dict[str, dict[str, str]] = {}
         for item in definition.get("access", []):
-            who = f"team:{item['team']}" if "team" in item else item["principal_id"].lower()
+            # 相手の書き方は、スタックの使う人のキーの前半と同じ
+            # （team:<チーム>、app:<チーム>/<アプリ>、オブジェクト ID）。
+            # チームとアプリのオブジェクト ID は、スタックが Graph から読む。
+            team = item.get("team", "")
+            application = "" if team else item.get("application", "")
+            if team:
+                who, principal_type = f"team:{team}", "Group"
+            elif application:
+                who, principal_type = f"app:{application}", "ServicePrincipal"
+            else:
+                who, principal_type = item["principal_id"].lower(), item.get("principal_type", "")
             base = {
-                "team": item.get("team", ""),
+                "team": team,
+                "application": application,
                 "principal_id": item.get("principal_id", "").lower(),
-                "principal_type": "Group" if "team" in item else item.get("principal_type", ""),
+                "principal_type": principal_type,
                 "role": item["role"],
             }
             key = str(uuid.uuid5(LANDING_ZONE_NAMESPACE, f"{name}/{who}/{item['role']}"))
@@ -269,6 +281,10 @@ class Access:
                 target["team"] = unique.removeprefix(teams)
             if row["entry"] and row["entry"]["team"]:
                 target["team"] = row["entry"]["team"]
+            # チームのアプリ（<チーム>/<アプリ>）。サービスプリンシパルには一意な名前がないので、
+            # 定義から作ったものだけ見分ける。
+            if row["entry"] and row["entry"]["application"]:
+                target["application"] = row["entry"]["application"]
             pending = row.pop("_pending", False)
             row["origin"] = _origin(row["name"], found, row["entry"] is not None, control)
             if pending:
@@ -345,10 +361,12 @@ def _owner(
 
 
 def _waiting(item: Subscription, key: str, entry: Mapping[str, str]) -> dict[str, Any]:
-    """定義の使う人のうち、Azure にまだない割り当て（チームのグループがまだない、など）。"""
+    """定義の使う人のうち、Azure にまだない割り当て（チームのグループやアプリがまだない、など）。"""
     principal = {"id": entry["principal_id"], "type": entry["principal_type"]}
     if entry["team"]:
         principal["team"] = entry["team"]
+    if entry["application"]:
+        principal["application"] = entry["application"]
     return {
         "kind": "landing_zone",
         **_described(item),

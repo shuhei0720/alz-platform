@@ -189,7 +189,7 @@ Microsoft Graph の権限（アプリケーションの権限）は、種まき�
 |:--|:--|:--|
 | plan | `Application.Read.All`、`Group.ReadBasic.All`、`User.ReadBasic.All` | チームとアプリの登録の plan（読むだけ） |
 | directory | `Application.Read.All`、`Application.ReadWrite.OwnedBy`、`Group.Create`、`User.ReadBasic.All` | チームのグループとアプリの登録を作る。変えられるのは、自分が所有者のものだけ（[DES-008](DES-008-teams.md)） |
-| vending | `Group.ReadBasic.All` | 払い出しの使う人に書いたチームの、グループの ID を読む |
+| vending | `Application.Read.All`、`Group.ReadBasic.All` | 払い出しの使う人に書いたチームの、グループの ID と、チームのアプリの、サービスプリンシパルの ID を読む |
 | ポータルの ID | `Application.Read.All`、`Group.Create`、`Group.ReadBasic.All`、`User.Create`、`User.ReadBasic.All` | チームのメンバーの足し引き（所有者のグループだけ）、アカウントの作成 |
 
 ほかの CI 用の ID は、Graph の権限を持たない。vending とポータルの ID は、最初のデプロイで bootstrap スタックが作るので、

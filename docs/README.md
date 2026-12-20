@@ -23,10 +23,10 @@
 | ADR-0013 | [文書はリポジトリで管理し、ポータルで見せる](adr/ADR-0013-documentation.md) | 承認済み | 2026-12-17 |
 | ADR-0014 | [常設部分を基盤の外に置き、基盤は作って消せるようにする](adr/ADR-0014-control-plane-outside-landing-zone.md) | 作成中 | 2026-12-17 |
 | ADR-0015 | [基盤の費用を、利用者の費用に比例して配賦する](adr/ADR-0015-platform-cost-allocation.md) | 作成中 | 2026-12-18 |
-| ADR-0016 | [Defender for Cloud のプランと通知先は Terraform が設定し、適用除外は申請と PR で管理する](adr/ADR-0016-defender-for-cloud.md) | 作成中 | 2026-12-19 |
+| ADR-0016 | [Defender for Cloud のプランと通知先は Terraform が設定し、適用除外は申請と PR で管理する](adr/ADR-0016-defender-for-cloud.md) | 作成中 | 2026-12-20 |
 | ADR-0017 | [費用と準拠のダッシュボード、定期通知は、ポータルが Azure から読んで作る](adr/ADR-0017-dashboards-and-notifications.md) | 作成中 | 2026-12-19 |
 | ADR-0018 | [同じ要件を満たせるなら安い方式を選ぶ](adr/ADR-0018-cost-efficiency.md) | 作成中 | 2026-12-19 |
-| ADR-0019 | [模擬利用者とサンプルアプリで、申請から利用までを通しで確認する](adr/ADR-0019-mock-users-and-sample-apps.md) | 作成中 | 2026-12-17 |
+| ADR-0019 | [模擬利用者とサンプルアプリで、申請から利用までを通しで確認する](adr/ADR-0019-mock-users-and-sample-apps.md) | 作成中 | 2026-12-20 |
 | ADR-0020 | [構成図は、実環境と実行状況から毎回描く](adr/ADR-0020-live-architecture-diagram.md) | 作成中 | 2026-12-18 |
 | ADR-0021 | [管理グループの階層は bootstrap の ID で作り、governance はポリシーだけを扱う](adr/ADR-0021-hierarchy-is-built-by-bootstrap.md) | 作成中 | 2026-12-18 |
 | ADR-0022 | [state 用ストレージは、削除ロックではなくポリシーで削除から守る](adr/ADR-0022-state-storage-protected-by-policy.md) | 作成中 | 2026-12-18 |
@@ -61,11 +61,12 @@
 | DES-007 | [詳細設計書（ポータル）](design/DES-007-portal.md) | 作成中 | 2026-12-20 |
 | DES-008 | [詳細設計書（チームとアプリの登録）](design/DES-008-teams.md) | 作成中 | 2026-12-19 |
 | GUIDE-001 | [ポータルの使い方](guide/GUIDE-001-portal.md) | 作成中 | 2026-12-19 |
-| GUIDE-002 | [基盤の決まり（ガードレール）と適用除外](guide/GUIDE-002-guardrails.md) | 作成中 | 2026-12-19 |
+| GUIDE-002 | [基盤の決まり（ガードレール）と適用除外](guide/GUIDE-002-guardrails.md) | 作成中 | 2026-12-20 |
 | OPS-001 | [初期構築の手順（種まき）](operations/OPS-001-initial-setup.md) | 作成中 | 2026-12-19 |
 | OPS-002 | [基盤のデプロイと削除の手順](operations/OPS-002-landing-zone-lifecycle.md) | 作成中 | 2026-12-19 |
 | OPS-003 | [運用設計](operations/OPS-003-operations.md) | 作成中 | 2026-12-19 |
 | OPS-004 | [払い出しの手順](operations/OPS-004-vending.md) | 作成中 | 2026-12-19 |
+| OPS-005 | [通しの確認（模擬利用者とサンプルアプリ）](operations/OPS-005-end-to-end-check.md) | 作成中 | 2026-12-20 |
 | REQ-001 | [要件定義書](requirements/REQ-001-requirements.md) | 作成中 | 2026-12-20 |
 <!-- generated:index:end -->
 

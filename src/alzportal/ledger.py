@@ -595,7 +595,11 @@ def _described(definition: Mapping[str, Any] | None) -> dict[str, Any]:
         "workload": found.get("workload", ""),
         "budget": found.get("budget"),
         "access": [
-            {key: value for key, value in item.items() if key in ("team", "principal_id", "role")}
+            {
+                key: value
+                for key, value in item.items()
+                if key in ("team", "application", "principal_id", "role")
+            }
             for item in found.get("access", [])
         ],
         "networks": [

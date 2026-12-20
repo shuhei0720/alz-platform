@@ -102,16 +102,41 @@ def team_group_id(graph: GraphClient, platform: config.Platform) -> Callable[[st
 
 
 @pytest.fixture(scope="session")
+def application_principal_id(graph: GraphClient, platform: config.Platform) -> Callable[[str], str]:
+    """チームのアプリ（<チーム>/<アプリ>）の、サービスプリンシパルのオブジェクト ID。
+
+    払い出しのスタックと同じく、アプリの登録を一意な名前で探し、そのアプリケーション ID で探す。
+    """
+
+    def find(application: str) -> str:
+        team, name = application.split("/", 1)
+        unique_name = naming.application_unique_name(platform, team, name)
+        app_id = graph.get(f"/applications(uniqueName='{unique_name}')", **{"$select": "appId"})
+        principal = graph.get(f"/servicePrincipals(appId='{app_id['appId']}')", **{"$select": "id"})
+        return str(principal["id"])
+
+    return find
+
+
+@pytest.fixture(scope="session")
 def access_principals(
     team_group_id: Callable[[str], str],
+    application_principal_id: Callable[[str], str],
 ) -> Callable[[dict[str, Any]], list[tuple[str, str]]]:
-    """払い出しの定義の access の、割り当て先のオブジェクト ID とロール。チームは、そのグループ。"""
+    """払い出しの定義の access の、割り当て先のオブジェクト ID とロール。
+
+    チームは、そのグループ。チームのアプリは、そのサービスプリンシパル。
+    """
+
+    def principal(item: dict[str, Any]) -> str:
+        if "team" in item:
+            return team_group_id(item["team"])
+        if "application" in item:
+            return application_principal_id(item["application"])
+        return str(item["principal_id"])
 
     def find(definition: dict[str, Any]) -> list[tuple[str, str]]:
-        return [
-            (team_group_id(item["team"]) if "team" in item else item["principal_id"], item["role"])
-            for item in definition.get("access", [])
-        ]
+        return [(principal(item), item["role"]) for item in definition.get("access", [])]
 
     return find
 
