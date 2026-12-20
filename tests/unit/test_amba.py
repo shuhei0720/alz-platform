@@ -73,6 +73,20 @@ def test_cleanup_deletes_every_amba_rule_under_the_top_group(repo: RepoPaths) ->
     assert f"isnotempty(tags['{amba.TAG}'])" in fake.queries[0]["query"]
 
 
+def test_rules_made_by_amba_are_told_by_the_creator_tag(repo: RepoPaths) -> None:
+    """AMBA が作ったものは、作り手のタグで見分ける。監査（Audit-Tag-DeployedBy）と同じタグ。"""
+    audit = json.loads(
+        (
+            repo.lib / "policy_assignments" / "Audit-Tag-DeployedBy.alz_policy_assignment.json"
+        ).read_text(encoding="utf-8")
+    )
+    assert audit["properties"]["parameters"]["creatorTags"]["value"] == [amba.TAG]
+    assert amba.made_by_amba({"tags": {amba.TAG: "true"}})
+    assert not amba.made_by_amba({"tags": {"deployed_by": "terraform"}})
+    assert not amba.made_by_amba({"tags": None})
+    assert not amba.made_by_amba({})
+
+
 def test_cleanup_uses_the_same_types_as_the_management_stack(repo: RepoPaths) -> None:
     """ふだんの片付け（management スタック）と、同じ種類と API バージョンで消すこと。"""
     text = (repo.root / "stacks" / "management" / "amba.tf").read_text(encoding="utf-8")

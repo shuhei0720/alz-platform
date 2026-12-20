@@ -214,17 +214,9 @@ def test_resources_carry_the_common_tags(
         for item in found
         if not platform.tags.items() <= item.get("tags", {}).items()
         and not _made_by_traffic_analytics(item)
-        and not _made_by_amba(item)
+        and not amba.made_by_amba(item)
     ]
     assert untagged == []
-
-
-def _made_by_amba(item: dict[str, Any]) -> bool:
-    """AMBA のポリシーが、対象のリソースのリソースグループに作るアラートのルール（ADR-0044）。
-
-    作り手の分かるタグが付く。Terraform の管理外のリソースを見つける監査も、これを除く。
-    """
-    return amba.TAG in (item.get("tags") or {})
 
 
 def _made_by_traffic_analytics(item: dict[str, Any]) -> bool:
@@ -319,7 +311,7 @@ def test_sentinel_follows_the_profile(
     untagged = [
         item["id"]
         for item in found
-        if not platform.tags.items() <= item.get("tags", {}).items() and not _made_by_amba(item)
+        if not platform.tags.items() <= item.get("tags", {}).items() and not amba.made_by_amba(item)
     ]
     assert untagged == []
 
