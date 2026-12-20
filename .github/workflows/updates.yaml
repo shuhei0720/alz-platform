@@ -1,6 +1,7 @@
 # 固定しているバージョンに新しい版が出ていないかを、週 1 回確かめる（NFR-OPS-04、NFR-OPS-09）。
 # - versions: Dependabot が見ないもの（Azure の API、ALZ ライブラリ、Terraform、uv、TFLint）。Azure には接続しない
 # - models: エージェントのモデルの新しい版、後継のモデル、廃止の予定、単価。モデルの一覧を、読み取り専用の ID で Azure から読む
+# - translations: 英語版がない文書と、訳したあとに日本語版が変わった文書（ADR-0048）。Azure には接続しない
 # 知らせることがあれば、種類ごとに Issue を 1 件開き、なくなれば閉じる。
 name: Updates
 
@@ -98,4 +99,41 @@ jobs:
         with:
           label: agent-models
           title: エージェントのモデルに知らせることがあります
+          body-file: ${{ runner.temp }}/issue.md
+
+  translations:
+    name: Translations
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read # リポジトリを読む
+      issues: write # Issue を開く、書き換える、閉じる
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up tools
+        uses: $/.github/actions/setup
+
+      # 直すものがあると 1 で終わり、「- 」で始まる行に出す。それ以外の失敗は、このジョブの失敗にする。
+      - name: Check the translations
+        run: |
+          set +e
+          uv run alzkit docs translations > "$RUNNER_TEMP/found.md"
+          code=$?
+          set -e
+          cat "$RUNNER_TEMP/found.md" >> "$GITHUB_STEP_SUMMARY"
+          if grep -q '^- ' "$RUNNER_TEMP/found.md"; then
+            cp "$RUNNER_TEMP/found.md" "$RUNNER_TEMP/issue.md"
+          elif [ "$code" -ne 0 ]; then
+            exit "$code"
+          fi
+
+      - name: Report
+        uses: $/.github/actions/issue
+        with:
+          label: translations
+          title: 英語版の文書を直すものがあります
           body-file: ${{ runner.temp }}/issue.md

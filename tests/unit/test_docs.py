@@ -443,3 +443,14 @@ def test_translation_paths() -> None:
     assert docs.source_path(docs.translation_path(path)) == path
     assert docs.is_translation(Path("docs/adr/ADR-0001-x.en.md"))
     assert not docs.is_translation(path)
+
+
+def test_source_hash_is_written_as_a_string(scratch_repo: RepoPaths) -> None:
+    """数字だけのハッシュでも、数として読まれないこと。"""
+    _doc(scratch_repo, "design/DES-001-x.md", "DES-001")
+    english = _translate(scratch_repo, "design/DES-001-x.md", "", source_hash="000000000000")
+    assert docs.mark_translated(scratch_repo, english) == []
+
+    meta, _ = docs.split_front_matter(english.read_text(encoding="utf-8"))
+    assert meta is not None and isinstance(meta["source_hash"], str)
+    assert '\nsource_hash: "' in english.read_text(encoding="utf-8")

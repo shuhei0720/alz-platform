@@ -55,27 +55,28 @@ tenant and verified. The environment normally runs on `free`.**
 | 7 | End-to-end check with mock users and a sample app, overall review | Done |
 
 - Switching configurations: `free` → `production` → `free` was verified live on 2026-12-20
-  ([ADR-0047](docs/adr/ADR-0047-detach-before-removal.md)).
+  ([ADR-0047](docs/adr/ADR-0047-detach-before-removal.en.md)).
 - Destroying the whole landing zone: verified live from the `free` configuration on 2026-12-18.
   Destroying while on `production` was not verified because of its cost (switch back to `free` first,
   and only verified steps remain).
 
 ## Documents
 
-Requirements, design and the reasons behind decisions are in [docs/](docs/README.md). The documents
-are written in Japanese; English versions are being added (see [CONTRIBUTING.md](CONTRIBUTING.md#documents)).
-Start with these five:
+Requirements, design and the reasons behind decisions are in [docs/](docs/README.en.md). The documents
+are written in Japanese, and each has an English version next to it (`*.en.md`); a translation that fell
+behind its Japanese source is marked in the portal and reported every week (see
+[CONTRIBUTING.md](CONTRIBUTING.md#documents)). Start with these five:
 
-- [Requirements](docs/requirements/REQ-001-requirements.md)
-- [Architecture](docs/design/DES-001-architecture.md)
-- [Initial setup (seeding)](docs/operations/OPS-001-initial-setup.md)
-- [Deploying and destroying the landing zone](docs/operations/OPS-002-landing-zone-lifecycle.md)
-- [Operations design (what runs automatically, and what is left to people)](docs/operations/OPS-003-operations.md)
+- [Requirements](docs/requirements/REQ-001-requirements.en.md)
+- [Architecture](docs/design/DES-001-architecture.en.md)
+- [Initial setup (seeding)](docs/operations/OPS-001-initial-setup.en.md)
+- [Deploying and destroying the landing zone](docs/operations/OPS-002-landing-zone-lifecycle.en.md)
+- [Operations design (what runs automatically, and what is left to people)](docs/operations/OPS-003-operations.en.md)
 
 ## Repository layout
 
 What each directory holds is described in
-[chapter 2 of the architecture document](docs/design/DES-001-architecture.md).
+[chapter 2 of the architecture document](docs/design/DES-001-architecture.en.md).
 
 | Directory | Content |
 |:--|:--|
@@ -102,7 +103,7 @@ addresses written there can be read by anyone.
 There are two profiles. They differ only in the parts that cost money; no-cost settings such as policy
 enforcement are the same. After choosing one, each part and SKU can be changed one by one (portal:
 **Administration → Change the platform configuration**). The differences per part are in
-[chapter 3 of the architecture document](docs/design/DES-001-architecture.md).
+[chapter 3 of the architecture document](docs/design/DES-001-architecture.en.md).
 
 | Profile | Content | Monthly estimate (list prices, December 2026) |
 |:--|:--|:--|
@@ -175,7 +176,7 @@ uv run pytest tests/spec --live
 ## Portal
 
 The self-service portal is an API (`src/alzportal/`, Python) and screens (`portal/`, React).
-The design is in the [portal design document](docs/design/DES-007-portal.md).
+The design is in the [portal design document](docs/design/DES-007-portal.en.md).
 
 It runs locally with sample data, without Azure or GitHub. You need Node.js 26.
 
@@ -215,7 +216,7 @@ The API unit tests (`tests/unit/portal/`) are part of `uv run pytest`. The pipel
 (`.github/workflows/portal.yaml`) runs the same commands for every pull request. On a merge to `main`
 it builds a release with the checked screens, deploys it to Azure Container Apps, and checks the
 deployed portal the same way. No container image is built
-([ADR-0032](docs/adr/ADR-0032-portal-release-without-registry.md)).
+([ADR-0032](docs/adr/ADR-0032-portal-release-without-registry.en.md)).
 
 ## Contributing
 

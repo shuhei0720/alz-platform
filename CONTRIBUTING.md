@@ -12,7 +12,7 @@ privately, as described in [SECURITY.md](SECURITY.md).
 
 - For a bug, open an issue with the **Bug report** form. For a larger change, open a **Feature request**
   first, so the design can be agreed before you write code.
-- Read the design documents in [docs/](docs/README.md). Decisions and their reasons are recorded as ADRs
+- Read the design documents in [docs/](docs/README.en.md). Decisions and their reasons are recorded as ADRs
   in [docs/adr/](docs/adr/). A change that goes against an ADR needs a new ADR.
 - Japanese is the source language of the documents, code comments and commit messages. You may write
   in English; a maintainer will translate it. English versions of the documents are kept in step with
@@ -86,7 +86,7 @@ uv run --group e2e pytest tests/e2e
 ```
 
 `tests/plan` (checks on Terraform plans) and `tests/spec` (live specs against Azure) need Azure access
-and run in the pipeline. See [ADR-0007](docs/adr/ADR-0007-testing.md).
+and run in the pipeline. See [ADR-0007](docs/adr/ADR-0007-testing.en.md).
 
 ## Pull requests
 
@@ -107,10 +107,14 @@ and run in the pipeline. See [ADR-0007](docs/adr/ADR-0007-testing.md).
   with the ID (`ADR-0042-...md`).
 - Tables marked `<!-- generated:... -->` are generated. Edit the source (config, schema or front matter)
   and run `uv run alzkit docs generate`.
-- The Japanese file is the source. Its English translation sits next to it and records which version of
-  the source it translates; `uv run alzkit docs check` reports translations that fell behind.
-  When you change a Japanese document, update the English one too, or leave it for a maintainer —
-  the weekly update check opens an issue for stale translations.
+- The Japanese file is the source. Its English translation sits next to it (`X.md` → `X.en.md`) and
+  records, in `source_hash`, which version of the source it translates
+  ([ADR-0048](docs/adr/ADR-0048-bilingual-documents-and-portal.en.md)). `uv run alzkit docs check` fails
+  when a document has no English version and warns when a translation fell behind.
+- When you change a Japanese document, update the English one too and run
+  `uv run alzkit docs translated docs/<path>/X.en.md`, or leave it for a maintainer: the weekly update
+  check opens a `translations` issue listing stale translations (`uv run alzkit docs translations`).
+- Use the terms in the glossary of ADR-0048, in documents and in the portal.
 
 ## Keeping up to date
 

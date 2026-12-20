@@ -5,7 +5,7 @@
 ## Supported versions
 
 Only the latest commit on `main` is supported. There are no release branches; fixes land on `main`
-and reach a deployment through the pipeline (see [OPS-002](docs/operations/OPS-002-landing-zone-lifecycle.md)).
+and reach a deployment through the pipeline (see [OPS-002](docs/operations/OPS-002-landing-zone-lifecycle.en.md)).
 
 ## Reporting a vulnerability
 
@@ -32,15 +32,15 @@ Out of scope:
 
 - Findings that need an already compromised Azure tenant owner or repository administrator
 - The example values in `config/` (tenant and subscription IDs are public on purpose, see
-  [ADR-0001](docs/adr/ADR-0001-public-repository.md))
+  [ADR-0001](docs/adr/ADR-0001-public-repository.en.md))
 - Vulnerabilities in Azure, GitHub, or third-party packages themselves — report those to their owners.
   Dependency updates are tracked by Dependabot.
 
 ## Design principles that limit impact
 
 - No secrets are stored: Azure is reached with managed identities and GitHub OIDC
-  ([ADR-0010](docs/adr/ADR-0010-no-secrets.md)).
+  ([ADR-0010](docs/adr/ADR-0010-no-secrets.en.md)).
 - Identities that can change Azure only trust jobs that run the content of `main`
-  ([ADR-0034](docs/adr/ADR-0034-apply-identities-trust-only-main.md)).
+  ([ADR-0034](docs/adr/ADR-0034-apply-identities-trust-only-main.en.md)).
 - The portal never changes Azure directly; every change becomes a pull request
-  ([ADR-0009](docs/adr/ADR-0009-portal-requests-become-pull-requests.md)).
+  ([ADR-0009](docs/adr/ADR-0009-portal-requests-become-pull-requests.en.md)).

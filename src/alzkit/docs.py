@@ -306,7 +306,8 @@ def mark_translated(paths: RepoPaths, path: Path) -> list[Problem]:
     if not match:
         return [Problem(source, "", "先頭に見出し情報（--- で囲んだ YAML）がありません")]
     lines = [line for line in match.group(1).splitlines() if not line.startswith("source_hash:")]
-    lines.append(f"source_hash: {source_hash(body)}")
+    # 数字だけのハッシュを YAML が数として読まないよう、引用符で囲む。
+    lines.append(f'source_hash: "{source_hash(body)}"')
     path.write_text("---\n" + "\n".join(lines) + "\n---\n" + text[match.end() :], encoding="utf-8")
     return []
 
@@ -368,6 +369,8 @@ def requirement_ids(paths: RepoPaths) -> tuple[dict[str, str], list[Problem]]:
     defined: dict[str, str] = {}
     problems: list[Problem] = []
     for path in sorted((paths.docs / DIRECTORY_BY_PREFIX["REQ"]).glob("*.md")):
+        if is_translation(path):
+            continue  # 英語版は、同じ要件 ID を訳しただけ
         source = paths.relative(path)
         # 対応表（自動生成ブロック）にも要件 ID の行があるので、定義としては数えない。
         text = GENERATED.sub("", path.read_text(encoding="utf-8"))

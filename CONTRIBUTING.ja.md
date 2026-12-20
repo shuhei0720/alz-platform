@@ -104,9 +104,13 @@ uv run --group e2e pytest tests/e2e
   （`ADR-0042-...md`）。
 - `<!-- generated:... -->` の印がある表は、生成したもの。元（設定、スキーマ、見出し情報）を直して、
   `uv run alzkit docs generate` を実行する。
-- 正本は日本語のファイル。英語版はその隣に置き、どの版の日本語を訳したかを記録する。訳が古くなったものは、
-  `uv run alzkit docs check` が知らせる。日本語の文書を変えたら、英語版も直すか、メンテナーに任せる
-  （週 1 回の更新の確認が、古くなった訳の Issue を作る）。
+- 正本は日本語のファイル。英語版はその隣に置き（`X.md` → `X.en.md`）、どの版の日本語を訳したかを
+  `source_hash` に記録する（[ADR-0048](docs/adr/ADR-0048-bilingual-documents-and-portal.md)）。
+  英語版がない文書は `uv run alzkit docs check` が失敗にし、訳が古くなったものは注意として知らせる。
+- 日本語の文書を変えたら、英語版も直して `uv run alzkit docs translated docs/<場所>/X.en.md` を実行するか、
+  メンテナーに任せる（週 1 回の更新の確認が、古くなった訳を `translations` の Issue にまとめる。
+  `uv run alzkit docs translations` で同じ一覧が出る）。
+- 用語は、文書でもポータルでも、ADR-0048 の用語の訳に合わせる。
 
 ## 最新に保つ
 
