@@ -3,7 +3,7 @@ id: ADR-0047
 title: Before removing costly parts, the side that uses them lets go first
 status: draft
 updated: 2026-12-20
-source_hash: "1aaac5c17be9"
+source_hash: "2573e4d9f509"
 ---
 
 # ADR-0047: Before removing costly parts, the side that uses them lets go first
@@ -82,6 +82,8 @@ What we found and what we fixed:
   live spec checks that none remain. The routes AVNM added to the platform route table were deleted by AVNM when the routing configuration was removed
 - In the remediation after the policy apply, a GET waiting for evaluation to complete failed with a connection reset (`Connection reset by peer`).
   Rerunning the failed job succeeded. Reads and PUT/DELETE are now retried when the connection is cut too (`src/alzkit/arm.py`)
+- After switching back, the plans for the 4 flow logs kept showing a Traffic Analytics interval diff (0 → none). Once it has been enabled,
+  Azure returns 0 even when no interval is sent. Now 0 is sent while it is disabled (`stacks/*/flow-logs.tf`)
 
 ## Alternatives considered
 
