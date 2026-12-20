@@ -761,7 +761,7 @@ DEFENDER_PLANS: Mapping[str, Mapping[str, Any]] = {
     "sql_on_vm": _plan("SqlServerVirtualMachines"),
     "open_source_databases": _plan("OpenSourceRelationalDatabases"),
     "cosmos_db": _plan("CosmosDbs"),
-    # すべての機能を書く。無効のセンサーの設定を送り返すと、Azure が断る（modules/config）。
+    # すべての機能を書く。センサーは使わない（modules/config）。
     "containers": _plan(
         "Containers",
         None,
