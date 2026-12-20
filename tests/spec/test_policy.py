@@ -91,6 +91,8 @@ def test_policy_leaves_the_defender_settings_alone(arm: ArmClient, platform: Pla
     """ポリシーを適用して修復した後も、Defender for Cloud のプランと通知先が、設定どおりであること。
 
     有効なプランは、設定に書いたものだけ。ポリシーが、ほかのプランを有効にしていないこと。
+    自動で割り当てられた MCSB（SecurityCenterBuiltIn）が、どの基盤用サブスクリプションにも
+    残っていないこと（このスタックが、最上位に MCSB を割り当てた後に消す）。
     """
     found = {
         name: defender_checks.problems(arm, platform, subscription_id)

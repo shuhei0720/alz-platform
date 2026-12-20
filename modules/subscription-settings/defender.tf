@@ -128,8 +128,8 @@ resource "azapi_resource_action" "contact_off" {
 # 管理グループに割り当てがあれば、Defender for Cloud は作り直さない（実環境で確かめた）ので、置いたときに 1 回だけ
 # 消す。なければ、何もしない（Azure は 204 を返す）。プランを有効にすると作られることがあるので、その後に消す。
 # 消すのは、払い出したサブスクリプション（責任者があるもの）だけ。払い出しの ID は所有者なので消せる。
-# 基盤用のサブスクリプションでは、種まきが消す（src/alzkit/seed.py）。CI 用の ID に、割り当てを消す権限
-# （権限の管理）は与えない。
+# 基盤用のサブスクリプションでは、種まき（src/alzkit/seed.py）と、policy のスタック（modules/policy/benchmark.tf。
+# 削除の後のデプロイし直しで作られた分）が消す。プランを置く CI 用の ID に、割り当てを消す権限は与えない。
 resource "azapi_resource_action" "default_benchmark_off" {
   for_each = var.owner == null ? toset([]) : toset([local.placement])
 

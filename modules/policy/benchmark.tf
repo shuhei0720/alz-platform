@@ -187,3 +187,24 @@ resource "azapi_resource" "benchmark_exemption" {
     }
   }
 }
+
+# --- 基盤用サブスクリプションの、自動で割り当てられた MCSB を消す ---------------------
+#
+# Defender for Cloud は、上の管理グループに MCSB の割り当てがないサブスクリプションに、MCSB を自動で割り当てる
+# （SecurityCenterBuiltIn）。基盤を削除すると、最上位の管理グループの割り当てもなくなるので、デプロイし直すとき、
+# このスタックより先に動く management と connectivity が Defender のプランを有効にした時点で、作られることがある。
+# 残ると、同じ推奨事項を二重に評価し、基盤全体の適用除外も効かない。
+# 最上位に MCSB を割り当てた後に、1 回だけ消す。管理グループに割り当てがあれば、Defender for Cloud は作り直さない。
+# なければ、何もしない（Azure は 204 を返す）。消すのは、このスタックの ID（最上位の管理グループで、ポリシーの
+# 共同作成者）。払い出したサブスクリプションの分は、払い出しのスタックが消す（modules/subscription-settings）。
+resource "azapi_resource_action" "platform_default_benchmark_off" {
+  for_each = var.hierarchy == "root" ? module.config.subscriptions : {}
+
+  type        = "Microsoft.Authorization/policyAssignments@2026-07-01"
+  resource_id = "/subscriptions/${each.value}/providers/Microsoft.Authorization/policyAssignments/SecurityCenterBuiltIn"
+  method      = "DELETE"
+
+  retry = local.retry
+
+  depends_on = [azapi_resource.assignment]
+}
