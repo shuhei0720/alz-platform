@@ -37,8 +37,26 @@ def test_every_recording_has_a_still_picture_and_is_small() -> None:
         assert gif.stat().st_size < MAX_BYTES, gif.name
 
 
+def test_every_recording_is_taken_in_both_languages() -> None:
+    """日本語の画面の録画は `<名前>.gif`、英語の画面の録画は `<名前>.en.gif`。両方を撮る。"""
+    names = {gif.name.removesuffix(".gif") for gif in MEDIA.glob("*.gif")}
+    japanese = {name for name in names if not name.endswith(".en")}
+
+    assert japanese
+    assert names == japanese | {f"{name}.en" for name in japanese}
+
+
 def test_chapters_take_recordings_from_the_portal_and_say_what_they_show() -> None:
     """ポータルが出せるのは portal/public/ の下だけ。説明は、録画の下に出し、読み上げにも使う。"""
     for chapter, alt, gif in _recordings():
         assert gif.parent == MEDIA.resolve(), (chapter, gif)
         assert alt.strip(), (chapter, gif.name)
+
+
+def test_chapters_show_recordings_in_their_own_language() -> None:
+    """英語の章（`.en.md`）は英語の画面の録画を、日本語の章は日本語の画面の録画を見せる。"""
+    found = _recordings()
+
+    assert found
+    for chapter, _, gif in found:
+        assert chapter.endswith(".en.md") == gif.name.endswith(".en.gif"), (chapter, gif.name)

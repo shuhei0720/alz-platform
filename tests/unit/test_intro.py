@@ -46,9 +46,8 @@ def _size(picture: Path) -> tuple[int, int]:
     return int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
 
 
-def _languages(name: str) -> list[str]:
-    """撮ってある言語の、ファイル名の終わり。日本語の録画は必ずある。英語は、撮ったら確かめる。"""
-    return ["", *([".en"] if (MEDIA / f"{name}.en.gif").is_file() else [])]
+LANGUAGES = ("", ".en")
+"""録画の、言語ごとのファイル名の終わり。日本語と英語の両方を、必ず撮る。"""
 
 
 def test_page_shows_ten_recordings() -> None:
@@ -58,7 +57,7 @@ def test_page_shows_ten_recordings() -> None:
 def test_every_recording_has_a_still_picture_of_the_size_the_page_says() -> None:
     """ページに書いた大きさは、読み込む前に場所を空けておくのに使う。違うと、画面がずれる。"""
     for name, size in _recordings().items():
-        for language in _languages(name):
+        for language in LANGUAGES:
             gif = MEDIA / f"{name}{language}.gif"
             png = gif.with_suffix(".png")
 

@@ -3,7 +3,7 @@ id: ADR-0048
 title: Provide the documents and the portal in two languages, Japanese and English
 status: draft
 updated: 2026-12-20
-source_hash: "e6c92f408bc3"
+source_hash: "bdc54b6c639e"
 ---
 
 # ADR-0048: Provide the documents and the portal in two languages, Japanese and English
@@ -58,7 +58,7 @@ and nobody knows which one is right (what [ADR-0013](ADR-0013-documentation.en.m
 - User data (the contents of requests, names, values read from Azure) is not translated.
 - The tests through the screens (`tests/e2e`) run the main flows in both languages. They also confirm that no
   Japanese other than user data remains on the English screens.
-- The introduction page and the learning pages are also made in both languages. The screen recordings are taken on
+- The introduction page and the course are also made in both languages. The screen recordings are taken on
   the screens in each language.
 
 ### Translation of terms

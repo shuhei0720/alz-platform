@@ -121,6 +121,14 @@
   color: var(--ink);
 }
 
+/* 英語の札は日本語より長い。横に並べる幅では、字間を詰め、狭いときは左右の余白も詰めて、1 行に収める。 */
+@media (min-width: 861px) {
+  :root:lang(en) .gnav__link {
+    padding-inline: clamp(12px, 1.3vw, 20px);
+    letter-spacing: 0.02em;
+  }
+}
+
 .gnav__search {
   display: flex;
   align-items: center;

@@ -5,7 +5,7 @@ status: draft
 updated: 2026-12-20
 summary: The portal screens seen by a platform administrator, and the code behind them
 minutes: 40
-source_hash: "3e0743387197"
+source_hash: "bd05f1e8144e"
 ---
 
 # Using the portal
@@ -211,7 +211,7 @@ The kinds of request and the items each one changes are listed in `KINDS` in [sr
 
 Administration (`/admin`, [portal/src/pages/Admin.tsx](../../portal/src/pages/Admin.tsx)) is for platform administrators only. Anyone else who opens it
 sees "Only platform administrators can use this". Until the initial setup (installing the GitHub App and protecting `main`) is finished, the initial setup comes first; after that, deploying and destroying the platform comes first.
-From the top of the screen you can go to the platform administrators' learning page (`/learn/`, [portal/public/learn/index.html](../../portal/public/learn/index.html)).
+From the top of the screen you can go to the platform administrator course (`/learn`, [portal/src/pages/Learn.tsx](../../portal/src/pages/Learn.tsx)).
 
 | Section | Screen code | Main API |
 |:--|:--|:--|
@@ -461,12 +461,12 @@ into yen with the prices in `config/agents.yaml`. There are two windows, set in 
 The Documents screen (`/docs`, `Docs.tsx`, [src/alzportal/documents.py](../../src/alzportal/documents.py)) shows the documents in the repository's `docs/`,
 with a table of contents by kind, search and diagrams.
 
-In this version of the code, the list of document kinds (`KIND_BY_PREFIX` in `documents.py` and [portal/src/kinds.ts](../../portal/src/kinds.ts))
-does not include the learning course (LRN) yet. So the chapters of this course do not appear in the table of contents of the Documents screen. The quizzes also appear
-as ordinary code blocks, not as questions. The quiz format itself is checked by `uv run alzkit docs check` (`QUIZ` in `src/alzkit/docs.py`).
+The list of document kinds (`KIND_BY_PREFIX` in `documents.py` and [portal/src/kinds.ts](../../portal/src/kinds.ts)) includes the course (LRN) too.
+A chapter opened from the Documents screen moves to the course screen (`/learn/<ID>`, `Learn.tsx`; DES-007 section 9.8). The quizzes appear as questions with choices.
+The quiz format is checked by `uv run alzkit docs check` (`QUIZ` in `src/alzkit/docs.py`).
 
-Separately, there is a static learning page (`/learn/`). It needs sign-in, has no scripts and calls no API; it is plain HTML (DES-007 section 9.8).
-Its GIFs are recorded with sample data by `tests/e2e/record.py learn`, and `tests/unit/test_learn.py` checks that the documents it links to exist.
+The screen recordings in the chapters are recorded with sample data by `tests/e2e/record.py learn`, on both the Japanese and the English screens.
+`tests/unit/test_learn.py` checks that the recordings are all there, and `uv run alzkit docs check` checks that the links lead somewhere.
 
 ![Read a document on the portal's Documents screen](../../portal/public/media/docs.en.gif)
 
@@ -481,8 +481,13 @@ because the repository became public and people who do not read Japanese now rea
 - User data (the content of requests, names, values read from Azure) is not translated.
 - In English, the English versions of the documents are shown. When a translation is out of date, that is shown together with a link to the Japanese version.
 
-However, as of 2026-12-20, the code in this repository has no screen dictionaries yet. There is no language switch in `portal/src/`, and the screens are in Japanese only.
-The English versions of the documents (`.en.md`) and their checks (LRN-008 (operations), chapter 7) are already working.
+In the code, it lives here:
+
+- Screens: `portal/src/i18n.tsx`. Each screen puts its text in `defineText(Japanese, English)` and picks it with `useText`.
+  The chosen language is remembered in the browser as `alzportal.language`. The language switch sits next to the "Search documents" field in the menu (on a smartphone, inside the opened menu).
+- API: `src/alzportal/i18n.py`. It decides the language from `Accept-Language` and picks text with `t(Japanese, English)` and `pick()`.
+  Request PR bodies, commits, mail, logs and the instructions to the agents stay in Japanese whatever the language (`i18n.using("ja")`).
+- Documents: the English versions (`.en.md`) and their checks (LRN-008 (operations), chapter 7).
 
 ### 8.3 Smartphones
 
@@ -506,7 +511,7 @@ When you add or change a screen, follow these rules (DES-007, chapter 9).
 | Tests through the screens and the GIFs run on sample data | `src/alzportal/demo.py` and `demo_*.py` |
 | APIs that change state require the dedicated header | `REQUEST_MARK` in `app.py` |
 
-After changing a screen, check it with `(cd portal && npm run check)`. Record the learning page's GIFs again with `uv run --group e2e python tests/e2e/record.py learn`.
+After changing a screen, check it with `(cd portal && npm run check)`. Record the chapters' recordings again with `uv run --group e2e python tests/e2e/record.py learn`.
 
 ## Check your understanding
 

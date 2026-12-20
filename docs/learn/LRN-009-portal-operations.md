@@ -210,7 +210,7 @@ GitHub の環境に承認者を設定していれば、apply の前に、GitHub 
 
 「管理」（`/admin`、[portal/src/pages/Admin.tsx](../../portal/src/pages/Admin.tsx)）は、基盤管理者だけが使えます。ほかの人が開くと
 「基盤管理者だけが使えます」と出ます。初期設定（GitHub App のインストールと `main` の保護）が済むまでは初期設定を、済んだ後は基盤のデプロイと削除を、先に出します。
-冒頭から、基盤管理者の学習ページ（`/learn/`、[portal/public/learn/index.html](../../portal/public/learn/index.html)）に入れます。
+冒頭から、基盤管理者の学習資料（`/learn`、[portal/src/pages/Learn.tsx](../../portal/src/pages/Learn.tsx)）に入れます。
 
 | 欄 | 画面のコード | 主な API |
 |:--|:--|:--|
@@ -460,12 +460,12 @@ Azure の外（事業所など）で使っている範囲は、「アドレス�
 文書の画面（`/docs`、`Docs.tsx`、[src/alzportal/documents.py](../../src/alzportal/documents.py)）は、リポジトリの `docs/` の文書を、
 種類ごとの目次、検索、図とともに出します。
 
-この版のコードでは、文書の種類の一覧（`documents.py` の `KIND_BY_PREFIX` と、[portal/src/kinds.ts](../../portal/src/kinds.ts)）に、
-学習資料（LRN）がまだ入っていません。そのため、この学習資料は、文書の画面の目次には出ません。確かめの問題も、問いの形ではなく、
-ふつうのコードのブロックとして出ます。問題の書式そのものは、`uv run alzkit docs check` が確かめています（`src/alzkit/docs.py` の `QUIZ`）。
+文書の種類の一覧（`documents.py` の `KIND_BY_PREFIX` と、[portal/src/kinds.ts](../../portal/src/kinds.ts)）には、学習資料（LRN）も入っています。
+文書の画面から章を開くと、学習資料の画面（`/learn/<ID>`、`Learn.tsx`）に移ります（DES-007 の 9.8）。確かめの問題は、問いと選択肢として出ます。
+問題の書式は、`uv run alzkit docs check` が確かめています（`src/alzkit/docs.py` の `QUIZ`）。
 
-別に、静的な学習ページ（`/learn/`）があります。サインインが要り、スクリプトを持たず、API も呼ばない HTML です（DES-007 の 9.8）。
-画面の GIF は `tests/e2e/record.py learn` が見本のデータで撮り、リンク先の文書があることは `tests/unit/test_learn.py` が確かめます。
+章の中の画面の録画は、`tests/e2e/record.py learn` が見本のデータで、日本語の画面と英語の画面の両方で撮ります。
+録画がそろっていることは `tests/unit/test_learn.py` が、リンク先があることは `uv run alzkit docs check` が確かめます。
 
 ![ポータルの文書の画面で、文書を読む](../../portal/public/media/docs.gif)
 
@@ -480,8 +480,13 @@ Azure の外（事業所など）で使っている範囲は、「アドレス�
 - 利用者のデータ（申請の中身、名前、Azure から読んだ値）は訳さない。
 - 英語の表示では、文書の英語版を出す。訳が古いときは、そのことと、日本語版へのリンクを出す。
 
-ただし、2026-12-20 の時点で、このリポジトリのコードには、まだ画面の辞書がありません。`portal/src/` に言語の切り替えはなく、画面は日本語だけです。
-文書の英語版（`.en.md`）と、その検査（LRN-008（運用）の 7 章）は、すでに動いています。
+コードでは、次の場所にあります。
+
+- 画面: `portal/src/i18n.tsx`。画面ごとに `defineText(日本語, 英語)` で文言を置き、`useText` で選ぶ。
+  選んだ言語は、ブラウザーの `alzportal.language` に覚える。言語の切り替えは、メニューの「文書を探す」欄の横（スマートフォンでは、開いたメニューの中）。
+- API: `src/alzportal/i18n.py`。`Accept-Language` から言語を決め、`t(日本語, 英語)` と `pick()` で文言を選ぶ。
+  申請の PR の本文、コミット、メール、ログ、エージェントへの指示は、言語によらず日本語のまま（`i18n.using("ja")`）。
+- 文書: 英語版（`.en.md`）と、その検査（LRN-008（運用）の 7 章）。
 
 ### 8.3 スマートフォン
 
@@ -505,7 +510,7 @@ Azure の外（事業所など）で使っている範囲は、「アドレス�
 | 画面を通したテストと GIF は、見本のデータで動かす | `src/alzportal/demo.py` と `demo_*.py` |
 | 状態を変える API は、専用のヘッダーを必須にする | `app.py` の `REQUEST_MARK` |
 
-画面を変えたら、`(cd portal && npm run check)` で検査します。学習ページの GIF は `uv run --group e2e python tests/e2e/record.py learn` で撮り直します。
+画面を変えたら、`(cd portal && npm run check)` で検査します。章の録画は `uv run --group e2e python tests/e2e/record.py learn` で撮り直します。
 
 ## 確かめよう
 

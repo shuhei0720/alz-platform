@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import json
 import re
 from pathlib import Path
 from typing import Any
@@ -3304,6 +3306,98 @@ def test_phone_reads_the_access_ledger_as_cards(page: Page, sign_in: Any) -> Non
     _assert_room_for_fingers(page)
 
 
+# --- 英語の画面の訳し漏れ -----------------------------------------------------
+
+# 英語の画面で見る場所。見本の人ごと。申請のフォームは、/requests/new の一覧から全部たどる。
+ENGLISH_SCREENS = [
+    "/",
+    "/diagram",
+    "/ledger",
+    "/ledger/dns",
+    "/ledger/firewall",
+    "/ledger/exemptions",
+    "/ledger/access",
+    "/costs",
+    "/addresses",
+    "/teams",
+    "/teams/sales-portal",
+    "/requests",
+    "/consult",
+    "/docs",
+    "/learn",
+    f"/subscriptions/{SALES}",
+]
+ENGLISH_ADMIN_SCREENS = ["/admin", "/admin/recommendations", "/admin/investigate"]
+JAPANESE_RUN = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uff01-\uff60]+")
+
+
+@pytest.mark.req("FR-PRT-19")
+@pytest.mark.browser_context_args(locale="en-US")
+@pytest.mark.parametrize("persona", ["sato", "tanaka"])
+def test_english_screens_show_japanese_only_in_data(page: Page, sign_in: Any, persona: str) -> None:
+    """英語の画面に出る日本語は、API が返したデータの中のものだけであること。
+
+    画面の文言の訳し漏れを見つける。申請の中身、名前、英語版のない文書など、
+    利用者のデータは訳さない（ADR-0048）ので、API の返した値に含まれる日本語は、データとして許す。
+    言語を選ぶ箱の「日本語」は、lang="ja" なので見ない。
+    """
+    sign_in(persona)
+    returned: list[str] = []
+
+    def keep(response: Any) -> None:
+        if "/api/" not in response.url:
+            return
+        # JSON でない応答は、文字列のまま。本文を読めない応答（転送など）には、データがない。
+        with contextlib.suppress(Exception):
+            returned.append(json.dumps(response.json(), ensure_ascii=False))
+            return
+        with contextlib.suppress(Exception):
+            returned.append(response.text())
+
+    page.on("response", keep)
+    page.goto("/requests/new")
+    expect(page.get_by_role("heading", level=1)).to_be_visible()
+    forms = page.locator('main a[href^="/requests/new/"]').evaluate_all(
+        "links => [...new Set(links.map(link => link.getAttribute('href')))]"
+    )
+    assert forms
+    screens = [*ENGLISH_SCREENS, *(ENGLISH_ADMIN_SCREENS if persona == "tanaka" else []), *forms]
+
+    missed: dict[str, str] = {}
+    for path in screens:
+        page.goto(path)
+        page.wait_for_load_state("networkidle")
+        expect(page.get_by_role("heading", level=1)).to_be_visible()
+        # 文字の塊（テキストのノード）ごとに見る。隣のデータとつながって、
+        # データにない並びにならないように。
+        pieces = page.evaluate(
+            """() => {
+                const pieces = [];
+                const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+                for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                    if (node.parentElement?.closest("[lang]:not([lang=en])")) continue;
+                    pieces.push(node.data);
+                }
+                for (const element of document.body.querySelectorAll(
+                    "[alt], [aria-label], [placeholder], [title]"
+                )) {
+                    if (element.closest("[lang]:not([lang=en])")) continue;
+                    for (const name of ["alt", "aria-label", "placeholder", "title"]) {
+                        const value = element.getAttribute(name);
+                        if (value) pieces.push(value);
+                    }
+                }
+                return pieces;
+            }"""
+        )
+        data = "\n".join(returned)
+        for piece in pieces:
+            for run in JAPANESE_RUN.findall(piece):
+                if run not in data:
+                    missed.setdefault(run, path)
+    assert missed == {}, missed
+
+
 # --- 紹介ページ（/intro。サインインなしで開ける） ---------------------------------------
 
 # 紹介ページが見せる録画（portal/public/media/）。上から順に。
@@ -3415,14 +3509,13 @@ def test_intro_follows_the_language_of_the_screen(page: Page) -> None:
     expect(page.locator('meta[name="description"]')).to_have_attribute(
         "content", re.compile("portal")
     )
-    # 英語の画面には、英語の画面で撮った録画を出す。まだ撮っていなければ、日本語の画面のもの。
+    # 英語の画面には、英語の画面で撮った録画を出す。
     pictures = page.get_by_role("img")
     expect(pictures).to_have_count(len(INTRO_RECORDINGS))
     for index, name in enumerate(INTRO_RECORDINGS):
-        english = (MEDIA / f"{name}.en.gif").is_file()
         picture = pictures.nth(index)
         picture.scroll_into_view_if_needed()
-        expect(picture).to_have_attribute("src", f"/media/{name}{'.en' if english else ''}.gif")
+        expect(picture).to_have_attribute("src", f"/media/{name}.en.gif")
         expect(picture).to_have_js_property("complete", True)
         assert picture.evaluate("image => image.naturalWidth") > 0, name
     # 日本語は、言語を選ぶ箱の「日本語」だけ。読み上げる説明（alt）も、英語。

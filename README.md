@@ -19,8 +19,8 @@ What the portal does is shown with real screen recordings on the
 (no sign-in needed). The recordings were taken with sample data (fictional people and companies).
 
 <p>
-  <img src="portal/public/media/consult.gif" width="49%" alt="Configuration advice: describe what you want to build, and an agent proposes a configuration and a monthly estimate">
-  <img src="portal/public/media/request.gif" width="49%" alt="Request and approval: a user requests, a platform administrator approves, and the pipeline applies it to Azure">
+  <img src="portal/public/media/consult.en.gif" width="49%" alt="Configuration advice: describe what you want to build, and an agent proposes a configuration and a monthly estimate">
+  <img src="portal/public/media/request.en.gif" width="49%" alt="Request and approval: a user requests, a platform administrator approves, and the pipeline applies it to Azure">
 </p>
 
 ## Highlights
