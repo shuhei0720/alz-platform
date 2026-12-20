@@ -47,6 +47,7 @@ ROLES_ONLY_ON_RESOURCES = {"Deploy-Private-DNS-Zones"}
 # 修復用の ID のロール。ゾーンの読み書きは landingzones に、VNet へのリンクはハブの VNet に。
 PRIVATE_DNS_ZONE_CONTRIBUTOR = "b12aa53e-6015-4669-85d0-8515ebb3ae7f"
 NETWORK_CONTRIBUTOR = "4d97b98b-1d4f-4787-a291-c67834d212e7"
+IPAM_POOL_USER = "7b3e853f-ad5d-4fb5-a7b8-56a3581c7037"
 # AI サービス向けのガードレール。利用者のサブスクリプションと、基盤の両方に掛ける。
 AI_GUARDRAILS = ("Enforce-GR-CogServ0", "Enforce-GR-MachLearn0", "Enforce-GR-OpenAI0")
 
@@ -227,9 +228,13 @@ class PolicySpec:
 
         ライブラリはプランへのロールを出さないので、基盤が、プランだけを範囲にして与える
         （modules/policy の ddos_join_role_assignments）。
+        VNet の本体は IPAM のプールを指しているので、書き戻すには、プールを使う権限
+        （IPAM Pool User。ネットワークの管理を範囲にする）も要る。
         プランがない構成と、検証用の階層では与えない。
         """
-        plan = naming.platform_resources(platform)["ddos_protection_plan_id"].lower()
+        resources = naming.platform_resources(platform)
+        plan = resources["ddos_protection_plan_id"].lower()
+        manager = resources["network_manager_id"].lower()
         joins = [
             item
             for (_, name), item in assigned.items()
@@ -237,7 +242,11 @@ class PolicySpec:
         ]
         assert joins
         wanted = self.hierarchy_key == "root" and platform.toggles["ddos_protection"] == "network"
-        expected = {(item.principal_id.lower(), NETWORK_CONTRIBUTOR) for item in joins}
+        expected = {
+            (item.principal_id.lower(), role, scope)
+            for item in joins
+            for role, scope in ((NETWORK_CONTRIBUTOR, plan), (IPAM_POOL_USER, manager))
+        }
 
         def check() -> None:
             principals = ", ".join(f"'{item.principal_id}'" for item in joins)
@@ -245,13 +254,19 @@ class PolicySpec:
                 "authorizationresources"
                 " | where type =~ 'microsoft.authorization/roleassignments'"
                 f" | where properties.principalId in~ ({principals})"
-                f" | where tolower(tostring(properties.scope)) == '{plan}'"
+                f" | where tolower(tostring(properties.scope)) in ('{plan}', '{manager}')"
                 " | project principal = tostring(properties.principalId),"
-                " role = tostring(properties.roleDefinitionId)",
+                " role = tostring(properties.roleDefinitionId),"
+                " scope = tostring(properties.scope)",
                 management_groups=[platform.tenant_id],
             )
             held = {
-                (row["principal"].lower(), row["role"].rsplit("/", 1)[-1].lower()) for row in rows
+                (
+                    row["principal"].lower(),
+                    row["role"].rsplit("/", 1)[-1].lower(),
+                    row["scope"].lower(),
+                )
+                for row in rows
             }
             assert held == (expected if wanted else set())
 
