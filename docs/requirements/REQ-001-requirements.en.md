@@ -144,7 +144,7 @@ Users submit requests in the portal, and can check and improve the cost, securit
 | ID | Requirement |
 |:--|:--|
 | FR-PRT-01 | Users sign in with Entra ID to use it. It can be used from the internet |
-| FR-PRT-02 | Kinds of requests: subscription vending (standard, AI), VNet vending and enlargement, opening firewall access, policy exemptions, Defender for Cloud plan changes, exemptions from Defender for Cloud recommendations, granting permissions, budget changes, changes to the display name and owner, reservation purchases, creating Private DNS zones, decommissioning, creating and changing teams, app registrations, creating accounts, questions |
+| FR-PRT-02 | Kinds of requests: subscription vending (standard, AI), VNet vending and expansion, firewall opening, policy exemptions, Defender for Cloud plan changes, exemptions from Defender for Cloud recommendations, granting permissions, budget changes, changes to the display name and owner, reservation purchases, creating Private DNS zones, decommissioning, creating and changing teams, app registrations, creating accounts, questions |
 | FR-PRT-03 | Request forms are generated from the same JSON Schemas used for CI validation |
 | FR-PRT-04 | The portal does not change Azure resources directly. A request becomes a pull request as a change to configuration files, and goes through the same path of checks, approval and apply. The only exceptions are adding and removing team members (FR-IAM-07) and creating accounts (FR-IAM-11), where the portal changes Entra ID directly |
 | FR-PRT-05 | Every request needs approval by a platform administrator |
