@@ -34,6 +34,7 @@ POLICY_CHECK_API = "2024-10-01"
 DEPLOYMENT_API = "2024-11-01"
 ROLE_ASSIGNMENT_API = "2022-04-01"
 PROVIDERS_API = "2021-04-01"
+FEATURES_API = "2021-07-01"
 
 ROLES = {"owner": roles.OWNER, "contributor": roles.CONTRIBUTOR, "reader": roles.READER}
 DEFINITIONS = config.read_landing_zones(PATHS.config)
@@ -210,6 +211,22 @@ def test_resource_providers_are_registered(
     for namespace in stack.resource_providers:
         provider = arm.get(f"/subscriptions/{subscription_id}/providers/{namespace}", PROVIDERS_API)
         assert provider["registrationState"] in ("Registered", "Registering"), namespace
+
+
+@pytest.mark.req("FR-VND-03")
+def test_virtual_machines_can_meet_the_compute_guardrail(
+    arm: ArmClient, subscription_id: str
+) -> None:
+    """ガードレール（Deny-VmAndVmss-Encryption-Host）が求める、ホストでの暗号化の機能が登録してあること。
+
+    ないと、利用者は仮想マシンを 1 台も作れない。
+    """
+    feature = arm.get(
+        f"/subscriptions/{subscription_id}/providers/Microsoft.Features/featureProviders/"
+        "Microsoft.Compute/subscriptionFeatureRegistrations/EncryptionAtHost",
+        FEATURES_API,
+    )
+    assert feature["properties"]["state"] == "Registered"
 
 
 @pytest.mark.req("FR-NET-13", "NFR-CST-01")

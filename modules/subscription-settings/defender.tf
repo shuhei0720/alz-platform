@@ -31,10 +31,12 @@ locals {
 # --- プラン ---------------------------------------------------------------------
 
 # 有効にする。手で変えられたら、次の plan に差分として出る。
+# API の版は 2024-01-01 に据え置く（src/alzkit/versions.py の HELD。2026-07-01 は、CSPM の機密データの検出に、
+# まだないセキュリティオペレーターの ID を求めて断る）。
 resource "azapi_update_resource" "plan" {
   for_each = local.plans
 
-  type        = "Microsoft.Security/pricings@2026-07-01"
+  type        = "Microsoft.Security/pricings@2024-01-01"
   resource_id = "${var.subscription_id}/providers/Microsoft.Security/pricings/${each.key}"
 
   body = {
@@ -56,7 +58,7 @@ resource "azapi_update_resource" "plan" {
 resource "azapi_resource_action" "plan_off" {
   for_each = local.plans
 
-  type        = "Microsoft.Security/pricings@2026-07-01"
+  type        = "Microsoft.Security/pricings@2024-01-01"
   resource_id = "${var.subscription_id}/providers/Microsoft.Security/pricings/${each.key}"
   method      = "PUT"
   when        = "destroy"

@@ -2,7 +2,7 @@
 id: DES-006
 title: 詳細設計書（払い出し）
 status: draft
-updated: 2026-12-19
+updated: 2026-12-20
 ---
 
 # 詳細設計書（払い出し）
@@ -208,6 +208,9 @@ exemptions: # 省略できる。ポリシーの適用除外
 - **リソースプロバイダー**: `config/stacks.yaml` の `landing-zones` の `resource_providers` にあるものを登録する
   （基盤のポリシーと、ここで作るリソースに要るもの）。ほかのリソースプロバイダーは、利用者が自分で登録する
   （所有者と共同作成者は、登録できる）。
+- **ホストでの暗号化**: 機能 `Microsoft.Compute/EncryptionAtHost` を登録し、`Microsoft.Compute` を登録し直して
+  行き渡らせる。強制しているガードレール（`Enforce-GR-Compute0` の `Deny-VmAndVmss-Encryption-Host`）が、
+  仮想マシンにホストでの暗号化を求めるので、ないと仮想マシンを 1 台も作れない（2026-12-20、実環境のサンプルで確認）。
 - **Defender for Cloud**: 脅威を検知する有料のプランと、通知先を設定する
   （[ADR-0016](../adr/ADR-0016-defender-for-cloud.md)）。
   - 有効にするプランは、定義の `defender_plans`。書かなければ、全体の既定（プロファイルの `defender_plans`。
@@ -444,7 +447,7 @@ Defender for Cloud の料金は、払い出したサブスクリプションそ�
 
 ## 12. テスト
 
-- 実環境テストは `tests/spec/test_landing_zones.py`。払い出しごとに、置き場所、使う人、予算、リソースプロバイダー、
+- 実環境テストは `tests/spec/test_landing_zones.py`。払い出しごとに、置き場所、使う人、予算、リソースプロバイダー、ホストでの暗号化の機能、
   Defender for Cloud のプランと通知先、アクティビティログの送信、サービス正常性の通知、VNet のアドレス、サブネット、ハブとの接続、DNS のリンク、
   適用除外を確かめる。パイプラインは、apply した払い出しだけを確かめる。
 - 基盤全体を削除した後は `tests/spec/test_destroyed.py` が、払い出しのために作ったものが残っていないことを確かめる。
