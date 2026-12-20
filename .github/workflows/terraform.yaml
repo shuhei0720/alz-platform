@@ -77,6 +77,7 @@ jobs:
     outputs:
       changes: ${{ steps.plan.outputs.changes }}
       deployed: ${{ steps.state.outputs.deployed }}
+      platform_deployed: ${{ steps.platform.outputs.deployed }}
       client_id: ${{ steps.identity.outputs.client_id }}
       detach_policy: ${{ steps.detach-policy.outputs.needed }}
       detach_landing_zones: ${{ steps.detach-landing-zones.outputs.needed }}
@@ -124,11 +125,14 @@ jobs:
 
       # 払い出しのスタックは、基盤にあるもの（適用除外の対象の割り当て、ハブ）を読む。基盤を削除しているあいだは、
       # 読む相手がなく plan が失敗するので、その部分を飛ばす（stacks/landing-zones/variables.tf の platform_deployed）。
+      # apply のジョブの ID は、ほかのスタックの state を読めない。ここで読んだものを渡す。
       - name: Platform deployed
+        id: platform
         if: inputs.stack == 'landing-zones'
         run: |
           deployed="$(uv run alzkit ci platform-deployed)"
           echo "TF_VAR_platform_deployed=$deployed" >> "$GITHUB_ENV"
+          echo "deployed=$deployed" >> "$GITHUB_OUTPUT"
 
       # この ID は state を読めるが書けない。ロックは取れないので取らない。
       - name: Plan
@@ -300,13 +304,14 @@ jobs:
       # 適用除外とファイアウォールのルールを消してしまうので、払い出しの削除のほかは適用しない。
       - name: Platform deployed
         if: inputs.stack == 'landing-zones'
+        env:
+          PLATFORM_DEPLOYED: ${{ needs.plan.outputs.platform_deployed }}
         run: |
-          deployed="$(uv run alzkit ci platform-deployed)"
-          if [ "$deployed" = false ] && [ "$MODE" != destroy ]; then
+          if [ "$PLATFORM_DEPLOYED" = false ] && [ "$MODE" != destroy ]; then
             echo "::error::基盤がデプロイされていないので、払い出しは適用しない。基盤のデプロイの後にやり直す。"
             exit 1
           fi
-          echo "TF_VAR_platform_deployed=$deployed" >> "$GITHUB_ENV"
+          echo "TF_VAR_platform_deployed=$PLATFORM_DEPLOYED" >> "$GITHUB_ENV"
 
       # plan のジョブの後に実環境が変わっているかもしれない。ここで作り直した plan を検査し、それを適用する。
       - name: Plan

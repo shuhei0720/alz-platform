@@ -431,11 +431,19 @@ def test_landing_zones_are_planned_without_the_platform_but_not_applied(repo: Re
         step = steps[names.index("Platform deployed")]
         assert names.index("Init") < names.index("Platform deployed") < names.index("Plan"), job
         assert step["if"] == "inputs.stack == 'landing-zones'", job
-        assert 'deployed="$(uv run alzkit ci platform-deployed)"' in step["run"], job
-        assert 'echo "TF_VAR_platform_deployed=$deployed" >> "$GITHUB_ENV"' in step["run"], job
+        assert "TF_VAR_platform_deployed=" in step["run"], job
+
+    # 読むのは plan のジョブだけ。apply のジョブの ID は、ほかのスタックの state を読めない。
+    plan = {step.get("name"): step for step in jobs["plan"]["steps"]}
+    assert 'deployed="$(uv run alzkit ci platform-deployed)"' in plan["Platform deployed"]["run"]
+    output = "${{ steps.platform.outputs.deployed }}"
+    assert plan["Platform deployed"]["id"] == "platform"
+    assert jobs["plan"]["outputs"]["platform_deployed"] == output
     apply = {step.get("name"): step for step in jobs["apply"]["steps"]}
     refusal = apply["Platform deployed"]
-    assert 'if [ "$deployed" = false ] && [ "$MODE" != destroy ]; then' in refusal["run"]
+    assert "alzkit ci platform-deployed" not in refusal["run"]
+    assert refusal["env"]["PLATFORM_DEPLOYED"] == "${{ needs.plan.outputs.platform_deployed }}"
+    assert 'if [ "$PLATFORM_DEPLOYED" = false ] && [ "$MODE" != destroy ]; then' in refusal["run"]
     assert "exit 1" in refusal["run"]
 
     variables = repo.root / "stacks" / "landing-zones" / "variables.tf"
