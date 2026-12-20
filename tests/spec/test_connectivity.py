@@ -15,9 +15,10 @@ import flow_log_checks
 import pytest
 import subscription_checks
 
-from alzkit import amba, config, naming, roles
+from alzkit import amba, ci, config, naming, roles
 from alzkit.arm import ArmClient
 from alzkit.config import Platform
+from alzkit.credential import default_credential
 from alzkit.paths import RepoPaths
 
 NETWORK_API = "2026-03-01"
@@ -345,17 +346,24 @@ def test_management_ports_are_denied_from_the_internet_on_every_spoke(
 
 @pytest.mark.req("FR-NET-17")
 def test_custom_dns_zones_belong_to_landing_zones(
-    arm: ArmClient, resources: dict[str, Any], eventually: Callable[..., Any]
+    arm: ArmClient,
+    platform: Platform,
+    resources: dict[str, Any],
+    eventually: Callable[..., Any],
 ) -> None:
     """カスタムの Private DNS ゾーンの置き場所には、払い出しの定義に書いたゾーンだけがあること。
 
     ゾーンのタグ landing_zone が、そのゾーンを定義に書いた払い出しの名前になっていること。
     ゾーンのほかにあってよいのは、VNet へのリンクと、AMBA のアラートのルール（ADR-0044）だけ。
+    ゾーンは払い出しのスタックが作る。基盤のデプロイでは、このテストの後に払い出しを適用するので、
+    まだ適用していない払い出しのゾーンは求めない。
     """
     group = resources["custom_dns_resource_group_id"]
+    credential = default_credential(platform.tenant_id)
     expected = {
         zone.lower(): name
         for name, definition in config.read_landing_zones(PATHS.config).items()
+        if ci.deployed(platform, credential, ci.LANDING_ZONES_STACK, name)
         for zone in definition.get("private_dns_zones", [])
     }
     links = "microsoft.network/privatednszones/virtualnetworklinks"
