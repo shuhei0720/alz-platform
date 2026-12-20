@@ -755,7 +755,8 @@ def test_corp_networks_go_through_the_firewall_when_there_is_one(
     払い出しのサブネットには、プロファイルによらず、基盤の経路表が付くこと
     （AVNM が作る経路表ではない）。
     ファイアウォールがあれば、その経路表の既定の経路がファイアウォールを向くこと
-    （経路は AVNM のルーティング構成が足す）。
+    （経路は AVNM のルーティング構成が足す）。なければ、既定の経路が残っていないこと
+    （ルーティング構成を外したとき、AVNM が足した経路を消す）。
     """
     if definition["management_group"] != "corp" or not zone["networks"]:
         pytest.skip("ハブにつながる corp の VNet だけが対象")
@@ -778,6 +779,9 @@ def test_corp_networks_go_through_the_firewall_when_there_is_one(
                 assert table.lower() == network["route_table_id"].lower(), subnet["name"]
         if not platform.toggles["firewall"]:
             assert servers == [], region
+            table = arm.get(network["route_table_id"], NETWORK_API)["properties"]
+            prefixes = [route["properties"]["addressPrefix"] for route in table.get("routes", [])]
+            assert "0.0.0.0/0" not in prefixes, region
             continue
         firewall = arm.get(shared[region]["firewall_id"], NETWORK_API)["properties"]
         address = firewall["ipConfigurations"][0]["properties"]["privateIPAddress"]
@@ -814,6 +818,25 @@ def test_corp_networks_go_through_the_firewall_when_there_is_one(
             assert hops.get("0.0.0.0/0") == address, hops
 
         eventually(default_route)
+
+
+@pytest.mark.req("FR-NET-05")
+def test_no_network_manager_route_table_is_left_alone(arm: ArmClient, subscription_id: str) -> None:
+    """どのサブネットにも付いていない、AVNM が作った経路表が残っていないこと。
+
+    AVNM は、経路表の付いていないサブネットに、自分の経路表（`AVNM_Managed_…`）を作って付ける。
+    サブネットを基盤の経路表に付け替えると、AVNM の経路表は、ルーティング構成を外しても消えずに、
+    古い経路を持ったまま残る（2026-12-20、production から free に戻したときに見つかった）。
+    """
+    left = [
+        table["id"]
+        for table in arm.list(
+            f"/subscriptions/{subscription_id}/providers/Microsoft.Network/routeTables",
+            NETWORK_API,
+        )
+        if table["name"].startswith("AVNM_Managed_") and not table["properties"].get("subnets")
+    ]
+    assert left == []
 
 
 @pytest.mark.req("FR-VND-06")
