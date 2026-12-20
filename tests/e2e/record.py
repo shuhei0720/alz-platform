@@ -1,9 +1,10 @@
-"""紹介ページ（portal/public/intro/）の GIF を作る。
+"""紹介ページ（portal/public/intro/）と、管理者の学習ページ（portal/public/learn/）の GIF を作る。
 
 見本のデータでポータルを起動し、利用者と同じように画面を操作して撮る。写るのは見本の人と会社だけ。
 
-    (cd portal && npm ci && npm run build)        画面をビルドする
-    uv run --group e2e python tests/e2e/record_intro.py
+    (cd portal && npm ci && npm run build)                       画面をビルドする
+    uv run --group e2e python tests/e2e/record.py intro          紹介ページの GIF をすべて撮る
+    uv run --group e2e python tests/e2e/record.py learn deploy   学習ページの deploy だけを撮る
 
 画面を変えたら撮り直す。見本の表示の帯（役と基盤の状態を選ぶもの）は、撮るときだけ隠す。
 """
@@ -18,7 +19,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -27,7 +28,7 @@ from PIL import Image
 from playwright.sync_api import Browser, Locator, Page, expect, sync_playwright
 
 REPO = Path(__file__).resolve().parents[2]
-OUT = REPO / "portal" / "public" / "intro"
+PUBLIC = REPO / "portal" / "public"
 DESKTOP = {"width": 1100, "height": 700}
 PHONE = {"width": 390, "height": 760}
 COLORS = 128
@@ -51,8 +52,10 @@ REASON = "月末のバッチ処理のために、サブネットを 1 つ足し�
 class Film:
     """GIF の 1 本。画面を撮った絵と、それを出しておく時間を並べる。"""
 
-    def __init__(self, page: Page) -> None:
+    def __init__(self, page: Page, url: str, out: Path) -> None:
         self.page = page
+        self.url = url
+        self.out = out
         self.frames: list[tuple[Image.Image, int]] = []
 
     def snap(self, ms: int = 1200) -> None:
@@ -93,7 +96,7 @@ class Film:
 
     def save(self, name: str) -> Path:
         palette = [frame.quantize(COLORS, dither=Image.Dither.NONE) for frame, _ in self.frames]
-        path = OUT / f"{name}.gif"
+        path = self.out / f"{name}.gif"
         palette[0].save(
             path,
             save_all=True,
@@ -103,7 +106,7 @@ class Film:
             optimize=True,
         )
         # 動きを減らす設定の人には、最後の絵（操作の結果）を出す。
-        palette[-1].save(OUT / f"{name}.png", optimize=True)
+        palette[-1].save(self.out / f"{name}.png", optimize=True)
         print(f"{path.relative_to(REPO)}: {len(self.frames)} 枚、{path.stat().st_size // 1024} KB")
         return path
 
@@ -175,7 +178,7 @@ def consult(film: Film) -> None:
     film.snap(2500)
 
 
-def request(film: Film, url: str) -> None:
+def request(film: Film) -> None:
     """申請と承認: 利用者が申請を出し、基盤管理者が承認すると、パイプラインが Azure に適用する。"""
     page = film.page
     page.goto("/")
@@ -196,7 +199,7 @@ def request(film: Film, url: str) -> None:
     )
     film.snap(2200)
 
-    as_person(page, url, "tanaka")
+    as_person(page, film.url, "tanaka")
     page.goto("/")
     film.snap(1600)
     film.click(page.get_by_role("main").get_by_role("link", name="申請の一覧"))
@@ -291,28 +294,212 @@ def phone(film: Film) -> None:
     film.scroll(600, 2000)
 
 
-def main() -> None:
-    OUT.mkdir(parents=True, exist_ok=True)
-    scenes = [
+# --- 管理者の学習ページ（portal/public/learn/）。どれも基盤管理者（田中）として撮る。
+
+
+def approve(film: Film) -> None:
+    """毎日: お知らせと、対応を待っている申請を見て、中身と検査の結果を確かめてから承認する。"""
+    page = film.page
+    # 撮る前に、利用者（佐藤）が予算の変更を申請しておく。
+    as_person(page, film.url, "sato")
+    page.goto("/requests/new/budget?landing_zone=sales-portal")
+    page.get_by_label("月の予算").fill("50000")
+    page.get_by_label("申請の理由").fill("利用者が増えたので、予算を上げたい。")
+    page.get_by_role("button", name="申請を出す").click()
+    expect(page.get_by_text("検査に通りました。")).to_be_visible(timeout=20_000)
+
+    as_person(page, film.url, "tanaka")
+    page.goto("/")
+    film.snap(1800)
+    film.scroll(300, 1500)
+    page.mouse.wheel(0, -300)
+    film.click(page.get_by_role("link", name="申請", exact=True))
+    film.snap(1500)
+    waiting = page.get_by_role("table", name="対応を待っているもの")
+    film.click(waiting.get_by_role("link").first)
+    film.snap(1800)
+    film.scroll(400, 2200)
+    film.scroll(400, 2000)
+    film.click(page.get_by_role("button", name="承認する"))
+    dialog = page.get_by_role("dialog", name="この申請を承認しますか")
+    film.snap(1200)
+    film.click(dialog.get_by_role("button", name="承認する"))
+    expect(page.get_by_text("Azure に適用しています")).to_be_visible()
+    film.snap(1500)
+    expect(page.get_by_text("適用が終わりました")).to_be_visible(timeout=20_000)
+    film.snap(2500)
+
+
+def deploy(film: Film) -> None:
+    """基盤のデプロイ: 管理の画面から起動し、段階ごとの進み具合を見る。"""
+    page = film.page
+    page.goto("/admin")
+    film.snap(1500)
+    film.scroll(350, 2000)
+    page.mouse.wheel(0, -350)
+    film.click(page.get_by_role("button", name="基盤をデプロイする"))
+    dialog = page.get_by_role("dialog", name="基盤をデプロイしますか")
+    film.snap(1800)
+    film.click(dialog.get_by_role("button", name="デプロイを始める"))
+    main = page.get_by_role("main")
+    expect(main.get_by_text("デプロイ中")).to_be_visible()
+    film.snap(1200)
+    # 段階ごとに、待ち、実行中、成功と変わっていく。
+    page.get_by_role("heading", name="いまのデプロイ").scroll_into_view_if_needed()
+    for _ in range(6):
+        film.snap(700)
+    expect(main.get_by_text("デプロイ済み")).to_be_visible(timeout=30_000)
+    film.snap(1500)
+    page.get_by_role("heading", name="最後のデプロイ").scroll_into_view_if_needed()
+    film.snap(2500)
+
+
+def settings(film: Film) -> None:
+    """基盤の構成: プロファイルと部品を選び、費用のかかるものを確かめて、申請として出す。"""
+    page = film.page
+    page.goto("/admin")
+    section = page.get_by_role("link", name="基盤の構成を変える")
+    section.scroll_into_view_if_needed()
+    film.snap(1500)
+    film.click(section)
+    expect(page.get_by_role("heading", level=1)).to_have_text("基盤の構成")
+    film.snap(1800)
+    profile = page.get_by_label("プロファイル")
+    film.click(profile)
+    profile.select_option("production")
+    film.snap(1500)
+    film.scroll(450, 2000)
+    film.scroll(450, 2000)
+    film.type(page.get_by_label("申請の理由"), "本番に近い構成で、ログの集め方を確かめる。", step=8)
+    film.click(page.get_by_role("button", name="申請を出す"))
+    expect(page.get_by_role("table", name="変わるところ")).to_be_visible()
+    film.snap(2000)
+    film.scroll(400, 2200)
+
+
+def recommendations(film: Film) -> None:
+    """推奨事項: すべてのサブスクリプションの分をまとめて見て、受け入れるものを全体で除外する。"""
+    page = film.page
+    page.goto("/admin")
+    film.click(page.get_by_role("link", name="推奨事項を見る"))
+    expect(page.get_by_role("heading", level=1)).to_have_text("推奨事項（基盤全体）")
+    film.snap(1800)
+    found = page.get_by_role("region", name=re.compile("満たしていない推奨事項"))
+    first = found.locator("details").first
+    film.click(first.locator("summary"))
+    film.snap(2000)
+    film.scroll(350, 1800)
+    film.click(first.get_by_role("link", name="基盤全体で除外する"))
+    expect(page.get_by_role("heading", level=1)).to_have_text("基盤全体の適用除外")
+    film.snap(1800)
+    film.scroll(400, 1500)
+    category = page.get_by_role("combobox", name="区分必須").last
+    film.click(category)
+    category.select_option("waiver")
+    film.type(
+        page.get_by_role("textbox", name="理由必須", exact=True),
+        "共有キーで読むツールを、すべてのシステムで使っている。",
+        step=8,
+    )
+    film.snap(2200)
+
+
+def investigate_admin(film: Film) -> None:
+    """調べる: 気になることを書くと、エージェントがログやパイプラインの記録を読んでまとめる。"""
+    page = film.page
+    page.goto("/admin")
+    link = page.get_by_role("link", name="調査を始める")
+    link.scroll_into_view_if_needed()
+    film.snap(1300)
+    film.click(link)
+    expect(page.get_by_role("heading", level=1)).to_have_text("調査")
+    film.snap(1200)
+    film.type(
+        page.get_by_label("調べること"),
+        "昨日の夜から、営業ポータルのアラートが増えている。原因を調べて。",
+    )
+    film.click(page.get_by_role("button", name="相談する"))
+    expect(page.get_by_role("heading", name="次にやること")).to_be_visible(timeout=15_000)
+    film.snap(1500)
+    film.scroll(400, 2000)
+    film.scroll(400, 2200)
+
+
+def ledger(film: Film) -> None:
+    """台帳: サブスクリプション、DNS、ファイアウォール、適用除外、権限を、検索と絞り込みで見る。"""
+    page = film.page
+    page.goto("/ledger")
+    film.snap(1500)
+    film.type(page.get_by_role("searchbox", name="台帳の中を探す"), "営業", step=1)
+    film.snap(1000)
+    film.click(page.get_by_role("button", name="営業ポータル", exact=True))
+    film.snap(2000)
+    tabs = page.get_by_role("navigation", name="台帳の種類")
+    for name in ("ファイアウォール", "適用除外", "権限"):
+        film.click(tabs.get_by_role("link", name=name))
+        film.snap(1500)
+        film.scroll(350, 1800)
+        page.mouse.wheel(0, -350)
+
+
+def notices(film: Film) -> None:
+    """定期通知: 実行の記録を見て、いますぐ実行する。Entra ID のログと、エージェントも見る。"""
+    page = film.page
+    page.goto("/admin")
+    section = page.get_by_role("region", name="定期通知")
+    section.scroll_into_view_if_needed()
+    film.snap(1800)
+    film.click(section.get_by_role("button", name="いますぐ実行する"))
+    dialog = page.get_by_role("dialog", name="定期通知を、いますぐ実行しますか")
+    film.snap(1500)
+    film.click(dialog.get_by_role("button", name="実行する"))
+    expect(dialog).to_have_count(0)
+    expect(section.get_by_role("table").get_by_role("row").nth(1)).to_contain_text("完了")
+    film.snap(1800)
+    page.get_by_role("region", name="Entra ID のログ").scroll_into_view_if_needed()
+    film.snap(2000)
+    page.get_by_role("region", name="エージェントの利用状況").scroll_into_view_if_needed()
+    film.snap(1800)
+    film.scroll(450, 2200)
+
+
+Scene = Callable[[Film], None]
+PAGES: dict[str, list[tuple[str, str, dict[str, int], Scene]]] = {
+    "intro": [
         ("consult", "yamada", DESKTOP, consult),
         ("request", "sato", DESKTOP, request),
         ("diagram", "sato", DESKTOP, diagram),
         ("dashboard", "sato", DESKTOP, dashboard),
         ("investigate", "tanaka", DESKTOP, investigate),
         ("phone", "sato", PHONE, phone),
-    ]
-    only = set(sys.argv[1:])
+    ],
+    "learn": [
+        ("approve", "tanaka", DESKTOP, approve),
+        ("deploy", "tanaka", DESKTOP, deploy),
+        ("settings", "tanaka", DESKTOP, settings),
+        ("recommendations", "tanaka", DESKTOP, recommendations),
+        ("investigate", "tanaka", DESKTOP, investigate_admin),
+        ("ledger", "tanaka", DESKTOP, ledger),
+        ("notices", "tanaka", DESKTOP, notices),
+    ],
+}
+"""ページごとの場面。名前（GIF のファイル名）、撮る人、画面の大きさ、操作。"""
+
+
+def main() -> None:
+    if len(sys.argv) < 2 or sys.argv[1] not in PAGES:
+        raise SystemExit(f"使い方: record.py {{{','.join(PAGES)}}} [場面の名前 ...]")
+    out = PUBLIC / sys.argv[1]
+    out.mkdir(parents=True, exist_ok=True)
+    only = set(sys.argv[2:])
     with portal() as url, sync_playwright() as playwright:
         browser = playwright.chromium.launch()
-        for name, persona, viewport, scene in scenes:
+        for name, persona, viewport, scene in PAGES[sys.argv[1]]:
             if only and name not in only:
                 continue
             page = open_page(browser, url, persona, viewport)
-            film = Film(page)
-            if scene is request:
-                request(film, url)
-            else:
-                scene(film)
+            film = Film(page, url, out)
+            scene(film)
             film.save(name)
             page.context.close()
         browser.close()

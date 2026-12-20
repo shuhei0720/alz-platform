@@ -3029,6 +3029,55 @@ def test_intro_shows_the_real_screens_and_leads_to_the_portal(page: Page) -> Non
     expect(page.get_by_role("heading", level=1)).to_contain_text("こんにちは")
 
 
+@pytest.mark.req("FR-PRT-36")
+def test_administrator_learns_the_work_from_the_admin_page(page: Page, sign_in: Any) -> None:
+    sign_in("tanaka")
+    page.goto("/admin")
+    page.get_by_role("link", name="基盤管理者の学習ページ").click()
+
+    expect(page).to_have_title(re.compile("基盤管理者の学習ページ"))
+    expect(page.get_by_role("heading", level=1)).to_have_text(
+        "ポータルと基盤を運用するための学習ページ"
+    )
+    # 目次から章へ移る。章ごとに、実際の画面の動きがある。
+    page.get_by_role("navigation", name="目次").get_by_role("link", name="申請を承認する").click()
+    expect(page).to_have_url(re.compile("/learn/#approve$"))
+    pictures = page.get_by_role("img")
+    expect(pictures).to_have_count(7)
+    for index in range(7):
+        picture = pictures.nth(index)
+        picture.scroll_into_view_if_needed()
+        expect(picture).to_have_js_property("complete", True)
+        assert picture.evaluate("image => image.naturalWidth") > 0
+    # 確かめの問いは、開くと答えが出る。
+    quiz = page.locator("details").first
+    quiz.locator("summary").click()
+    expect(quiz).to_contain_text("利用者が自分で足せます")
+    page.get_by_role("link", name="管理の画面を開く").click()
+    expect(page.get_by_role("heading", level=1)).to_have_text("管理")
+
+
+@pytest.mark.req("FR-PRT-36")
+@pytest.mark.browser_context_args(**PHONE)
+def test_phone_reads_the_learning_page_without_scrolling_sideways(page: Page) -> None:
+    page.goto("/learn/")
+
+    expect(page.get_by_role("navigation", name="目次")).to_be_visible()
+    page.get_by_role("table").first.scroll_into_view_if_needed()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+@pytest.mark.req("FR-PRT-36")
+@pytest.mark.browser_context_args(reduced_motion="reduce")
+def test_learning_page_holds_still_for_people_who_reduce_motion(page: Page) -> None:
+    page.goto("/learn/")
+
+    first = page.get_by_role("img").first
+    first.scroll_into_view_if_needed()
+    expect(first).to_have_js_property("complete", True)
+    assert first.evaluate("image => image.currentSrc").endswith("/learn/approve.png")
+
+
 @pytest.mark.req("FR-PRT-35")
 @pytest.mark.browser_context_args(**PHONE)
 def test_phone_reads_the_intro_without_scrolling_sideways(page: Page) -> None:

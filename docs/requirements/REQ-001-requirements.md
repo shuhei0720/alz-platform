@@ -2,7 +2,7 @@
 id: REQ-001
 title: 要件定義書
 status: draft
-updated: 2026-12-19
+updated: 2026-12-20
 ---
 
 # 要件定義書
@@ -177,6 +177,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-PRT-33 | 権限の台帳を持つ。Azure のロールの割り当てを、払い出しごとに、相手（名前と種類）、ロール、スコープ、付けたもの（払い出しの定義、基盤の IaC、Azure のサービス、IaC の外）、状態（有効、相手がいない、作成待ち）とともに並べる。基盤管理者はすべて（基盤の管理グループとサブスクリプションのものを含む）を、利用者は権限を持つサブスクリプションのものだけを見られる。検索と絞り込み、CSV での保存ができ、払い出しのものは、使う人を変える申請に進める |
 | FR-PRT-34 | ファイアウォールのルールの台帳を持つ。基盤の共通ルールと、払い出しごとのルール（穴あけ）を並べ、目的、種類、向き、送信元、宛先、プロトコルとポート、リージョン、状態（効いている、反映待ち、効いていない、削除待ち）を載せる。共通ルールはだれでも見られ、変えられるのは基盤管理者だけ。利用者は、共通ルールと、権限を持つ払い出しのルールを見られ、払い出しのルールを変える申請に進める。検索と絞り込み、CSV での保存ができる |
 | FR-PRT-35 | ポータルの紹介ページを持つ。サインインなしで開け、主な画面の操作を、見本のデータで撮った動く画面（GIF）で見せる。人の名前やメールアドレスなど、実際の情報は写さない。動きを減らす設定の人には、止まった画面を出す。スマホでも読める |
+| FR-PRT-36 | 基盤管理者の学習ページを持つ。毎日の仕事、基盤の変更、調べ方、通知への対応、実機で分かった落とし穴を、見本のデータで撮った動く画面（GIF）と手順で説明し、確かめの問いを置く。サインインが要る。管理の画面から入れる。動きを減らす設定の人には、止まった画面を出す。スマホでも読める |
 
 ### 4.8 エージェント
 
@@ -377,7 +378,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 テストのない要件は、対応するフェーズで実環境テストを先に書いて追加する。
 
 <!-- generated:traceability:start -->
-テストが対応している要件: 137 / 169
+テストが対応している要件: 138 / 170
 
 | 要件 | テスト |
 |:--|:--|
@@ -484,6 +485,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-PRT-33 | `tests/e2e/test_screens.py::test_administrator_finds_access_granted_outside_the_code`, `tests/e2e/test_screens.py::test_person_changes_access_from_the_ledger`, `tests/e2e/test_screens.py::test_phone_reads_the_access_ledger_as_cards`, `tests/unit/portal/test_access_ledger.py::test_access_not_yet_made_is_pending`, `tests/unit/portal/test_access_ledger.py::test_admin_sees_who_holds_which_role_and_who_granted_it`, `tests/unit/portal/test_access_ledger.py::test_people_see_only_their_subscriptions`, `tests/unit/portal/test_access_ledger.py::test_without_names_rows_keep_their_ids`, `tests/unit/portal/test_access_ledger.py::test_without_resource_graph_nothing_is_pending` |
 | FR-PRT-34 | `tests/e2e/test_screens.py::test_administrator_reads_every_firewall_rule`, `tests/e2e/test_screens.py::test_person_requests_a_firewall_rule_from_the_ledger`, `tests/e2e/test_screens.py::test_phone_reads_the_firewall_ledger_as_cards`, `tests/unit/portal/test_firewall_ledger.py::test_admin_sees_the_common_rules_and_every_landing_zone_rule`, `tests/unit/portal/test_firewall_ledger.py::test_people_see_the_common_rules_and_those_of_their_landing_zones`, `tests/unit/portal/test_firewall_ledger.py::test_rules_carry_what_they_let_through`, `tests/unit/portal/test_firewall_ledger.py::test_rules_in_the_firewall_policy_are_in_effect`, `tests/unit/portal/test_firewall_ledger.py::test_rules_of_a_cancelled_landing_zone_go_away`, `tests/unit/portal/test_firewall_ledger.py::test_rules_wait_while_the_hub_is_not_there` |
 | FR-PRT-35 | `tests/e2e/test_deployed.py::test_only_the_intro_opens_without_signing_in`, `tests/e2e/test_screens.py::test_intro_holds_still_for_people_who_reduce_motion`, `tests/e2e/test_screens.py::test_intro_shows_the_real_screens_and_leads_to_the_portal`, `tests/e2e/test_screens.py::test_phone_reads_the_intro_without_scrolling_sideways`, `tests/spec/test_portal.py::test_sign_in_is_required_and_uses_no_secret`, `tests/unit/portal/test_app.py::test_intro_page_is_served_from_its_directory`, `tests/unit/test_intro.py` |
+| FR-PRT-36 | `tests/e2e/test_deployed.py::test_only_the_intro_opens_without_signing_in`, `tests/e2e/test_screens.py::test_administrator_learns_the_work_from_the_admin_page`, `tests/e2e/test_screens.py::test_learning_page_holds_still_for_people_who_reduce_motion`, `tests/e2e/test_screens.py::test_phone_reads_the_learning_page_without_scrolling_sideways`, `tests/unit/portal/test_app.py::test_learning_page_is_served_from_its_directory`, `tests/unit/test_learn.py` |
 | FR-SEC-01 | `tests/spec/test_management.py::test_sentinel_follows_the_profile`, `tests/unit/test_naming.py::test_platform_resources_are_named_by_convention`, `tests/unit/test_seed.py::test_entra_id_logs_also_go_to_sentinel_while_it_is_enabled` |
 | FR-SEC-02 | `tests/spec/policy_checks.py::test_assignments_the_platform_does_not_use_are_absent`, `tests/spec/test_connectivity.py::test_defender_plans_and_contacts_follow_the_config`, `tests/spec/test_destroyed.py::test_no_defender_setting_is_left`, `tests/spec/test_landing_zones.py::test_defender_plans_and_contacts_follow_the_definition`, `tests/spec/test_management.py::test_defender_plans_and_contacts_follow_the_config`, `tests/spec/test_policy.py::test_policy_leaves_the_defender_settings_alone`, `tests/unit/test_naming.py::test_defender_plans_default_to_the_profile_and_follow_the_definition`, `tests/unit/test_naming.py::test_defender_plans_of_each_profile`, `tests/unit/test_validate.py::test_defender_plan_tiers_are_exclusive` |
 | FR-SEC-08 | `tests/e2e/test_screens.py::test_administrator_exempts_a_recommendation_across_the_platform`, `tests/e2e/test_screens.py::test_phone_reads_the_platform_recommendations`, `tests/e2e/test_screens.py::test_platform_recommendations_are_for_administrators`, `tests/spec/policy_checks.py::test_benchmark_leaves_out_what_is_covered_elsewhere`, `tests/unit/portal/test_posture.py::test_platform_exemptions_are_shown_once_for_both_versions`, `tests/unit/portal/test_posture.py::test_platform_security_gathers_each_recommendation_across_subscriptions`, `tests/unit/portal/test_posture.py::test_platform_security_is_for_administrators`, `tests/unit/portal/test_requests.py::test_platform_wide_exemption_does_not_repeat_the_designed_ones`, `tests/unit/portal/test_requests.py::test_platform_wide_exemption_is_added_to_the_settings`, `tests/unit/test_config.py::test_benchmark_exemptions_added_by_administrators_follow_the_designed_ones`, `tests/unit/test_config.py::test_benchmark_exemptions_follow_their_toggle`, `tests/unit/test_seed.py::test_default_benchmark_left_on_platform_subscriptions_is_removed`, `tests/unit/test_validate.py::test_benchmark_exemptions_added_by_administrators_do_not_repeat_the_designed_ones`, `tests/unit/test_validate.py::test_benchmark_exemptions_are_checked` |

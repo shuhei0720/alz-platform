@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>基盤管理者の学習ページ — Azure Landing Zones</title>
+    <meta
+      name="description"
+      content="セルフサービスポータルと Azure Landing Zones を運用する基盤管理者のための学習ページ。毎日の仕事、基盤の変更、調べ方、落とし穴を、実際の画面で説明します。"
+    />
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/learn/learn.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="wrap">
+        <p class="top__eyebrow">Azure Landing Zones ・ 基盤管理者向け</p>
+        <h1>ポータルと基盤を運用するための学習ページ</h1>
+        <p class="top__lead">
+          基盤管理者の仕事は、判断が要ることだけです。申請を承認し、通知に答え、必要なときに基盤を変えます。決まった手順は、パイプラインと定期のジョブが自動で行います。このページでは、その仕事を、実際の画面の動きで順に説明します。
+        </p>
+        <p class="top__actions">
+          <a class="button button--primary" href="/admin">管理の画面を開く</a>
+          <a class="button" href="/docs/OPS-003">運用設計（OPS-003）を読む</a>
+        </p>
+      </div>
+    </header>
+
+    <div class="layout wrap">
+      <nav class="toc" aria-labelledby="toc-title">
+        <h2 id="toc-title">目次</h2>
+        <ol>
+          <li><a href="#overview">全体像</a></li>
+          <li><a href="#work">人の仕事と、自動の仕事</a></li>
+          <li><a href="#approve">申請を承認する</a></li>
+          <li><a href="#deploy">基盤をデプロイ、削除する</a></li>
+          <li><a href="#settings">基盤の設定と構成を変える</a></li>
+          <li><a href="#recommendations">推奨事項と適用除外</a></li>
+          <li><a href="#investigate">調べる</a></li>
+          <li><a href="#ledger">台帳で確かめる</a></li>
+          <li><a href="#notices">定期通知、ログ、エージェント</a></li>
+          <li><a href="#alerts">通知が来たとき</a></li>
+          <li><a href="#pitfalls">実機で分かった落とし穴</a></li>
+          <li><a href="#quiz">確かめよう</a></li>
+        </ol>
+      </nav>
+
+      <main class="content">
+        <section class="chapter" aria-labelledby="overview">
+          <p class="chapter__number">1</p>
+          <h2 id="overview">全体像</h2>
+          <p>基盤は、Terraform（azapi）と YAML で書かれ、GitHub のパイプラインだけが Azure を変えます。人は Azure を手で変えません。ポータルの操作は、すべて PR になり、承認されるとパイプラインが適用します。</p>
+          <ol class="flow">
+            <li><strong>ポータル</strong><span>申請、承認、台帳、ダッシュボード、エージェント。Container Apps で動き、マネージド ID で Azure と GitHub を読む</span></li>
+            <li><strong>GitHub</strong><span>申請は PR。検査（静的検査と plan）が通り、基盤管理者が承認すると main に入る</span></li>
+            <li><strong>パイプライン</strong><span>基盤のパイプライン（管理者の変更）と、払い出しのパイプライン（利用者の申請）の 2 本。シークレットを使わず、フェデレーションの資格情報で動く</span></li>
+            <li><strong>Azure</strong><span>管理グループの階層とポリシー、管理用・接続用・セキュリティ用のサブスクリプション、ハブとスポーク、払い出したサブスクリプション</span></li>
+          </ol>
+          <p>基盤には 2 つのプロファイルがあります。費用のかかる部品を置かない <code>free</code> と、すべてを置く <code>production</code> です。ポリシー（ガードレール）は、どちらでも同じように効きます。</p>
+          <p class="see">詳しく: <a href="/docs/DES-001">基本設計書（全体方式）</a>、<a href="/docs/ADR-0028">パイプラインを変える人で分ける（ADR-0028）</a></p>
+        </section>
+
+        <section class="chapter" aria-labelledby="work">
+          <p class="chapter__number">2</p>
+          <h2 id="work">人の仕事と、自動の仕事</h2>
+          <p>決まった日に行う作業はありません。人が動くのは、次のときだけです。</p>
+          <div class="table">
+            <table>
+              <caption>基盤管理者がすること</caption>
+              <thead>
+                <tr><th scope="col">いつ</th><th scope="col">すること</th><th scope="col">どこで</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>申請が来たとき</td><td>中身と検査の結果を確かめ、承認するか、理由を書いて差し戻す</td><td>ホーム、申請（<a href="#approve">3 章</a>）</td></tr>
+                <tr><td>通知が来たとき</td><td>失敗、差分、更新、期限の Issue を読み、直す PR を出す</td><td>GitHub の Issue（<a href="#alerts">10 章</a>）</td></tr>
+                <tr><td>週に 1 回まで</td><td>更新の PR をマージし、更新の Issue に答える</td><td>GitHub</td></tr>
+                <tr><td>必要なとき</td><td>基盤のデプロイと削除、設定と構成の変更、基盤全体の適用除外</td><td>管理（<a href="#deploy">4 章</a>〜<a href="#recommendations">6 章</a>）</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>次のものは、自動で動きます。正常なときは知らせず、失敗したときと、人の判断が要るときだけ Issue を開きます。</p>
+          <ul class="checks">
+            <li>main へのマージで、基盤か払い出しへの apply と、実環境のテスト</li>
+            <li>毎日の差分の検知。手で変えられたものは、設定どおりに戻す</li>
+            <li>毎日のポリシーの修復と、期限を過ぎた適用除外の削除</li>
+            <li>毎週の更新の確認（API の版、ALZ と AMBA のライブラリ、プロバイダー）と、エージェントの評価</li>
+            <li>定期通知（リスクの高い項目を、ホームのお知らせとメールで知らせる）</li>
+          </ul>
+          <p class="see">詳しく: <a href="/docs/OPS-003">運用設計（OPS-003）</a> の 2 章と 3 章</p>
+        </section>
+
+        <section class="chapter" aria-labelledby="approve">
+          <p class="chapter__number">3</p>
+          <h2 id="approve">申請を承認する</h2>
+          <p>申請が来ると、ホームの先頭に「あなたの対応を待っている申請」が出ます。申請を開き、変わるところ、理由、検査の結果を確かめてから承認します。承認すると、パイプラインが Azure に適用し、終わるまでの進み具合が同じ画面に出ます。</p>
+          <figure class="shot">
+            <picture>
+              <source srcset="/learn/approve.png" media="(prefers-reduced-motion: reduce)" />
+              <img src="/learn/approve.gif" width="1100" height="700" loading="lazy" alt="基盤管理者がホームで対応を待っている申請に気づき、申請の一覧から予算の変更の申請を開いて、変わるところと検査の結果を確かめてから承認し、適用が終わるまでの様子。" />
+            </picture>
+            <figcaption>ホーム → 申請 → 中身を確かめて承認 → 適用が終わる</figcaption>
+          </figure>
+          <h3>承認する前に確かめること</h3>
+          <ul class="checks">
+            <li>変わるところが、理由と合っているか（予算なら金額、ネットワークならアドレスの大きさ）</li>
+            <li>検査（Static checks と Plan）が合格しているか。検査の前は承認できません</li>
+            <li>費用のかかるもの（予約の購入、production の部品）が入っていないか。入っていれば、金額を確かめる</li>
+            <li>ガードレールの適用除外なら、範囲がリソースかリソースグループに絞られているか</li>
+          </ul>
+          <p>足りないところがあれば「差し戻す」で理由を書きます。申請した人には理由が見え、直して出し直せます。</p>
+          <p class="see">詳しく: <a href="/docs/OPS-004">払い出しの運用（OPS-004）</a></p>
+        </section>
+
+        <section class="chapter" aria-labelledby="deploy">
+          <p class="chapter__number">4</p>
+          <h2 id="deploy">基盤をデプロイ、削除する</h2>
+          <p>管理の画面の「基盤をデプロイする」で、基盤のパイプラインを起動します。段階ごとに、待ち、実行中、成功、失敗が出ます。動いている間は、次のデプロイや削除を始められません。</p>
+          <figure class="shot">
+            <picture>
+              <source srcset="/learn/deploy.png" media="(prefers-reduced-motion: reduce)" />
+              <img src="/learn/deploy.gif" width="1100" height="700" loading="lazy" alt="管理の画面で基盤をデプロイするを押し、確認のあとで、常設部分から払い出しまでの段階が順に実行中から成功に変わり、デプロイ済みになる様子。" />
+            </picture>
+            <figcaption>管理 → 基盤をデプロイする → 段階ごとの進み具合</figcaption>
+          </figure>
+          <h3>段階の順番</h3>
+          <p>まず検証用の階層（canary）に、管理グループとポリシーを置いて確かめてから、本番の階層に進みます。ポリシーは、守られる側の部品（ログ、ネットワーク）を置いた後に割り当てます。</p>
+          <ol class="steps">
+            <li>常設部分（<code>bootstrap</code>）</li>
+            <li>検証用の階層（<code>management-groups-canary</code>、<code>policy-canary</code>）</li>
+            <li>管理グループ、ログの書き出し先、ログ基盤と通知、ネットワーク</li>
+            <li>ポリシー、Entra ID（チームとアプリ）</li>
+            <li>払い出し（<code>landing-zones</code>）、予約の購入（<code>purchases</code>）</li>
+          </ol>
+          <h3>失敗したら</h3>
+          <ol class="steps">
+            <li>失敗した段階の「ログ」を開き、<code>Error:</code> の行を読む</li>
+            <li>一時的なもの（混み合い、伝わるまでの遅れ）なら、失敗したジョブをやり直す</li>
+            <li>設定や書き方の誤りなら、直す PR を出す。マージすると、もう一度最初から流れる</li>
+          </ol>
+          <p class="note">削除は、最上位の管理グループの ID を入力するまで始められません。予約の購入は、削除しても取り消されません。ロックした不変ストレージ（ログの書き出し先）は、期間が過ぎるまで消せません。</p>
+          <p class="see">詳しく: <a href="/docs/OPS-002">ランディングゾーンの作成と削除（OPS-002）</a></p>
+        </section>
+
+        <section class="chapter" aria-labelledby="settings">
+          <p class="chapter__number">5</p>
+          <h2 id="settings">基盤の設定と構成を変える</h2>
+          <p>リージョン、予算、通知先、共通タグは「基盤の設定を変える」から、プロファイルと部品の有無は「基盤の構成を変える」から、申請として出します。フォームには、いまの値が入っています。出すと、変わるところだけが表になり、承認すると基盤のパイプラインが適用します。</p>
+          <figure class="shot">
+            <picture>
+              <source srcset="/learn/settings.png" media="(prefers-reduced-motion: reduce)" />
+              <img src="/learn/settings.gif" width="1100" height="700" loading="lazy" alt="基盤の構成の画面で、プロファイルを free から production に変え、費用のかかる部品の説明を確かめ、理由を書いて申請を出すと、変わるところの表が出る様子。" />
+            </picture>
+            <figcaption>管理 → 基盤の構成を変える → production を選ぶ → 変わるところ</figcaption>
+          </figure>
+          <div class="table">
+            <table>
+              <caption>プロファイルの違い</caption>
+              <thead>
+                <tr><th scope="col"></th><th scope="col"><code>free</code></th><th scope="col"><code>production</code></th></tr>
+              </thead>
+              <tbody>
+                <tr><th scope="row">ガードレール</th><td>すべて強制</td><td>すべて強制</td></tr>
+                <tr><th scope="row">ハブ</th><td>VNet と DNS だけ</td><td>Azure Firewall、Bastion、ゲートウェイ、DNS Private Resolver、DDoS Network Protection</td></tr>
+                <tr><th scope="row">ログとセキュリティ</th><td>ワークスペース、Defender のプランは 2 つ</td><td>Sentinel、AMBA、フローログ、不変ストレージへの書き出し、Defender のプランはすべて</td></tr>
+                <tr><th scope="row">費用の目安</th><td>ほぼかからない</td><td>置いておくだけで 1 時間に 10 ドル前後（小売価格からの見積もり。DDoS Network Protection だけで月に約 3,000 ドル）</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="note">費用のかかる項目には、フォームに「費用がかかる」と何にかかるかが出ます。production に切り替える前に、使うリージョンで Azure Firewall の新しいデプロイが止められていないかを、Learn の既知の問題で確かめます。</p>
+          <p class="see">詳しく: <a href="/docs/ADR-0035">切り替え項目は 1 つずつ変えられる（ADR-0035）</a>、<a href="/docs/ADR-0018">費用の考え方（ADR-0018）</a></p>
+        </section>
+
+        <section class="chapter" aria-labelledby="recommendations">
+          <p class="chapter__number">6</p>
+          <h2 id="recommendations">推奨事項と適用除外</h2>
+          <p>「推奨事項を見る」で、すべてのサブスクリプションの Defender for Cloud の推奨事項を、推奨事項ごとにまとめて見られます。承知のうえで受け入れるものは、そこから基盤全体の適用除外を申請します。払い出しごとに受け入れるものは、利用者が「ポリシーの適用除外」で申請します。</p>
+          <figure class="shot">
+            <picture>
+              <source srcset="/learn/recommendations.png" media="(prefers-reduced-motion: reduce)" />
+              <img src="/learn/recommendations.gif" width="1100" height="700" loading="lazy" alt="推奨事項（基盤全体）の画面で、重大度の高い推奨事項を開いて当たっているサブスクリプションを確かめ、基盤全体で除外するから、区分と理由を書いた適用除外の申請を作る様子。" />
+            </picture>
+            <figcaption>管理 → 推奨事項を見る → 開いて確かめる → 基盤全体で除外する</figcaption>
+          </figure>
+          <ul class="checks">
+            <li>ALZ の割り当てと重なるものと、この基盤では意味のないものは、基盤が自動で除外しています</li>
+            <li>区分は 2 つ。<code>waiver</code>（承知のうえで受け入れる）と <code>mitigated</code>（別の方法で満たしている）。理由は必須、期限は任意です</li>
+            <li>ガードレール（拒否のポリシー）の適用除外は、リソースかリソースグループに絞るのが原則です。監査のポリシーの非準拠は、除外せずに見えるままにします</li>
+          </ul>
+          <p class="see">詳しく: <a href="/docs/ADR-0016">Defender for Cloud（ADR-0016）</a>、<a href="/docs/GUIDE-002">基盤の決まり（ガードレール）と適用除外</a></p>
+        </section>
+
+        <section class="chapter" aria-labelledby="investigate">
+          <p class="chapter__number">7</p>
+          <h2 id="investigate">調べる</h2>
+          <p>気になることを書くと、管理者の調査のエージェントが、テナント全体の構成、アクティビティログ、正常性、アラート、Defender for Cloud のアラート、パイプラインと申請の履歴を読み、いつ何が起きたか、影響の範囲、考えられる原因、次にやることにまとめます。ホームのお知らせの「この件を調査する」からも始められます。</p>
+          <figure class="shot">
+            <picture>
+              <source srcset="/learn/investigate.png" media="(prefers-reduced-motion: reduce)" />
+              <img src="/learn/investigate.gif" width="1100" height="700" loading="lazy" alt="調査の画面で、営業ポータルのアラートが増えている原因を調べてと書いて相談すると、エージェントが調べたものの回数とともに、考えられる原因と次にやることを返す様子。" />
+            </picture>
+            <figcaption>管理 → 調査を始める → 調べることを書く → 4 つの見出しの答え</figcaption>
+          </figure>
+          <ul class="checks">
+            <li>エージェントは読むだけで、何も変えません。直すときは、答えの「次にやること」に沿って PR を出します</li>
+            <li>答えの下に、何を何回調べたかが出ます。根拠が足りなければ、「続けて聞く」で掘り下げます</li>
+            <li>パイプラインの失敗は、GitHub の Actions のログが一次の情報です。エージェントの答えと突き合わせます</li>
+          </ul>
+          <p class="see">詳しく: <a href="/docs/ADR-0036">エージェント（ADR-0036）</a>、<a href="/docs/ADR-0011">エージェントが読む範囲（ADR-0011）</a></p>
+        </section>
+
+        <section class="chapter" aria-labelledby="ledger">
+          <p class="chapter__number">8</p>
+          <h2 id="ledger">台帳で確かめる</h2>
+          <p>台帳には、サブスクリプション、DNS ゾーン、ファイアウォールのルール、適用除外、権限が、定義（GitHub）と Azure の状態を並べて載っています。検索と絞り込みができ、CSV で保存できます。</p>
+          <figure class="shot">
+            <picture>
+              <source srcset="/learn/ledger.png" media="(prefers-reduced-motion: reduce)" />
+              <img src="/learn/ledger.gif" width="1100" height="700" loading="lazy" alt="台帳で営業ポータルを探して行を開き、ファイアウォール、適用除外、権限の台帳に切り替えて、権限の台帳で IaC の外の割り当てを確かめる様子。" />
+            </picture>
+            <figcaption>台帳 → 探す → 行を開く → ファイアウォール、適用除外、権限</figcaption>
+          </figure>
+          <ul class="checks">
+            <li>権限の台帳の「IaC の外」は、パイプライン以外が付けたロールの割り当てです。要らなければ、付けた人に外してもらうか、申請で定義に入れます</li>
+            <li>「相手がいない」は、削除されたユーザーやアプリに残った割り当てです。外します</li>
+            <li>ファイアウォールの「反映待ち」は、承認済みでまだ apply されていないルールです</li>
+          </ul>
+        </section>
+
+        <section class="chapter" aria-labelledby="notices">
+          <p class="chapter__number">9</p>
+          <h2 id="notices">定期通知、ログ、エージェント</h2>
+          <p>定期通知は、リスクの高い項目（重大度の高い推奨事項と、重要なポリシーの非準拠）を、サブスクリプションごとにまとめてホームのお知らせに出し、設定でオンならメールでも送ります。管理の画面で、実行の記録を見て、いますぐ実行できます。</p>
+          <figure class="shot">
+            <picture>
+              <source srcset="/learn/notices.png" media="(prefers-reduced-motion: reduce)" />
+              <img src="/learn/notices.gif" width="1100" height="700" loading="lazy" alt="管理の画面の定期通知で、いますぐ実行するを押して実行の記録に完了が足され、続けて Entra ID のログの届き具合と、エージェントの利用状況と評価を確かめる様子。" />
+            </picture>
+            <figcaption>管理 → 定期通知 → いますぐ実行する → Entra ID のログ → エージェント</figcaption>
+          </figure>
+          <ul class="checks">
+            <li>実行の記録が「失敗」か「途中で止まった」なら、もう一度実行します。お知らせは、次に成功した実行で書き直されます</li>
+            <li>Entra ID のログは、種類ごとに直近 7 日の件数と、最後に届いた時刻が出ます。止まっていれば、診断設定を確かめます</li>
+            <li>エージェントは、モデルの廃止の予定と、最後の評価の結果を見ます。廃止が近いと、Issue でも知らせます</li>
+          </ul>
+        </section>
+
+        <section class="chapter" aria-labelledby="alerts">
+          <p class="chapter__number">10</p>
+          <h2 id="alerts">通知が来たとき</h2>
+          <p>通知は、GitHub の Issue（ラベルで種類が分かる）と、Azure のメール（予算、サービス正常性、AMBA）で届きます。Issue は種類ごとに 1 件で、解消すると自動で閉じます。</p>
+          <div class="table">
+            <table>
+              <caption>Issue のラベルと、すること</caption>
+              <thead>
+                <tr><th scope="col">ラベル</th><th scope="col">意味</th><th scope="col">すること</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>landing-zone-failure</code></td><td>基盤のパイプラインが失敗した</td><td>ログを読み、一時的ならやり直す。誤りなら直す PR</td></tr>
+                <tr><td><code>vending-failure</code></td><td>払い出しのパイプラインが失敗した</td><td>同上。次に成功すると閉じる</td></tr>
+                <tr><td><code>landing-zone-drift</code></td><td>手で変えられたものを、設定どおりに戻した</td><td>変えた人に、申請で変えるよう伝える。毎日出るなら、設定を Azure に合わせる</td></tr>
+                <tr><td><code>updates</code></td><td>新しい版がある</td><td><code>uv run alzkit versions update</code> で PR を作り、検査が通ればマージ</td></tr>
+                <tr><td><code>agent-models</code>、<code>agent-evaluation</code></td><td>モデルの版、廃止、単価、評価</td><td><code>config/agents.yaml</code> か指示文を直す PR</td></tr>
+                <tr><td><code>exemptions</code></td><td>期限が近いか、過ぎた適用除外がある</td><td>続けるなら期限を延ばす PR、やめるなら消す PR</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="see">詳しく: <a href="/docs/OPS-003">運用設計（OPS-003）</a> の 4 章</p>
+        </section>
+
+        <section class="chapter" aria-labelledby="pitfalls">
+          <p class="chapter__number">11</p>
+          <h2 id="pitfalls">実機で分かった落とし穴</h2>
+          <p>実際の Azure で動かして、はじめて分かったことです。どれも、いまの基盤とサンプルでは直してあります。同じことを利用者に聞かれたときの答えにもなります。</p>
+          <dl class="pitfalls">
+            <dt>サブネットに NSG がないと、拒否される</dt>
+            <dd>ガードレールが、NSG のないサブネットを拒否します。例外は、ゲートウェイとファイアウォールのサブネットなど 4 つだけで、Bastion と DNS Private Resolver のサブネットにも NSG が要ります。</dd>
+            <dt>ストレージアカウントには、5 つの決まりがある</dt>
+            <dd>コピーの範囲を Entra ID に限る、テナントをまたぐ複製をしない、インフラの暗号化、すべてのサービスの暗号化、コンテナーの論理削除。書き方の例は、利用者ガイドの「拒否されない書き方の例」にあります。</dd>
+            <dt>仮想マシンには、ホストでの暗号化が要る</dt>
+            <dd>サブスクリプションで機能（<code>EncryptionAtHost</code>）を登録しておく必要があります。払い出しのスタックが登録します。</dd>
+            <dt>VM の大きさによっては、クォータが 0</dt>
+            <dd>新しいサブスクリプションでは、B シリーズのクォータが 0 のことがあります。デプロイの前に <code>az deployment group validate</code> で確かめます。</dd>
+            <dt>Defender for Cloud の API の版と、プランの中の機能</dt>
+            <dd>新しい版の API は、CSPM の機密データの検出に、まだないセキュリティオペレーターを求めて断るので、版を据え置いています。コンテナーのプランは、無効のセンサーの設定を送り返すと断られるので、機能をすべて書いています。同じサブスクリプションのプランを並べて変えると、409 で断られることがあり、再試行します。</dd>
+          </dl>
+          <p class="see">詳しく: <a href="/docs/OPS-005">通しの確認（OPS-005）</a>、<a href="/docs/GUIDE-002">基盤の決まり（ガードレール）と適用除外</a></p>
+        </section>
+
+        <section class="chapter" aria-labelledby="quiz">
+          <p class="chapter__number">12</p>
+          <h2 id="quiz">確かめよう</h2>
+          <p>答えを考えてから、開いて確かめます。</p>
+          <details class="quiz">
+            <summary>利用者から「急いでいるので、Azure ポータルで直接サブネットを足してほしい」と頼まれました。どうしますか。</summary>
+            <p>基盤管理者が手で変えることはしません。サブネットは、利用者が自分で足せます（基盤が作るのは最初の分だけ）。VNet のアドレスを広げるなら、VNet の払い出しと拡張の申請を出してもらい、承認します。基盤が持つものを手で変えると、毎日の差分の検知で戻されます。</p>
+          </details>
+          <details class="quiz">
+            <summary>基盤のデプロイが「ネットワーク」の段階で失敗しました。最初にすることは何ですか。</summary>
+            <p>その段階のログを開き、<code>Error:</code> の行を読みます。ポリシーに拒否された（RequestDisallowedByPolicy）なら書き方を直す PR を、混み合いなら失敗したジョブのやり直しを選びます。</p>
+          </details>
+          <details class="quiz">
+            <summary>重大度の高い推奨事項が、ある払い出しだけに出ています。基盤全体で除外しますか。</summary>
+            <p>しません。基盤全体の除外は、すべてのサブスクリプションで受け入れるものだけです。その払い出しの責任者が直すか、理由を付けて、払い出しの適用除外を申請します。</p>
+          </details>
+          <details class="quiz">
+            <summary>production を数時間だけ試したい。費用で気をつけることは何ですか。</summary>
+            <p>置いておくだけで 1 時間に 10 ドル前後かかるので、試したらすぐ free に戻し、ハブの部品（Firewall、Bastion、ゲートウェイ、DDoS のプラン）が消えたことを確かめます。不変ストレージのロックと、予約の購入は取り消せないので、試しでは使いません。</p>
+          </details>
+          <details class="quiz">
+            <summary><code>landing-zone-drift</code> の Issue が、毎日同じ内容で開きます。どうしますか。</summary>
+            <p>Azure の側の振る舞い（既定値が後から付くなど）なので、設定を Azure に合わせる PR を出します。差分がなくなると、Issue は自動で閉じます。</p>
+          </details>
+        </section>
+      </main>
+    </div>
+
+    <footer class="foot">
+      <div class="wrap">
+        <p>画面は、見本のデータ（架空の人と会社）でポータルを動かして撮ったものです。</p>
+        <p><a href="/admin">管理の画面へ戻る</a> ・ <a href="/docs">文書の一覧</a></p>
+      </div>
+    </footer>
+  </body>
+</html>
