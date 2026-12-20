@@ -55,6 +55,7 @@
 | ADR-0045 | [AI ワークロード用の VNet は、DNS を Azure の既定に残し、ゾーンとルールセットに直接リンクする](adr/ADR-0045-ai-workload-network.md) | 作成中 | 2026-12-20 |
 | ADR-0046 | [サブネットの範囲を IPAM に選ばせ、払い出した VNet を申請で広げられるようにする](adr/ADR-0046-vnet-growth.md) | 作成中 | 2026-12-20 |
 | ADR-0047 | [費用のかかる部品を外す前に、使っている側から手放す](adr/ADR-0047-detach-before-removal.md) | 作成中 | 2026-12-20 |
+| ADR-0048 | [文書とポータルを、日本語と英語の 2 つの言語で提供する](adr/ADR-0048-bilingual-documents-and-portal.md) | 作成中 | 2026-12-20 |
 | DES-001 | [基本設計書（全体方式）](design/DES-001-architecture.md) | 作成中 | 2026-12-20 |
 | DES-002 | [詳細設計書（常設部分の土台）](design/DES-002-control-plane.md) | 作成中 | 2026-12-20 |
 | DES-003 | [詳細設計書（管理グループとポリシー）](design/DES-003-governance.md) | 作成中 | 2026-12-20 |
@@ -65,6 +66,15 @@
 | DES-008 | [詳細設計書（チームとアプリの登録）](design/DES-008-teams.md) | 作成中 | 2026-12-19 |
 | GUIDE-001 | [ポータルの使い方](guide/GUIDE-001-portal.md) | 作成中 | 2026-12-20 |
 | GUIDE-002 | [基盤の決まり（ガードレール）と適用除外](guide/GUIDE-002-guardrails.md) | 作成中 | 2026-12-20 |
+| LRN-001 | [全体像と思想](learn/LRN-001-overview.md) | 作成中 | 2026-12-20 |
+| LRN-002 | [管理グループとポリシー](learn/LRN-002-management-groups-and-policy.md) | 作成中 | 2026-12-20 |
+| LRN-003 | [ログとセキュリティ](learn/LRN-003-logs-and-security.md) | 作成中 | 2026-12-20 |
+| LRN-004 | [ネットワーク](learn/LRN-004-network.md) | 作成中 | 2026-12-20 |
+| LRN-005 | [払い出しとチーム](learn/LRN-005-vending-and-teams.md) | 作成中 | 2026-12-20 |
+| LRN-006 | [パイプラインと ID](learn/LRN-006-pipelines-and-identities.md) | 作成中 | 2026-12-20 |
+| LRN-007 | [コードの歩き方](learn/LRN-007-code-walkthrough.md) | 作成中 | 2026-12-20 |
+| LRN-008 | [運用](learn/LRN-008-operations.md) | 作成中 | 2026-12-20 |
+| LRN-009 | [ポータルの操作](learn/LRN-009-portal-operations.md) | 作成中 | 2026-12-20 |
 | OPS-001 | [初期構築の手順（種まき）](operations/OPS-001-initial-setup.md) | 作成中 | 2026-12-19 |
 | OPS-002 | [基盤のデプロイと削除の手順](operations/OPS-002-landing-zone-lifecycle.md) | 作成中 | 2026-12-19 |
 | OPS-003 | [運用設計](operations/OPS-003-operations.md) | 作成中 | 2026-12-20 |
@@ -82,6 +92,7 @@
 | `ADR` | 設計判断の記録 | `docs/adr/` | 基盤管理者 |
 | `OPS` | 運用手順書 | `docs/operations/` | 基盤管理者 |
 | `GUIDE` | 利用者ガイド | `docs/guide/` | 利用者 |
+| `LRN` | 学習資料 | `docs/learn/` | 基盤管理者 |
 
 ## 管理の決まり
 

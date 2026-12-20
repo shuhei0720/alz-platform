@@ -4,11 +4,13 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router";
 import { ApiError } from "./api";
 import { App } from "./app";
+import { LanguageProvider } from "./i18n";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/layout.css";
 import "./styles/components.css";
 import "./styles/docs.css";
+import "./styles/learn.css";
 import "./styles/requests.css";
 import "./styles/diagram.css";
 import "./styles/insights.css";
@@ -16,6 +18,7 @@ import "./styles/addresses.css";
 import "./styles/agents.css";
 import "./styles/teams.css";
 import "./styles/ledger.css";
+import "./styles/intro.css";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -29,14 +32,16 @@ const queryClient = new QueryClient({
 });
 
 const root = document.getElementById("root");
-if (!root) throw new Error("#root がありません");
+if (!root) throw new Error("#root is missing");
 
 createRoot(root).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
-        <App />
-      </BrowserRouter>
+      <LanguageProvider>
+        <BrowserRouter>
+          <App />
+        </BrowserRouter>
+      </LanguageProvider>
     </QueryClientProvider>
   </StrictMode>,
 );

@@ -121,6 +121,14 @@
   color: var(--ink);
 }
 
+/* 英語の札は日本語より長い。横に並べる幅では、字間を詰め、狭いときは左右の余白も詰めて、1 行に収める。 */
+@media (min-width: 861px) {
+  :root:lang(en) .gnav__link {
+    padding-inline: clamp(12px, 1.3vw, 20px);
+    letter-spacing: 0.02em;
+  }
+}
+
 .gnav__search {
   display: flex;
   align-items: center;
@@ -474,4 +482,45 @@
 /* 画面ごとの箱を出す場所。箱を、サイドバーにじかに置いたのと同じに扱う（見出しの一覧を画面に残すため）。 */
 .side__slot {
   display: contents;
+}
+
+/* メニューの右の、文書を探す欄と言語の切り替え。 */
+.gnav__tools {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+
+.language {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: inherit;
+}
+
+.language select {
+  min-height: 32px;
+  padding: 2px 6px;
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+}
+
+@media (max-width: 860px) {
+  .gnav__tools {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0;
+    padding-right: 16px;
+  }
+
+  /* 16px より小さいと、iOS が選ぶときに画面を拡大してしまう。 */
+  .language select {
+    min-height: 44px;
+    font-size: 16px;
+  }
 }

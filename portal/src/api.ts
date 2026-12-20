@@ -1,5 +1,6 @@
 // API との通信。画面は Azure や GitHub を直接呼ばない。すべて、ポータルの API から受け取る。
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { currentLanguage, defineText, textOf } from "./i18n";
 
 export type Session = {
   user: { name: string; email: string; admin: boolean };
@@ -82,7 +83,7 @@ export type Subscription = {
 };
 
 export type DocumentKind =
-  "guide" | "requirements" | "design" | "decision" | "operations" | "other";
+  "guide" | "requirements" | "design" | "decision" | "operations" | "learn" | "other";
 
 export type DocumentSummary = {
   id: string;
@@ -91,6 +92,16 @@ export type DocumentSummary = {
   status: string;
   updated: string;
   path: string;
+  /** この版の言語。英語版がなく、日本語版を返したときは ja。 */
+  language: "ja" | "en";
+  /** 英語版で、訳したあとに日本語版（正本）が変わったもの。 */
+  stale: boolean;
+  /** 日本語版（正本）の場所。英語版のときだけ。 */
+  source_path: string;
+  /** ひとことの説明。学習資料（章）だけ。 */
+  summary?: string;
+  /** 読むのにかかる時間（分）。学習資料（章）だけ。 */
+  minutes?: number;
 };
 
 export type DocumentBody = DocumentSummary & { markdown: string };
@@ -226,17 +237,27 @@ export class ApiError extends Error {
   }
 }
 
+const TEXT = defineText(
+  { failed: "読み込めませんでした。少し待って、もう一度試してください。" },
+  { failed: "Could not load. Wait a moment and try again." },
+);
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
     ...init,
-    headers: { Accept: "application/json", ...init?.headers },
+    // API の返す文言（エラー、フォームの項目名など）を、画面と同じ言語にする（ADR-0048）。
+    headers: {
+      Accept: "application/json",
+      "Accept-Language": currentLanguage(),
+      ...init?.headers,
+    },
   });
   if (response.status === 401) {
     // サインインの期限が切れた。読み込み直すと、サインインの画面へ送られる。
     window.location.reload();
   }
   if (!response.ok) {
-    let detail = "読み込めませんでした。少し待って、もう一度試してください。";
+    let detail = textOf(TEXT).failed;
     let problems: Problem[] = [];
     try {
       const body = (await response.json()) as { detail?: unknown; problems?: Problem[] };
@@ -274,6 +295,33 @@ export function useSession() {
     queryFn: () => get<Session>("/api/session"),
     // 基盤のデプロイか削除が動いている間は、終わったことに気づけるように、聞き直す。
     refetchInterval: (query) => (query.state.data?.platform.operation ? 10_000 : false),
+  });
+}
+
+/**
+ * サインインしているか。サインインなしで開ける紹介ページが、ボタンの文言を決めるのに使う。
+ *
+ * サインインしていなければ、組み込み認証は、API への要求をサインインの画面へ転送する。転送には従わず
+ * （従うと、ほかのサイトを読みに行き、ブラウザーに止められる）、答えが返ったかだけを見る。
+ * ポータルの中から移ってきたときは、読み込み済みのセッションで分かる。
+ */
+export function useSignedIn() {
+  const queryClient = useQueryClient();
+  return useQuery({
+    queryKey: ["signed-in"],
+    queryFn: async () => {
+      try {
+        const response = await fetch("/api/session", {
+          redirect: "manual",
+          headers: { Accept: "application/json" },
+        });
+        return response.ok;
+      } catch {
+        return false;
+      }
+    },
+    initialData: () => (queryClient.getQueryData(["session"]) ? true : undefined),
+    retry: false,
   });
 }
 
@@ -1043,7 +1091,7 @@ export function useNotifications(since: string | null) {
 
 export function useDocuments() {
   return useQuery({
-    queryKey: ["docs"],
+    queryKey: ["docs", currentLanguage()],
     queryFn: () => get<DocumentSummary[]>("/api/docs"),
     staleTime: Number.POSITIVE_INFINITY,
   });
@@ -1051,7 +1099,7 @@ export function useDocuments() {
 
 export function useDocument(id: string | undefined) {
   return useQuery({
-    queryKey: ["docs", id],
+    queryKey: ["docs", currentLanguage(), id],
     queryFn: () => get<DocumentBody>(`/api/docs/${encodeURIComponent(id ?? "")}`),
     enabled: Boolean(id),
     staleTime: Number.POSITIVE_INFINITY,
@@ -1060,7 +1108,7 @@ export function useDocument(id: string | undefined) {
 
 export function useDocumentSearch(text: string) {
   return useQuery({
-    queryKey: ["docs", "search", text],
+    queryKey: ["docs", currentLanguage(), "search", text],
     queryFn: () => get<DocumentHit[]>(`/api/docs/search?q=${encodeURIComponent(text)}`),
     enabled: text.trim().length > 0,
     placeholderData: (previous) => previous,

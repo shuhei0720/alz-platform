@@ -8,16 +8,178 @@ import { post, type Registration, type Session, type Setup, useSetup } from "../
 import { Badge } from "../components/Badge";
 import { Callout } from "../components/Callout";
 import { ErrorState, Loading } from "../components/States";
+import { defineText, useText } from "../i18n";
+
+const TEXT = defineText(
+  {
+    title: "初期設定",
+    note: "GitHub との連携。はじめに 1 回だけ行います",
+    created: "GitHub App を作りました",
+    createdBody: "続けて、下の 2 つ目の手順で、リポジトリにインストールしてください。",
+    notCreated: "GitHub App を作れませんでした",
+    stateBody:
+      "この画面から始めた操作ではないか、始めてから 1 時間を過ぎています。GitHub に App ができていたら削除して、はじめからやり直してください。",
+    owner: "GitHub App の持ち主が、リポジトリの持ち主と違います",
+    ownerBody: (owner: string) =>
+      `App は、リポジトリの持ち主（${owner}）のものとして作ります。GitHub で、いま作った App を削除してから、${owner} としてサインインして、やり直してください。`,
+    vault: "GitHub App の鍵を、キーコンテナーに取り込めませんでした",
+    vaultBody: (link: ReactNode) => (
+      <>
+        鍵は、どこにも残っていません。GitHub で、いま作った App
+        を削除してから、やり直してください。繰り返すときは、{link}
+        の「うまくいかないとき」を見てください。
+      </>
+    ),
+    setupLink: "初期構築の手順",
+    refused:
+      "GitHub が、作成を受け付けませんでした。GitHub に App ができていたら削除して、はじめからやり直してください。",
+    loading: "初期設定の状態を確かめています",
+    checking: "確かめています",
+    again: "確かめ直す",
+    unknown: "いまは、初期設定の状態を確かめられません",
+    unknownBody:
+      "キーコンテナーか GitHub に、つながりません。少し待って、確かめ直してください。ポータルをデプロイした直後は、権限が効くまで数分かかることがあります。",
+    lost: "GitHub に、App が見つかりません",
+    lostBody: (slug: string) =>
+      `鍵はキーコンテナーにありますが、GitHub の側で App（${slug}）が削除されています。1 つ目の手順から、作り直してください。`,
+    unprotected: "main が保護されていません",
+    unprotectedBody:
+      "申請と、基盤のデプロイは使えます。ただし、ポータルが乗っ取られたときの守りが、まだ効いていません。3 つ目の手順を済ませてください。",
+    done: "初期設定は済んでいます",
+    doneBody: (app: ReactNode, repository: string) => (
+      <>
+        ポータルは、GitHub App（{app}）として、{repository} を操作します。
+      </>
+    ),
+    step1: "GitHub App を作る",
+    step1Body:
+      "ポータルは、GitHub App として、申請を PR にし、基盤のデプロイと削除を起動します。App に与える権限は、次のものだけです。ワークフローのファイルを変える権限は、与えません。",
+    step1Key:
+      "App の秘密鍵は、キーコンテナーに取り込みます。取り込んだ鍵は、ポータルも、人も、取り出せません。ポータルは、署名だけを依頼します。",
+    step1Start:
+      "下のボタンを押すと、GitHub の画面が開きます。名前を確かめて「Create GitHub App」を押すと、この画面に戻ります。",
+    step2: "App をリポジトリにインストールする",
+    step2Body: (slug: string, repository: string) =>
+      `作った App（${slug}）を、${repository} にインストールします。GitHub の画面で「Only select repositories」を選び、${repository} だけを選んでください。インストールすると、この画面に戻ります。`,
+    step2NotYet: "まだ、インストールを確かめられていません。",
+    step2Wait: (repository: string) =>
+      `インストールした直後は、少し時間がかかることがあります。「確かめ直す」を押してください。変わらないときは、インストール先に ${repository} を選んだかを確かめてください。`,
+    install: "GitHub でインストールする",
+    afterStep1: "1 つ目の手順が済むと、進められます。",
+    installed: (repository: string) => `${repository} にインストールされています。`,
+    step3: "main を保護する",
+    afterStep2: "2 つ目の手順が済むと、進められます。",
+    protected: "main に入れるには、PR と、検査（Static checks）の合格が要ります。",
+    step3Body:
+      "ポータルが関わった変更は、払い出しの定義のほかを変えていると、検査（Static checks）が失敗します。この守りは、main に入れる前に、PR と、この検査の合格を必須にして、はじめて効きます。",
+    step3Admins:
+      "設定できるのは、リポジトリの管理者だけです。ポータルには、設定を変える権限を与えていません（乗っ取られたポータルに、外させないため）。",
+    step3Save: (file: ReactNode) => <>リポジトリの {file} を、手元に保存します。</>,
+    step3Import:
+      "GitHub のルールの画面で「New ruleset」→「Import a ruleset」を選び、保存したファイルを選んで「Create」を押します。",
+    step3Back: "この画面に戻り、「確かめ直す」を押します。",
+    step3Unknown: "いまは、設定を確かめられません。",
+    step3UnknownBody: "少し待って、「確かめ直す」を押してください。",
+    rules: "GitHub のルールの画面を開く",
+    details: (link: ReactNode) => <>くわしい手順は、{link}にあります。</>,
+    doneBadge: "済み",
+    access: { read: "読み取り", write: "読み書き" },
+    permission: "権限",
+    scope: "範囲",
+    purpose: "使い道",
+    startFailed: "始められませんでした。",
+    create: "GitHub で App を作る",
+  },
+  {
+    title: "Initial setup",
+    note: "Connecting to GitHub. Done only once, at the start",
+    created: "The GitHub App was created",
+    createdBody: "Next, install it on the repository in the second step below.",
+    notCreated: "Could not create the GitHub App",
+    stateBody:
+      "This was not started from this screen, or more than 1 hour has passed since it started. If the App was created on GitHub, delete it and start again from the beginning.",
+    owner: "The owner of the GitHub App is not the owner of the repository",
+    ownerBody: (owner: string) =>
+      `The App is created as belonging to the owner of the repository (${owner}). On GitHub, delete the App you just created, then sign in as ${owner} and try again.`,
+    vault: "Could not import the key of the GitHub App into the key vault",
+    vaultBody: (link: ReactNode) => (
+      <>
+        The key is not kept anywhere. On GitHub, delete the App you just created, then try again. If
+        it happens again, see "When it does not work" in {link}.
+      </>
+    ),
+    setupLink: "Initial setup (seeding)",
+    refused:
+      "GitHub did not accept the creation. If the App was created on GitHub, delete it and start again from the beginning.",
+    loading: "Checking the state of the initial setup",
+    checking: "Checking",
+    again: "Check again",
+    unknown: "The state of the initial setup cannot be checked right now",
+    unknownBody:
+      "Cannot connect to the key vault or GitHub. Wait a little, then check again. Right after the portal is deployed, it can take a few minutes for permissions to take effect.",
+    lost: "The App is not found on GitHub",
+    lostBody: (slug: string) =>
+      `The key is in the key vault, but the App (${slug}) was deleted on GitHub. Create it again from the first step.`,
+    unprotected: "main is not protected",
+    unprotectedBody:
+      "Requests and platform deployment work. But the protection against a compromised portal is not in effect yet. Finish the third step.",
+    done: "The initial setup is done",
+    doneBody: (app: ReactNode, repository: string) => (
+      <>
+        The portal works on {repository} as a GitHub App ({app}).
+      </>
+    ),
+    step1: "Create a GitHub App",
+    step1Body:
+      "As a GitHub App, the portal turns requests into PRs and starts deploying and destroying the platform. The App gets only the permissions below. It gets no permission to change workflow files.",
+    step1Key:
+      "The private key of the App is imported into the key vault. Neither the portal nor any person can take an imported key out. The portal only asks for signatures.",
+    step1Start:
+      'Press the button below to open GitHub. Check the name and press "Create GitHub App" to come back to this screen.',
+    step2: "Install the App on the repository",
+    step2Body: (slug: string, repository: string) =>
+      `Install the App you created (${slug}) on ${repository}. On GitHub, choose "Only select repositories" and select only ${repository}. After installing, you come back to this screen.`,
+    step2NotYet: "The installation is not confirmed yet.",
+    step2Wait: (repository: string) =>
+      `Right after installing, it can take a little time. Press "Check again". If nothing changes, check that you chose ${repository} as the installation target.`,
+    install: "Install on GitHub",
+    afterStep1: "Available once the first step is done.",
+    installed: (repository: string) => `Installed on ${repository}.`,
+    step3: "Protect main",
+    afterStep2: "Available once the second step is done.",
+    protected: "Changes to main need a PR and passing checks (Static checks).",
+    step3Body:
+      "If a change made through the portal changes anything other than landing zone definitions, the checks (Static checks) fail. This protection takes effect only when a PR and passing these checks are required before anything goes into main.",
+    step3Admins:
+      "Only repository administrators can set this. The portal has no permission to change the setting (so that a compromised portal cannot remove it).",
+    step3Save: (file: ReactNode) => <>Save {file} from the repository on your computer.</>,
+    step3Import:
+      'On the GitHub rules page, choose "New ruleset" → "Import a ruleset", select the saved file and press "Create".',
+    step3Back: 'Come back to this screen and press "Check again".',
+    step3Unknown: "The setting cannot be checked right now.",
+    step3UnknownBody: 'Wait a little, then press "Check again".',
+    rules: "Open the GitHub rules page",
+    details: (link: ReactNode) => <>The detailed steps are in {link}.</>,
+    doneBadge: "Done",
+    access: { read: "Read", write: "Read and write" },
+    permission: "Permission",
+    scope: "Access",
+    purpose: "Used for",
+    startFailed: "Could not start.",
+    create: "Create the App on GitHub",
+  },
+);
 
 export function SetupSection({ platform }: { platform: Session["platform"] }) {
+  const text = useText(TEXT);
   return (
     <>
       <Returned repository={platform.repository} />
       <section className="entry" aria-labelledby="setup-title">
         <h2 className="entry__title" id="setup-title">
-          初期設定
+          {text.title}
         </h2>
-        <p className="entry__note">GitHub との連携。はじめに 1 回だけ行います</p>
+        <p className="entry__note">{text.note}</p>
         <div className="entry__body">
           <SetupSteps platform={platform} />
         </div>
@@ -28,6 +190,7 @@ export function SetupSection({ platform }: { platform: Session["platform"] }) {
 
 /** GitHub から戻ってきたときの知らせ。結果は、URL の `setup` に入っている。 */
 function Returned({ repository }: { repository: string }) {
+  const text = useText(TEXT);
   const [params] = useSearchParams();
   const owner = repository.split("/")[0];
   switch (params.get("setup")) {
@@ -35,52 +198,39 @@ function Returned({ repository }: { repository: string }) {
       return null;
     case "created":
       return (
-        <Callout title="GitHub App を作りました">
-          <p>続けて、下の 2 つ目の手順で、リポジトリにインストールしてください。</p>
+        <Callout title={text.created}>
+          <p>{text.createdBody}</p>
         </Callout>
       );
     case "state":
       return (
-        <Callout tone="danger" title="GitHub App を作れませんでした">
-          <p>
-            この画面から始めた操作ではないか、始めてから 1 時間を過ぎています。GitHub に App
-            ができていたら削除して、はじめからやり直してください。
-          </p>
+        <Callout tone="danger" title={text.notCreated}>
+          <p>{text.stateBody}</p>
         </Callout>
       );
     case "owner":
       return (
-        <Callout tone="danger" title="GitHub App の持ち主が、リポジトリの持ち主と違います">
-          <p>
-            App は、リポジトリの持ち主（{owner}）のものとして作ります。GitHub で、いま作った App
-            を削除してから、{owner} としてサインインして、やり直してください。
-          </p>
+        <Callout tone="danger" title={text.owner}>
+          <p>{text.ownerBody(owner ?? "")}</p>
         </Callout>
       );
     case "vault":
       return (
-        <Callout tone="danger" title="GitHub App の鍵を、キーコンテナーに取り込めませんでした">
-          <p>
-            鍵は、どこにも残っていません。GitHub で、いま作った App
-            を削除してから、やり直してください。繰り返すときは、
-            <Link to="/docs/OPS-001">初期構築の手順</Link>
-            の「うまくいかないとき」を見てください。
-          </p>
+        <Callout tone="danger" title={text.vault}>
+          <p>{text.vaultBody(<Link to="/docs/OPS-001">{text.setupLink}</Link>)}</p>
         </Callout>
       );
     default:
       return (
-        <Callout tone="danger" title="GitHub App を作れませんでした">
-          <p>
-            GitHub が、作成を受け付けませんでした。GitHub に App
-            ができていたら削除して、はじめからやり直してください。
-          </p>
+        <Callout tone="danger" title={text.notCreated}>
+          <p>{text.refused}</p>
         </Callout>
       );
   }
 }
 
 function SetupSteps({ platform }: { platform: Session["platform"] }) {
+  const text = useText(TEXT);
   const { repository } = platform;
   const setup = useSetup();
   const [params] = useSearchParams();
@@ -96,7 +246,7 @@ function SetupSteps({ platform }: { platform: Session["platform"] }) {
     if (differs) client.invalidateQueries({ queryKey: ["session"] });
   }, [found, known, guarded, knownGuarded, client]);
 
-  if (setup.isPending) return <Loading label="初期設定の状態を確かめています" rows={2} />;
+  if (setup.isPending) return <Loading label={text.loading} rows={2} />;
   if (setup.isError) return <ErrorState error={setup.error} onRetry={() => setup.refetch()} />;
 
   const { state, slug, app_url, install_url, rules_url } = setup.data;
@@ -104,17 +254,14 @@ function SetupSteps({ platform }: { platform: Session["platform"] }) {
   const again = (
     <button type="button" className="button button--ghost" onClick={() => setup.refetch()}>
       <RotateCw size={15} aria-hidden="true" />
-      {setup.isFetching ? "確かめています" : "確かめ直す"}
+      {setup.isFetching ? text.checking : text.again}
     </button>
   );
 
   if (state === "unknown") {
     return (
-      <Callout tone="warn" title="いまは、初期設定の状態を確かめられません">
-        <p>
-          キーコンテナーか GitHub
-          に、つながりません。少し待って、確かめ直してください。ポータルをデプロイした直後は、権限が効くまで数分かかることがあります。
-        </p>
+      <Callout tone="warn" title={text.unknown}>
+        <p>{text.unknownBody}</p>
         <p>{again}</p>
       </Callout>
     );
@@ -124,131 +271,92 @@ function SetupSteps({ platform }: { platform: Session["platform"] }) {
   return (
     <>
       {state === "lost" && (
-        <Callout tone="danger" title="GitHub に、App が見つかりません">
-          <p>
-            鍵はキーコンテナーにありますが、GitHub の側で App（{slug}
-            ）が削除されています。1 つ目の手順から、作り直してください。
-          </p>
+        <Callout tone="danger" title={text.lost}>
+          <p>{text.lostBody(slug)}</p>
         </Callout>
       )}
       {installed && setup.data.protected === false && (
-        <Callout tone="warn" title="main が保護されていません">
-          <p>
-            申請と、基盤のデプロイは使えます。ただし、ポータルが乗っ取られたときの守りが、まだ効いていません。3
-            つ目の手順を済ませてください。
-          </p>
+        <Callout tone="warn" title={text.unprotected}>
+          <p>{text.unprotectedBody}</p>
         </Callout>
       )}
       {installed && setup.data.protected !== false && (
-        <Callout title="初期設定は済んでいます">
+        <Callout title={text.done}>
           <p>
-            ポータルは、GitHub App（
-            <a href={app_url} target="_blank" rel="noreferrer">
-              {slug}
-            </a>
-            ）として、{repository} を操作します。
+            {text.doneBody(
+              <a href={app_url} target="_blank" rel="noreferrer">
+                {slug}
+              </a>,
+              repository,
+            )}
           </p>
         </Callout>
       )}
       <ol className="steps">
-        <Step number={1} title="GitHub App を作る" done={created}>
-          <p>
-            ポータルは、GitHub App として、申請を PR にし、基盤のデプロイと削除を起動します。App
-            に与える権限は、次のものだけです。ワークフローのファイルを変える権限は、与えません。
-          </p>
+        <Step number={1} title={text.step1} done={created}>
+          <p>{text.step1Body}</p>
           <Permissions permissions={setup.data.permissions} />
-          <p>
-            App
-            の秘密鍵は、キーコンテナーに取り込みます。取り込んだ鍵は、ポータルも、人も、取り出せません。ポータルは、署名だけを依頼します。
-          </p>
+          <p>{text.step1Key}</p>
           {!created && (
             <>
-              <p>
-                下のボタンを押すと、GitHub の画面が開きます。名前を確かめて「Create GitHub
-                App」を押すと、この画面に戻ります。
-              </p>
+              <p>{text.step1Start}</p>
               <CreateApp />
             </>
           )}
         </Step>
-        <Step
-          number={2}
-          title="App をリポジトリにインストールする"
-          done={state === "installed"}
-          waiting={!created}
-        >
+        <Step number={2} title={text.step2} done={state === "installed"} waiting={!created}>
           {state === "created" && (
             <>
-              <p>
-                作った App（{slug}）を、{repository} にインストールします。GitHub の画面で「Only
-                select repositories」を選び、{repository}{" "}
-                だけを選んでください。インストールすると、この画面に戻ります。
-              </p>
+              <p>{text.step2Body(slug, repository)}</p>
               {params.has("setup_action") && (
                 <p>
-                  <strong>まだ、インストールを確かめられていません。</strong>
-                  インストールした直後は、少し時間がかかることがあります。「確かめ直す」を押してください。変わらないときは、インストール先に{" "}
-                  {repository} を選んだかを確かめてください。
+                  <strong>{text.step2NotYet}</strong>
+                  {text.step2Wait(repository)}
                 </p>
               )}
               <p className="steps__actions">
                 <a className="button" href={install_url}>
-                  GitHub でインストールする
+                  {text.install}
                   <ArrowUpRight size={15} aria-hidden="true" />
                 </a>
                 {again}
               </p>
             </>
           )}
-          {!created && <p>1 つ目の手順が済むと、進められます。</p>}
-          {state === "installed" && <p>{repository} にインストールされています。</p>}
+          {!created && <p>{text.afterStep1}</p>}
+          {state === "installed" && <p>{text.installed(repository)}</p>}
         </Step>
         <Step
           number={3}
-          title="main を保護する"
+          title={text.step3}
           done={installed && setup.data.protected === true}
           waiting={!installed}
         >
-          {!installed && <p>2 つ目の手順が済むと、進められます。</p>}
-          {installed && setup.data.protected === true && (
-            <p>main に入れるには、PR と、検査（Static checks）の合格が要ります。</p>
-          )}
+          {!installed && <p>{text.afterStep2}</p>}
+          {installed && setup.data.protected === true && <p>{text.protected}</p>}
           {installed && setup.data.protected !== true && (
             <>
-              <p>
-                ポータルが関わった変更は、払い出しの定義のほかを変えていると、検査（Static
-                checks）が失敗します。この守りは、main に入れる前に、PR
-                と、この検査の合格を必須にして、はじめて効きます。
-              </p>
-              <p>
-                設定できるのは、リポジトリの管理者だけです。ポータルには、設定を変える権限を与えていません（乗っ取られたポータルに、外させないため）。
-              </p>
+              <p>{text.step3Body}</p>
+              <p>{text.step3Admins}</p>
               <ol>
-                <li>
-                  リポジトリの <code>.github/rulesets/main.json</code> を、手元に保存します。
-                </li>
-                <li>
-                  GitHub のルールの画面で「New ruleset」→「Import a
-                  ruleset」を選び、保存したファイルを選んで「Create」を押します。
-                </li>
-                <li>この画面に戻り、「確かめ直す」を押します。</li>
+                <li>{text.step3Save(<code>.github/rulesets/main.json</code>)}</li>
+                <li>{text.step3Import}</li>
+                <li>{text.step3Back}</li>
               </ol>
               {setup.data.protected === null && (
                 <p>
-                  <strong>いまは、設定を確かめられません。</strong>
-                  少し待って、「確かめ直す」を押してください。
+                  <strong>{text.step3Unknown}</strong>
+                  {text.step3UnknownBody}
                 </p>
               )}
               <p className="steps__actions">
                 <a className="button" href={rules_url} target="_blank" rel="noreferrer">
-                  GitHub のルールの画面を開く
+                  {text.rules}
                   <ArrowUpRight size={15} aria-hidden="true" />
                 </a>
                 {again}
               </p>
-              <p>
-                くわしい手順は、<Link to="/docs/OPS-001">初期構築の手順</Link>にあります。
-              </p>
+              <p>{text.details(<Link to="/docs/OPS-001">{text.setupLink}</Link>)}</p>
             </>
           )}
         </Step>
@@ -270,6 +378,7 @@ function Step({
   waiting?: boolean;
   children: ReactNode;
 }) {
+  const text = useText(TEXT);
   return (
     <li className="steps__item" data-state={done ? "done" : waiting ? "waiting" : "now"}>
       <span className="steps__number" aria-hidden="true">
@@ -279,7 +388,7 @@ function Step({
         {title}
         {done && (
           <Badge tone="ok" icon={Check}>
-            済み
+            {text.doneBadge}
           </Badge>
         )}
       </h3>
@@ -288,16 +397,15 @@ function Step({
   );
 }
 
-const ACCESS = { read: "読み取り", write: "読み書き" };
-
 function Permissions({ permissions }: { permissions: Setup["permissions"] }) {
+  const text = useText(TEXT);
   return (
     <table className="plain stack">
       <thead>
         <tr>
-          <th scope="col">権限</th>
-          <th scope="col">範囲</th>
-          <th scope="col">使い道</th>
+          <th scope="col">{text.permission}</th>
+          <th scope="col">{text.scope}</th>
+          <th scope="col">{text.purpose}</th>
         </tr>
       </thead>
       <tbody>
@@ -306,8 +414,8 @@ function Permissions({ permissions }: { permissions: Setup["permissions"] }) {
             <th scope="row" className="mono">
               {name}
             </th>
-            <td data-label="範囲">{ACCESS[access]}</td>
-            <td data-label="使い道">{purpose}</td>
+            <td data-label={text.scope}>{text.access[access]}</td>
+            <td data-label={text.purpose}>{purpose}</td>
           </tr>
         ))}
       </tbody>
@@ -317,6 +425,7 @@ function Permissions({ permissions }: { permissions: Setup["permissions"] }) {
 
 /** GitHub の「App を作る」画面へ送る。App の設定は、フォームに入れて渡す（GitHub の決まり）。 */
 function CreateApp() {
+  const text = useText(TEXT);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -336,7 +445,7 @@ function CreateApp() {
       document.body.append(form);
       form.submit();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "始められませんでした。");
+      setError(failure instanceof Error ? failure.message : text.startFailed);
       setBusy(false);
     }
   };
@@ -345,7 +454,7 @@ function CreateApp() {
     <>
       <p className="steps__actions">
         <button type="button" className="button" onClick={start} disabled={busy}>
-          GitHub で App を作る
+          {text.create}
           <ArrowUpRight size={15} aria-hidden="true" />
         </button>
       </p>

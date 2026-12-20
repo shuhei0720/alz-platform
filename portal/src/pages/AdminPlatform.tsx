@@ -14,7 +14,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
   isActive,
@@ -29,70 +29,221 @@ import { Badge } from "../components/Badge";
 import { Callout } from "../components/Callout";
 import { Confirm } from "../components/Confirm";
 import { ErrorState, Loading } from "../components/States";
-import { STACKS } from "../stacks";
+import { defineText, locale, useText } from "../i18n";
+import { isKnownStack, STACK_NAMES } from "../stacks";
 
-const ACTIONS: Record<Run["action"], string> = {
-  deploy: "デプロイ",
-  destroy: "削除",
-  plan: "差分の表示",
-  change: "変更の反映",
-  daily: "毎日の実行",
-  manual: "手動の実行",
-};
+const TEXT = defineText(
+  {
+    actions: {
+      deploy: "デプロイ",
+      destroy: "削除",
+      plan: "差分の表示",
+      change: "変更の反映",
+      daily: "毎日の実行",
+      manual: "手動の実行",
+    },
+    states: {
+      queued: "待ち",
+      running: "実行中",
+      succeeded: "成功",
+      failed: "失敗",
+      cancelled: "中止",
+      skipped: "実行なし",
+    },
+    phases: { plan: "差分の確認", apply: "適用", spec: "実環境テスト" },
+    destroyPhase: "削除",
+    byMerge: "main へのマージ",
+    bySchedule: "定期実行",
+    byGitHub: "GitHub から",
+    title: "基盤",
+    note: "デプロイと削除。Azure を変えるのは GitHub のパイプラインで、ポータルは起動するだけです",
+    notReady: "初期設定（GitHub との連携）が済むと、ここから基盤をデプロイできます。",
+    checking: "基盤のパイプラインを確かめています",
+    state: "状態",
+    profile: "構成",
+    deploy: "基盤をデプロイする",
+    destroy: "基盤を削除する",
+    busy: "動いている間は、次のデプロイや削除を始められません。",
+    destroying: "削除中",
+    deploying: "デプロイ中",
+    deployed: "デプロイ済み",
+    notDeployed: "未デプロイ",
+    current: (action: string) => `いまの${action}`,
+    last: (action: string) => `最後の${action}`,
+    onGitHub: "GitHub で見る",
+    dot: " ・ ",
+    finished: "終わったスタック",
+    finishedOf: (done: number, total: number) => `${total} 個のうち ${done} 個が終わった`,
+    log: "ログ",
+    failed: (action: string) => `${action}が、途中で失敗しました`,
+    failedBody: (link: ReactNode) => (
+      <>
+        失敗したところの「ログ」で原因を確かめ、直してから、もう一度実行してください。できているものは、そのまま残り、続きから進みます。手順は{" "}
+        {link} にあります。
+      </>
+    ),
+    stepsLink: "基盤のデプロイと削除の手順",
+    history: "履歴",
+    historyNote: "基盤のパイプラインの、最近の 10 回",
+    when: "いつ",
+    what: "何を",
+    who: "だれが",
+    result: "結果",
+    starting: "始めています",
+    deployTitle: "基盤をデプロイしますか",
+    deployStart: "デプロイを始める",
+    deployBody:
+      "管理グループの階層、ログ基盤、共有ネットワーク、ポリシー、払い出しを、上から順に適用します。30 分ほどかかります。",
+    deployAgain:
+      "基盤は、すでにデプロイ済みです。もう一度デプロイすると、設定どおりの状態に戻します。",
+    deployCanary:
+      "先に、検証用の階層へ適用して、実環境テストに合格してから、本番へ進みます。どこかで失敗すると、その先は変わりません。",
+    destroyTitle: "基盤を削除しますか",
+    destroyStart: "削除を始める",
+    destroyBody:
+      "基盤が作ったものを、下から順に削除します。管理グループの階層、ポリシー、共有ネットワーク、ログ基盤、払い出しで作った VNet や予算が消えます。",
+    destroyKeeps:
+      "サブスクリプションそのものと、利用者が作ったリソース、常設部分（このポータル、state、CI 用の ID）は残ります。利用者のリソースが払い出しの VNet に残っていると、削除は、払い出しのところで止まります。",
+    destroyList: (link: ReactNode) => <>消えるものと残るものの一覧は、{link} にあります。</>,
+    destroyConfirm: (id: ReactNode) => (
+      <>確かめのため、最上位の管理グループ ID（{id}）を入力してください</>
+    ),
+  },
+  {
+    actions: {
+      deploy: "Deploy",
+      destroy: "Destroy",
+      plan: "Plan",
+      change: "Apply changes",
+      daily: "Daily run",
+      manual: "Manual run",
+    },
+    states: {
+      queued: "Queued",
+      running: "Running",
+      succeeded: "Succeeded",
+      failed: "Failed",
+      cancelled: "Cancelled",
+      skipped: "Skipped",
+    },
+    phases: { plan: "Plan", apply: "Apply", spec: "Live specs" },
+    destroyPhase: "Destroy",
+    byMerge: "Merge to main",
+    bySchedule: "Scheduled run",
+    byGitHub: "From GitHub",
+    title: "Platform",
+    note: "Deploy and destroy. The GitHub pipeline changes Azure; the portal only starts it",
+    notReady:
+      "Once the initial setup (connecting to GitHub) is done, you can deploy the platform from here.",
+    checking: "Checking the platform pipeline",
+    state: "State",
+    profile: "Profile",
+    deploy: "Deploy the platform",
+    destroy: "Destroy the platform",
+    busy: "While it runs, another deploy or destroy cannot be started.",
+    destroying: "Destroying",
+    deploying: "Deploying",
+    deployed: "Deployed",
+    notDeployed: "Not deployed",
+    current: (action: string) => `Current run: ${action}`,
+    last: (action: string) => `Last run: ${action}`,
+    onGitHub: "See on GitHub",
+    dot: " · ",
+    finished: "Finished stacks",
+    finishedOf: (done: number, total: number) =>
+      `${done} of ${total} ${total === 1 ? "stack" : "stacks"} finished`,
+    log: "Log",
+    failed: (action: string) => `${action} failed partway through`,
+    failedBody: (link: ReactNode) => (
+      <>
+        Find the cause in the "Log" of the failed step, fix it, and run it again. What is already
+        done stays, and the run continues from where it stopped. The steps are in {link}.
+      </>
+    ),
+    stepsLink: "Deploying and destroying the landing zone",
+    history: "History",
+    historyNote: "The last 10 runs of the platform pipeline",
+    when: "When",
+    what: "What",
+    who: "Who",
+    result: "Result",
+    starting: "Starting",
+    deployTitle: "Deploy the platform?",
+    deployStart: "Start deploying",
+    deployBody:
+      "Applies the management group hierarchy, the log platform, the shared network, policies and vending, from the top down. It takes about 30 minutes.",
+    deployAgain:
+      "The platform is already deployed. Deploying again brings it back to the state in the settings.",
+    deployCanary:
+      "It is applied to the canary hierarchy first, and goes on to production only after the live specs pass. If a step fails, nothing after it changes.",
+    destroyTitle: "Destroy the platform?",
+    destroyStart: "Start destroying",
+    destroyBody:
+      "Deletes what the platform created, from the bottom up. The management group hierarchy, policies, the shared network, the log platform, and the VNets and budgets created by vending are removed.",
+    destroyKeeps:
+      "The subscriptions themselves, resources that users created, and the always-on part (this portal, the state, the CI identities) stay. If user resources are left in a vended VNet, destroying stops at vending.",
+    destroyList: (link: ReactNode) => <>The list of what is removed and what stays is in {link}.</>,
+    destroyConfirm: (id: ReactNode) => (
+      <>To confirm, enter the ID of the top-level management group ({id})</>
+    ),
+  },
+);
 
 const STATES: Record<
   RunState,
-  { label: string; tone: "neutral" | "ok" | "warn" | "danger" | "info"; icon: LucideIcon }
+  { tone: "neutral" | "ok" | "warn" | "danger" | "info"; icon: LucideIcon }
 > = {
-  queued: { label: "待ち", tone: "neutral", icon: Hourglass },
-  running: { label: "実行中", tone: "info", icon: CircleDashed },
-  succeeded: { label: "成功", tone: "ok", icon: Check },
-  failed: { label: "失敗", tone: "danger", icon: X },
-  cancelled: { label: "中止", tone: "warn", icon: Ban },
-  skipped: { label: "実行なし", tone: "neutral", icon: Minus },
+  queued: { tone: "neutral", icon: Hourglass },
+  running: { tone: "info", icon: CircleDashed },
+  succeeded: { tone: "ok", icon: Check },
+  failed: { tone: "danger", icon: X },
+  cancelled: { tone: "warn", icon: Ban },
+  skipped: { tone: "neutral", icon: Minus },
 };
 
-const WHEN = new Intl.DateTimeFormat("ja-JP", { dateStyle: "medium", timeStyle: "short" });
+/** 日時を、日付と時刻で。 */
+function when(value: string) {
+  return new Intl.DateTimeFormat(locale(), { dateStyle: "medium", timeStyle: "short" }).format(
+    new Date(value),
+  );
+}
 
 function StateBadge({ state }: { state: RunState }) {
-  const { label, tone, icon } = STATES[state];
+  const text = useText(TEXT);
+  const { tone, icon } = STATES[state];
   return (
     <Badge tone={tone} icon={icon}>
-      {label}
+      {text.states[state]}
     </Badge>
   );
 }
 
 /** だれが起動したか。ポータルから起動したものだけ、名前が分かる。 */
-function startedBy(run: Run) {
+function startedBy(run: Run, text: (typeof TEXT)["ja"]) {
   if (run.by) return run.by;
-  if (run.action === "change") return "main へのマージ";
-  if (run.action === "daily") return "定期実行";
-  return "GitHub から";
+  if (run.action === "change") return text.byMerge;
+  if (run.action === "daily") return text.bySchedule;
+  return text.byGitHub;
 }
 
 export function PlatformSection({ platform }: { platform: Session["platform"] }) {
+  const text = useText(TEXT);
   const ready = platform.github_app === "installed";
   return (
     <section className="entry" aria-labelledby="platform-title">
       <h2 className="entry__title" id="platform-title">
-        基盤
+        {text.title}
       </h2>
-      <p className="entry__note">
-        デプロイと削除。Azure を変えるのは GitHub のパイプラインで、ポータルは起動するだけです
-      </p>
+      <p className="entry__note">{text.note}</p>
       <div className="entry__body">
-        {ready ? (
-          <Operations platform={platform} />
-        ) : (
-          <p>初期設定（GitHub との連携）が済むと、ここから基盤をデプロイできます。</p>
-        )}
+        {ready ? <Operations platform={platform} /> : <p>{text.notReady}</p>}
       </div>
     </section>
   );
 }
 
 function Operations({ platform }: { platform: Session["platform"] }) {
+  const text = useText(TEXT);
   const pipeline = usePipeline();
   const client = useQueryClient();
   const [asking, setAsking] = useState<"deploy" | "destroy" | null>(null);
@@ -108,7 +259,7 @@ function Operations({ platform }: { platform: Session["platform"] }) {
     wasActive.current = active;
   }, [active, client]);
 
-  if (pipeline.isPending) return <Loading label="基盤のパイプラインを確かめています" rows={2} />;
+  if (pipeline.isPending) return <Loading label={text.checking} rows={2} />;
   if (pipeline.isError) {
     return <ErrorState error={pipeline.error} onRetry={() => pipeline.refetch()} />;
   }
@@ -123,11 +274,11 @@ function Operations({ platform }: { platform: Session["platform"] }) {
   return (
     <>
       <dl className="kv">
-        <dt>状態</dt>
+        <dt>{text.state}</dt>
         <dd>
           <PlatformState platform={platform} running={active ? shown : null} />
         </dd>
-        <dt>構成</dt>
+        <dt>{text.profile}</dt>
         <dd className="mono">{platform.profile}</dd>
       </dl>
       <p className="steps__actions">
@@ -138,7 +289,7 @@ function Operations({ platform }: { platform: Session["platform"] }) {
           onClick={() => setAsking("deploy")}
         >
           <Rocket size={15} aria-hidden="true" />
-          基盤をデプロイする
+          {text.deploy}
         </button>
         <button
           type="button"
@@ -147,10 +298,10 @@ function Operations({ platform }: { platform: Session["platform"] }) {
           onClick={() => setAsking("destroy")}
         >
           <Trash2 size={15} aria-hidden="true" />
-          基盤を削除する
+          {text.destroy}
         </button>
       </p>
-      {active && <p>動いている間は、次のデプロイや削除を始められません。</p>}
+      {active && <p>{text.busy}</p>}
 
       {asking === "deploy" && (
         <DeployDialog
@@ -180,45 +331,48 @@ function PlatformState({
   platform: Session["platform"];
   running: Run | null;
 }) {
+  const text = useText(TEXT);
   if (running) {
     return (
       <Badge tone="info" icon={CircleDashed}>
-        {running.action === "destroy" ? "削除中" : "デプロイ中"}
+        {running.action === "destroy" ? text.destroying : text.deploying}
       </Badge>
     );
   }
   return platform.deployed ? (
     <Badge tone="ok" icon={Check}>
-      デプロイ済み
+      {text.deployed}
     </Badge>
   ) : (
     <Badge tone="warn" icon={CircleDashed}>
-      未デプロイ
+      {text.notDeployed}
     </Badge>
   );
 }
 
 // --- 進み具合 --------------------------------------------------------------
 
-const PHASES = { plan: "差分の確認", apply: "適用", spec: "実環境テスト" };
-
 function Progress({ run, steps }: { run: Run; steps: Step[] }) {
+  const text = useText(TEXT);
+  const stacks: Record<string, string> = useText(STACK_NAMES);
+  const action = text.actions[run.action];
   const done = steps.filter((step) => step.state === "succeeded").length;
   const active = isActive(run.state);
   return (
     <section className="progress" aria-labelledby="progress-title">
       <h3 className="progress__title" id="progress-title">
-        {active ? "いまの" : "最後の"}
-        {ACTIONS[run.action]}
+        {active ? text.current(action) : text.last(action)}
         <StateBadge state={run.state} />
       </h3>
       <p className="progress__meta">
-        {startedBy(run)} ・ <time dateTime={run.started}>{WHEN.format(new Date(run.started))}</time>
+        {startedBy(run, text)}
+        {text.dot}
+        <time dateTime={run.started}>{when(run.started)}</time>
         {run.url && (
           <>
-            {" ・ "}
+            {text.dot}
             <a href={run.url} target="_blank" rel="noreferrer">
-              GitHub で見る
+              {text.onGitHub}
               <ArrowUpRight size={13} aria-hidden="true" />
             </a>
           </>
@@ -227,11 +381,11 @@ function Progress({ run, steps }: { run: Run; steps: Step[] }) {
       <div
         className="meter"
         role="progressbar"
-        aria-label="終わったスタック"
+        aria-label={text.finished}
         aria-valuemin={0}
         aria-valuemax={steps.length}
         aria-valuenow={done}
-        aria-valuetext={`${steps.length} 個のうち ${done} 個が終わった`}
+        aria-valuetext={text.finishedOf(done, steps.length)}
       >
         <span style={{ width: `${steps.length ? (done / steps.length) * 100 : 0}%` }} />
       </div>
@@ -242,8 +396,8 @@ function Progress({ run, steps }: { run: Run; steps: Step[] }) {
               {index + 1}
             </span>
             <span className="progress__name">
-              {STACKS[step.name] ?? step.name}
-              {step.name in STACKS && step.name !== "verify" && (
+              {(isKnownStack(step.name) && stacks[step.name]) || step.name}
+              {isKnownStack(step.name) && step.name !== "verify" && (
                 <span className="progress__id mono">{step.name}</span>
               )}
             </span>
@@ -251,12 +405,14 @@ function Progress({ run, steps }: { run: Run; steps: Step[] }) {
               <StateBadge state={step.state} />
               {step.phase && (
                 <span className="progress__phase">
-                  {run.action === "destroy" && step.phase === "apply" ? "削除" : PHASES[step.phase]}
+                  {run.action === "destroy" && step.phase === "apply"
+                    ? text.destroyPhase
+                    : text.phases[step.phase]}
                 </span>
               )}
               {step.url && (
                 <a href={step.url} target="_blank" rel="noreferrer">
-                  ログ
+                  {text.log}
                   <ArrowUpRight size={13} aria-hidden="true" />
                 </a>
               )}
@@ -265,11 +421,8 @@ function Progress({ run, steps }: { run: Run; steps: Step[] }) {
         ))}
       </ol>
       {run.state === "failed" && (
-        <Callout tone="danger" title={`${ACTIONS[run.action]}が、途中で失敗しました`}>
-          <p>
-            失敗したところの「ログ」で原因を確かめ、直してから、もう一度実行してください。できているものは、そのまま残り、続きから進みます。手順は{" "}
-            <Link to="/docs/OPS-002">基盤のデプロイと削除の手順</Link> にあります。
-          </p>
+        <Callout tone="danger" title={text.failed(action)}>
+          <p>{text.failedBody(<Link to="/docs/OPS-002">{text.stepsLink}</Link>)}</p>
         </Callout>
       )}
     </section>
@@ -277,39 +430,40 @@ function Progress({ run, steps }: { run: Run; steps: Step[] }) {
 }
 
 function History({ runs }: { runs: Run[] }) {
+  const text = useText(TEXT);
   if (runs.length === 0) return null;
   return (
     <section aria-labelledby="history-title">
       <h3 className="progress__title" id="history-title">
-        履歴
+        {text.history}
       </h3>
-      <p className="progress__meta">基盤のパイプラインの、最近の 10 回</p>
+      <p className="progress__meta">{text.historyNote}</p>
       <table className="plain stack">
         <thead>
           <tr>
-            <th scope="col">いつ</th>
-            <th scope="col">何を</th>
-            <th scope="col">だれが</th>
-            <th scope="col">結果</th>
+            <th scope="col">{text.when}</th>
+            <th scope="col">{text.what}</th>
+            <th scope="col">{text.who}</th>
+            <th scope="col">{text.result}</th>
           </tr>
         </thead>
         <tbody>
           {runs.map((run) => (
             <tr key={run.id || run.started}>
               <th scope="row">
-                <time dateTime={run.started}>{WHEN.format(new Date(run.started))}</time>
+                <time dateTime={run.started}>{when(run.started)}</time>
               </th>
-              <td data-label="何を">
+              <td data-label={text.what}>
                 {run.url ? (
                   <a href={run.url} target="_blank" rel="noreferrer">
-                    {ACTIONS[run.action]}
+                    {text.actions[run.action]}
                   </a>
                 ) : (
-                  ACTIONS[run.action]
+                  text.actions[run.action]
                 )}
               </td>
-              <td data-label="だれが">{startedBy(run)}</td>
-              <td data-label="結果">
+              <td data-label={text.who}>{startedBy(run, text)}</td>
+              <td data-label={text.result}>
                 <StateBadge state={run.state} />
               </td>
             </tr>
@@ -331,56 +485,40 @@ async function start(path: string, body: Record<string, string>, onStarted: () =
 }
 
 function DeployDialog({ deployed, onClose, onStarted }: DialogProps & { deployed: boolean }) {
+  const text = useText(TEXT);
   return (
     <Confirm
-      title="基盤をデプロイしますか"
-      submit="デプロイを始める"
-      busyLabel="始めています"
+      title={text.deployTitle}
+      submit={text.deployStart}
+      busyLabel={text.starting}
       onSubmit={() => start("/api/platform/deploy", {}, onStarted)}
       onClose={onClose}
     >
-      <p>
-        管理グループの階層、ログ基盤、共有ネットワーク、ポリシー、払い出しを、上から順に適用します。30
-        分ほどかかります。
-      </p>
-      {deployed && (
-        <p>基盤は、すでにデプロイ済みです。もう一度デプロイすると、設定どおりの状態に戻します。</p>
-      )}
-      <p>
-        先に、検証用の階層へ適用して、実環境テストに合格してから、本番へ進みます。どこかで失敗すると、その先は変わりません。
-      </p>
+      <p>{text.deployBody}</p>
+      {deployed && <p>{text.deployAgain}</p>}
+      <p>{text.deployCanary}</p>
     </Confirm>
   );
 }
 
 function DestroyDialog({ rootId, onClose, onStarted }: DialogProps & { rootId: string }) {
+  const text = useText(TEXT);
   const [typed, setTyped] = useState("");
   return (
     <Confirm
-      title="基盤を削除しますか"
-      submit="削除を始める"
-      busyLabel="始めています"
+      title={text.destroyTitle}
+      submit={text.destroyStart}
+      busyLabel={text.starting}
       danger
       ready={typed === rootId}
       onSubmit={() => start("/api/platform/destroy", { confirm: typed }, onStarted)}
       onClose={onClose}
     >
-      <p>
-        基盤が作ったものを、下から順に削除します。管理グループの階層、ポリシー、共有ネットワーク、ログ基盤、払い出しで作った
-        VNet や予算が消えます。
-      </p>
-      <p>
-        サブスクリプションそのものと、利用者が作ったリソース、常設部分（このポータル、state、CI 用の
-        ID）は残ります。利用者のリソースが払い出しの VNet
-        に残っていると、削除は、払い出しのところで止まります。
-      </p>
-      <p>
-        消えるものと残るものの一覧は、<Link to="/docs/OPS-002">基盤のデプロイと削除の手順</Link>{" "}
-        にあります。
-      </p>
+      <p>{text.destroyBody}</p>
+      <p>{text.destroyKeeps}</p>
+      <p>{text.destroyList(<Link to="/docs/OPS-002">{text.stepsLink}</Link>)}</p>
       <label className="dialog__field">
-        確かめのため、最上位の管理グループ ID（<span className="mono">{rootId}</span>
-        ）を入力してください
+        {text.destroyConfirm(<span className="mono">{rootId}</span>)}
         <span className="field">
           <input
             type="text"

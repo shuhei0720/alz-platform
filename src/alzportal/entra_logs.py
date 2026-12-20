@@ -9,11 +9,13 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Any
 
 from alzkit import naming
 from alzkit.arm import ArmClient
 from alzkit.config import ENTRA_ID_LOG_TABLES, Platform
 from alzportal.cache import TtlCache
+from alzportal.i18n import pick
 
 # 届いたかを見る期間。マネージド ID のサインイン（パイプライン、定期通知のジョブ）は、毎日ある。
 DAYS = 7
@@ -23,19 +25,45 @@ QUERY = """// alzportal:entra-logs
 union withsource=Source isfuzzy=true {tables}
 | summarize Rows = count(), Last = max(TimeGenerated) by Source"""
 
-TITLES = {
-    "AuditLogs": "監査ログ（ユーザー、グループ、アプリ、ロールの変更）",
-    "SignInLogs": "人のサインイン",
-    "NonInteractiveUserSignInLogs": "人のサインインのうち、操作のいらないもの（トークンの更新）",
-    "ServicePrincipalSignInLogs": "アプリのサインイン（シークレットか証明書を持つもの）",
-    "ManagedIdentitySignInLogs": "マネージド ID のサインイン（パイプライン、ポータルなど）",
-    "ProvisioningLogs": "プロビジョニング",
-    "MicrosoftGraphActivityLogs": "Microsoft Graph の呼び出し",
-    "RiskyUsers": "リスクのあるユーザー",
-    "UserRiskEvents": "ユーザーのリスクの検出",
-    "RiskyServicePrincipals": "リスクのあるアプリ",
-    "ServicePrincipalRiskEvents": "アプリのリスクの検出",
-}
+
+def titles() -> dict[str, str]:
+    """ログの種類（config/logging.yaml の名前）から、画面に出す名前。"""
+    return pick(
+        {
+            "ja": {
+                "AuditLogs": "監査ログ（ユーザー、グループ、アプリ、ロールの変更）",
+                "SignInLogs": "人のサインイン",
+                "NonInteractiveUserSignInLogs": (
+                    "人のサインインのうち、操作のいらないもの（トークンの更新）"
+                ),
+                "ServicePrincipalSignInLogs": (
+                    "アプリのサインイン（シークレットか証明書を持つもの）"
+                ),
+                "ManagedIdentitySignInLogs": (
+                    "マネージド ID のサインイン（パイプライン、ポータルなど）"
+                ),
+                "ProvisioningLogs": "プロビジョニング",
+                "MicrosoftGraphActivityLogs": "Microsoft Graph の呼び出し",
+                "RiskyUsers": "リスクのあるユーザー",
+                "UserRiskEvents": "ユーザーのリスクの検出",
+                "RiskyServicePrincipals": "リスクのあるアプリ",
+                "ServicePrincipalRiskEvents": "アプリのリスクの検出",
+            },
+            "en": {
+                "AuditLogs": "Audit logs (changes to users, groups, apps and roles)",
+                "SignInLogs": "User sign-ins",
+                "NonInteractiveUserSignInLogs": "Non-interactive user sign-ins (token refreshes)",
+                "ServicePrincipalSignInLogs": "App sign-ins (apps with a secret or certificate)",
+                "ManagedIdentitySignInLogs": "Managed identity sign-ins (pipelines, the portal)",
+                "ProvisioningLogs": "Provisioning",
+                "MicrosoftGraphActivityLogs": "Microsoft Graph calls",
+                "RiskyUsers": "Risky users",
+                "UserRiskEvents": "User risk detections",
+                "RiskyServicePrincipals": "Risky apps",
+                "ServicePrincipalRiskEvents": "App risk detections",
+            },
+        }
+    )
 
 
 @dataclass(frozen=True)
@@ -64,22 +92,24 @@ class EntraLogs:
         self._cache = TtlCache(remember)
 
     def arrivals(self) -> list[Arrival]:
-        """config/logging.yaml で送ることにした種類ごとの、届き方。"""
-        return self._cache.get("arrivals", self._read)
-
-    def _read(self) -> list[Arrival]:
-        query = QUERY.format(tables=", ".join(self._tables.values()))
-        found = {row["Source"]: row for row in self._arm.logs(self._workspace, query, f"P{DAYS}D")}
+        """config/logging.yaml で送ることにした種類ごとの、届き方。名前は、画面の言語。"""
+        found: dict[str, dict[str, Any]] = self._cache.get("arrivals", self._read)
+        names = titles()
         return [
             Arrival(
                 category=category,
                 table=table,
-                title=TITLES[category],
+                title=names[category],
                 rows=int(found.get(table, {}).get("Rows", 0)),
                 last=found.get(table, {}).get("Last"),
             )
             for category, table in self._tables.items()
         ]
+
+    def _read(self) -> dict[str, dict[str, Any]]:
+        """表ごとの、届いた行の数と、最後に届いた時刻。言語によらないので、これを覚える。"""
+        query = QUERY.format(tables=", ".join(self._tables.values()))
+        return {row["Source"]: row for row in self._arm.logs(self._workspace, query, f"P{DAYS}D")}
 
     def forget(self) -> None:
         self._cache.clear()

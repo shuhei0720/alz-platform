@@ -3,39 +3,167 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { Ban, Check, CircleDashed, type LucideIcon, Mail, Play, X } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, type ReactNode, useState } from "react";
 import { Link } from "react-router";
 import { ApiError, type NotifyRun, post, useNotifications } from "../api";
 import { Badge } from "../components/Badge";
 import { Confirm } from "../components/Confirm";
 import { ErrorState, Loading } from "../components/States";
+import { defineText, locale, useText } from "../i18n";
 
-const WHEN = new Intl.DateTimeFormat("ja-JP", { dateStyle: "medium", timeStyle: "short" });
+const TEXT = defineText(
+  {
+    frequencies: {
+      weekly: "毎週月曜の朝 8 時すぎ",
+      daily: "毎日の朝 8 時すぎ",
+    },
+    states: {
+      running: "実行中",
+      done: "完了",
+      failed: "失敗",
+      stopped: "途中で止まった",
+    },
+    title: "定期通知",
+    note: "リスクの高い項目を、サブスクリプションごとにまとめて、ホームの「お知らせ」に出します",
+    loading: "定期通知の設定を読み込んでいます",
+    frequency: "頻度",
+    inJapan: (frequency: string) => `${frequency}（日本時間）`,
+    what: "知らせるもの",
+    recommendations: "Defender for Cloud の重大度「高」の推奨事項",
+    policies: (list: ReactNode) => <>と、重要と定めたポリシーの非準拠（{list}）</>,
+    separator: "、",
+    to: "宛先",
+    recipients:
+      "払い出したサブスクリプションは所有者、基盤用のサブスクリプションはセキュリティの連絡先",
+    mail: "メール",
+    noMail: "送らない（お知らせだけ）",
+    sender: (sender: string) => `送る（差出人 ${sender}）`,
+    noSender: "送る設定です。送信の窓口は、次のポータルのデプロイで作られます",
+    runNow: "いますぐ実行する",
+    change: "設定を変える",
+    notDeployed: "基盤がデプロイされると、実行できます。",
+    started:
+      "始めました。動き出すまで 1 分ほど、終わるまで数分かかります。結果は、下の「実行の記録」に出ます。",
+    confirm: "定期通知を、いますぐ実行しますか",
+    run: "実行する",
+    starting: "始めています",
+    confirmBody:
+      "リスクの高い項目を集め直して、お知らせを書き直します。いつもの時刻の実行は、そのまま残ります。",
+    confirmMail: "項目のある宛先には、メールも届きます。",
+    sent: "送りました。届くまで数分かかることがあります。迷惑メールのフォルダーも確かめてください。",
+    notSent: "送れませんでした。",
+    testMail: "試しのメール",
+    testMailNote:
+      "メールが届くかを確かめます。送れるのは、定期通知と合わせて 1 時間に 10 通までです",
+    sending: "送っています",
+    send: "送る",
+    never: "まだ実行していません。",
+    runs: "実行の記録",
+    runsNote: "最近の 10 回",
+    when: "いつ",
+    trigger: "きっかけ",
+    result: "結果",
+    told: "知らせた内容",
+    manual: (who: string) => `手動（${who}）`,
+    schedule: "定期",
+    noPlatform: "基盤がないので、確かめていません",
+    notified: (subscriptions: number, notified: number, items: number) =>
+      `${subscriptions} 個のうち ${notified} 個に、合わせて ${items} 件`,
+    mails: (sent: number) => `メール ${sent} 通`,
+    failed: (failed: string) => `送れなかった宛先: ${failed}`,
+    join: "。",
+  },
+  {
+    frequencies: {
+      weekly: "Every Monday, shortly after 8 a.m.",
+      daily: "Every day, shortly after 8 a.m.",
+    },
+    states: {
+      running: "Running",
+      done: "Done",
+      failed: "Failed",
+      stopped: "Stopped partway",
+    },
+    title: "Scheduled notifications",
+    note: "High-risk items are collected per subscription and shown in the notices on the home page",
+    loading: "Loading the settings of scheduled notifications",
+    frequency: "Frequency",
+    inJapan: (frequency: string) => `${frequency} (Japan time)`,
+    what: "What is notified",
+    recommendations: "Defender for Cloud recommendations with high severity",
+    policies: (list: ReactNode) => (
+      <>, and non-compliance with the policies marked as important ({list})</>
+    ),
+    separator: ", ",
+    to: "Recipients",
+    recipients: "Owners for vended subscriptions, security contacts for platform subscriptions",
+    mail: "Email",
+    noMail: "Not sent (notices only)",
+    sender: (sender: string) => `Sent (from ${sender})`,
+    noSender: "Set to send. The sending service is created at the next portal deployment",
+    runNow: "Run now",
+    change: "Change settings",
+    notDeployed: "Can be run once the platform is deployed.",
+    started:
+      "Started. It takes about 1 minute to start and a few minutes to finish. The result appears in the run history below.",
+    confirm: "Run scheduled notifications now?",
+    run: "Run",
+    starting: "Starting",
+    confirmBody:
+      "Collects the high-risk items again and rewrites the notices. The run at the usual time stays as it is.",
+    confirmMail: "Recipients with items also get an email.",
+    sent: "Sent. It can take a few minutes to arrive. Check the junk mail folder too.",
+    notSent: "Could not send.",
+    testMail: "Test email",
+    testMailNote:
+      "Checks that emails arrive. Up to 10 emails can be sent per hour, together with scheduled notifications",
+    sending: "Sending",
+    send: "Send",
+    never: "Not run yet.",
+    runs: "Run history",
+    runsNote: "The last 10 runs",
+    when: "When",
+    trigger: "Trigger",
+    result: "Result",
+    told: "What was notified",
+    manual: (who: string) => `Manual (${who})`,
+    schedule: "Scheduled",
+    noPlatform: "Not checked, because there is no platform",
+    notified: (subscriptions: number, notified: number, items: number) =>
+      `${items} ${items === 1 ? "item" : "items"} to ${notified} of ${subscriptions} ${subscriptions === 1 ? "subscription" : "subscriptions"}`,
+    mails: (sent: number) => `${sent} ${sent === 1 ? "email" : "emails"}`,
+    failed: (failed: string) => `Could not send to: ${failed}`,
+    join: ". ",
+  },
+);
 
-const FREQUENCIES = {
-  weekly: "毎週月曜の朝 8 時すぎ",
-  daily: "毎日の朝 8 時すぎ",
-};
+type Words = (typeof TEXT)["ja"];
 
 const STATES: Record<
   NotifyRun["state"],
-  { label: string; tone: "ok" | "info" | "danger" | "warn"; icon: LucideIcon }
+  { tone: "ok" | "info" | "danger" | "warn"; icon: LucideIcon }
 > = {
-  running: { label: "実行中", tone: "info", icon: CircleDashed },
-  done: { label: "完了", tone: "ok", icon: Check },
-  failed: { label: "失敗", tone: "danger", icon: X },
-  stopped: { label: "途中で止まった", tone: "warn", icon: Ban },
+  running: { tone: "info", icon: CircleDashed },
+  done: { tone: "ok", icon: Check },
+  failed: { tone: "danger", icon: X },
+  stopped: { tone: "warn", icon: Ban },
 };
 
+/** 日時を、日付と時刻で。 */
+function when(value: string) {
+  return new Intl.DateTimeFormat(locale(), { dateStyle: "medium", timeStyle: "short" }).format(
+    new Date(value),
+  );
+}
+
 export function NotificationsSection({ deployed }: { deployed: boolean }) {
+  const text = useText(TEXT);
   return (
     <section className="entry" aria-labelledby="notifications-title">
       <h2 className="entry__title" id="notifications-title">
-        定期通知
+        {text.title}
       </h2>
-      <p className="entry__note">
-        リスクの高い項目を、サブスクリプションごとにまとめて、ホームの「お知らせ」に出します
-      </p>
+      <p className="entry__note">{text.note}</p>
       <div className="entry__body">
         <Notifications deployed={deployed} />
       </div>
@@ -44,13 +172,14 @@ export function NotificationsSection({ deployed }: { deployed: boolean }) {
 }
 
 function Notifications({ deployed }: { deployed: boolean }) {
+  const text = useText(TEXT);
   // 画面から始めた時刻。ジョブが動き出すまで 1 分ほどかかるので、時計のずれも見込んで、少し前にする。
   const [since, setSince] = useState<string | null>(null);
   const settings = useNotifications(since);
   const client = useQueryClient();
   const [asking, setAsking] = useState(false);
 
-  if (settings.isPending) return <Loading label="定期通知の設定を読み込んでいます" rows={2} />;
+  if (settings.isPending) return <Loading label={text.loading} rows={2} />;
   if (settings.isError) {
     return <ErrorState error={settings.error} onRetry={() => settings.refetch()} />;
   }
@@ -68,36 +197,25 @@ function Notifications({ deployed }: { deployed: boolean }) {
   return (
     <>
       <dl className="kv">
-        <dt>頻度</dt>
-        <dd>{FREQUENCIES[frequency]}（日本時間）</dd>
-        <dt>知らせるもの</dt>
+        <dt>{text.frequency}</dt>
+        <dd>{text.inJapan(text.frequencies[frequency])}</dd>
+        <dt>{text.what}</dt>
         <dd>
-          Defender for Cloud の重大度「高」の推奨事項
-          {policies.length > 0 && (
-            <>
-              と、重要と定めたポリシーの非準拠（
-              {policies.map((policy, index) => (
+          {text.recommendations}
+          {policies.length > 0 &&
+            text.policies(
+              policies.map((policy, index) => (
                 <span key={policy}>
-                  {index > 0 && "、"}
+                  {index > 0 && text.separator}
                   <span className="mono">{policy}</span>
                 </span>
-              ))}
-              ）
-            </>
-          )}
+              )),
+            )}
         </dd>
-        <dt>宛先</dt>
-        <dd>
-          払い出したサブスクリプションは所有者、基盤用のサブスクリプションはセキュリティの連絡先
-        </dd>
-        <dt>メール</dt>
-        <dd>
-          {!email
-            ? "送らない（お知らせだけ）"
-            : sender
-              ? `送る（差出人 ${sender}）`
-              : "送る設定です。送信の窓口は、次のポータルのデプロイで作られます"}
-        </dd>
+        <dt>{text.to}</dt>
+        <dd>{text.recipients}</dd>
+        <dt>{text.mail}</dt>
+        <dd>{!email ? text.noMail : sender ? text.sender(sender) : text.noSender}</dd>
       </dl>
       <p className="steps__actions">
         <button
@@ -107,31 +225,26 @@ function Notifications({ deployed }: { deployed: boolean }) {
           onClick={() => setAsking(true)}
         >
           <Play size={15} aria-hidden="true" />
-          いますぐ実行する
+          {text.runNow}
         </button>
         <Link className="button button--ghost" to="/requests/new/settings">
-          設定を変える
+          {text.change}
         </Link>
       </p>
-      {!deployed && <p>基盤がデプロイされると、実行できます。</p>}
+      {!deployed && <p>{text.notDeployed}</p>}
       {since && (running || !runs.some((run) => run.at >= since)) && (
-        <p role="status">
-          始めました。動き出すまで 1
-          分ほど、終わるまで数分かかります。結果は、下の「実行の記録」に出ます。
-        </p>
+        <p role="status">{text.started}</p>
       )}
       {asking && (
         <Confirm
-          title="定期通知を、いますぐ実行しますか"
-          submit="実行する"
-          busyLabel="始めています"
+          title={text.confirm}
+          submit={text.run}
+          busyLabel={text.starting}
           onSubmit={run}
           onClose={() => setAsking(false)}
         >
-          <p>
-            リスクの高い項目を集め直して、お知らせを書き直します。いつもの時刻の実行は、そのまま残ります。
-          </p>
-          {email && sender && <p>項目のある宛先には、メールも届きます。</p>}
+          <p>{text.confirmBody}</p>
+          {email && sender && <p>{text.confirmMail}</p>}
         </Confirm>
       )}
       {email && sender && <TestMail />}
@@ -142,6 +255,7 @@ function Notifications({ deployed }: { deployed: boolean }) {
 
 /** 試しのメール。届くかどうかを、基盤管理者が自分で確かめる。 */
 function TestMail() {
+  const text = useText(TEXT);
   const [to, setTo] = useState("");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
@@ -154,12 +268,12 @@ function TestMail() {
       await post("/api/platform/notifications/test-mail", { to });
       setResult({
         ok: true,
-        text: "送りました。届くまで数分かかることがあります。迷惑メールのフォルダーも確かめてください。",
+        text: text.sent,
       });
     } catch (failure) {
       setResult({
         ok: false,
-        text: failure instanceof ApiError ? failure.message : "送れませんでした。",
+        text: failure instanceof ApiError ? failure.message : text.notSent,
       });
     }
     setBusy(false);
@@ -168,13 +282,11 @@ function TestMail() {
   return (
     <form className="test-mail" onSubmit={send} aria-labelledby="test-mail-title">
       <h3 className="progress__title" id="test-mail-title">
-        試しのメール
+        {text.testMail}
       </h3>
-      <p className="progress__meta">
-        メールが届くかを確かめます。送れるのは、定期通知と合わせて 1 時間に 10 通までです
-      </p>
+      <p className="progress__meta">{text.testMailNote}</p>
       <label className="test-mail__field">
-        宛先
+        {text.to}
         <span className="field">
           <input
             type="email"
@@ -188,7 +300,7 @@ function TestMail() {
       </label>
       <button type="submit" className="button button--ghost" disabled={busy || to === ""}>
         <Mail size={15} aria-hidden="true" />
-        {busy ? "送っています" : "送る"}
+        {busy ? text.sending : text.send}
       </button>
       {result && (
         <p role={result.ok ? "status" : "alert"} className={result.ok ? "" : "dialog__error"}>
@@ -200,39 +312,40 @@ function TestMail() {
 }
 
 function Runs({ runs }: { runs: NotifyRun[] }) {
-  if (runs.length === 0) return <p>まだ実行していません。</p>;
+  const text = useText(TEXT);
+  if (runs.length === 0) return <p>{text.never}</p>;
   return (
     <section aria-labelledby="notify-runs-title">
       <h3 className="progress__title" id="notify-runs-title">
-        実行の記録
+        {text.runs}
       </h3>
-      <p className="progress__meta">最近の 10 回</p>
+      <p className="progress__meta">{text.runsNote}</p>
       <table className="plain stack">
         <thead>
           <tr>
-            <th scope="col">いつ</th>
-            <th scope="col">きっかけ</th>
-            <th scope="col">結果</th>
-            <th scope="col">知らせた内容</th>
+            <th scope="col">{text.when}</th>
+            <th scope="col">{text.trigger}</th>
+            <th scope="col">{text.result}</th>
+            <th scope="col">{text.told}</th>
           </tr>
         </thead>
         <tbody>
           {runs.map((run) => {
-            const { label, tone, icon } = STATES[run.state];
+            const { tone, icon } = STATES[run.state];
             return (
               <tr key={run.at + run.trigger}>
                 <th scope="row">
-                  <time dateTime={run.at}>{WHEN.format(new Date(run.at))}</time>
+                  <time dateTime={run.at}>{when(run.at)}</time>
                 </th>
-                <td data-label="きっかけ">
-                  {run.trigger === "manual" ? `手動（${run.who}）` : "定期"}
+                <td data-label={text.trigger}>
+                  {run.trigger === "manual" ? text.manual(run.who) : text.schedule}
                 </td>
-                <td data-label="結果">
+                <td data-label={text.result}>
                   <Badge tone={tone} icon={icon}>
-                    {label}
+                    {text.states[run.state]}
                   </Badge>
                 </td>
-                <td data-label="知らせた内容">{summary(run)}</td>
+                <td data-label={text.told}>{summary(run, text)}</td>
               </tr>
             );
           })}
@@ -242,11 +355,11 @@ function Runs({ runs }: { runs: NotifyRun[] }) {
   );
 }
 
-function summary(run: NotifyRun) {
+function summary(run: NotifyRun, text: Words) {
   if (run.state !== "done" || run.subscriptions === null) return "";
-  if (run.subscriptions === 0) return "基盤がないので、確かめていません";
-  const parts = [`${run.subscriptions} 個のうち ${run.notified} 個に、合わせて ${run.items} 件`];
-  if (run.mail) parts.push(`メール ${run.sent} 通`);
-  if (run.failed) parts.push(`送れなかった宛先: ${run.failed}`);
-  return parts.join("。");
+  if (run.subscriptions === 0) return text.noPlatform;
+  const parts = [text.notified(run.subscriptions, run.notified ?? 0, run.items ?? 0)];
+  if (run.mail) parts.push(text.mails(run.sent ?? 0));
+  if (run.failed) parts.push(text.failed(run.failed));
+  return parts.join(text.join);
 }

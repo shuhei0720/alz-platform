@@ -1,14 +1,17 @@
 from __future__ import annotations
 
 import pytest
+from fastapi.testclient import TestClient
 
 from alzkit.config import Platform
 from alzkit.graph import GraphClient
-from alzportal import demo
+from alzportal import demo, i18n
 from alzportal.auth import Principal
 from alzportal.demo_teams import object_id
 from alzportal.records import Records
 from alzportal.teams import SHOWN_FOR, NotAllowed, NotFound, NotReady, Teams
+
+from .conftest import sign_in
 
 pytestmark = pytest.mark.req("FR-IAM-07", "FR-PRT-29")
 
@@ -160,3 +163,18 @@ def test_group_the_portal_does_not_own_is_refused(teams: Teams, graph: demo.Demo
         teams.add(SUZUKI, "recruit", NAKAMURA)
     assert NAKAMURA not in graph.members["recruit"]
     assert teams.get(SUZUKI, "recruit").history == []
+
+
+def test_teams_are_explained_in_the_language_of_the_screen(
+    client: TestClient, teams: Teams, graph: demo.DemoGraph
+) -> None:
+    sign_in(client, "sato")
+
+    shown = client.get("/api/teams/sales-portal", headers={"Accept-Language": "en"}).json()
+
+    assert shown["applications"][0]["credentials"] == [
+        "GitHub Actions: environment production of contoso/sales-portal"
+    ]
+    graph.not_created.add("recruit")
+    with i18n.using("en"), pytest.raises(NotReady, match="not in Entra ID yet"):
+        teams.add(SUZUKI, "recruit", NAKAMURA)

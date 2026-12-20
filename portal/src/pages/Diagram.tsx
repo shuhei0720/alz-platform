@@ -56,54 +56,224 @@ import { Badge } from "../components/Badge";
 import { Callout } from "../components/Callout";
 import { ErrorState, Loading } from "../components/States";
 import { money } from "../format";
+import { defineText, locale, useText } from "../i18n";
 import { STACKS } from "../stacks";
 import { when } from "./Requests";
 
 type Known = Exclude<ElementState, "">;
 
-// 状態。重いものから並べる。色だけに頼らず、記号と文字を必ず出す。
+const TEXT = defineText(
+  {
+    states: {
+      destroying: "削除中",
+      deploying: "デプロイ中",
+      failed: "失敗",
+      drifted: "差分あり",
+      ok: "正常",
+      missing: "未デプロイ",
+    },
+    kinds: {
+      "management-group": "管理グループ",
+      subscription: "サブスクリプション",
+      hub: "ハブ VNet",
+      spoke: "スポーク VNet",
+      "network-manager": "Virtual Network Manager",
+      dns: "Private DNS",
+      workspace: "Log Analytics",
+      policy: "Azure Policy",
+      region: "リージョン",
+      shared: "リージョンによらないもの",
+      firewall: "Azure Firewall",
+      gateway: "仮想ネットワーク ゲートウェイ",
+      bastion: "Azure Bastion",
+      resolver: "DNS Private Resolver",
+      ddos: "DDoS Protection",
+      stack: "スタック",
+      "landing-zone": "払い出し",
+    } as Record<string, string>,
+    links: { connected: "ハブと接続済み", pending: "ハブとの接続待ち" },
+    title: "構成図",
+    note: "Azure にあるものを読んで、そのまま描いています",
+    lastRead: "── 最後に読んだのは",
+    loading: "構成図を読み込んでいます",
+    views: "切り口",
+    search: "構成図の中を探す",
+    searchPlaceholder: "名前やアドレスで探す",
+    zoomOut: "縮小",
+    zoomIn: "拡大",
+    zoom: (percent: number) => `いまの大きさは ${percent}%。元の大きさに戻す`,
+    zoomReset: "元の大きさに戻す",
+    showDiagram: "図で見る",
+    showList: "一覧で見る",
+    leaveLarge: "元の画面に戻る",
+    large: "大きく表示",
+    filter: "状態で絞り込む",
+    clear: "絞り込みをやめる",
+    hits: (hits: number, shown: number) => `${shown} 個のうち、${hits} 個が当てはまります。`,
+    active: "パイプラインが動いています。動いている間は、数秒おきに読み直します。",
+    canvas: (title: string) => `${title}の図`,
+    notDeployedTitle: "基盤は、まだデプロイされていません",
+    notDeployed: "設定にあるものを「未デプロイ」として描いています。",
+    noPipelineTitle: "パイプラインの実行状況を読めません",
+    noPipeline: "状態は、Azure にあるかどうかだけで出しています。",
+    staleTitle: "最新の状態を読めませんでした",
+    stale: "最後に読めたときの図を出しています。",
+    list: (title: string) => `${title}の一覧`,
+    name: "名前",
+    kind: "種類",
+    state: "状態",
+    parent: "どこにあるか",
+    detail: "補足",
+    costThisMonth: "今月の費用",
+    cost: (total: string, forecast: string) => `${total}（月末の見込み ${forecast}）`,
+    pending: "集計中",
+    failed: "読めませんでした",
+    secureScore: "セキュアスコア",
+    notScored: "まだ採点されていません",
+    noncompliant: "ポリシーの非準拠",
+    count: (count: number) => `${count} 件`,
+    advisor: "推奨事項",
+    high: (count: number) => `（ほかに、重大度「高」のセキュリティの推奨事項 ${count} 件）`,
+    selected: "選んだ要素",
+    close: "閉じる",
+    since: { before: "（もとになった実行が始まったのは ", after: "）" },
+    stack: "作るスタック",
+    details: "費用と準拠をくわしく見る",
+    consult: "このサブスクリプションについて相談する",
+    request: "このサブスクリプションについて申請する",
+    admin: "デプロイと削除の画面へ",
+    run: "もとになった実行を GitHub で見る",
+  },
+  {
+    states: {
+      destroying: "Destroying",
+      deploying: "Deploying",
+      failed: "Failed",
+      drifted: "Drifted",
+      ok: "Healthy",
+      missing: "Not deployed",
+    },
+    kinds: {
+      "management-group": "Management group",
+      subscription: "Subscription",
+      hub: "Hub VNet",
+      spoke: "Spoke VNet",
+      "network-manager": "Virtual Network Manager",
+      dns: "Private DNS",
+      workspace: "Log Analytics",
+      policy: "Azure Policy",
+      region: "Region",
+      shared: "Not tied to a region",
+      firewall: "Azure Firewall",
+      gateway: "Virtual network gateway",
+      bastion: "Azure Bastion",
+      resolver: "DNS Private Resolver",
+      ddos: "DDoS Protection",
+      stack: "Stack",
+      "landing-zone": "Landing zone",
+    },
+    links: { connected: "Connected to the hub", pending: "Waiting to connect to the hub" },
+    title: "Architecture diagram",
+    note: "Drawn directly from what is in Azure",
+    lastRead: "── last read at",
+    loading: "Loading the architecture diagram",
+    views: "Views",
+    search: "Search the diagram",
+    searchPlaceholder: "Search by name or address",
+    zoomOut: "Zoom out",
+    zoomIn: "Zoom in",
+    zoom: (percent: number) => `The size is ${percent}%. Reset to the original size`,
+    zoomReset: "Reset to the original size",
+    showDiagram: "Show as a diagram",
+    showList: "Show as a list",
+    leaveLarge: "Back to the page",
+    large: "Expand",
+    filter: "Filter by state",
+    clear: "Clear the filters",
+    hits: (hits: number, shown: number) =>
+      `${hits} of ${shown} ${hits === 1 ? "matches" : "match"}. `,
+    active: "A pipeline is running. While it runs, the diagram is read again every few seconds.",
+    canvas: (title: string) => `Diagram of ${title}`,
+    notDeployedTitle: "The platform is not deployed yet",
+    notDeployed: "What is in the configuration is drawn as “Not deployed”.",
+    noPipelineTitle: "Cannot read the pipeline runs",
+    noPipeline: "The state shows only whether each item exists in Azure.",
+    staleTitle: "Could not read the latest state",
+    stale: "Showing the diagram from the last successful read.",
+    list: (title: string) => `List of ${title}`,
+    name: "Name",
+    kind: "Kind",
+    state: "State",
+    parent: "Located in",
+    detail: "Details",
+    costThisMonth: "Cost this month",
+    cost: (total: string, forecast: string) => `${total} (month-end forecast ${forecast})`,
+    pending: "Calculating",
+    failed: "Could not read",
+    secureScore: "Secure score",
+    notScored: "Not scored yet",
+    noncompliant: "Policy noncompliance",
+    count: (count: number) => `${count}`,
+    advisor: "Recommendations",
+    high: (count: number) =>
+      count === 1
+        ? " (plus 1 high-severity security recommendation)"
+        : ` (plus ${count} high-severity security recommendations)`,
+    selected: "Selected element",
+    close: "Close",
+    since: { before: " (the run this is based on started at ", after: ")" },
+    stack: "Created by the stack",
+    details: "See costs and compliance in detail",
+    consult: "Ask for advice about this subscription",
+    request: "Make a request for this subscription",
+    admin: "Go to deploying and destroying",
+    run: "See the run on GitHub",
+  },
+);
+type Words = (typeof TEXT)["ja"];
+
+// 状態。重いものから並べる。色だけに頼らず、記号と文字を必ず出す。呼び方は TEXT.states。
 const STATES: Record<
   Known,
-  { label: string; tone: "neutral" | "ok" | "warn" | "danger" | "info"; icon: LucideIcon }
+  { tone: "neutral" | "ok" | "warn" | "danger" | "info"; icon: LucideIcon }
 > = {
-  destroying: { label: "削除中", tone: "warn", icon: Trash2 },
-  deploying: { label: "デプロイ中", tone: "info", icon: LoaderCircle },
-  failed: { label: "失敗", tone: "danger", icon: X },
-  drifted: { label: "差分あり", tone: "warn", icon: Diff },
-  ok: { label: "正常", tone: "ok", icon: Check },
-  missing: { label: "未デプロイ", tone: "neutral", icon: CircleDashed },
+  destroying: { tone: "warn", icon: Trash2 },
+  deploying: { tone: "info", icon: LoaderCircle },
+  failed: { tone: "danger", icon: X },
+  drifted: { tone: "warn", icon: Diff },
+  ok: { tone: "ok", icon: Check },
+  missing: { tone: "neutral", icon: CircleDashed },
 };
 const ORDER = Object.keys(STATES) as Known[];
 
-// 要素の種類の、呼び方と絵。
-const KINDS: Record<string, { label: string; icon: LucideIcon }> = {
-  "management-group": { label: "管理グループ", icon: FolderTree },
-  subscription: { label: "サブスクリプション", icon: KeyRound },
-  hub: { label: "ハブ VNet", icon: Waypoints },
-  spoke: { label: "スポーク VNet", icon: Network },
-  "network-manager": { label: "Virtual Network Manager", icon: Workflow },
-  dns: { label: "Private DNS", icon: Globe },
-  workspace: { label: "Log Analytics", icon: ScrollText },
-  policy: { label: "Azure Policy", icon: ShieldCheck },
-  region: { label: "リージョン", icon: MapPin },
-  shared: { label: "リージョンによらないもの", icon: Boxes },
-  firewall: { label: "Azure Firewall", icon: BrickWall },
-  gateway: { label: "仮想ネットワーク ゲートウェイ", icon: Router },
-  bastion: { label: "Azure Bastion", icon: SquareTerminal },
-  resolver: { label: "DNS Private Resolver", icon: Signpost },
-  ddos: { label: "DDoS Protection", icon: ShieldHalf },
-  stack: { label: "スタック", icon: Layers },
-  "landing-zone": { label: "払い出し", icon: Package },
+// 要素の種類の絵。呼び方は TEXT.kinds。
+const KINDS: Record<string, LucideIcon> = {
+  "management-group": FolderTree,
+  subscription: KeyRound,
+  hub: Waypoints,
+  spoke: Network,
+  "network-manager": Workflow,
+  dns: Globe,
+  workspace: ScrollText,
+  policy: ShieldCheck,
+  region: MapPin,
+  shared: Boxes,
+  firewall: BrickWall,
+  gateway: Router,
+  bastion: SquareTerminal,
+  resolver: Signpost,
+  ddos: ShieldHalf,
+  stack: Layers,
+  "landing-zone": Package,
 };
 
-// ハブとスポークの、つながり方。
+// ハブとスポークの、つながり方。呼び方は TEXT.links。
 const LINKS = {
-  connected: { label: "ハブと接続済み", icon: Link2 },
-  pending: { label: "ハブとの接続待ち", icon: Unlink2 },
+  connected: Link2,
+  pending: Unlink2,
 };
 
 const ZOOMS = [0.5, 0.65, 0.8, 1, 1.25, 1.5];
-const CLOCK = new Intl.DateTimeFormat("ja-JP", { timeStyle: "medium" });
 
 type Tree = { element: DiagramElement; link: DiagramNode["link"]; children: Tree[] };
 
@@ -126,22 +296,24 @@ function nameOf(element: DiagramElement) {
   return element.kind === "stack" ? (STACKS[element.name] ?? element.name) : element.name;
 }
 
-function kindOf(element: DiagramElement) {
-  return KINDS[element.kind] ?? { label: "", icon: BoxIcon };
+function kindOf(text: Words, element: DiagramElement) {
+  const icon = KINDS[element.kind];
+  return icon ? { label: text.kinds[element.kind] ?? "", icon } : { label: "", icon: BoxIcon };
 }
 
 /** 探す言葉が、この要素のどこかにあるか。 */
-function mentions(element: DiagramElement, text: string) {
-  const words = [nameOf(element), element.name, element.detail, kindOf(element).label];
+function mentions(text: Words, element: DiagramElement, query: string) {
+  const words = [nameOf(element), element.name, element.detail, kindOf(text, element).label];
   const all = [...words, ...element.facts.map(([, value]) => value)].join("\n").toLowerCase();
-  return all.includes(text.trim().toLowerCase());
+  return all.includes(query.trim().toLowerCase());
 }
 
 export function Diagram({ session }: { session: Session }) {
+  const text = useText(TEXT);
   const diagram = useDiagram();
   const client = useQueryClient();
   const [params, setParams] = useSearchParams();
-  const [text, setText] = useState("");
+  const [query, setQuery] = useState("");
   const [wanted, setWanted] = useState<Known[]>([]);
   const [selected, setSelected] = useState("");
   const [zoom, setZoom] = useState(3);
@@ -165,15 +337,17 @@ export function Diagram({ session }: { session: Session }) {
 
   const title = (
     <header className="entry">
-      <h1 className="entry__title">構成図</h1>
+      <h1 className="entry__title">{text.title}</h1>
       <p className="entry__note">
-        Azure にあるものを読んで、そのまま描いています
+        {text.note}
         {diagram.dataUpdatedAt > 0 && (
           <>
             {" "}
-            ── 最後に読んだのは{" "}
+            {text.lastRead}{" "}
             <time dateTime={new Date(diagram.dataUpdatedAt).toISOString()}>
-              {CLOCK.format(diagram.dataUpdatedAt)}
+              {new Intl.DateTimeFormat(locale(), { timeStyle: "medium" }).format(
+                diagram.dataUpdatedAt,
+              )}
             </time>
           </>
         )}
@@ -186,7 +360,7 @@ export function Diagram({ session }: { session: Session }) {
       <>
         {title}
         {diagram.isPending ? (
-          <Loading label="構成図を読み込んでいます" />
+          <Loading label={text.loading} />
         ) : (
           <ErrorState error={diagram.error} onRetry={() => diagram.refetch()} />
         )}
@@ -201,10 +375,10 @@ export function Diagram({ session }: { session: Session }) {
   const listed = params.get("show") === "list";
   const shown = view.nodes.flatMap((node) => elements.get(node.id) ?? []);
   const parents = new Map(view.nodes.map((node) => [node.id, elements.get(node.parent)]));
-  const filtering = text.trim() !== "" || wanted.length > 0;
+  const filtering = query.trim() !== "" || wanted.length > 0;
   const matches = (element: DiagramElement) =>
     (wanted.length === 0 || wanted.some((state) => state === element.state)) &&
-    mentions(element, text);
+    mentions(text, element, query);
   const hits = shown.filter(matches);
   const chosen = elements.get(selected);
 
@@ -228,7 +402,7 @@ export function Diagram({ session }: { session: Session }) {
 
   const frame = (
     <div className="dg-frame">
-      <nav className="tabs" aria-label="切り口">
+      <nav className="tabs" aria-label={text.views}>
         {data.views.map((found) => (
           <Link
             key={found.key}
@@ -244,12 +418,12 @@ export function Diagram({ session }: { session: Session }) {
       <div className="dg-tools">
         <label className="field dg-tools__search">
           <Search className="field__icon" size={15} aria-hidden="true" />
-          <span className="visually-hidden">構成図の中を探す</span>
+          <span className="visually-hidden">{text.search}</span>
           <input
             type="search"
-            placeholder="名前やアドレスで探す"
-            value={text}
-            onChange={(event) => setText(event.target.value)}
+            placeholder={text.searchPlaceholder}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
           />
         </label>
         <div className="dg-tools__buttons">
@@ -258,8 +432,8 @@ export function Diagram({ session }: { session: Session }) {
               <button
                 type="button"
                 className="button button--ghost button--icon"
-                aria-label="縮小"
-                title="縮小"
+                aria-label={text.zoomOut}
+                title={text.zoomOut}
                 disabled={zoom === 0}
                 onClick={() => setZoom(zoom - 1)}
               >
@@ -268,8 +442,8 @@ export function Diagram({ session }: { session: Session }) {
               <button
                 type="button"
                 className="button button--ghost dg-tools__zoom"
-                aria-label={`いまの大きさは ${Math.round((ZOOMS[zoom] ?? 1) * 100)}%。元の大きさに戻す`}
-                title="元の大きさに戻す"
+                aria-label={text.zoom(Math.round((ZOOMS[zoom] ?? 1) * 100))}
+                title={text.zoomReset}
                 onClick={() => setZoom(3)}
               >
                 {Math.round((ZOOMS[zoom] ?? 1) * 100)}%
@@ -277,8 +451,8 @@ export function Diagram({ session }: { session: Session }) {
               <button
                 type="button"
                 className="button button--ghost button--icon"
-                aria-label="拡大"
-                title="拡大"
+                aria-label={text.zoomIn}
+                title={text.zoomIn}
                 disabled={zoom === ZOOMS.length - 1}
                 onClick={() => setZoom(zoom + 1)}
               >
@@ -296,7 +470,7 @@ export function Diagram({ session }: { session: Session }) {
             ) : (
               <ListIcon size={16} aria-hidden="true" />
             )}
-            {listed ? "図で見る" : "一覧で見る"}
+            {listed ? text.showDiagram : text.showList}
           </button>
           <button
             type="button"
@@ -308,15 +482,15 @@ export function Diagram({ session }: { session: Session }) {
             ) : (
               <Maximize2 size={16} aria-hidden="true" />
             )}
-            {large ? "元の画面に戻る" : "大きく表示"}
+            {large ? text.leaveLarge : text.large}
           </button>
         </div>
       </div>
 
       {/* biome-ignore lint/a11y/useSemanticElements: ボタンをまとめるだけで、入力欄の組ではない */}
-      <div className="dg-chips" role="group" aria-label="状態で絞り込む">
+      <div className="dg-chips" role="group" aria-label={text.filter}>
         {ORDER.map((state) => {
-          const { label, icon: Icon } = STATES[state];
+          const { icon: Icon } = STATES[state];
           const count = shown.filter((element) => element.state === state).length;
           return (
             <button
@@ -329,7 +503,7 @@ export function Diagram({ session }: { session: Session }) {
               onClick={() => toggle(state)}
             >
               <Icon size={13} aria-hidden="true" />
-              {label} <span className="dg-chip__count">{count}</span>
+              {text.states[state]} <span className="dg-chip__count">{count}</span>
             </button>
           );
         })}
@@ -338,17 +512,17 @@ export function Diagram({ session }: { session: Session }) {
             type="button"
             className="button button--ghost dg-chips__clear"
             onClick={() => {
-              setText("");
+              setQuery("");
               setWanted([]);
             }}
           >
-            絞り込みをやめる
+            {text.clear}
           </button>
         )}
       </div>
       <p className="dg-hits" role="status">
-        {filtering && `${shown.length} 個のうち、${hits.length} 個が当てはまります。`}
-        {data.active && "パイプラインが動いています。動いている間は、数秒おきに読み直します。"}
+        {filtering && text.hits(hits.length, shown.length)}
+        {data.active && text.active}
       </p>
 
       {listed ? (
@@ -360,7 +534,7 @@ export function Diagram({ session }: { session: Session }) {
         />
       ) : (
         // biome-ignore lint/a11y/noNoninteractiveTabindex: はみ出した図を、キーボードでも動かせるようにする
-        <section className="dg-canvas" aria-label={`${view.title}の図`} tabIndex={0}>
+        <section className="dg-canvas" aria-label={text.canvas(view.title)} tabIndex={0}>
           <ul className="dg" style={{ zoom: ZOOMS[zoom] }}>
             {grow(view, elements).map((tree) => (
               <Box key={tree.element.id} tree={tree} context={context} />
@@ -379,25 +553,25 @@ export function Diagram({ session }: { session: Session }) {
     <>
       {title}
       {!session.platform.deployed && !data.active && (
-        <Callout title="基盤は、まだデプロイされていません">
-          <p>設定にあるものを「未デプロイ」として描いています。</p>
+        <Callout title={text.notDeployedTitle}>
+          <p>{text.notDeployed}</p>
         </Callout>
       )}
       {!data.pipeline && (
-        <Callout title="パイプラインの実行状況を読めません">
-          <p>状態は、Azure にあるかどうかだけで出しています。</p>
+        <Callout title={text.noPipelineTitle}>
+          <p>{text.noPipeline}</p>
         </Callout>
       )}
       {diagram.isRefetchError && (
-        <Callout tone="warn" title="最新の状態を読めませんでした">
-          <p>最後に読めたときの図を出しています。</p>
+        <Callout tone="warn" title={text.staleTitle}>
+          <p>{text.stale}</p>
         </Callout>
       )}
       {large ? (
         <dialog
           ref={dialog}
           className="dg-dialog"
-          aria-label="構成図"
+          aria-label={text.title}
           onClose={() => setLarge(false)}
         >
           {frame}
@@ -418,21 +592,25 @@ type Context = {
 };
 
 function StateBadge({ state }: { state: Known }) {
-  const { label, tone, icon } = STATES[state];
+  const text = useText(TEXT);
+  const { tone, icon } = STATES[state];
   return (
     <Badge tone={tone} icon={icon}>
-      {label}
+      {text.states[state]}
     </Badge>
   );
 }
 
 /** 要素 1 つ。中に要素があれば、それを囲む箱になる。 */
 function Box({ tree, context }: { tree: Tree; context: Context }) {
+  const text = useText(TEXT);
   const { element, link, children } = tree;
-  const { label, icon: Icon } = kindOf(element);
+  const { label, icon: Icon } = kindOf(text, element);
   const hit = context.filtering && context.matches(element);
-  const state = element.state ? STATES[element.state] : null;
-  const tie = link ? LINKS[link] : null;
+  const state = element.state
+    ? { label: text.states[element.state], icon: STATES[element.state].icon }
+    : null;
+  const tie = link ? { label: text.links[link], icon: LINKS[link] } : null;
   return (
     <li
       className={children.length > 0 ? "dg__node dg__node--group" : "dg__node"}
@@ -488,15 +666,16 @@ function Rows({
   parents: Map<string, DiagramElement | undefined>;
   context: Context;
 }) {
+  const text = useText(TEXT);
   return (
-    <table className="plain stack" aria-label={`${title}の一覧`}>
+    <table className="plain stack" aria-label={text.list(title)}>
       <thead>
         <tr>
-          <th scope="col">名前</th>
-          <th scope="col">種類</th>
-          <th scope="col">状態</th>
-          <th scope="col">どこにあるか</th>
-          <th scope="col">補足</th>
+          <th scope="col">{text.name}</th>
+          <th scope="col">{text.kind}</th>
+          <th scope="col">{text.state}</th>
+          <th scope="col">{text.parent}</th>
+          <th scope="col">{text.detail}</th>
         </tr>
       </thead>
       <tbody>
@@ -514,10 +693,12 @@ function Rows({
                   {nameOf(element)}
                 </button>
               </th>
-              <td data-label="種類">{kindOf(element).label}</td>
-              <td data-label="状態">{element.state && <StateBadge state={element.state} />}</td>
-              <td data-label="どこにあるか">{parent && nameOf(parent)}</td>
-              <td data-label="補足">{element.detail}</td>
+              <td data-label={text.kind}>{kindOf(text, element).label}</td>
+              <td data-label={text.state}>
+                {element.state && <StateBadge state={element.state} />}
+              </td>
+              <td data-label={text.parent}>{parent && nameOf(parent)}</td>
+              <td data-label={text.detail}>{element.detail}</td>
             </tr>
           );
         })}
@@ -529,25 +710,26 @@ function Rows({
 /** 選んだ要素の情報。図を動かしても、画面の下に残る。 */
 /** サブスクリプションの、費用、スコア、件数。 */
 function Numbers({ insight }: { insight: Insight }) {
+  const text = useText(TEXT);
   const { cost } = insight;
   return (
     <>
-      <dt>今月の費用</dt>
+      <dt>{text.costThisMonth}</dt>
       <dd>
         {cost.state === "ready"
-          ? `${money(cost.total, cost.currency)}（月末の見込み ${money(cost.forecast, cost.currency)}）`
+          ? text.cost(money(cost.total, cost.currency), money(cost.forecast, cost.currency))
           : cost.state === "pending"
-            ? "集計中"
-            : "読めませんでした"}
+            ? text.pending
+            : text.failed}
       </dd>
-      <dt>セキュアスコア</dt>
-      <dd>{insight.score === null ? "まだ採点されていません" : `${insight.score}%`}</dd>
-      <dt>ポリシーの非準拠</dt>
-      <dd>{insight.noncompliant} 件</dd>
-      <dt>推奨事項</dt>
+      <dt>{text.secureScore}</dt>
+      <dd>{insight.score === null ? text.notScored : `${insight.score}%`}</dd>
+      <dt>{text.noncompliant}</dt>
+      <dd>{text.count(insight.noncompliant)}</dd>
+      <dt>{text.advisor}</dt>
       <dd>
-        {insight.advisor} 件
-        {insight.high > 0 && `（ほかに、重大度「高」のセキュリティの推奨事項 ${insight.high} 件）`}
+        {text.count(insight.advisor)}
+        {insight.high > 0 && text.high(insight.high)}
       </dd>
     </>
   );
@@ -562,21 +744,22 @@ function Sheet({
   admin: boolean;
   close: () => void;
 }) {
+  const text = useText(TEXT);
   const stack = element.stack && (STACKS[element.stack] ?? element.stack);
   // サブスクリプションなら、費用、スコア、件数も出す（見られるものだけ。基盤がない間は、ない）。
   const subscription = /^\/subscriptions\/([^/]+)$/.exec(element.id)?.[1] ?? "";
   const insight = useInsights().data?.[subscription];
   return (
-    <section className="dg-sheet" aria-label="選んだ要素" aria-live="polite">
+    <section className="dg-sheet" aria-label={text.selected} aria-live="polite">
       <div className="dg-sheet__head">
-        <p className="dg-sheet__kind">{kindOf(element).label}</p>
+        <p className="dg-sheet__kind">{kindOf(text, element).label}</p>
         <h2 className="dg-sheet__title">{nameOf(element)}</h2>
         {element.state && <StateBadge state={element.state} />}
         <button
           type="button"
           className="button button--ghost button--icon dg-sheet__close"
-          aria-label="閉じる"
-          title="閉じる"
+          aria-label={text.close}
+          title={text.close}
           onClick={close}
         >
           <X size={16} aria-hidden="true" />
@@ -585,13 +768,19 @@ function Sheet({
       {element.reason && (
         <p className="dg-sheet__reason">
           {element.reason}
-          {element.since && <>（もとになった実行が始まったのは {when(element.since)}）</>}
+          {element.since && (
+            <>
+              {text.since.before}
+              {when(element.since)}
+              {text.since.after}
+            </>
+          )}
         </p>
       )}
       <dl className="kv">
         {stack && element.kind !== "stack" && (
           <>
-            <dt>作るスタック</dt>
+            <dt>{text.stack}</dt>
             <dd>{stack}</dd>
           </>
         )}
@@ -604,21 +793,19 @@ function Sheet({
         {insight && <Numbers insight={insight} />}
       </dl>
       <p className="dg-sheet__links">
-        {insight && <Link to={`/subscriptions/${subscription}`}>費用と準拠をくわしく見る</Link>}
+        {insight && <Link to={`/subscriptions/${subscription}`}>{text.details}</Link>}
         {insight && element.landing_zone && (
-          <Link to={`/consult?agent=inquiry&subscription=${subscription}`}>
-            このサブスクリプションについて相談する
-          </Link>
+          <Link to={`/consult?agent=inquiry&subscription=${subscription}`}>{text.consult}</Link>
         )}
         {element.landing_zone && (
           <Link to={`/requests/new?landing_zone=${encodeURIComponent(element.landing_zone)}`}>
-            このサブスクリプションについて申請する
+            {text.request}
           </Link>
         )}
-        {admin && element.kind === "stack" && <Link to="/admin">デプロイと削除の画面へ</Link>}
+        {admin && element.kind === "stack" && <Link to="/admin">{text.admin}</Link>}
         {element.url && (
           <a href={element.url} target="_blank" rel="noreferrer">
-            もとになった実行を GitHub で見る
+            {text.run}
             <ArrowUpRight size={13} aria-hidden="true" />
           </a>
         )}

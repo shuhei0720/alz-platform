@@ -320,3 +320,56 @@ def test_estimate_survives_in_the_records(requests: Requests, table: demo.DemoTa
     assert again is not None
     assert again.estimate == found.estimate
     assert any(row["PartitionKey"] == REQUEST and "Estimate" in row for row in table.rows)
+
+
+def test_api_refuses_in_the_language_of_the_screen(client: TestClient) -> None:
+    sign_in(client, "sato")
+    query = {"landing_zone": "sales-portal", "resource_type": "OpenAIPTU", "location": "westus"}
+
+    wrong = client.get("/api/purchases/skus", params=query, headers={"Accept-Language": "en"})
+    unknown = client.get(
+        "/api/purchases/skus",
+        params={**query, "resource_type": "Nothing"},
+        headers={"Accept-Language": "en"},
+    )
+
+    assert (wrong.status_code, wrong.json()["detail"]) == (422, "Choose a region of the platform")
+    assert unknown.json()["detail"] == "This type cannot be chosen"
+
+
+def test_api_tells_why_a_purchase_cannot_be_priced_in_the_language_of_the_screen(
+    client: TestClient,
+) -> None:
+    """金額を出せないわけ（予約のカタログ）は、画面の言語で返す。日本語は、これまでと同じ。"""
+    sign_in(client, "sato")
+    wrong_term = {**PTU, "term": "P3Y"}
+    wrong_sku = {**PTU, "name": "other", "sku": "Standard_NoSuchSku"}
+    value = {"purchases": [wrong_term, wrong_sku]}
+    body = {"kind": "purchase", "landing_zone": "sales-portal", "value": value, "reason": REASON}
+    in_english = {"Accept-Language": "en"}
+
+    japanese = client.post("/api/requests", json=body)
+    english = client.post("/api/requests", json=body, headers=in_english)
+    estimate = client.post(
+        "/api/purchases/estimate",
+        json={"landing_zone": "sales-portal", "value": value},
+        headers=in_english,
+    )
+
+    assert (japanese.status_code, english.status_code) == (422, 422)
+    assert japanese.json()["problems"] == [
+        {
+            "location": "/purchases/0/sku",
+            "message": "openai_provisioned_managed_global は、期間 P3Y では買えません",
+        },
+        {
+            "location": "/purchases/1/sku",
+            "message": "Standard_NoSuchSku は、japaneastの予約のカタログ（OpenAIPTU）にありません",
+        },
+    ]
+    expected = [
+        "openai_provisioned_managed_global cannot be bought for the term P3Y",
+        "Standard_NoSuchSku is not in the japaneast reservation catalog (OpenAIPTU)",
+    ]
+    assert [problem["message"] for problem in english.json()["problems"]] == expected
+    assert [item["problem"] for item in estimate.json()["items"]] == expected

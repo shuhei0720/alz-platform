@@ -10,8 +10,8 @@ from alzkit import config, naming
 from alzkit.arm import ArmClient
 from alzkit.config import Platform
 from alzkit.paths import RepoPaths
-from alzportal import demo
-from alzportal.entra_logs import EntraLogs
+from alzportal import demo, i18n
+from alzportal.entra_logs import EntraLogs, titles
 
 from .conftest import sign_in
 
@@ -87,3 +87,28 @@ def test_only_the_configured_tables_are_searched_for_a_week(
     assert body["timespan"] == "P7D"
     # ない表があっても、失敗しない（isfuzzy）。
     assert "isfuzzy=true AuditLogs, AADManagedIdentitySignInLogs\n" in body["query"]
+
+
+# --- 英語（ADR-0048） ---------------------------------------------------------
+
+
+@pytest.mark.req("FR-MGT-04")
+def test_names_of_the_logs_follow_the_language_of_the_screen(client: TestClient) -> None:
+    sign_in(client, "tanaka")
+    english = client.get("/api/platform/entra-logs", headers={"Accept-Language": "en"}).json()
+    japanese = client.get("/api/platform/entra-logs").json()
+
+    titles = {item["category"]: item["title"] for item in english["logs"]}
+    assert titles["AuditLogs"] == "Audit logs (changes to users, groups, apps and roles)"
+    assert titles["SignInLogs"] == "User sign-ins"
+    assert {item["category"]: item["title"] for item in japanese["logs"]}["SignInLogs"] == (
+        "人のサインイン"
+    )
+    # 数は、言語によらない（同じ読み取りを覚えている）。
+    assert [item["rows"] for item in english["logs"]] == [item["rows"] for item in japanese["logs"]]
+
+
+def test_every_kind_of_log_has_a_name_in_both_languages() -> None:
+    for language in i18n.LANGUAGES:
+        with i18n.using(language):
+            assert set(titles()) == set(config.ENTRA_ID_LOG_TABLES), language

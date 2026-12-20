@@ -8,95 +8,301 @@ import { Badge } from "../components/Badge";
 import { Tile } from "../components/Charts";
 import { Empty, ErrorState, Loading } from "../components/States";
 import { count, csvCell } from "../format";
+import { defineText, textOf, useText } from "../i18n";
 import { closedReason } from "./Requests";
 
-const STATUSES: Record<
-  AccessRow["status"],
-  { label: string; tone: "ok" | "info" | "warn" | "danger" | "neutral" }
-> = {
-  active: { label: "有効", tone: "ok" },
-  orphaned: { label: "相手がいない", tone: "danger" },
-  pending: { label: "作成待ち", tone: "info" },
+type Tone = "ok" | "info" | "warn" | "danger" | "neutral";
+
+const STATUSES: Record<AccessRow["status"], { tone: Tone }> = {
+  active: { tone: "ok" },
+  orphaned: { tone: "danger" },
+  pending: { tone: "info" },
 };
 
-const ORIGINS: Record<
-  AccessRow["origin"],
-  { label: string; tone: "ok" | "info" | "warn" | "danger" | "neutral" }
-> = {
-  definition: { label: "払い出しの定義", tone: "ok" },
-  platform: { label: "基盤（IaC）", tone: "neutral" },
-  azure: { label: "Azure のサービス", tone: "neutral" },
-  manual: { label: "IaC の外", tone: "warn" },
+const ORIGINS: Record<AccessRow["origin"], { tone: Tone }> = {
+  definition: { tone: "ok" },
+  platform: { tone: "neutral" },
+  azure: { tone: "neutral" },
+  manual: { tone: "warn" },
 };
 
-const ROLES: Record<string, string> = {
-  owner: "所有者",
-  contributor: "共同作成者",
-  reader: "閲覧者",
-};
+const TEXT = defineText(
+  {
+    statuses: {
+      active: "有効",
+      orphaned: "相手がいない",
+      pending: "作成待ち",
+    },
+    origins: {
+      definition: "払い出しの定義",
+      platform: "基盤（IaC）",
+      azure: "Azure のサービス",
+      manual: "IaC の外",
+    },
+    roles: {
+      owner: "所有者",
+      contributor: "共同作成者",
+      reader: "閲覧者",
+    },
+    loading: "台帳を読み込んでいます",
+    heading: "権限",
+    intro: "Azure のロールの割り当てを、だれが付けたものかで分けています。",
+    aboutDefinition:
+      "払い出しの定義: 払い出しの定義の「使う人」から、払い出しのパイプラインが付けたものです。変えるときは、使う人を変える申請を出します。",
+    aboutPlatform:
+      "基盤（IaC）: 基盤のパイプラインが付けたものと、基盤の ID（払い出しのパイプラインなど）のものです。",
+    aboutAzure: "Azure のサービス: ポリシーや Defender for Cloud が、自分の ID に付けたものです。",
+    aboutManual:
+      "IaC の外: それ以外の、だれかが手で付けたものです。続けて要るなら定義の使う人に移し、要らなければ外してください。",
+    adminOnly:
+      "管理グループから受け継ぐ権限（基盤の ID、ポリシーの ID）は、基盤管理者だけが見られます。",
+    unavailable: "Azure からロールの割り当てを読めませんでした。",
+    none: "見られる権限がありません",
+    noneNote: "サブスクリプションのロールを持つと、そのサブスクリプションの権限が出ます。",
+    unnamed: "相手の名前を Entra ID から読めませんでした。オブジェクト ID で出しています。",
+    shown: (shown: number, all: number) =>
+      `${count(shown)} 件を表示しています（全部で ${count(all)} 件）。`,
+    save: "CSV で保存",
+    noMatch: "当てはまる権限がありません",
+    noMatchNote: "絞り込みを変えてください。",
+    counts: "気にするものの数",
+    all: "全部",
+    number: (value: number) => `${count(value)} 件`,
+    search: "権限を探す",
+    searchPlaceholder: "相手、ロール、払い出し、スコープで探す",
+    range: "範囲",
+    everything: "すべて",
+    landingZones: "払い出しのもの",
+    platform: "基盤のもの",
+    origin: "付けたもの",
+    status: "状態",
+    caption: "権限の台帳",
+    principal: "相手",
+    role: "ロール",
+    appRegistration: "チームのアプリの登録",
+    teamGroup: "チームのグループ",
+    paren: (value: string) => `（${value}）`,
+    teamPage: "チームの画面",
+    signInName: "サインインの名前",
+    objectId: "オブジェクト ID",
+    identityResource: "ID の元のリソース",
+    customRole: "（基盤が作ったロール）",
+    conditioned: "（条件つき）",
+    scope: "スコープ",
+    entry: "定義の書き方",
+    entryRole: (name: string, role: string) => `${name}に${role}`,
+    entryZone: (zone: string) => `（カスタムの Private DNS ゾーン ${zone} のレコード）`,
+    created: "付けた日",
+    manualNote:
+      "IaC の外で付けたものです。続けて要るなら、払い出しの定義の使う人に書く申請を出してください。要らなければ、Azure ポータルなどで外してください。",
+    orphanedNote:
+      "相手が Entra ID にいません（消した人、グループ、ID）。割り当てだけが残っているので、外してください。",
+    pendingNote: (maker: string) =>
+      `定義にはありますが、Azure にはまだありません。${maker}ができると、払い出しのパイプラインが付けます。`,
+    thisSubscription: "このサブスクリプション",
+    changeUsers: "使う人を変える",
+    team: (name: string) => `チーム ${name}`,
+    application: (name: string) => `アプリ ${name}`,
+    objectIdOf: (id: string) => `オブジェクト ID ${id}`,
+    unknownPrincipal: "（不明）",
+    types: {
+      user: "ユーザー",
+      group: "グループ",
+      foreignGroup: "ほかのテナントのグループ",
+      managedIdentity: "マネージド ID",
+      microsoft: "Microsoft のアプリ",
+      application: "アプリ",
+      unknown: "不明",
+    },
+    platformOf: (name: string) => `基盤（${name}）`,
+    platformRange: "基盤",
+    scopes: {
+      subscription: "サブスクリプション全体",
+      resourceGroup: (name: string) => `リソースグループ ${name}`,
+      zone: (name: string) => `Private DNS ゾーン ${name}`,
+      resource: (name: string) => `リソース ${name}`,
+      managementGroup: (name: string) => `管理グループ ${name}`,
+      root: "テナントのルート",
+    },
+    csv: [
+      "相手",
+      "相手の種類",
+      "サインインの名前",
+      "オブジェクト ID",
+      "ロール",
+      "範囲",
+      "払い出しの名前",
+      "スコープ",
+      "付けたもの",
+      "状態",
+      "付けた日",
+    ],
+  },
+  {
+    statuses: {
+      active: "Active",
+      orphaned: "Principal not found",
+      pending: "To be created",
+    },
+    origins: {
+      definition: "Landing zone definition",
+      platform: "Platform (IaC)",
+      azure: "Azure services",
+      manual: "Outside IaC",
+    },
+    roles: {
+      owner: "Owner",
+      contributor: "Contributor",
+      reader: "Reader",
+    },
+    loading: "Loading the ledger",
+    heading: "Access",
+    intro: "Azure role assignments, grouped by who assigned them.",
+    aboutDefinition:
+      "Landing zone definition: assigned by the vending pipeline from “Users” in the landing zone definition. To change them, send a request to change the users.",
+    aboutPlatform:
+      "Platform (IaC): assigned by the platform pipeline, or held by identities of the platform (such as the vending pipeline).",
+    aboutAzure:
+      "Azure services: assigned by Azure Policy or Defender for Cloud to their own identities.",
+    aboutManual:
+      "Outside IaC: assigned by hand by someone else. If it is still needed, move it to the users in the definition. If not, remove it.",
+    adminOnly:
+      "Access inherited from management groups (platform identities, policy identities) is shown only to platform administrators.",
+    unavailable: "Could not read the role assignments from Azure.",
+    none: "No role assignments to show",
+    noneNote: "When you have a role on a subscription, its role assignments appear here.",
+    unnamed: "Could not read the names of principals from Entra ID. Showing object IDs instead.",
+    shown: (shown: number, all: number) => `Showing ${count(shown)} of ${count(all)}.`,
+    save: "Save as CSV",
+    noMatch: "No matching role assignments",
+    noMatchNote: "Change the filters.",
+    counts: "Assignments that need attention",
+    all: "All",
+    number: (value: number) => count(value),
+    search: "Search role assignments",
+    searchPlaceholder: "Search by principal, role, landing zone or scope",
+    range: "Applies to",
+    everything: "All",
+    landingZones: "Landing zones",
+    platform: "Platform",
+    origin: "Assigned by",
+    status: "State",
+    caption: "Access ledger",
+    principal: "Principal",
+    role: "Role",
+    appRegistration: "the app registration of the team",
+    teamGroup: "the group of the team",
+    paren: (value: string) => ` (${value})`,
+    teamPage: "Team page",
+    signInName: "Sign-in name",
+    objectId: "Object ID",
+    identityResource: "Resource of the identity",
+    customRole: " (custom role of the platform)",
+    conditioned: " (with conditions)",
+    scope: "Scope",
+    entry: "In the definition",
+    entryRole: (name: string, role: string) => `${role} for ${name}`,
+    entryZone: (zone: string) => ` (records of the custom Private DNS zone ${zone})`,
+    created: "Assigned on",
+    manualNote:
+      "This was assigned outside IaC. If it is still needed, send a request to add it to the users of the landing zone definition. If not, remove it in the Azure portal or another tool.",
+    orphanedNote:
+      "The principal is not in Entra ID (a deleted user, group or identity). Only the assignment is left, so remove it.",
+    pendingNote: (maker: string) =>
+      `It is in the definition but not in Azure yet. The vending pipeline assigns it once ${maker} exists.`,
+    thisSubscription: "This subscription",
+    changeUsers: "Change the users",
+    team: (name: string) => `Team ${name}`,
+    application: (name: string) => `App ${name}`,
+    objectIdOf: (id: string) => `Object ID ${id}`,
+    unknownPrincipal: "(unknown)",
+    types: {
+      user: "User",
+      group: "Group",
+      foreignGroup: "Group in another tenant",
+      managedIdentity: "Managed identity",
+      microsoft: "Microsoft app",
+      application: "App",
+      unknown: "Unknown",
+    },
+    platformOf: (name: string) => `Platform (${name})`,
+    platformRange: "Platform",
+    scopes: {
+      subscription: "Whole subscription",
+      resourceGroup: (name: string) => `Resource group ${name}`,
+      zone: (name: string) => `Private DNS zone ${name}`,
+      resource: (name: string) => `Resource ${name}`,
+      managementGroup: (name: string) => `Management group ${name}`,
+      root: "Tenant root",
+    },
+    csv: [
+      "Principal",
+      "Principal type",
+      "Sign-in name",
+      "Object ID",
+      "Role",
+      "Applies to",
+      "Landing zone name",
+      "Scope",
+      "Assigned by",
+      "State",
+      "Assigned on",
+    ],
+  },
+);
+
+/** 表にない値（カスタムのロールなど）は、そのまま出す。 */
+function nameIn(names: Record<string, string>, key: string) {
+  return names[key] ?? key;
+}
 
 type Filter = { text: string; kind: string; origin: string; status: string };
 
 export function AccessLedger({ session }: { session: Session }) {
+  const text = useText(TEXT);
   const ledger = useAccessLedger();
   const [filter, setFilter] = useState<Filter>({ text: "", kind: "", origin: "", status: "" });
   const all = ledger.data?.assignments;
   const rows = useMemo(() => (all ?? []).filter(matches(filter)), [all, filter]);
   const open = closedReason(session.platform) === "";
 
-  if (ledger.isPending) return <Loading label="台帳を読み込んでいます" />;
+  if (ledger.isPending) return <Loading label={text.loading} />;
   if (ledger.isError) return <ErrorState error={ledger.error} onRetry={() => ledger.refetch()} />;
   const { available, named } = ledger.data;
   const items = all ?? [];
   return (
     <section className="entry" aria-labelledby="access-title">
       <h2 className="entry__title" id="access-title">
-        権限
+        {text.heading}
       </h2>
       <div className="entry__body">
-        <p>Azure のロールの割り当てを、だれが付けたものかで分けています。</p>
+        <p>{text.intro}</p>
         <ul className="ledger__list">
-          <li>
-            払い出しの定義:
-            払い出しの定義の「使う人」から、払い出しのパイプラインが付けたものです。変えるときは、使う人を変える申請を出します。
-          </li>
-          <li>
-            基盤（IaC）: 基盤のパイプラインが付けたものと、基盤の
-            ID（払い出しのパイプラインなど）のものです。
-          </li>
-          <li>Azure のサービス: ポリシーや Defender for Cloud が、自分の ID に付けたものです。</li>
-          <li>
-            IaC の外:
-            それ以外の、だれかが手で付けたものです。続けて要るなら定義の使う人に移し、要らなければ外してください。
-          </li>
+          <li>{text.aboutDefinition}</li>
+          <li>{text.aboutPlatform}</li>
+          <li>{text.aboutAzure}</li>
+          <li>{text.aboutManual}</li>
         </ul>
-        {session.user.admin ? null : (
-          <p className="entry__note">
-            管理グループから受け継ぐ権限（基盤の ID、ポリシーの ID）は、基盤管理者だけが見られます。
-          </p>
-        )}
+        {session.user.admin ? null : <p className="entry__note">{text.adminOnly}</p>}
       </div>
       {!available ? (
-        <ErrorState
-          error={new Error("Azure からロールの割り当てを読めませんでした。")}
-          onRetry={() => ledger.refetch()}
-        />
+        <ErrorState error={new Error(text.unavailable)} onRetry={() => ledger.refetch()} />
       ) : items.length === 0 ? (
-        <Empty title="見られる権限がありません">
-          <p>サブスクリプションのロールを持つと、そのサブスクリプションの権限が出ます。</p>
+        <Empty title={text.none}>
+          <p>{text.noneNote}</p>
         </Empty>
       ) : (
         <>
           {!named && (
             <p className="callout" role="status">
-              相手の名前を Entra ID から読めませんでした。オブジェクト ID で出しています。
+              {text.unnamed}
             </p>
           )}
           <Counts rows={items} />
           <Filters rows={items} filter={filter} change={setFilter} />
           <div className="ledger__tools">
             <p className="entry__note" aria-live="polite">
-              {count(rows.length)} 件を表示しています（全部で {count(items.length)} 件）。
+              {text.shown(rows.length, items.length)}
             </p>
             <button
               type="button"
@@ -104,12 +310,12 @@ export function AccessLedger({ session }: { session: Session }) {
               disabled={rows.length === 0}
               onClick={() => save(rows)}
             >
-              <Download size={15} aria-hidden="true" /> CSV で保存
+              <Download size={15} aria-hidden="true" /> {text.save}
             </button>
           </div>
           {rows.length === 0 ? (
-            <Empty title="当てはまる権限がありません">
-              <p>絞り込みを変えてください。</p>
+            <Empty title={text.noMatch}>
+              <p>{text.noMatchNote}</p>
             </Empty>
           ) : (
             <Table rows={rows} open={open} />
@@ -122,23 +328,24 @@ export function AccessLedger({ session }: { session: Session }) {
 
 /** 気にするもの（IaC の外、相手がいない、作成待ち）の数を、全部の数と並べる。 */
 function Counts({ rows }: { rows: AccessRow[] }) {
+  const text = useText(TEXT);
   const manual = rows.filter((row) => row.origin === "manual").length;
   const shown = (["orphaned", "pending"] as const)
     .map((status) => ({ status, number: rows.filter((row) => row.status === status).length }))
     .filter((item) => item.number > 0);
   return (
-    <ul className="tiles" aria-label="気にするものの数">
+    <ul className="tiles" aria-label={text.counts}>
       <li>
-        <Tile label="全部" value={`${count(rows.length)} 件`} />
+        <Tile label={text.all} value={text.number(rows.length)} />
       </li>
       {manual > 0 && (
         <li>
-          <Tile label={ORIGINS.manual.label} value={`${count(manual)} 件`} />
+          <Tile label={text.origins.manual} value={text.number(manual)} />
         </li>
       )}
       {shown.map(({ status, number }) => (
         <li key={status}>
-          <Tile label={STATUSES[status].label} value={`${count(number)} 件`} />
+          <Tile label={text.statuses[status]} value={text.number(number)} />
         </li>
       ))}
     </ul>
@@ -154,6 +361,7 @@ function Filters({
   filter: Filter;
   change: (next: Filter) => void;
 }) {
+  const text = useText(TEXT);
   const kinds = new Set(rows.map((row) => row.kind));
   const origins = (Object.keys(ORIGINS) as AccessRow["origin"][]).filter((origin) =>
     rows.some((row) => row.origin === origin),
@@ -165,51 +373,51 @@ function Filters({
     <div className="ledger__filters">
       <label className="field ledger__search">
         <Search className="field__icon" size={15} aria-hidden="true" />
-        <span className="visually-hidden">権限を探す</span>
+        <span className="visually-hidden">{text.search}</span>
         <input
           type="search"
-          placeholder="相手、ロール、払い出し、スコープで探す"
+          placeholder={text.searchPlaceholder}
           value={filter.text}
           onChange={(event) => change({ ...filter, text: event.target.value })}
         />
       </label>
       {kinds.size > 1 && (
         <label className="ledger__choice">
-          範囲
+          {text.range}
           <select
             value={filter.kind}
             onChange={(event) => change({ ...filter, kind: event.target.value })}
           >
-            <option value="">すべて</option>
-            <option value="landing_zone">払い出しのもの</option>
-            <option value="platform">基盤のもの</option>
+            <option value="">{text.everything}</option>
+            <option value="landing_zone">{text.landingZones}</option>
+            <option value="platform">{text.platform}</option>
           </select>
         </label>
       )}
       <label className="ledger__choice">
-        付けたもの
+        {text.origin}
         <select
           value={filter.origin}
           onChange={(event) => change({ ...filter, origin: event.target.value })}
         >
-          <option value="">すべて</option>
+          <option value="">{text.everything}</option>
           {origins.map((origin) => (
             <option key={origin} value={origin}>
-              {ORIGINS[origin].label}
+              {text.origins[origin]}
             </option>
           ))}
         </select>
       </label>
       <label className="ledger__choice">
-        状態
+        {text.status}
         <select
           value={filter.status}
           onChange={(event) => change({ ...filter, status: event.target.value })}
         >
-          <option value="">すべて</option>
+          <option value="">{text.everything}</option>
           {statuses.map((status) => (
             <option key={status} value={status}>
-              {STATUSES[status].label}
+              {text.statuses[status]}
             </option>
           ))}
         </select>
@@ -219,6 +427,7 @@ function Filters({
 }
 
 function Table({ rows, open }: { rows: AccessRow[]; open: boolean }) {
+  const text = useText(TEXT);
   const [expanded, setExpanded] = useState<string[]>([]);
   const toggle = (key: string) =>
     setExpanded(
@@ -226,14 +435,14 @@ function Table({ rows, open }: { rows: AccessRow[]; open: boolean }) {
     );
   return (
     <table className="plain stack ledger">
-      <caption className="visually-hidden">権限の台帳</caption>
+      <caption className="visually-hidden">{text.caption}</caption>
       <thead>
         <tr>
-          <th scope="col">相手</th>
-          <th scope="col">ロール</th>
-          <th scope="col">範囲</th>
-          <th scope="col">付けたもの</th>
-          <th scope="col">状態</th>
+          <th scope="col">{text.principal}</th>
+          <th scope="col">{text.role}</th>
+          <th scope="col">{text.range}</th>
+          <th scope="col">{text.origin}</th>
+          <th scope="col">{text.status}</th>
         </tr>
       </thead>
       <tbody>
@@ -261,18 +470,18 @@ function Table({ rows, open }: { rows: AccessRow[]; open: boolean }) {
                   </button>
                   <span className="muted ledger__sub">{typeOf(row)}</span>
                 </th>
-                <td data-label="ロール" className="plain__wrap">
+                <td data-label={text.role} className="plain__wrap">
                   {row.role}
                 </td>
-                <td data-label="範囲" className="plain__wrap">
+                <td data-label={text.range} className="plain__wrap">
                   {rangeOf(row)}
                   <span className="ledger__line muted">{scopeOf(row)}</span>
                 </td>
-                <td data-label="付けたもの">
-                  <Badge tone={ORIGINS[row.origin].tone}>{ORIGINS[row.origin].label}</Badge>
+                <td data-label={text.origin}>
+                  <Badge tone={ORIGINS[row.origin].tone}>{text.origins[row.origin]}</Badge>
                 </td>
-                <td data-label="状態">
-                  <Badge tone={STATUSES[row.status].tone}>{STATUSES[row.status].label}</Badge>
+                <td data-label={text.status}>
+                  <Badge tone={STATUSES[row.status].tone}>{text.statuses[row.status]}</Badge>
                 </td>
               </tr>
               {shown && (
@@ -291,92 +500,80 @@ function Table({ rows, open }: { rows: AccessRow[]; open: boolean }) {
 }
 
 function Details({ row, open }: { row: AccessRow; open: boolean }) {
+  const text = useText(TEXT);
   const { principal, entry } = row;
   // チームのアプリは、そのチームの画面に、アプリの登録が出る。
   const team = principal.team || principal.application?.split("/")[0];
   // 作成待ちのものは、相手ができるのを待っている。
-  const maker = principal.application ? "チームのアプリの登録" : "チームのグループ";
+  const maker = principal.application ? text.appRegistration : text.teamGroup;
   return (
     <>
       <dl className="kv">
-        <dt>相手</dt>
+        <dt>{text.principal}</dt>
         <dd>
-          {whoOf(row)}（{typeOf(row)}）
+          {whoOf(row)}
+          {text.paren(typeOf(row))}
           {team && (
             <>
               {" "}
-              › <Link to={`/teams/${team}`}>チームの画面</Link>
+              › <Link to={`/teams/${team}`}>{text.teamPage}</Link>
             </>
           )}
         </dd>
         {principal.detail && (
           <>
-            <dt>サインインの名前</dt>
+            <dt>{text.signInName}</dt>
             <dd className="mono">{principal.detail}</dd>
           </>
         )}
         {principal.id && (
           <>
-            <dt>オブジェクト ID</dt>
+            <dt>{text.objectId}</dt>
             <dd className="mono">{principal.id}</dd>
           </>
         )}
         {principal.resource && (
           <>
-            <dt>ID の元のリソース</dt>
+            <dt>{text.identityResource}</dt>
             <dd className="mono ledger__path">{principal.resource}</dd>
           </>
         )}
-        <dt>ロール</dt>
+        <dt>{text.role}</dt>
         <dd>
           {row.role}
-          {row.custom_role && "（基盤が作ったロール）"}
-          {row.conditioned && "（条件つき）"}
+          {row.custom_role && text.customRole}
+          {row.conditioned && text.conditioned}
         </dd>
-        <dt>スコープ</dt>
+        <dt>{text.scope}</dt>
         <dd className="mono ledger__path">{row.scope}</dd>
         {entry && (
           <>
-            <dt>定義の書き方</dt>
+            <dt>{text.entry}</dt>
             <dd>
-              {entryName(entry)}に{ROLES[entry.role] ?? entry.role}
-              {entry.zone && `（カスタムの Private DNS ゾーン ${entry.zone} のレコード）`}
+              {text.entryRole(entryName(entry), nameIn(text.roles, entry.role))}
+              {entry.zone && text.entryZone(entry.zone)}
             </dd>
           </>
         )}
         {row.created && (
           <>
-            <dt>付けた日</dt>
+            <dt>{text.created}</dt>
             <dd>{row.created}</dd>
           </>
         )}
       </dl>
       {row.origin === "manual" && row.status !== "orphaned" && (
-        <p className="muted">
-          IaC
-          の外で付けたものです。続けて要るなら、払い出しの定義の使う人に書く申請を出してください。要らなければ、Azure
-          ポータルなどで外してください。
-        </p>
+        <p className="muted">{text.manualNote}</p>
       )}
-      {row.status === "orphaned" && (
-        <p className="muted">
-          相手が Entra ID
-          にいません（消した人、グループ、ID）。割り当てだけが残っているので、外してください。
-        </p>
-      )}
-      {row.status === "pending" && (
-        <p className="muted">
-          定義にはありますが、Azure にはまだありません。{maker}
-          ができると、払い出しのパイプラインが付けます。
-        </p>
-      )}
+      {row.status === "orphaned" && <p className="muted">{text.orphanedNote}</p>}
+      {row.status === "pending" && <p className="muted">{text.pendingNote(maker)}</p>}
       <p className="entry__foot">
         {row.subscription_id && row.kind === "landing_zone" && (
-          <Link to={`/subscriptions/${row.subscription_id}`}>このサブスクリプション</Link>
+          <Link to={`/subscriptions/${row.subscription_id}`}>{text.thisSubscription}</Link>
         )}
         {open && row.can_request && (
           <Link to={`/requests/new/access?landing_zone=${encodeURIComponent(row.landing_zone)}`}>
-            使う人を変える
+            {text.changeUsers}
           </Link>
         )}
       </p>
@@ -385,51 +582,56 @@ function Details({ row, open }: { row: AccessRow; open: boolean }) {
 }
 
 function whoOf(row: AccessRow) {
+  const text = textOf(TEXT);
   const { principal } = row;
-  if (principal.team) return `チーム ${principal.team}`;
-  if (principal.application) return `アプリ ${principal.application}`;
-  return principal.display_name || principal.id || "（不明）";
+  if (principal.team) return text.team(principal.team);
+  if (principal.application) return text.application(principal.application);
+  return principal.display_name || principal.id || text.unknownPrincipal;
 }
 
 /** 払い出しの定義の、使う人の書き方。 */
 function entryName(entry: NonNullable<AccessRow["entry"]>) {
-  if (entry.team) return `チーム ${entry.team}`;
-  if (entry.application) return `アプリ ${entry.application}`;
-  return `オブジェクト ID ${entry.principal_id}`;
+  const text = textOf(TEXT);
+  if (entry.team) return text.team(entry.team);
+  if (entry.application) return text.application(entry.application);
+  return text.objectIdOf(entry.principal_id);
 }
 
 function typeOf(row: AccessRow) {
+  const { types } = textOf(TEXT);
   const { principal } = row;
-  if (principal.type === "User") return "ユーザー";
-  if (principal.type === "Group") return "グループ";
-  if (principal.type === "ForeignGroup") return "ほかのテナントのグループ";
+  if (principal.type === "User") return types.user;
+  if (principal.type === "Group") return types.group;
+  if (principal.type === "ForeignGroup") return types.foreignGroup;
   if (principal.type === "ServicePrincipal") {
-    if (principal.service_type === "ManagedIdentity") return "マネージド ID";
-    if (principal.microsoft) return "Microsoft のアプリ";
-    return "アプリ";
+    if (principal.service_type === "ManagedIdentity") return types.managedIdentity;
+    if (principal.microsoft) return types.microsoft;
+    return types.application;
   }
-  return "不明";
+  return types.unknown;
 }
 
 function rangeOf(row: AccessRow) {
+  const text = textOf(TEXT);
   if (row.kind === "landing_zone") return row.display_name || row.landing_zone;
-  return row.display_name ? `基盤（${row.display_name}）` : "基盤";
+  return row.display_name ? text.platformOf(row.display_name) : text.platformRange;
 }
 
 function scopeOf(row: AccessRow) {
+  const { scopes } = textOf(TEXT);
   switch (row.scope_kind) {
     case "subscription":
-      return "サブスクリプション全体";
+      return scopes.subscription;
     case "resource_group":
-      return `リソースグループ ${row.scope_name}`;
+      return scopes.resourceGroup(row.scope_name);
     case "resource":
       return row.resource_type === "microsoft.network/privatednszones"
-        ? `Private DNS ゾーン ${row.scope_name}`
-        : `リソース ${row.scope_name}`;
+        ? scopes.zone(row.scope_name)
+        : scopes.resource(row.scope_name);
     case "management_group":
-      return `管理グループ ${row.scope_name}`;
+      return scopes.managementGroup(row.scope_name);
     default:
-      return "テナントのルート";
+      return scopes.root;
   }
 }
 
@@ -456,19 +658,8 @@ function matches(filter: Filter) {
 
 /** 表示している行を、CSV で保存する。表計算ソフトが日本語を読めるよう、先頭に BOM を付ける。 */
 function save(rows: AccessRow[]) {
-  const head = [
-    "相手",
-    "相手の種類",
-    "サインインの名前",
-    "オブジェクト ID",
-    "ロール",
-    "範囲",
-    "払い出しの名前",
-    "スコープ",
-    "付けたもの",
-    "状態",
-    "付けた日",
-  ];
+  const text = textOf(TEXT);
+  const head = text.csv;
   const body = rows.map((row) => [
     whoOf(row),
     typeOf(row),
@@ -478,12 +669,12 @@ function save(rows: AccessRow[]) {
     rangeOf(row),
     row.landing_zone,
     row.scope,
-    ORIGINS[row.origin].label,
-    STATUSES[row.status].label,
+    text.origins[row.origin],
+    text.statuses[row.status],
     row.created,
   ]);
-  const text = [head, ...body].map((line) => line.map(csvCell).join(",")).join("\r\n");
-  const url = URL.createObjectURL(new Blob(["\ufeff", text], { type: "text/csv;charset=utf-8" }));
+  const csv = [head, ...body].map((line) => line.map(csvCell).join(",")).join("\r\n");
+  const url = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" }));
   const link = document.createElement("a");
   link.href = url;
   link.download = `role-assignments-${new Date().toISOString().slice(0, 10)}.csv`;

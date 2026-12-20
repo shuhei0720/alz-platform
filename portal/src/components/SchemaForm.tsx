@@ -4,6 +4,48 @@
 import { Plus, Trash2 } from "lucide-react";
 import { createContext, type ReactNode, useContext, useState } from "react";
 import type { Problem, Schema } from "../api";
+import { defineText, textOf, useText } from "../i18n";
+
+const TEXT = defineText(
+  {
+    nth: (n: number) => `${n} つ目`,
+    cost: (what: string) => `費用がかかる: ${what}`,
+    required: "必須",
+    optional: "任意",
+    choose: "選んでください",
+    byDefault: (value: string) => `既定（${value}）`,
+    fixed: "（決まった値。変えられません）",
+    own: "この払い出しだけの内容を決める（外すと、全体の既定に従う）",
+    none: "まだ、ありません。",
+    remove: "外す",
+    removeItem: (name: string) => `${name} を外す`,
+    add: (title: string) => `${title}を足す`,
+    newName: (title: string) => `足す${title}の名前`,
+    taken: "同じ名前が、もうあります",
+    malformed: "名前の形が、合っていません",
+  },
+  {
+    nth: (n: number) => {
+      const tens = n % 100;
+      const suffix = tens >= 11 && tens <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th");
+      return `${n}${suffix}`;
+    },
+    cost: (what: string) => `Cost: ${what}`,
+    required: "Required",
+    optional: "Optional",
+    choose: "Choose one",
+    byDefault: (value: string) => `Default (${value})`,
+    fixed: " (fixed value; cannot be changed)",
+    own: "Set this for this landing zone only (when cleared, the overall default applies)",
+    none: "None yet.",
+    remove: "Remove",
+    removeItem: (name: string) => `Remove ${name}`,
+    add: (title: string) => `Add to ${title}`,
+    newName: (title: string) => `Name to add to ${title}`,
+    taken: "This name is already there",
+    malformed: "The name is not in the right form",
+  },
+);
 
 type Value = unknown;
 type Dict = Record<string, Value>;
@@ -42,7 +84,7 @@ export function labelOf(schema: Schema, location: string) {
       names.push(node.title ?? part);
     } else if (node?.items && /^\d+$/.test(part)) {
       node = node.items;
-      names.push(`${Number(part) + 1} つ目`);
+      names.push(textOf(TEXT).nth(Number(part) + 1));
     } else if (typeof node?.additionalProperties === "object") {
       // 名前から値への対応（リージョン、タグ）。名前を、そのまま出す。
       node = node.additionalProperties;
@@ -164,14 +206,16 @@ function Labelled({
 
 /** 切り替え項目（schemas/toggles.schema.json）の、有効にしたときに費用がかかるもの。 */
 function Notes({ schema }: { schema: Schema }) {
-  return schema["x-cost"] ? <p className="form__help">費用がかかる: {schema["x-cost"]}</p> : null;
+  const text = useText(TEXT);
+  return schema["x-cost"] ? <p className="form__help">{text.cost(schema["x-cost"])}</p> : null;
 }
 
 function Mark({ required }: { required: boolean }) {
+  const text = useText(TEXT);
   return required ? (
-    <span className="form__mark form__mark--required">必須</span>
+    <span className="form__mark form__mark--required">{text.required}</span>
   ) : (
-    <span className="form__mark">任意</span>
+    <span className="form__mark">{text.optional}</span>
   );
 }
 
@@ -208,6 +252,7 @@ function Bare(props: FieldProps) {
 
 /** 入力欄そのもの。名前と説明は、呼び出した側が付ける。 */
 function Control({ schema, value, onChange, path, required, problems }: FieldProps) {
+  const labels = useText(TEXT);
   const id = fieldId(path);
   const listed = useContext(Lists).includes(path);
   const invalid = problems.some((problem) => problem.location === path);
@@ -231,7 +276,7 @@ function Control({ schema, value, onChange, path, required, problems }: FieldPro
         onChange={(event) => text(event.target.value)}
       >
         <option value="">
-          {schema.default === undefined ? "選んでください" : `既定（${String(schema.default)}）`}
+          {schema.default === undefined ? labels.choose : labels.byDefault(String(schema.default))}
         </option>
         {schema.enum.map((option) => (
           <option key={option} value={option}>
@@ -288,11 +333,13 @@ function Control({ schema, value, onChange, path, required, problems }: FieldPro
 
 /** 決まった値。見せるだけ。 */
 function Fixed({ schema, path }: FieldProps) {
+  const text = useText(TEXT);
   return (
     <div className="form__field">
       <span className="form__label">{schema.title ?? path.split("/").pop()}</span>
       <p className="form__help">
-        <span className="mono">{schema.const}</span>（決まった値。変えられません）
+        <span className="mono">{schema.const}</span>
+        {text.fixed}
       </p>
     </div>
   );
@@ -366,6 +413,7 @@ function Group({ schema, value, onChange, path, required, problems }: FieldProps
 
 /** 決まった中から、いくつか選ぶ。書かない（全体の既定に従う）と、1 つも選ばない（なし）は、別のこと。 */
 function Choices({ schema, value, onChange, path, required, problems }: FieldProps) {
+  const text = useText(TEXT);
   const id = fieldId(path);
   const found = problems.filter((problem) => problem.location === path);
   const chosen = Array.isArray(value) ? (value as string[]) : undefined;
@@ -395,7 +443,7 @@ function Choices({ schema, value, onChange, path, required, problems }: FieldPro
             checked={chosen !== undefined}
             onChange={(event) => onChange(event.target.checked ? [] : undefined)}
           />
-          この払い出しだけの内容を決める（外すと、全体の既定に従う）
+          {text.own}
         </label>
       )}
       {(!asks || chosen !== undefined) && (
@@ -420,6 +468,7 @@ function Choices({ schema, value, onChange, path, required, problems }: FieldPro
 
 /** 同じ形のものを、いくつか並べる。足す、外す。 */
 function List({ schema, value, onChange, path, required, problems }: FieldProps) {
+  const text = useText(TEXT);
   const id = fieldId(path);
   const found = problems.filter((problem) => problem.location === path);
   const items = Array.isArray(value) ? (value as Value[]) : [];
@@ -445,7 +494,7 @@ function List({ schema, value, onChange, path, required, problems }: FieldProps)
       </legend>
       {schema.description && <p className="form__help">{schema.description}</p>}
       <Problems id={id} found={found} />
-      {items.length === 0 && <p className="form__none">まだ、ありません。</p>}
+      {items.length === 0 && <p className="form__none">{text.none}</p>}
       <ol className="form__items">
         {items.map((current, index) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: 並びの中の位置が、そのものの名前（直すところも、位置で届く）
@@ -464,10 +513,10 @@ function List({ schema, value, onChange, path, required, problems }: FieldProps)
                 type="button"
                 className="button button--ghost"
                 onClick={() => remove(index)}
-                aria-label={`${title} ${index + 1} を外す`}
+                aria-label={text.removeItem(`${title} ${index + 1}`)}
               >
                 <Trash2 size={14} aria-hidden="true" />
-                外す
+                {text.remove}
               </button>
             </div>
             {item.type === "object" ? (
@@ -498,7 +547,7 @@ function List({ schema, value, onChange, path, required, problems }: FieldProps)
           onClick={() => onChange([...items, item.type === "object" ? {} : ""])}
         >
           <Plus size={14} aria-hidden="true" />
-          {title}を足す
+          {text.add(title)}
         </button>
       </p>
     </fieldset>
@@ -507,6 +556,7 @@ function List({ schema, value, onChange, path, required, problems }: FieldProps)
 
 /** 名前から値への対応（リージョン、タグ）。名前を決めて足す、外す。決まった項目があれば、先に並べる。 */
 function Entries({ schema, value, onChange, path, required, problems }: FieldProps) {
+  const text = useText(TEXT);
   const id = fieldId(path);
   const found = problems.filter((problem) => problem.location === path);
   const each = schema.additionalProperties as Schema;
@@ -563,10 +613,10 @@ function Entries({ schema, value, onChange, path, required, problems }: FieldPro
                 type="button"
                 className="button button--ghost"
                 onClick={() => set(key, undefined)}
-                aria-label={`${key} を外す`}
+                aria-label={text.removeItem(key)}
               >
                 <Trash2 size={14} aria-hidden="true" />
-                外す
+                {text.remove}
               </button>
             </div>
             {each.type === "object" ? (
@@ -599,7 +649,7 @@ function Entries({ schema, value, onChange, path, required, problems }: FieldPro
       </ol>
       <div className="form__add" data-invalid={name !== "" && !usable}>
         <label className="form__label" htmlFor={`${id}-new`}>
-          足す{title}の名前
+          {text.newName(title)}
         </label>
         <span className="form__input">
           <input
@@ -625,12 +675,10 @@ function Entries({ schema, value, onChange, path, required, problems }: FieldPro
           onClick={add}
         >
           <Plus size={14} aria-hidden="true" />
-          {title}を足す
+          {text.add(title)}
         </button>
         {name !== "" && !usable && (
-          <p className="form__error">
-            {name in entries ? "同じ名前が、もうあります" : "名前の形が、合っていません"}
-          </p>
+          <p className="form__error">{name in entries ? text.taken : text.malformed}</p>
         )}
       </div>
     </fieldset>

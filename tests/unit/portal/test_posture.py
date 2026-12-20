@@ -12,10 +12,10 @@ from fastapi.testclient import TestClient
 from alzkit import naming
 from alzkit.arm import ArmClient
 from alzkit.config import Platform
-from alzportal import demo
+from alzportal import demo, i18n
 from alzportal.demo_insights import CUSTOM_RBAC, SHARED_KEY, SUBNET_NSG
 from alzportal.directory import Directory, Subscription
-from alzportal.posture import Posture, plain
+from alzportal.posture import Posture, _advisor_categories, plain
 
 from .conftest import sign_in
 
@@ -416,3 +416,129 @@ def test_findings_are_not_shown_without_the_platform(client: TestClient) -> None
     sign_in(client, "tanaka").post("/api/demo/state", json={"state": "none"})
 
     assert client.get("/api/insights").json() == {}
+
+
+# --- 英語（ADR-0048） ---------------------------------------------------------
+
+
+def test_security_screen_in_english_reads_the_texts_from_azure_in_english(
+    client: TestClient,
+) -> None:
+    english = sign_in(client, "sato").get(
+        f"/api/subscriptions/{SALES}/security", headers={"Accept-Language": "en"}
+    )
+    japanese = client.get(f"/api/subscriptions/{SALES}/security")
+
+    found = english.json()
+    # コントロールの名前は、Azure が返す英語のまま。
+    assert [item["name"] for item in found["controls"]] == [
+        "Manage access and permissions",
+        "Encrypt data in transit",
+        "Enable auditing and logging",
+        "Remediate vulnerabilities",
+    ]
+    first = found["recommendations"][0]
+    assert first["title"] == "Storage accounts should prevent shared key access"
+    assert first["control"] == "Manage access and permissions"
+    assert first["remediation"][0] == "To prevent shared key access:"
+    assert first["remediation"][1] == "・Go to the storage account."
+    # 言語ごとに覚えるので、英語で読んだあとも、日本語は日本語。
+    assert japanese.json()["recommendations"][0]["title"] == (
+        "ストレージ アカウントでは、共有キーによるアクセスを禁止する必要がある"
+    )
+
+
+def test_texts_are_asked_for_in_the_language_and_kept_per_language(
+    platform: Platform, azure: demo.DemoAzure, hub: demo.DemoGitHub
+) -> None:
+    asked: list[str] = []
+    inner = azure.transport()
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if "/assessmentmetadata/" in request.url.path.lower():
+            asked.append(request.headers.get("Accept-Language", ""))
+        return inner.handle_request(request)
+
+    arm = ArmClient(demo.DemoCredential(), transport=httpx.MockTransport(handle))
+    posture = Posture(platform, arm, hub.definitions, remember=0)
+
+    posture.security(SALES)
+    with i18n.using("en"):
+        posture.security(SALES)
+        posture.security(SALES)
+
+    # 種類ごとに、日本語で 1 回、英語で 1 回だけ読む。
+    assert asked == ["ja-JP"] * 3 + ["en-US"] * 3
+
+
+def test_compliance_in_english_names_the_policies_in_english(
+    posture: Posture, directory: Directory
+) -> None:
+    with i18n.using("en"):
+        found = posture.compliance(_subscription(directory, SALES))
+
+    assert found["groups"][0]["items"][0]["title"] == (
+        "Storage accounts should disable public network access"
+    )
+    assert found["exemptions"][2]["titles"] == ["Audit usage of custom RBAC roles"]
+
+
+def test_advisor_category_follows_the_language(posture: Posture) -> None:
+    with i18n.using("en"):
+        english = posture.advisor(DATA_LAB)["recommendations"]
+    japanese = posture.advisor(DATA_LAB)["recommendations"]
+
+    assert [item["category"] for item in english] == ["Cost", "Reliability"]
+    assert [item["category"] for item in japanese] == ["費用", "信頼性"]
+
+
+@pytest.mark.req("FR-SEC-08")
+def test_platform_exemptions_in_english_name_the_policies_in_english(
+    posture: Posture, directory: Directory
+) -> None:
+    with i18n.using("en"):
+        found = posture.platform_security(directory.all())
+
+    assert found["recommendations"][0]["title"] == (
+        "Storage accounts should prevent shared key access"
+    )
+    assert found["exemptions"][0]["policies"] == [
+        {"id": CUSTOM_RBAC, "title": "Audit usage of custom RBAC roles"}
+    ]
+    # 理由は、基盤の設定に書いたもの（データ）なので、訳さない。
+    assert found["exemptions"][0]["reason"].startswith("基盤は、権限を最小にするため")
+
+
+def test_risks_carry_the_names_in_every_language(posture: Posture) -> None:
+    found = posture.risks([])[SALES]
+
+    assert found == [
+        {
+            "kind": "security",
+            "key": "1c5de8e1-f68d-6a17-e0d2-ec259c42768c",
+            "title": "ストレージ アカウントでは、共有キーによるアクセスを禁止する必要がある",
+            "titles": {
+                "ja": "ストレージ アカウントでは、共有キーによるアクセスを禁止する必要がある",
+                "en": "Storage accounts should prevent shared key access",
+            },
+            "total": 1,
+        }
+    ]
+
+
+def test_advisor_categories_have_both_languages() -> None:
+    found = {}
+    for language in i18n.LANGUAGES:
+        with i18n.using(language):
+            found[language] = set(_advisor_categories())
+
+    assert (
+        found["ja"]
+        == found["en"]
+        == {
+            "Cost",
+            "HighAvailability",
+            "Performance",
+            "OperationalExcellence",
+        }
+    )

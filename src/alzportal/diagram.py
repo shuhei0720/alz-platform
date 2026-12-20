@@ -9,6 +9,8 @@
 
 返すのは、要素（状態と情報を持つ）と、切り口ごとの並べ方（どの要素が、どの要素の下にあるか）。
 画面は、これを木として描くだけで、Azure のことは知らない。
+要素の呼び方、補足、情報の見出し、状態の理由は、画面の言語（ADR-0048）。Azure と設定にある名前は、
+そのまま。
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ from alzportal.auth import Principal
 from alzportal.cache import TtlCache
 from alzportal.directory import PLATFORM_LABELS, Directory, LandingZones, Subscription
 from alzportal.github import INSTALLED, GitHubApp, GitHubError
+from alzportal.i18n import pick, t
 from alzportal.pipeline import DEPLOYING, DESTROYING, DRIFTED, FAILED, Activity, Pipeline
 
 # 問い合わせの先頭の注釈は、見本のデータでの起動が、どの問い合わせかを見分けるのに使う。
@@ -57,13 +60,32 @@ policyresources
 OK = "ok"
 MISSING = "missing"
 _ORDER = (DESTROYING, DEPLOYING, FAILED, DRIFTED)
-_REASONS = {
-    DESTROYING: "基盤の削除が、動いています。",
-    DEPLOYING: "変更の反映が、動いています。",
-    FAILED: "最後の実行が、失敗しました。",
-    DRIFTED: "設定と実環境に、まだ反映されていない差分があります。",
-    MISSING: "設定にありますが、Azure にありません。",
-}
+
+
+def _reasons() -> dict[str, str]:
+    """状態ごとの、なぜその状態か。"""
+    return pick(
+        {
+            "ja": {
+                DESTROYING: "基盤の削除が、動いています。",
+                DEPLOYING: "変更の反映が、動いています。",
+                FAILED: "最後の実行が、失敗しました。",
+                DRIFTED: "設定と実環境に、まだ反映されていない差分があります。",
+                MISSING: "設定にありますが、Azure にありません。",
+            },
+            "en": {
+                DESTROYING: "The platform is being destroyed.",
+                DEPLOYING: "Changes are being applied.",
+                FAILED: "The last run failed.",
+                DRIFTED: (
+                    "There are differences between the configuration and Azure that are not "
+                    "applied yet."
+                ),
+                MISSING: "In the configuration, but not in Azure.",
+            },
+        }
+    )
+
 
 # 要素の種類。画面が、絵と呼び方を決めるのに使う。
 GROUP = "management-group"
@@ -91,15 +113,62 @@ PENDING = "pending"
 """つなぐ設定だが、まだつながっていない。"""
 
 _LANDING_ZONES = "landing-zones"
-_REGION_ROLES = {"primary": "主リージョン", "secondary": "副リージョン"}
-_LEVELS = {
-    "owner": "所有者",
-    "contributor": "共同作成者",
-    "reader": "閲覧者",
-    "admin": "基盤管理者",
-}
-_NOT_PLACED = "まだ、この管理グループに置かれていません。"
-_ON_PREMISES = "オンプレミスとの接続。接続そのもの（回線や機器との接続）は、基盤管理者が作る"
+
+
+def _region_roles() -> dict[str, str]:
+    return pick(
+        {
+            "ja": {"primary": "主リージョン", "secondary": "副リージョン"},
+            "en": {"primary": "Primary region", "secondary": "Secondary region"},
+        }
+    )
+
+
+def _levels() -> dict[str, str]:
+    """見ている人の、サブスクリプションでの権限。"""
+    return pick(
+        {
+            "ja": {
+                "owner": "所有者",
+                "contributor": "共同作成者",
+                "reader": "閲覧者",
+                "admin": "基盤管理者",
+            },
+            "en": {
+                "owner": "Owner",
+                "contributor": "Contributor",
+                "reader": "Reader",
+                "admin": "Platform administrator",
+            },
+        }
+    )
+
+
+def _not_placed() -> str:
+    return t(
+        "まだ、この管理グループに置かれていません。", "Not placed in this management group yet."
+    )
+
+
+def _on_premises() -> str:
+    return t(
+        "オンプレミスとの接続。接続そのもの（回線や機器との接続）は、基盤管理者が作る",
+        "Connects to on-premises. Platform administrators make the connection itself "
+        "(to the circuit or the device)",
+    )
+
+
+def _count(number: int, word: str) -> str:
+    """英語の数（1 zone、2 zones）。"""
+    return f"{number} {word}" if number == 1 else f"{number} {word}s"
+
+
+def _ordinal(number: int) -> str:
+    """英語の順番（1st、2nd、3rd、4th、11th）。"""
+    suffix = {1: "st", 2: "nd", 3: "rd"}.get(number % 10, "th")
+    return f"{number}{'th' if number % 100 in (11, 12, 13) else suffix}"
+
+
 _IDLE_REFRESH = 60.0
 """動きがない間に、画面が読み直す間隔（秒）。"""
 
@@ -170,7 +239,11 @@ class Diagram:
         self._remembered.clear()
 
     def view(self, principal: Principal) -> dict[str, Any]:
-        """この人に見せる構成図。基盤の共有部分と、この人が見られるサブスクリプション（FR-PRT-25）。"""
+        """この人に見せる構成図。基盤の共有部分と、この人が見られるサブスクリプション（FR-PRT-25）。
+
+        覚えておくのは、Azure から読んだもの（言語によらない）だけ。呼び名や見出しは、
+        表示のたびに、画面の言語で付ける（ADR-0048）。
+        """
         activity, active, known = self._activity()
         build = _Build(
             self._platform,
@@ -207,6 +280,7 @@ class Diagram:
             return {}, False, False
 
     def _azure(self) -> dict[str, Any]:
+        """Azure にある構成（Resource Graph の行と数）。文言を含まないので、どの言語でも使える。"""
         scope = [self._groups["top_id"]]
 
         def graph(query: str) -> list[dict[str, Any]]:
@@ -252,8 +326,8 @@ class _Build:
         self.elements: dict[str, Element] = {}
 
     def views(self) -> list[_View]:
-        hierarchy = _View("hierarchy", "階層")
-        network = _View("network", "ネットワーク")
+        hierarchy = _View("hierarchy", t("階層", "Hierarchy"))
+        network = _View("network", t("ネットワーク", "Network"))
         self._hierarchy(hierarchy)
         self._network(network, hierarchy)
         # スタックの切り口は、ほかの切り口に出した要素を、作るスタックごとに並べ直したもの。
@@ -284,11 +358,17 @@ class _Build:
                     _subscription_id(subscription_id),
                     SUBSCRIPTION,
                     PLATFORM_LABELS.get(role, role),
-                    "基盤用",
+                    t("基盤用", "Platform"),
                     stack="management-groups",
                     exists=actual_group == group["id"],
-                    missing=_NOT_PLACED,
-                    facts=[("種類", "基盤用のサブスクリプション"), *self._facts(subscription_id)],
+                    missing=_not_placed(),
+                    facts=[
+                        (
+                            t("種類", "Type"),
+                            t("基盤用のサブスクリプション", "Platform subscription"),
+                        ),
+                        *self._facts(subscription_id),
+                    ],
                 )
                 view.add(element, self._at(_group_id(group["id"])))
         for name, definition in sorted(self._definitions.items()):
@@ -304,9 +384,18 @@ class _Build:
                     _subscription_id(subscription.id),
                     SUBSCRIPTION,
                     subscription.display_name,
-                    "設定にない",
+                    t("設定にない", "Not in the configuration"),
                     exists=True,
-                    facts=[("種類", "設定にないサブスクリプション"), *self._facts(subscription.id)],
+                    facts=[
+                        (
+                            t("種類", "Type"),
+                            t(
+                                "設定にないサブスクリプション",
+                                "Subscription not in the configuration",
+                            ),
+                        ),
+                        *self._facts(subscription.id),
+                    ],
                 )
                 view.add(element, self._at(_group_id(subscription.group_id or root)))
 
@@ -314,9 +403,17 @@ class _Build:
         scope = _group_id(name)
         facts = [("ID", name)]
         if self._assignments.get(scope):
-            facts.append(("割り当てたポリシー", f"{self._assignments[scope]} 件"))
+            count = self._assignments[scope]
+            facts.append(
+                (t("割り当てたポリシー", "Policy assignments"), t(f"{count} 件", str(count)))
+            )
         if not stack and name != self._root:
-            facts.append(("設定", "設定にない管理グループ"))
+            facts.append(
+                (
+                    t("設定", "Configuration"),
+                    t("設定にない管理グループ", "Management group not in the configuration"),
+                )
+            )
         exists = name in self._actual_groups
         return self._put(scope, GROUP, display_name, name, stack=stack, exists=exists, facts=facts)
 
@@ -330,20 +427,29 @@ class _Build:
         retired = bool(definition.get("decommissioned"))
         target = "decommissioned" if retired else definition["management_group"]
         group_id = naming.child_management_group_id(self._root, target)
-        facts = [("種類", "払い出したサブスクリプション"), ("払い出しの名前", name)]
+        facts = [
+            (t("種類", "Type"), t("払い出したサブスクリプション", "Landing zone subscription")),
+            (t("払い出しの名前", "Landing zone"), name),
+        ]
         if definition.get("owner"):
-            facts.append(("担当", definition["owner"]))
+            facts.append((t("担当", "Owner"), definition["owner"]))
         if definition.get("budget"):
-            facts.append(("1 か月の予算", f"{definition['budget']:,}"))
+            facts.append((t("1 か月の予算", "Monthly budget"), f"{definition['budget']:,}"))
         element = self._put(
             _subscription_id(subscription.id) if subscription else f"subscription:{name}",
             SUBSCRIPTION,
             definition["display_name"],
-            "廃止の手続き中" if retired else "払い出し",
+            t("廃止の手続き中", "Being decommissioned")
+            if retired
+            else t("払い出し", "Landing zone"),
             stack=_LANDING_ZONES,
             item=name,
             exists=subscription is not None and subscription.group_id == group_id,
-            missing=_NOT_PLACED if subscription else "サブスクリプションが、まだありません。",
+            missing=(
+                _not_placed()
+                if subscription
+                else t("サブスクリプションが、まだありません。", "No subscription yet.")
+            ),
             facts=facts + (self._facts(subscription.id) if subscription else []),
             landing_zone=name if subscription and subscription.can_request else "",
         )
@@ -362,9 +468,9 @@ class _Build:
         if visible is None:
             return []
         return [
-            ("Azure での名前", visible.name),
-            ("サブスクリプション ID", visible.id),
-            ("あなたの権限", _LEVELS.get(visible.level, visible.level)),
+            (t("Azure での名前", "Name in Azure"), visible.name),
+            (t("サブスクリプション ID", "Subscription ID"), visible.id),
+            (t("あなたの権限", "Your access"), _levels().get(visible.level, visible.level)),
         ]
 
     # --- ネットワーク: ハブとスポーク。主なリソースは、階層にも出す ------------
@@ -374,24 +480,47 @@ class _Build:
         subscriptions = self._platform.subscriptions
         connectivity = self._at(_subscription_id(subscriptions["connectivity"]))
 
-        shared = self._put("shared", SHARED, "共有", "ネットワークの管理と、名前の解決")
+        role = t("役割", "Role")
+        shared = self._put(
+            "shared",
+            SHARED,
+            t("共有", "Shared"),
+            t("ネットワークの管理と、名前の解決", "Network management and name resolution"),
+        )
         view.add(shared)
         manager = self._resource(
             names["network_manager_id"],
             NETWORK_MANAGER,
-            "ネットワークの管理",
+            t("ネットワークの管理", "Network management"),
             "connectivity",
-            facts=[("役割", "アドレスのプール、ハブとスポークの接続、組織共通の拒否ルール")],
+            facts=[
+                (
+                    role,
+                    t(
+                        "アドレスのプール、ハブとスポークの接続、組織共通の拒否ルール",
+                        "Address pools, hub and spoke connections, organization-wide deny rules",
+                    ),
+                )
+            ],
         )
         zones = self._zones.get(names["dns_resource_group_id"].lower(), 0)
         dns = self._put(
             names["dns_resource_group_id"].lower(),
             DNS,
-            "名前の解決",
-            f"{zones} 個のゾーン" if zones else "",
+            t("名前の解決", "Name resolution"),
+            t(f"{zones} 個のゾーン", _count(zones, "zone")) if zones else "",
             stack="connectivity",
             exists=zones > 0,
-            facts=[("役割", "Private Link でつないだサービスの名前を、VNet の中から引く")],
+            facts=[
+                (
+                    role,
+                    t(
+                        "Private Link でつないだサービスの名前を、VNet の中から引く",
+                        "Resolves the names of services connected with Private Link, "
+                        "from inside the VNets",
+                    ),
+                )
+            ],
         )
         for element in (manager, dns):
             view.add(element, shared)
@@ -400,9 +529,17 @@ class _Build:
             ddos = self._resource(
                 names["ddos_protection_plan_id"],
                 DDOS,
-                "DDoS 保護",
+                t("DDoS 保護", "DDoS protection"),
                 "connectivity",
-                facts=[("役割", "ハブと払い出しの VNet にある、パブリック IP を守る")],
+                facts=[
+                    (
+                        role,
+                        t(
+                            "ハブと払い出しの VNet にある、パブリック IP を守る",
+                            "Protects the public IPs in the hub and landing zone VNets",
+                        ),
+                    )
+                ],
             )
             view.add(ddos, shared)
 
@@ -412,8 +549,8 @@ class _Build:
                 f"region:{name}",
                 REGION,
                 name,
-                _REGION_ROLES.get(region.role, region.role),
-                facts=[("アドレスの範囲", region.address_space)],
+                _region_roles().get(region.role, region.role),
+                facts=[(t("アドレスの範囲", "Address range"), region.address_space)],
             )
             view.add(area)
             hub_id = names["network_regions"][name]["hub_virtual_network_id"]
@@ -449,9 +586,17 @@ class _Build:
         workspace = self._resource(
             names["log_analytics_workspace_id"],
             WORKSPACE,
-            "運用ログの保存先",
+            t("運用ログの保存先", "Operations log workspace"),
             "management",
-            facts=[("役割", "アクティビティログと、基盤のリソースのログを集める")],
+            facts=[
+                (
+                    role,
+                    t(
+                        "アクティビティログと、基盤のリソースのログを集める",
+                        "Collects the activity log and the logs of platform resources",
+                    ),
+                )
+            ],
         )
         hierarchy.add(workspace, self._at(_subscription_id(subscriptions["management"])))
 
@@ -467,41 +612,51 @@ class _Build:
                 "firewall",
                 found["firewall_id"],
                 FIREWALL,
-                "ファイアウォール",
-                "スポーク同士、オンプレミス、インターネットとの通信を検査する",
+                t("ファイアウォール", "Firewall"),
+                t(
+                    "スポーク同士、オンプレミス、インターネットとの通信を検査する",
+                    "Inspects traffic between spokes, to on-premises and to the internet",
+                ),
             ),
             (
                 "vpn_gateway",
                 f"{group}/virtualNetworkGateways/vgw-{root}-vpn-{short}",
                 GATEWAY,
-                "VPN ゲートウェイ",
-                _ON_PREMISES,
+                t("VPN ゲートウェイ", "VPN gateway"),
+                _on_premises(),
             ),
             (
                 "expressroute_gateway",
                 f"{group}/virtualNetworkGateways/vgw-{root}-er-{short}",
                 GATEWAY,
-                "ExpressRoute ゲートウェイ",
-                _ON_PREMISES,
+                t("ExpressRoute ゲートウェイ", "ExpressRoute gateway"),
+                _on_premises(),
             ),
             (
                 "bastion",
                 f"{group}/bastionHosts/bas-{root}-{short}",
                 BASTION,
                 "Bastion",
-                "仮想マシンに、パブリック IP なしで、ブラウザーから入る",
+                t(
+                    "仮想マシンに、パブリック IP なしで、ブラウザーから入る",
+                    "Signs in to virtual machines from a browser, without public IPs",
+                ),
             ),
             (
                 "dns_private_resolver",
                 f"{group}/dnsResolvers/dnspr-{root}-{short}",
                 RESOLVER,
                 "DNS Private Resolver",
-                "オンプレミスとの名前の解決（受け口と、転送のルール）",
+                t(
+                    "オンプレミスとの名前の解決（受け口と、転送のルール）",
+                    "Name resolution with on-premises (inbound endpoint and forwarding rules)",
+                ),
             ),
         ]
+        role = t("役割", "Role")
         return [
-            self._resource(resource_id, kind, name, "connectivity", facts=[("役割", role)])
-            for toggle, resource_id, kind, name, role in parts
+            self._resource(resource_id, kind, name, "connectivity", facts=[(role, purpose)])
+            for toggle, resource_id, kind, name, purpose in parts
             if toggles.get(toggle)
         ]
 
@@ -519,24 +674,26 @@ class _Build:
         """Azure のリソース 1 つ。VNet には、アドレスの範囲と、つながっている相手を付ける。"""
         azure_name = resource_id.rsplit("/", 1)[-1]
         found = self._resources.get(resource_id.lower())
-        facts = [*facts, ("Azure での名前", azure_name)]
+        facts = [*facts, (t("Azure での名前", "Name in Azure"), azure_name)]
         # ハブは、Azure での名前が、そのまま名前。
         detail = "" if name == azure_name else azure_name
         if found:
-            facts.append(("リージョン", found["location"]))
+            facts.append((t("リージョン", "Region"), found["location"]))
         if found and found.get("sku"):
             facts.append(("SKU", found["sku"]))
         if found and kind == FIREWALL and found.get("address"):
             detail = found["address"]
-            facts.append(("プライベート IP", found["address"]))
+            facts.append((t("プライベート IP", "Private IP"), found["address"]))
         if found and kind in (HUB, SPOKE):
-            prefixes = "、".join(found.get("prefixes") or [])
+            separator, none = t("、", ", "), t("なし", "None")
+            prefixes = separator.join(found.get("prefixes") or [])
             detail = prefixes or detail
             peers = sorted(peer.rsplit("/", 1)[-1] for peer in _peers(found))
+            subnets = found.get("subnets") or 0
             facts += [
-                ("アドレスの範囲", prefixes or "なし"),
-                ("サブネット", f"{found.get('subnets') or 0} 個"),
-                ("つながっている VNet", "、".join(peers) or "なし"),
+                (t("アドレスの範囲", "Address range"), prefixes or none),
+                (t("サブネット", "Subnets"), t(f"{subnets} 個", str(subnets))),
+                (t("つながっている VNet", "Connected VNets"), separator.join(peers) or none),
             ]
         return self._put(
             resource_id.lower(),
@@ -554,16 +711,21 @@ class _Build:
     # --- スタック: 作るスタックごとに、並べ直す --------------------------------
 
     def _by_stack(self) -> _View:
-        view = _View("stacks", "スタック")
+        view = _View("stacks", t("スタック", "Stacks"))
         assignments = sum(n for scope, n in self._assignments.items() if scope.startswith(_GROUPS))
         self._put(
             "policy",
             POLICY,
-            "ポリシーの割り当て",
-            f"{assignments} 件" if assignments else "",
+            t("ポリシーの割り当て", "Policy assignments"),
+            t(f"{assignments} 件", str(assignments)) if assignments else "",
             stack="policy",
             exists=assignments > 0,
-            facts=[("範囲", "管理グループに割り当てたもの")],
+            facts=[
+                (
+                    t("範囲", "Scope"),
+                    t("管理グループに割り当てたもの", "Assigned to management groups"),
+                )
+            ],
         )
         made: dict[str, dict[str, list[Element]]] = {}
         for element in self.elements.values():
@@ -579,7 +741,7 @@ class _Build:
                 f"stack:{stack.name}",
                 STACK,
                 stack.name,
-                f"{order} 番目",
+                t(f"{order} 番目", _ordinal(order)),
                 stack=stack.name,
                 # 作るものをポータルから読めないスタック（検証用の階層、常設部分）は、
                 # パイプラインで何か起きているときだけ、状態を出す。
@@ -589,7 +751,7 @@ class _Build:
                     else (True if worst else None)
                 ),
                 activity=worst,
-                facts=[("デプロイに使う ID", stack.identity)],
+                facts=[(t("デプロイに使う ID", "Identity used to deploy"), stack.identity)],
             )
             view.add(node)
             for item, elements in sorted(by_item.items()):
@@ -625,21 +787,30 @@ class _Build:
         item: str = "",
         exists: bool | None = None,
         broken: bool = False,
-        missing: str = _REASONS[MISSING],
+        missing: str = "",
         activity: Activity | None = None,
         facts: Iterable[tuple[str, str]] = (),
         landing_zone: str = "",
     ) -> Element:
-        """要素を 1 つ足す。`exists` は、Azure にあるか。まとめるだけの要素には、渡さない。"""
+        """要素を 1 つ足す。`exists` は、Azure にあるか。まとめるだけの要素には、渡さない。
+
+        `missing` は、Azure にないときの理由。省くと、設定にあって Azure にない、とする。
+        """
         state, reason, since, url = "", "", "", ""
         if exists is not None:
-            state, reason = (OK, "") if exists else (MISSING, missing)
+            state, reason = (OK, "") if exists else (MISSING, missing or _reasons()[MISSING])
             if broken:
-                state, reason = FAILED, "Azure での作成か変更が、失敗したままになっています。"
+                state, reason = (
+                    FAILED,
+                    t(
+                        "Azure での作成か変更が、失敗したままになっています。",
+                        "Creating or changing it in Azure failed, and it is still failed.",
+                    ),
+                )
             found = activity or self._activity.get((stack, item))
             # 削除中と差分ありは、Azure にあるものの話。もうないものは、未デプロイのまま。
             if found and (exists or found.state in (DEPLOYING, FAILED)):
-                state, reason = found.state, _REASONS[found.state]
+                state, reason = found.state, _reasons()[found.state]
                 since, url = found.run.started, found.run.url
         element = Element(
             element_id,

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -156,30 +157,32 @@ def test_screens_fall_back_to_the_same_page(client: TestClient) -> None:
 
 
 @pytest.mark.req("FR-PRT-35")
-def test_intro_page_is_served_from_its_directory(client: TestClient, screens: Path) -> None:
-    """紹介ページは、画面（React）の外の HTML。/intro でも /intro/ でも開ける。"""
-    (screens / "intro").mkdir()
-    (screens / "intro" / "index.html").write_text("<title>紹介</title>", encoding="utf-8")
-    (screens / "intro" / "consult.gif").write_bytes(b"GIF89a")
+def test_intro_page_is_one_of_the_screens(client: TestClient, screens: Path) -> None:
+    """紹介ページは、画面（React）の中の 1 つ。録画は /media/ から出す。
+
+    サインインなしで開けるのは、組み込み認証が /intro、/assets、/media を除くから（stacks/portal）。
+    """
+    (screens / "media").mkdir()
+    (screens / "media" / "consult.gif").write_bytes(b"GIF89a")
 
     for path in ("/intro", "/intro/"):
         response = client.get(path)
         assert response.status_code == 200
-        assert "紹介" in response.text
+        assert "<title>画面</title>" in response.text
+        assert response.headers["cache-control"] == "no-cache"
         assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
-    assert client.get("/intro/consult.gif").content == b"GIF89a"
+    assert client.get("/media/consult.gif").content == b"GIF89a"
     # ほかのディレクトリは、画面に戻す。
-    assert "画面" in client.get("/assets").text
+    assert "<title>画面</title>" in client.get("/media").text
 
 
 @pytest.mark.req("FR-PRT-36")
-def test_learning_page_is_served_from_its_directory(client: TestClient, screens: Path) -> None:
-    """学習ページも、画面の外の HTML。サインインは、組み込み認証が求める（stacks/portal）。"""
-    (screens / "learn").mkdir()
-    (screens / "learn" / "index.html").write_text("<title>学習</title>", encoding="utf-8")
-
-    for path in ("/learn", "/learn/"):
-        assert "学習" in client.get(path).text
+def test_course_is_one_of_the_screens(client: TestClient) -> None:
+    """学習資料は、画面（React）の 1 つ。サインインは、組み込み認証が求める（stacks/portal）。"""
+    for path in ("/learn", "/learn/", "/learn/LRN-001"):
+        response = client.get(path)
+        assert "<title>画面</title>" in response.text
+        assert response.headers["cache-control"] == "no-cache"
 
 
 def test_files_outside_the_screens_are_not_served(client: TestClient, screens: Path) -> None:
@@ -764,3 +767,85 @@ def test_password_is_answered_once_and_never_stored_by_the_browser(client: TestC
     assert received.json()["password"]
     assert "password" not in client.get(f"/api/requests/{number}").json()
     assert client.post(f"/api/requests/{number}/account").status_code == 409
+
+
+# --- 言語（ADR-0048） ----------------------------------------------------------
+
+EN = {"Accept-Language": "en"}
+ASCII = re.compile(r"^[\x00-\x7f]*$")
+
+
+def test_requests_answer_in_the_language_of_the_screen(client: TestClient) -> None:
+    sign_in(client, "sato")
+
+    kinds = client.get("/api/requests/kinds", headers=EN).json()
+    form = client.get("/api/requests/form?kind=subscription", headers=EN).json()
+    refused = client.post(
+        "/api/requests", headers=EN, json={**BUDGET, "value": {"budget": 0}, "reason": REASON}
+    )
+    first = client.post("/api/requests", headers=EN, json={**BUDGET, "reason": REASON})
+    again = client.post("/api/requests", headers=EN, json={**BUDGET, "reason": REASON})
+    denied = client.get("/api/requests/form?kind=budget&landing_zone=data-lab", headers=EN)
+
+    assert kinds[0]["title"] == "Subscription vending"
+    assert all(ASCII.match(kind["title"] + kind["summary"]) for kind in kinds)
+    assert form["schema"]["properties"]["name"]["title"] == "Name"
+    assert refused.json() == {
+        "detail": "Some items need to be fixed.",
+        "problems": [{"location": "/budget", "message": "Too small"}],
+    }
+    assert first.json()["title"] == "Budget change"
+    assert again.status_code == 409
+    assert again.json()["detail"].startswith("There is already a request in progress for this")
+    assert denied.status_code == 403
+    assert ASCII.match(denied.json()["detail"])
+    # 同じものを、日本語の画面には日本語で返す。
+    shown = client.get(f"/api/requests/{first.json()['id']}").json()
+    assert shown["title"] == "予算の変更"
+    assert client.get("/api/nowhere", headers=EN).json()["detail"] == "Not found"
+
+
+def test_sign_in_and_administrator_errors_are_in_the_language_of_the_screen(
+    services: Services, client: TestClient
+) -> None:
+    deployed = _deployed(services, through_sign_in=True)
+    signed_out = deployed.get("/api/session", headers=EN)
+    sign_in(client, "sato")
+    not_admin = client.get("/api/setup", headers=EN)
+
+    assert signed_out.status_code == 401
+    assert signed_out.json()["detail"] == "No sign-in information"
+    assert not_admin.status_code == 403
+    assert not_admin.json()["detail"] == "Only platform administrators can use this"
+
+
+def test_setup_and_pipeline_are_explained_in_the_language_of_the_screen(
+    client: TestClient, platform: Platform
+) -> None:
+    sign_in(client, "tanaka")
+
+    permissions = client.get("/api/setup", headers=EN).json()["permissions"]
+    wrong = client.post("/api/platform/destroy", headers=EN, json={"confirm": ""})
+    assert client.post("/api/platform/deploy", json={}).status_code == 200
+    busy = client.post("/api/platform/destroy", headers=EN, json={"confirm": platform.root_id})
+
+    purposes = {item["name"]: item["purpose"] for item in permissions}
+    assert purposes["pull_requests"] == "Turn requests into pull requests"
+    assert all(ASCII.match(purpose) for purpose in purposes.values())
+    assert wrong.json()["detail"].startswith("The confirmation does not match")
+    assert busy.status_code == 409
+    assert busy.json()["detail"].startswith("A deploy or destroy of the platform is running")
+
+
+def test_platform_subscriptions_are_named_in_the_language_of_the_screen(
+    client: TestClient, platform: Platform
+) -> None:
+    sign_in(client, "tanaka")
+    management = platform.subscriptions["management"]
+
+    def name(headers: dict[str, str]) -> str:
+        found = client.get("/api/subscriptions", headers=headers).json()
+        return next(item["display_name"] for item in found if item["id"] == management)
+
+    assert name(EN) == "Management"
+    assert name({}) == "管理用"

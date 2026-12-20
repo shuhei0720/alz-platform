@@ -318,3 +318,164 @@
     padding-block: 11px;
   }
 }
+
+/* 英語の画面で、日本語版を出しているときと、訳が古いときの知らせ。 */
+.docs__translation {
+  margin: 0 0 18px;
+}
+
+/* 画像のある段落。画面の録画（figure）は p の中に置けないので、div にする（Markdown.tsx）。 */
+.prose .paragraph {
+  margin: 12px 0;
+}
+
+/* 画面の録画。録画の縦横の比の枠に入れて、絵を読み込む前と後で、記事の高さを変えない。 */
+.recording {
+  margin: 16px 0;
+}
+
+.recording__frame {
+  position: relative;
+  aspect-ratio: 1100 / 700;
+  border: 1px solid var(--rule-strong);
+  background: var(--paper-2);
+}
+
+.recording__open {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: zoom-in;
+}
+
+.recording__open img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.recording__zoom {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: inline-flex;
+  padding: 6px;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+  color: var(--ink-2);
+}
+
+.recording__play {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+}
+
+.recording__caption {
+  margin-top: 6px;
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.recording__large {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+
+/* 確かめの問題。札のように、本文から 1 枚浮かせる。 */
+.quiz {
+  margin: 18px 0;
+  padding: 14px 16px;
+  border: 1px solid var(--rule-strong);
+  background: var(--paper);
+  box-shadow: 3px 3px 0 var(--paper-2);
+}
+
+.quiz__set {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.quiz__question {
+  padding: 0;
+  font-weight: 700;
+  line-height: 1.6;
+}
+
+.quiz__label {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--accent);
+  font-size: 12px;
+  letter-spacing: 0.1em;
+}
+
+.quiz__choices {
+  display: grid;
+  gap: 2px;
+  margin-top: 10px;
+}
+
+/* 選択肢は、長いと折り返す。丸を、1 行目に合わせる。 */
+.quiz__choice {
+  align-items: flex-start;
+  padding: 3px 0;
+}
+
+.quiz__choice input {
+  margin-top: 0.3em;
+}
+
+.quiz__solved,
+.quiz__verdict {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.quiz__solved {
+  margin-top: 6px;
+  color: var(--ok);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.prose .quiz__actions {
+  margin: 12px 0 0;
+}
+
+.quiz__result > :first-child {
+  margin-top: 12px;
+}
+
+.quiz__verdict {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.quiz__verdict--right {
+  color: var(--ok);
+}
+
+.quiz__explanation {
+  margin-top: 6px;
+  padding: 2px 12px;
+  border-left: 4px solid var(--rule-strong);
+  background: var(--paper-2);
+}
+
+/* 指で押す端末では、録画を動かすボタンを大きくする。 */
+@media (pointer: coarse) {
+  .recording__play {
+    min-height: 44px;
+  }
+}

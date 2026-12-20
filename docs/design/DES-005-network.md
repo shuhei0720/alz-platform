@@ -60,7 +60,7 @@ flowchart TB
 | ゲートウェイ | `vgw-<root_id>-er-<短縮名>`、`vgw-<root_id>-vpn-<短縮名>`、GatewaySubnet の経路表 `rt-<root_id>-gateway-<短縮名>` | リージョンごとのリソースグループ（`production`） |
 | Bastion | `bas-<root_id>-<短縮名>` | 同上 |
 | DNS Private Resolver | `dnspr-<root_id>-<短縮名>`、転送ルールセット `dnsfrs-<root_id>-<短縮名>` | 同上 |
-| DDoS 保護プラン | `ddos-<root_id>`（`ddos_protection` が `network` のとき） | 主リージョンのリソースグループ |
+| DDoS 保護プラン | `ddos-<root_id>-<主リージョンの短縮名>`（`ddos_protection` が `network` のとき） | 主リージョンのリソースグループ |
 
 名前と ID は命名規則から決まる。払い出しとポリシーのスタックは、同じ規則で ID を組み立てて使う。
 
@@ -154,7 +154,7 @@ IPAM の静的な割り当て（`staticCidrs`）として作る。足すのも�
 
 `free` には、ファイアウォールがない。`corp` のスポークは、ハブにつながるが、インターネットへの出口を持たない
 閉じたネットワークになる（FR-NET-14）。申請の画面で、そのことを示す。`production` では、スポークの通信を
-ファイアウォールに通す（7.3）。
+ファイアウォールに通す（8.3）。
 
 ## 4. 組織共通の拒否ルール
 
@@ -179,7 +179,7 @@ AVNM の構成は、作っただけでは効かない。リージョンに反映
   apply の中で、接続構成とセキュリティ管理の構成を、すべてのリージョンに反映する。
 - 構成やルールを変えると、反映をやり直す（Terraform が、反映の操作を作り直す）。
 - 削除するときは、先に空の一覧を反映して、構成を外す。外さないと、構成を消せない。
-- `production` では、ルーティング構成（7.3）も同じように反映する。
+- `production` では、ルーティング構成（8.3）も同じように反映する。
 - 接続構成は、すべてをすべてのリージョンに反映する。構成が効くのは、その構成のグループにいる VNet だけで、
   グループはリージョンごとに分けてあるので、結果は同じになる。リージョンごとに反映を分けるより、定義が少ない。
 
@@ -362,8 +362,8 @@ flowchart LR
   ファイアウォールの 2 つのサブネット、`RouteServerSubnet` だけを対象から外す。そこには NSG を付けない
   （`GatewaySubnet` は NSG を付けるとガードレールが拒否し、ファイアウォールは Azure が受け付けない）。
 - `AzureBastionSubnet` には、Bastion に要る規則（Microsoft の文書のとおり。外からは HTTPS だけを受け、仮想マシンへは
-  SSH と RDP だけで出る）の NSG（`nsg-alz-bas-<リージョン>`）を付ける。DNS Private Resolver の 2 つのサブネットには、
-  既定の規則だけの NSG（`nsg-alz-dns-<リージョン>`）を付ける。はじめは付けておらず、production の実機検証で拒否された
+  SSH と RDP だけで出る）の NSG（`nsg-<root_id>-bas-<短縮名>`）を付ける。DNS Private Resolver の 2 つのサブネットには、
+  既定の規則だけの NSG（`nsg-<root_id>-dns-<短縮名>`）を付ける。はじめは付けておらず、production の実機検証で拒否された
   （2026-12-20）。直した後は、ポリシーの事前判定で確かめた。
 
 ### 8.2 Azure Firewall
@@ -460,7 +460,7 @@ flowchart LR
 
 | 値 | 内容 |
 |:--|:--|
-| `off` | なし |
+| `none` | なし |
 | `ip` | DDoS IP 保護。ハブのパブリック IP ごとに有効にする |
 | `network` | DDoS ネットワーク保護プランを 1 つ作る。VNet への関連付けは、ポリシー（`Enable-DDoS-VNET` と `Enforce-GR-Network0`）が行う |
 

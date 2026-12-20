@@ -3,18 +3,31 @@
 from __future__ import annotations
 
 import ipaddress
+import re
 from collections.abc import Callable
 from typing import Any
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from alzkit import config, naming
+from alzkit.arm import ArmClient
 from alzkit.config import Platform
 from alzkit.paths import RepoPaths
-from alzportal import demo
+from alzportal import demo, i18n
 from alzportal.app import Services
-from alzportal.diagram import CONNECTED, MISSING, OK, PENDING, Diagram
+from alzportal.diagram import (
+    CONNECTED,
+    MISSING,
+    OK,
+    PENDING,
+    Diagram,
+    _levels,
+    _reasons,
+    _region_roles,
+)
+from alzportal.directory import Directory
 from alzportal.pipeline import (
     DEPLOY,
     DEPLOYING,
@@ -362,3 +375,104 @@ def test_api_answers_for_the_person_who_asks(client: TestClient) -> None:
     assert shown.names("hierarchy", "Online") == [RECRUIT["display_name"]]
     assert shown.names("hierarchy", "Corp") == []
     assert all(element["url"] == "" for element in found["elements"])
+
+
+# --- 英語（ADR-0048） ---------------------------------------------------------
+
+JAPANESE = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]")
+
+
+def test_diagram_is_described_in_the_language_of_the_screen(client: TestClient) -> None:
+    found = sign_in(client, "tanaka").get("/api/diagram", headers={"Accept-Language": "en"}).json()
+
+    shown = Shown(found)
+    assert [view["title"] for view in found["views"]] == ["Hierarchy", "Network", "Stacks"]
+    # 情報の見出しは、すべて英語。値のうち、設定と Azure にある名前は、そのまま。
+    labels = {label for element in found["elements"] for label, _ in element["facts"]}
+    assert labels and not [label for label in labels if JAPANESE.search(label)]
+    assert shown.names("network") == ["Shared", "japaneast", "japanwest"]
+    assert shown.names("network", "Shared") == ["Network management", "Name resolution"]
+    assert shown.one("Name resolution")["detail"] == "58 zones"
+    assert shown.one("Policy assignments")["detail"] == "93"
+    assert shown.facts("Corp")["Policy assignments"] == "5"
+    assert shown.facts(SALES["display_name"], "spoke")["Subnets"] == "2"
+    sales = shown.facts(SALES["display_name"], "subscription")
+    assert (sales["Type"], sales["Landing zone"], sales["Your access"]) == (
+        "Landing zone subscription",
+        "sales-portal",
+        "Platform administrator",
+    )
+    assert shown.one(SALES["display_name"], "subscription")["detail"] == "Landing zone"
+    stacks = [element["detail"] for element in found["elements"] if element["kind"] == "stack"]
+    assert stacks[:4] == ["1st", "2nd", "3rd", "4th"]
+
+
+def test_reasons_follow_the_language_of_the_screen(diagram: Diagram, azure: demo.DemoAzure) -> None:
+    azure.state = "none"
+
+    with i18n.using("en"):
+        shown = see(diagram)
+
+    assert shown.one("Platform")["reason"] == "In the configuration, but not in Azure."
+    subscription = shown.one(SALES["display_name"], "subscription")
+    assert subscription["reason"] == "Not placed in this management group yet."
+
+
+def test_every_state_and_label_has_both_languages() -> None:
+    for table in (_reasons, _region_roles, _levels):
+        keys = []
+        for language in i18n.LANGUAGES:
+            with i18n.using(language):
+                keys.append(set(table()))
+        assert keys[0] == keys[1], table.__name__
+    assert set(_reasons()) == {DESTROYING, DEPLOYING, FAILED, DRIFTED, MISSING}
+
+
+def test_remembered_diagram_is_labelled_in_each_language(
+    repo: RepoPaths,
+    platform: Platform,
+    azure: demo.DemoAzure,
+    directory: Directory,
+    pipeline: Pipeline,
+    github: Any,
+    hub: demo.DemoGitHub,
+) -> None:
+    """Azure から読んだものを覚えている間も、呼び名は、見る人の言語で付ける。"""
+    reads: list[str] = []
+    inner = azure.transport()
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/providers/Microsoft.ResourceGraph/resources":
+            reads.append(request.content.decode())
+        return inner.handle_request(request)
+
+    arm = ArmClient(demo.DemoCredential(), transport=httpx.MockTransport(handle))
+    remembered = Diagram(
+        platform,
+        config.load_hierarchy(repo.config),
+        config.load_stacks(repo.config),
+        arm,
+        directory,
+        hub.definitions,
+        pipeline,
+        github,
+        remember=600,
+    )
+    connectivity = f"/subscriptions/{platform.subscriptions['connectivity']}".lower()
+
+    japanese = see(remembered)
+    read = len(reads)
+    with i18n.using("en"):
+        english = see(remembered)
+    again = see(remembered)
+
+    # 2 回目からは、覚えている Azure の構成を使う（読み直さない）。
+    assert read > 0
+    assert len(reads) == read
+    assert japanese.elements[connectivity]["name"] == "接続用"
+    assert english.elements[connectivity]["name"] == "Connectivity"
+    assert again.elements[connectivity]["name"] == "接続用"
+    assert japanese.elements[connectivity]["detail"] == "基盤用"
+    assert english.elements[connectivity]["detail"] == "Platform"
+    assert [view["title"] for view in english.found["views"]] == ["Hierarchy", "Network", "Stacks"]
+    assert [view["title"] for view in again.found["views"]] == ["階層", "ネットワーク", "スタック"]

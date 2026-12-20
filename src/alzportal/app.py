@@ -19,6 +19,7 @@ from alzkit.arm import ArmError
 from alzkit.config import TEAM_NAME, Platform
 from alzkit.graph import GraphError
 from alzportal import demo as demo_data
+from alzportal import i18n
 from alzportal.addresses import Addresses
 from alzportal.agents.conversations import Agents, Forbidden, Limited, NotFound
 from alzportal.agents.foundry import Crowded, FoundryError, NoProject
@@ -35,11 +36,12 @@ from alzportal.github import (
     INSTALLED,
     LOST,
     NONE,
-    PERMISSIONS,
     GitHubApp,
     GitHubError,
     SetupError,
+    permissions,
 )
+from alzportal.i18n import t
 from alzportal.ledger import Ledger
 from alzportal.mail import MailError
 from alzportal.notices import Notices, StillRunning
@@ -115,7 +117,8 @@ Signed = Annotated[Principal, Depends(current_principal)]
 
 def current_admin(principal: Signed) -> Principal:
     if not principal.admin:
-        raise HTTPException(status_code=403, detail="基盤管理者だけが使えます")
+        detail = t("基盤管理者だけが使えます", "Only platform administrators can use this")
+        raise HTTPException(status_code=403, detail=detail)
     return principal
 
 
@@ -131,19 +134,31 @@ def create_app(services: Services) -> FastAPI:
     async def guard(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
-        # 見本の GitHub の画面へのフォームの送信は、本物と同じく、ヘッダーなしで届く。
-        from_form = services.demo is not None and request.url.path.startswith(demo_data.GITHUB_WEB)
-        if (
-            request.method not in SAFE_METHODS
-            and REQUEST_MARK not in request.headers
-            and not from_form
-        ):
-            return JSONResponse({"detail": "このリクエストは受け付けられません"}, status_code=403)
-        response = await call_next(request)
+        # 返す文言は、画面の送った言語にする（ADR-0048）。
+        with i18n.using(i18n.parse(request.headers.get("accept-language"))):
+            # 見本の GitHub の画面へのフォームの送信は、本物と同じく、ヘッダーなしで届く。
+            from_form = services.demo is not None and request.url.path.startswith(
+                demo_data.GITHUB_WEB
+            )
+            if (
+                request.method not in SAFE_METHODS
+                and REQUEST_MARK not in request.headers
+                and not from_form
+            ):
+                return JSONResponse(
+                    {
+                        "detail": t(
+                            "このリクエストは受け付けられません", "This request is not accepted"
+                        )
+                    },
+                    status_code=403,
+                )
+            response = await call_next(request)
         for name, value in SECURITY_HEADERS.items():
             response.headers.setdefault(name, value)
         if request.url.path.startswith("/api/"):
             response.headers.setdefault("Cache-Control", "no-store")
+            response.headers.setdefault("Vary", "Accept-Language")
         return response
 
     @app.exception_handler(ArmError)
@@ -151,7 +166,12 @@ def create_app(services: Services) -> FastAPI:
         # 詳細は利用者に返さない。リソース ID などが入っているため。
         log.error("Azure の読み取りに失敗: %s", error)
         return JSONResponse(
-            {"detail": "Azure から読み取れませんでした。少し待って、もう一度試してください。"},
+            {
+                "detail": t(
+                    "Azure から読み取れませんでした。少し待って、もう一度試してください。",
+                    "Could not read from Azure. Wait a moment and try again.",
+                )
+            },
             status_code=502,
         )
 
@@ -160,17 +180,26 @@ def create_app(services: Services) -> FastAPI:
         # 詳細は利用者に返さない。オブジェクト ID などが入っているため。
         log.error("Entra ID の操作に失敗: %s", error)
         return JSONResponse(
-            {"detail": "Entra ID を操作できませんでした。少し待って、もう一度試してください。"},
+            {
+                "detail": t(
+                    "Entra ID を操作できませんでした。少し待って、もう一度試してください。",
+                    "Could not work with Entra ID. Wait a moment and try again.",
+                )
+            },
             status_code=502,
         )
 
     @app.exception_handler(NoTeam)
     async def no_team(request: Request, error: NoTeam) -> JSONResponse:
-        return JSONResponse({"detail": "チームか人が見つかりません"}, status_code=404)
+        detail = t("チームか人が見つかりません", "The team or the person was not found")
+        return JSONResponse({"detail": detail}, status_code=404)
 
     @app.exception_handler(NotAllowed)
     async def not_allowed(request: Request, error: NotAllowed) -> JSONResponse:
-        detail = "メンバーを変えられるのは、チームの管理者と基盤管理者だけです"
+        detail = t(
+            "メンバーを変えられるのは、チームの管理者と基盤管理者だけです",
+            "Only team administrators and platform administrators can change members",
+        )
         return JSONResponse({"detail": detail}, status_code=403)
 
     @app.exception_handler(NotReady)
@@ -181,19 +210,28 @@ def create_app(services: Services) -> FastAPI:
     async def github_failed(request: Request, error: GitHubError) -> JSONResponse:
         # 何が起きたかは、github.py が記録に書いている。
         return JSONResponse(
-            {"detail": "GitHub を操作できませんでした。少し待って、もう一度試してください。"},
+            {
+                "detail": t(
+                    "GitHub を操作できませんでした。少し待って、もう一度試してください。",
+                    "Could not work with GitHub. Wait a moment and try again.",
+                )
+            },
             status_code=502,
         )
 
     @app.exception_handler(RecordsError)
     async def records_failed(request: Request, error: RecordsError) -> JSONResponse:
         log.error("記録の読み書きに失敗: %s", error)
-        detail = "操作の記録を残せなかったので、何もしていません。少し待って、試してください。"
+        detail = t(
+            "操作の記録を残せなかったので、何もしていません。少し待って、試してください。",
+            "Nothing was done because the operation could not be recorded. Wait a moment and "
+            "try again.",
+        )
         return JSONResponse({"detail": detail}, status_code=502)
 
     @app.exception_handler(Invalid)
     async def invalid(request: Request, error: Invalid) -> JSONResponse:
-        detail = "直すところがあります。"
+        detail = t("直すところがあります。", "Some items need to be fixed.")
         return JSONResponse({"detail": detail, "problems": error.problems}, status_code=422)
 
     @app.exception_handler(Refused)
@@ -218,16 +256,23 @@ def create_app(services: Services) -> FastAPI:
     async def foundry_failed(request: Request, error: FoundryError) -> JSONResponse:
         # 何が起きたかは、foundry.py が記録に書いている。
         if isinstance(error, Crowded):
-            detail, status = "いま混み合っています。1 分ほど待って、もう一度聞いてください。", 503
+            detail = t(
+                "いま混み合っています。1 分ほど待って、もう一度聞いてください。",
+                "The agent is busy. Wait about a minute and ask again.",
+            )
+            status = 503
         elif isinstance(error, NoProject):
-            detail = (
+            detail = t(
                 "このサブスクリプションのエージェントの置き場所が、まだできていません。"
-                "払い出しのパイプラインが作ります。サブスクリプションを選ばずに聞くこともできます。"
+                "払い出しのパイプラインが作ります。サブスクリプションを選ばずに聞くこともできます。",
+                "The place for agents in this subscription is not ready yet. The vending "
+                "pipeline creates it. You can also ask without choosing a subscription.",
             )
             status = 409
         else:
-            detail = (
-                "エージェントから答えをもらえませんでした。少し待って、もう一度聞いてください。"
+            detail = t(
+                "エージェントから答えをもらえませんでした。少し待って、もう一度聞いてください。",
+                "No answer came from the agent. Wait a moment and ask again.",
             )
             status = 502
         return JSONResponse({"detail": detail}, status_code=status)
@@ -245,7 +290,8 @@ def create_app(services: Services) -> FastAPI:
 
     def start(principal: Principal, action: str, confirm: str = "") -> dict[str, Any]:
         if services.github.status().state != INSTALLED:
-            raise HTTPException(status_code=409, detail="先に、初期設定を済ませてください。")
+            detail = t("先に、初期設定を済ませてください。", "Finish the initial setup first.")
+            raise HTTPException(status_code=409, detail=detail)
         try:
             return asdict(services.pipeline.start(principal, action, confirm))
         except Busy as busy:
@@ -257,11 +303,27 @@ def create_app(services: Services) -> FastAPI:
         基盤の設定は、基盤をデプロイする前にも変えられる（決めてから、デプロイする）。
         """
         if services.github.status().state != INSTALLED:
-            raise Refused("初期設定が済むまで、申請は受け付けられません。")
+            raise Refused(
+                t(
+                    "初期設定が済むまで、申請は受け付けられません。",
+                    "Requests are not accepted until the initial setup is finished.",
+                )
+            )
         if not (kind in platform_kinds or services.directory.deployed()):
-            raise Refused("基盤がデプロイされていない間は、申請を受け付けられません。")
+            raise Refused(
+                t(
+                    "基盤がデプロイされていない間は、申請を受け付けられません。",
+                    "Requests are not accepted while the platform is not deployed.",
+                )
+            )
         if operation():
-            raise Refused("基盤のデプロイか削除が動いている間は、申請を受け付けられません。")
+            raise Refused(
+                t(
+                    "基盤のデプロイか削除が動いている間は、申請を受け付けられません。",
+                    "Requests are not accepted while a deploy or destroy of the platform is "
+                    "running.",
+                )
+            )
 
     def may_request(principal: Principal, kind: str, target: str) -> None:
         """この人が、この申請を出せるか（FR-PRT-07）。`target` は、対象の払い出しかチームの名前。
@@ -272,19 +334,30 @@ def create_app(services: Services) -> FastAPI:
         """
         found = next((item for item in KINDS if item.key == kind), None)
         if found and found.admin and not principal.admin:
-            raise HTTPException(status_code=403, detail="基盤管理者だけが、出せる申請です。")
+            detail = t(
+                "基盤管理者だけが、出せる申請です。",
+                "Only platform administrators can submit this request.",
+            )
+            raise HTTPException(status_code=403, detail=detail)
         if found and (found.new or found.platform):
             return
         if found and found.team:
             if services.teams.may_change(principal, target):
                 return
-            detail = "このチームについて申請できるのは、チームの管理者と基盤管理者だけです。"
+            detail = t(
+                "このチームについて申請できるのは、チームの管理者と基盤管理者だけです。",
+                "Only team administrators and platform administrators can submit requests for "
+                "this team.",
+            )
             raise HTTPException(status_code=403, detail=detail)
         landing_zone = target
         for subscription in services.directory.visible_to(principal):
             if subscription.landing_zone == landing_zone and subscription.can_request:
                 return
-        detail = "この払い出しについて、申請できる権限がありません。"
+        detail = t(
+            "この払い出しについて、申請できる権限がありません。",
+            "You do not have access to submit requests for this landing zone.",
+        )
         raise HTTPException(status_code=403, detail=detail)
 
     platform_kinds = {kind.key for kind in KINDS if kind.platform}
@@ -328,10 +401,11 @@ def create_app(services: Services) -> FastAPI:
         """費用と準拠を見せるサブスクリプション。この人が見られるものだけ（FR-PRT-18）。"""
         found = services.directory.find(principal, subscription_id)
         if found is None:
-            raise HTTPException(status_code=404, detail="サブスクリプションが見つかりません")
+            detail = t("サブスクリプションが見つかりません", "The subscription was not found")
+            raise HTTPException(status_code=404, detail=detail)
         # 基盤がない間は、費用と準拠を出さない（FR-PRT-11）。
         if not services.directory.deployed():
-            raise HTTPException(status_code=409, detail="基盤がデプロイされていません")
+            raise HTTPException(status_code=409, detail=_not_deployed())
         return found
 
     @app.get("/api/insights")
@@ -370,14 +444,14 @@ def create_app(services: Services) -> FastAPI:
     def platform_security(principal: Admin) -> dict[str, Any]:
         """基盤全体の推奨事項と、基盤全体の適用除外（FR-SEC-08）。基盤管理者だけ。"""
         if not services.directory.deployed():
-            raise HTTPException(status_code=409, detail="基盤がデプロイされていません")
+            raise HTTPException(status_code=409, detail=_not_deployed())
         return services.posture.platform_security(services.directory.all())
 
     @app.get("/api/platform/entra-logs")
     def entra_logs(principal: Admin) -> dict[str, Any]:
         """Entra ID のログが、運用ログのワークスペースに届いているか（FR-MGT-04）。管理者だけ。"""
         if not services.directory.deployed():
-            raise HTTPException(status_code=409, detail="基盤がデプロイされていません")
+            raise HTTPException(status_code=409, detail=_not_deployed())
         return {
             "days": ENTRA_LOG_DAYS,
             "logs": [asdict(arrival) for arrival in services.entra_logs.arrivals()],
@@ -399,7 +473,7 @@ def create_app(services: Services) -> FastAPI:
     def run_notifications(principal: Admin) -> dict[str, str]:
         """定期通知を、いますぐ 1 回実行する。"""
         if not services.directory.deployed():
-            raise HTTPException(status_code=409, detail="基盤がデプロイされていません")
+            raise HTTPException(status_code=409, detail=_not_deployed())
         try:
             services.notices.start(principal)
         except StillRunning as error:
@@ -411,7 +485,10 @@ def create_app(services: Services) -> FastAPI:
         """試しのメールを 1 通送る。メールの設定を確かめるため。"""
         to = (body.get("to") or "").strip()
         if not EMAIL.fullmatch(to):
-            raise HTTPException(status_code=422, detail="宛先のメールアドレスを確かめてください")
+            detail = t(
+                "宛先のメールアドレスを確かめてください", "Check the email address of the recipient"
+            )
+            raise HTTPException(status_code=422, detail=detail)
         try:
             return {"id": services.notices.test_mail(principal, to)}
         except MailError as error:
@@ -421,7 +498,7 @@ def create_app(services: Services) -> FastAPI:
     def allocation(principal: Signed, month: str = "") -> dict[str, Any]:
         """基盤の費用と、その配賦。"""
         if not services.directory.deployed():
-            raise HTTPException(status_code=409, detail="基盤がデプロイされていません")
+            raise HTTPException(status_code=409, detail=_not_deployed())
         return services.costs.allocation(principal, month)
 
     @app.get("/api/ledger/subscriptions")
@@ -453,17 +530,21 @@ def create_app(services: Services) -> FastAPI:
     def addresses(principal: Signed) -> dict[str, Any]:
         """アドレスのプールの使用量と空き、割り当て（FR-PRT-28）。"""
         if not services.directory.deployed():
-            raise HTTPException(status_code=409, detail="基盤がデプロイされていません")
+            raise HTTPException(status_code=409, detail=_not_deployed())
         return services.addresses.view(principal)
 
     def team_name(name: str) -> str:
         if not re.fullmatch(TEAM_NAME, name):
-            raise HTTPException(status_code=404, detail="チームが見つかりません")
+            raise HTTPException(
+                status_code=404, detail=t("チームが見つかりません", "The team was not found")
+            )
         return name
 
     def object_id(value: str) -> str:
         if not OBJECT_ID.fullmatch(value):
-            raise HTTPException(status_code=422, detail="人の指定が正しくありません")
+            raise HTTPException(
+                status_code=422, detail=t("人の指定が正しくありません", "The person is not valid")
+            )
         return value
 
     @app.get("/api/teams")
@@ -509,7 +590,8 @@ def create_app(services: Services) -> FastAPI:
     def document(principal: Signed, document_id: str) -> dict[str, Any]:
         entry = services.library.get(document_id)
         if entry is None:
-            raise HTTPException(status_code=404, detail="文書が見つかりません")
+            detail = t("文書が見つかりません", "The document was not found")
+            raise HTTPException(status_code=404, detail=detail)
         return {**entry.summary(), "markdown": entry.body}
 
     @app.get("/api/agents/usage")
@@ -634,7 +716,10 @@ def create_app(services: Services) -> FastAPI:
             found = services.requests.estimate(landing_zone, body.get("value"))
         except httpx.HTTPError as error:
             log.warning("小売価格を読めませんでした: %s", error)
-            detail = "小売価格を読めませんでした。少し待って、もう一度試してください。"
+            detail = t(
+                "小売価格を読めませんでした。少し待って、もう一度試してください。",
+                "Could not read the retail prices. Wait a moment and try again.",
+            )
             raise HTTPException(status_code=502, detail=detail) from None
         return {**asdict(found), "over": found.over}
 
@@ -642,7 +727,7 @@ def create_app(services: Services) -> FastAPI:
     def get_request(principal: Signed, number: str) -> dict[str, Any]:
         found = services.requests.get(principal, number)
         if found is None:
-            raise HTTPException(status_code=404, detail="申請が見つかりません")
+            raise HTTPException(status_code=404, detail=_no_request())
         return described(principal, found)
 
     @app.post("/api/requests/{number}/approve")
@@ -650,7 +735,7 @@ def create_app(services: Services) -> FastAPI:
         # 承認すると、パイプラインが適用する。払い出しの定義は、基盤がない間は、適用できない。
         found = services.requests.get(principal, number)
         if found is None:
-            raise HTTPException(status_code=404, detail="申請が見つかりません")
+            raise HTTPException(status_code=404, detail=_no_request())
         open_for_requests(found.kind)
         return described(principal, services.requests.approve(principal, number))
 
@@ -674,22 +759,25 @@ def create_app(services: Services) -> FastAPI:
     @app.post("/api/requests/{number}/withdraw")
     def withdraw_request(principal: Signed, number: str) -> dict[str, Any]:
         if services.requests.get(principal, number) is None:
-            raise HTTPException(status_code=404, detail="申請が見つかりません")
+            raise HTTPException(status_code=404, detail=_no_request())
         return described(principal, services.requests.withdraw(principal, number))
 
     @app.get("/api/setup")
     def setup(principal: Admin) -> dict[str, Any]:
-        permissions = [
+        granted = [
             {"name": name, "access": access, "purpose": purpose}
-            for name, (access, purpose) in PERMISSIONS.items()
+            for name, (access, purpose) in permissions().items()
         ]
-        return {**asdict(services.github.status(fresh=True)), "permissions": permissions}
+        return {**asdict(services.github.status(fresh=True)), "permissions": granted}
 
     @app.post("/api/setup/github-app")
     def start_github_app(principal: Admin, response: Response) -> dict[str, Any]:
         # 使える App があるのに作ると、鍵が新しい App のものに置き換わり、前の App が宙に浮く。
         if services.github.status(fresh=True).state not in (NONE, LOST):
-            detail = "GitHub App は、すでにあるか、いまは確かめられません。読み込み直してください。"
+            detail = t(
+                "GitHub App は、すでにあるか、いまは確かめられません。読み込み直してください。",
+                "The GitHub App already exists, or cannot be checked now. Reload the page.",
+            )
             raise HTTPException(status_code=409, detail=detail)
         state = secrets.token_urlsafe(32)
         response.set_cookie(
@@ -744,7 +832,10 @@ def create_app(services: Services) -> FastAPI:
         # ワークフローも同じ確認をする。ここでは、打ち間違いを、起動する前に返す。
         root_id = services.platform.root_id
         if body.get("confirm") != root_id:
-            detail = "確認の入力が、最上位の管理グループ ID と合っていません。"
+            detail = t(
+                "確認の入力が、最上位の管理グループ ID と合っていません。",
+                "The confirmation does not match the ID of the top-level management group.",
+            )
             raise HTTPException(status_code=400, detail=detail)
         return start(principal, DESTROY, root_id)
 
@@ -780,11 +871,19 @@ def create_app(services: Services) -> FastAPI:
 
     @app.get("/api/{rest:path}", include_in_schema=False)
     def unknown_api(rest: str) -> None:
-        raise HTTPException(status_code=404, detail="見つかりません")
+        raise HTTPException(status_code=404, detail=t("見つかりません", "Not found"))
 
     if services.static_dir is not None:
         _serve_screens(app, services.static_dir)
     return app
+
+
+def _not_deployed() -> str:
+    return t("基盤がデプロイされていません", "The platform is not deployed")
+
+
+def _no_request() -> str:
+    return t("申請が見つかりません", "The request was not found")
 
 
 def _subscription(item: Subscription) -> dict[str, Any]:
@@ -794,8 +893,10 @@ def _subscription(item: Subscription) -> dict[str, Any]:
 def _serve_screens(app: FastAPI, static_dir: Path) -> None:
     """ビルド済みの画面を返す。画面の中の URL（/docs/… など）は、すべて同じ index.html を返す。
 
-    ファイルがあれば、そのファイルを返す。
-    ディレクトリに index.html があれば、それを返す（紹介ページ）。
+    ファイルがあれば、そのファイルを返す（録画の /media/… など）。
+    紹介ページ（/intro）も、画面の一つ。サインインなしで開けるのは、組み込み認証が /intro と、
+    画面のファイル（/assets）、録画（/media）、アイコンを除いているから（stacks/portal）。
+    API は除かない。
     """
     index = static_dir / "index.html"
     app.mount("/assets", StaticFiles(directory=static_dir / "assets"), name="assets")
@@ -803,12 +904,7 @@ def _serve_screens(app: FastAPI, static_dir: Path) -> None:
     @app.get("/{path:path}", include_in_schema=False)
     def screen(path: str) -> FileResponse:
         candidate = (static_dir / path).resolve()
-        if path and candidate.is_relative_to(static_dir.resolve()):
-            # 紹介ページ（/intro/）は、画面の外の、ただの HTML。サインインなしで開ける
-            # （組み込み認証が、このパスを除いている。stacks/portal）。
-            if candidate.is_dir() and (candidate / "index.html").is_file():
-                return FileResponse(candidate / "index.html")
-            if candidate.is_file():
-                return FileResponse(candidate)
+        if path and candidate.is_relative_to(static_dir.resolve()) and candidate.is_file():
+            return FileResponse(candidate)
         # 画面の本体は、覚えさせない。新しい版を配ったら、次の表示から新しいファイルを読ませる。
         return FileResponse(index, headers={"Cache-Control": "no-cache"})

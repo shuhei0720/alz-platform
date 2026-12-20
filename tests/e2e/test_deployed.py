@@ -288,17 +288,28 @@ def test_requests_without_a_token_are_sent_to_sign_in(page: Page, base_url: str)
 
 @pytest.mark.req("FR-PRT-35", "FR-PRT-36", "FR-PRT-01")
 def test_only_the_intro_opens_without_signing_in(base_url: str) -> None:
-    """サインインなしで開けるのは、紹介ページだけ。学習ページ、画面、API はサインインが要る。"""
+    """サインインなしで開けるのは、紹介ページと、それが読むファイルだけ。
+
+    紹介ページは、画面の一つ。画面のファイル（/assets）、録画（/media）、アイコンも、サインインなしで読める。
+    ほかの画面、学習資料、API は、サインインが要る。
+    """
     with httpx.Client(base_url=base_url, follow_redirects=False, timeout=60) as anonymous:
-        intro = anonymous.get("/intro/")
-        picture = anonymous.get("/intro/consult.gif")
+        intro = anonymous.get("/intro")
+        # 画面の本体（JavaScript と CSS）。紹介ページの HTML が読む。
+        assets = re.findall(r'(?:src|href)="(/assets/[^"]+)"', intro.text)
+        files = [anonymous.get(path) for path in assets]
+        picture = anonymous.get("/media/consult.gif")
+        icon = anonymous.get("/favicon.svg")
         home = anonymous.get("/")
         learn = anonymous.get("/learn/")
         session = anonymous.get("/api/session")
 
     assert intro.status_code == 200
-    assert "セルフサービスポータルの紹介" in intro.text
+    assert '<div id="root">' in intro.text
+    assert assets
+    assert [file.status_code for file in files] == [200] * len(assets)
     assert picture.status_code == 200
     assert picture.headers["content-type"] == "image/gif"
+    assert icon.status_code == 200
     for refused in (home, learn, session):
         assert refused.status_code in (302, 401), refused.status_code

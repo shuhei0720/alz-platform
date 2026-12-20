@@ -3,6 +3,18 @@
 import { type KeyboardEvent, type ReactNode, useId, useState } from "react";
 import { Link } from "react-router";
 import { compact, percent } from "../format";
+import { defineText, useText } from "../i18n";
+
+const TEXT = defineText(
+  {
+    budget: (ratio: string) => `予算の ${ratio}`,
+    columns: (title: string) => `${title}。左右の矢印キーで、日ごとの値を読めます。`,
+  },
+  {
+    budget: (ratio: string) => `${ratio} of the budget`,
+    columns: (title: string) => `${title}. Use the left and right arrow keys to read each day.`,
+  },
+);
 
 /** 数字の札。題、大きな数字、その下の補足。`to` を渡すと、札の全体がリンクになる。 */
 export function Tile({
@@ -54,11 +66,12 @@ export function Meter({
 
 /** 予算に対する割合の棒。8 割を超えたら注意、予算を超えたら超過の色。 */
 export function BudgetMeter({ amount, budget }: { amount: number; budget: number }) {
+  const text = useText(TEXT);
   const ratio = budget > 0 ? amount / budget : 0;
   return (
     <Meter
       value={ratio}
-      label={`予算の ${percent(ratio)}`}
+      label={text.budget(percent(ratio))}
       tone={ratio > 1 ? "danger" : ratio > 0.8 ? "warn" : "plain"}
     />
   );
@@ -91,6 +104,7 @@ export function Columns({
   /** 横の目盛りに出す文字。出さない棒は、空。 */
   axis: (column: Column, index: number) => string;
 }) {
+  const text = useText(TEXT);
   const [active, setActive] = useState(-1);
   const id = useId();
   const scale = ticks(Math.max(0, ...columns.map((column) => column.value)));
@@ -117,7 +131,7 @@ export function Columns({
       <div
         className="columns-chart__plot"
         role="img"
-        aria-label={`${title}。左右の矢印キーで、日ごとの値を読めます。`}
+        aria-label={text.columns(title)}
         aria-describedby={shown ? id : undefined}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: グラフの中を、矢印キーで読めるようにする
         tabIndex={0}

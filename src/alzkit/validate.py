@@ -37,7 +37,7 @@ def validate_config(paths: RepoPaths, *, strict: bool = False) -> list[Problem]:
     platform_source = paths.relative(platform_path)
     settings_source = paths.relative(settings_path)
     missing = [
-        Problem(paths.relative(path), "", "ファイルがありません")
+        Problem(paths.relative(path), "", "ファイルがありません", english="The file does not exist")
         for path in (platform_path, settings_path)
         if not path.is_file()
     ]
@@ -70,6 +70,7 @@ def validate_config(paths: RepoPaths, *, strict: bool = False) -> list[Problem]:
                 settings_source,
                 "/profile",
                 f"config/profiles/{settings['profile']}.yaml がありません",
+                english=f"config/profiles/{settings['profile']}.yaml does not exist",
             )
         )
         return problems
@@ -85,7 +86,10 @@ def validate_config(paths: RepoPaths, *, strict: bool = False) -> list[Problem]:
     # 予算は、基盤用サブスクリプションのすべてに、過不足なく書く。常設部分（control_plane）は任意
     problems += [
         Problem(
-            settings_source, f"/budgets/{key}", "subscriptions と budgets のキーをそろえてください"
+            settings_source,
+            f"/budgets/{key}",
+            "subscriptions と budgets のキーをそろえてください",
+            english="Use the same keys in subscriptions and budgets",
         )
         for key in sorted(
             set(platform["subscriptions"]) ^ (set(settings["budgets"]) - {"control_plane"})
@@ -97,6 +101,7 @@ def validate_config(paths: RepoPaths, *, strict: bool = False) -> list[Problem]:
                 settings_source,
                 "/agents/weekly_yen",
                 "週の枠で使える量は、短い枠で使える量より少なくはできません",
+                english="The weekly limit cannot be less than the limit for the short window",
             )
         )
     problems += firewall.check_rules(
@@ -104,7 +109,10 @@ def validate_config(paths: RepoPaths, *, strict: bool = False) -> list[Problem]:
     )
     problems += [
         Problem(
-            settings_source, "/dns_forwarding_rules", f"転送ルールの名前 '{name}' が重なっています"
+            settings_source,
+            "/dns_forwarding_rules",
+            f"転送ルールの名前 '{name}' が重なっています",
+            english=f"The forwarding rule name '{name}' is used more than once",
         )
         for name, count in Counter(
             rule["name"] for rule in settings.get("dns_forwarding_rules", [])
@@ -149,6 +157,10 @@ def _check_teams(paths: RepoPaths) -> tuple[dict[str, set[str]], list[Problem]]:
                     "",
                     "ファイル名は <名前>.yaml。名前は、英小文字で始まる 3〜20 文字"
                     "（英小文字、数字、ハイフン）にしてください",
+                    english=(
+                        "Name the file <name>.yaml. The name must be 3 to 20 lowercase letters, "
+                        "digits and hyphens, starting with a lowercase letter"
+                    ),
                 )
             )
             continue
@@ -161,7 +173,12 @@ def _check_teams(paths: RepoPaths) -> tuple[dict[str, set[str]], list[Problem]]:
         teams[path.stem] = {application["name"] for application in applications}
         names = Counter(application["name"] for application in applications)
         problems += [
-            Problem(source, "/applications", f"アプリの名前 {name} が重複しています")
+            Problem(
+                source,
+                "/applications",
+                f"アプリの名前 {name} が重複しています",
+                english=f"The application name {name} is duplicated",
+            )
             for name, count in names.items()
             if count > 1
         ]
@@ -170,7 +187,12 @@ def _check_teams(paths: RepoPaths) -> tuple[dict[str, set[str]], list[Problem]]:
             pointer = f"/applications/{index}/federated_credentials"
             names = Counter(credential["name"] for credential in credentials)
             problems += [
-                Problem(source, pointer, f"資格情報の名前 {name} が重複しています")
+                Problem(
+                    source,
+                    pointer,
+                    f"資格情報の名前 {name} が重複しています",
+                    english=f"The credential name {name} is duplicated",
+                )
                 for name, count in names.items()
                 if count > 1
             ]
@@ -182,7 +204,12 @@ def _check_teams(paths: RepoPaths) -> tuple[dict[str, set[str]], list[Problem]]:
                 for credential in credentials
             )
             problems += [
-                Problem(source, pointer, "同じ相手を信頼する資格情報が重複しています")
+                Problem(
+                    source,
+                    pointer,
+                    "同じ相手を信頼する資格情報が重複しています",
+                    english="More than one credential trusts the same party",
+                )
                 for count in trusted.values()
                 if count > 1
             ]
@@ -201,7 +228,12 @@ def _check_optional_files(paths: RepoPaths) -> list[Problem]:
         if not found:
             ids = Counter(role["id"] for role in data["roles"])
             found = [
-                Problem(source, "/roles", f"ロール {role_id} が重複しています")
+                Problem(
+                    source,
+                    "/roles",
+                    f"ロール {role_id} が重複しています",
+                    english=f"The role {role_id} is duplicated",
+                )
                 for role_id, count in ids.items()
                 if count > 1
             ]
@@ -215,13 +247,23 @@ def _check_optional_files(paths: RepoPaths) -> list[Problem]:
         if not found:
             names = Counter(stack["name"] for stack in data["stacks"])
             found = [
-                Problem(source, "/stacks", f"スタック {name} が重複しています")
+                Problem(
+                    source,
+                    "/stacks",
+                    f"スタック {name} が重複しています",
+                    english=f"The stack {name} is duplicated",
+                )
                 for name, count in names.items()
                 if count > 1
             ]
             # plan は読み取り専用の ID。apply には使わない。
             found += [
-                Problem(source, f"/stacks/{index}/identity", "plan は apply 用の ID に使えません")
+                Problem(
+                    source,
+                    f"/stacks/{index}/identity",
+                    "plan は apply 用の ID に使えません",
+                    english="plan cannot be used as the identity for apply",
+                )
                 for index, stack in enumerate(data["stacks"])
                 if stack["identity"] == "plan"
             ]
@@ -233,7 +275,14 @@ def _check_optional_files(paths: RepoPaths) -> list[Problem]:
         data = config.read_yaml(zones_path)
         problems += schema.validate(data, "private-dns-zones.schema.json", paths.schemas, source)
     else:
-        problems.append(Problem(paths.relative(zones_path), "", "ファイルがありません"))
+        problems.append(
+            Problem(
+                paths.relative(zones_path),
+                "",
+                "ファイルがありません",
+                english="The file does not exist",
+            )
+        )
 
     policy_path = paths.config / "policy.yaml"
     if policy_path.is_file():
@@ -247,6 +296,7 @@ def _check_optional_files(paths: RepoPaths) -> list[Problem]:
                     source,
                     f"/gated_assignments/{index}/toggle",
                     f"切り替え項目 '{gate['toggle']}' はありません",
+                    english=f"The toggle '{gate['toggle']}' does not exist",
                 )
                 for index, gate in enumerate(data["gated_assignments"])
                 if gate["toggle"] not in keys
@@ -257,7 +307,12 @@ def _check_optional_files(paths: RepoPaths) -> list[Problem]:
                 for name in item["assignments"]
             )
             found += [
-                Problem(source, "", f"割り当て {name} が重複しています")
+                Problem(
+                    source,
+                    "",
+                    f"割り当て {name} が重複しています",
+                    english=f"The assignment {name} is duplicated",
+                )
                 for name, count in names.items()
                 if count > 1
             ]
@@ -299,14 +354,24 @@ def _check_agent_models(data: Mapping[str, Any], source: str) -> list[Problem]:
     """エージェントと採点に使うモデルは、置くモデル（models）の中から選ぶ。"""
     names = Counter(model["name"] for model in data["models"])
     problems = [
-        Problem(source, "/models", f"モデル {name} が重複しています")
+        Problem(
+            source,
+            "/models",
+            f"モデル {name} が重複しています",
+            english=f"The model {name} is duplicated",
+        )
         for name, count in names.items()
         if count > 1
     ]
     uses = {f"/agents/{kind}": name for kind, name in data["agents"].items()}
     uses["/judge"] = data["judge"]
     problems += [
-        Problem(source, pointer, f"モデル {name} は models にありません")
+        Problem(
+            source,
+            pointer,
+            f"モデル {name} は models にありません",
+            english=f"The model {name} is not in models",
+        )
         for pointer, name in uses.items()
         if name not in names
     ]
@@ -329,7 +394,12 @@ def _check_hierarchy(paths: RepoPaths, platform: Mapping[str, Any]) -> list[Prob
     for name, count in names.items():
         if count > 1:
             problems.append(
-                Problem(source, "/management_groups", f"名前 '{name}' が重複しています")
+                Problem(
+                    source,
+                    "/management_groups",
+                    f"名前 '{name}' が重複しています",
+                    english=f"The name '{name}' is duplicated",
+                )
             )
     for index, group in enumerate(hierarchy.groups):
         pointer = f"/management_groups/{index}"
@@ -339,6 +409,10 @@ def _check_hierarchy(paths: RepoPaths, platform: Mapping[str, Any]) -> list[Prob
                     source,
                     f"{pointer}/parent",
                     f"親 '{group.parent}' が、これより前にありません。親を先に書いてください",
+                    english=(
+                        f"The parent '{group.parent}' does not come before this one. "
+                        "Write the parent first"
+                    ),
                 )
             )
         elif group.level > config.MAX_MANAGEMENT_GROUP_DEPTH:
@@ -348,6 +422,10 @@ def _check_hierarchy(paths: RepoPaths, platform: Mapping[str, Any]) -> list[Prob
                     pointer,
                     f"階層が深すぎます（最上位から {group.level} 段。"
                     f"{config.MAX_MANAGEMENT_GROUP_DEPTH} 段まで）",
+                    english=(
+                        f"The hierarchy is too deep ({group.level} levels below the top; "
+                        f"up to {config.MAX_MANAGEMENT_GROUP_DEPTH})"
+                    ),
                 )
             )
 
@@ -362,6 +440,10 @@ def _check_hierarchy(paths: RepoPaths, platform: Mapping[str, Any]) -> list[Prob
                     "/management_groups",
                     f"基盤用サブスクリプション '{key}' を置く管理グループは、"
                     f"ちょうど 1 つにしてください（現在 {placed[key]} 個）",
+                    english=(
+                        f"Place the platform subscription '{key}' in exactly one management group "
+                        f"(now {placed[key]})"
+                    ),
                 )
             )
     for key in sorted(set(placed) - set(platform["subscriptions"])):
@@ -370,6 +452,7 @@ def _check_hierarchy(paths: RepoPaths, platform: Mapping[str, Any]) -> list[Prob
                 source,
                 "/management_groups",
                 f"基盤用サブスクリプション '{key}' が config/platform.yaml にありません",
+                english=f"The platform subscription '{key}' is not in config/platform.yaml",
             )
         )
 
@@ -407,25 +490,43 @@ def _check_benchmark_exemptions(
     for name in dict.fromkeys(item["name"] for item in items):
         if names[name] > 1:
             problems.append(
-                Problem(source, "/benchmark_exemptions", f"名前 '{name}' が重複しています")
+                Problem(
+                    source,
+                    "/benchmark_exemptions",
+                    f"名前 '{name}' が重複しています",
+                    english=f"The name '{name}' is duplicated",
+                )
             )
     # 同じポリシーを、2 つの項目に書かない（どちらの理由で除外したのか、分からなくなる）。
     policies = Counter(guid.lower() for item in (*taken, *items) for guid in item["policies"])
     for guid in dict.fromkeys(guid.lower() for item in items for guid in item["policies"]):
         if policies[guid] > 1:
             problems.append(
-                Problem(source, "/benchmark_exemptions", f"ポリシー {guid} が重複しています")
+                Problem(
+                    source,
+                    "/benchmark_exemptions",
+                    f"ポリシー {guid} が重複しています",
+                    english=f"The policy {guid} is duplicated",
+                )
             )
     for index, item in enumerate(items):
         pointer = f"/benchmark_exemptions/{index}"
         if "toggle" in item and item["toggle"] not in toggles:
             problems.append(
                 Problem(
-                    source, f"{pointer}/toggle", f"切り替え項目 '{item['toggle']}' はありません"
+                    source,
+                    f"{pointer}/toggle",
+                    f"切り替え項目 '{item['toggle']}' はありません",
+                    english=f"The toggle '{item['toggle']}' does not exist",
                 )
             )
         problems += [
-            Problem(source, f"{pointer}/management_groups", f"管理グループ '{group}' はありません")
+            Problem(
+                source,
+                f"{pointer}/management_groups",
+                f"管理グループ '{group}' はありません",
+                english=f"The management group '{group}' does not exist",
+            )
             for group in item.get("management_groups", [])
             if group not in groups
         ]
@@ -451,7 +552,14 @@ def _check_exemptions(
     names = Counter(name for item in items for name in exemptions.names(item))
     for name, count in names.items():
         if count > 1:
-            problems.append(Problem(source, "/exemptions", f"名前 '{name}' が重複しています"))
+            problems.append(
+                Problem(
+                    source,
+                    "/exemptions",
+                    f"名前 '{name}' が重複しています",
+                    english=f"The name '{name}' is duplicated",
+                )
+            )
     for index, item in enumerate(items):
         pointer = f"/exemptions/{index}"
         if ("assignment" in item) == ("mcsb" in item):
@@ -461,6 +569,10 @@ def _check_exemptions(
                     pointer,
                     "対象の割り当て（assignment）か、MCSB のポリシー（mcsb）の、"
                     "どちらか一方を書いてください",
+                    english=(
+                        "Write either the assignment (assignment) or the MCSB policy (mcsb), "
+                        "not both"
+                    ),
                 )
             )
         if "assignment" in item and item["assignment"].split("/")[0] not in above:
@@ -470,6 +582,10 @@ def _check_exemptions(
                     f"{pointer}/assignment",
                     "このサブスクリプションに掛からない管理グループです。"
                     f"書けるのは {'、'.join(sorted(above))}",
+                    english=(
+                        "This management group does not apply to this subscription. "
+                        f"Choose from {', '.join(sorted(above))}"
+                    ),
                 )
             )
         # 期限は任意。書いたときは、ある日付にする。過ぎた日付は、誤りにしない
@@ -477,7 +593,14 @@ def _check_exemptions(
         try:
             exemptions.expires(item)
         except ValueError:
-            problems.append(Problem(source, f"{pointer}/expires", "存在しない日付です"))
+            problems.append(
+                Problem(
+                    source,
+                    f"{pointer}/expires",
+                    "存在しない日付です",
+                    english="This date does not exist",
+                )
+            )
     return problems
 
 
@@ -490,7 +613,14 @@ def _check_purchases(
     names = Counter(item["name"] for item in items)
     for name, count in names.items():
         if count > 1:
-            problems.append(Problem(source, "/purchases", f"名前 '{name}' が重複しています"))
+            problems.append(
+                Problem(
+                    source,
+                    "/purchases",
+                    f"名前 '{name}' が重複しています",
+                    english=f"The name '{name}' is duplicated",
+                )
+            )
     for index, item in enumerate(items):
         if "location" in item and item["location"] not in platform["regions"]:
             problems.append(
@@ -498,18 +628,19 @@ def _check_purchases(
                     source,
                     f"/purchases/{index}/location",
                     "config/settings.yaml の regions にないリージョンです",
+                    english="This region is not in regions in config/settings.yaml",
                 )
             )
     return problems
 
 
-def _grantee(item: Mapping[str, Any]) -> str:
-    """使う人の相手。重複の検査と、問題の文に使う。"""
+def _grantee(item: Mapping[str, Any]) -> tuple[str, str]:
+    """使う人の相手（日本語と英語）。重複の検査と、問題の文に使う。"""
     if "team" in item:
-        return f"チーム {item['team']}"
+        return f"チーム {item['team']}", f"team {item['team']}"
     if "application" in item:
-        return f"アプリ {item['application']}"
-    return str(item["principal_id"])
+        return f"アプリ {item['application']}", f"application {item['application']}"
+    return str(item["principal_id"]), str(item["principal_id"])
 
 
 def _check_landing_zones(
@@ -540,6 +671,10 @@ def _check_landing_zones(
                     "",
                     "ファイル名は <名前>.yaml。名前は、英小文字で始まる 3〜30 文字"
                     "（英小文字、数字、ハイフン）にしてください",
+                    english=(
+                        "Name the file <name>.yaml. The name must be 3 to 30 lowercase letters, "
+                        "digits and hyphens, starting with a lowercase letter"
+                    ),
                 )
             )
             continue
@@ -561,11 +696,20 @@ def _check_landing_zones(
                         "/subscription_id",
                         "新しく作るには、config/platform.yaml の billing が要ります。"
                         "既存のサブスクリプションを使うなら、その ID を書いてください",
+                        english=(
+                            "A new subscription needs billing in config/platform.yaml. "
+                            "To use an existing subscription, write its ID"
+                        ),
                     )
                 )
         elif subscription_id in reserved:
             problems.append(
-                Problem(source, "/subscription_id", "基盤が使っているサブスクリプションです")
+                Problem(
+                    source,
+                    "/subscription_id",
+                    "基盤が使っているサブスクリプションです",
+                    english="This subscription is used by the platform",
+                )
             )
         elif subscription_id in owners:
             problems.append(
@@ -573,6 +717,7 @@ def _check_landing_zones(
                     source,
                     "/subscription_id",
                     f"{owners[subscription_id]} と同じサブスクリプションです",
+                    english=f"This is the same subscription as {owners[subscription_id]}",
                 )
             )
         else:
@@ -583,10 +728,15 @@ def _check_landing_zones(
         problems += _check_purchases(definition, source, platform)
 
         grants = Counter((_grantee(item), item["role"]) for item in definition["access"])
-        for (principal, role), count in grants.items():
+        for ((principal, english), role), count in grants.items():
             if count > 1:
                 problems.append(
-                    Problem(source, "/access", f"{principal} の {role} が重複しています")
+                    Problem(
+                        source,
+                        "/access",
+                        f"{principal} の {role} が重複しています",
+                        english=f"The {role} role for {english} is duplicated",
+                    )
                 )
         for index, item in enumerate(definition["access"]):
             if "team" in item and item["team"] not in teams:
@@ -596,6 +746,10 @@ def _check_landing_zones(
                         f"/access/{index}/team",
                         f"チーム {item['team']} の定義"
                         f"（config/teams/{item['team']}.yaml）がありません",
+                        english=(
+                            f"The definition of team {item['team']} "
+                            f"(config/teams/{item['team']}.yaml) does not exist"
+                        ),
                     )
                 )
             elif "team" not in item and "application" in item:
@@ -606,6 +760,10 @@ def _check_landing_zones(
                             source,
                             f"/access/{index}/application",
                             f"チーム {team} の定義（config/teams/{team}.yaml）がありません",
+                            english=(
+                                f"The definition of team {team} "
+                                f"(config/teams/{team}.yaml) does not exist"
+                            ),
                         )
                     )
                 elif application not in teams[team]:
@@ -615,12 +773,23 @@ def _check_landing_zones(
                             f"/access/{index}/application",
                             f"チーム {team} の定義（config/teams/{team}.yaml）の applications に、"
                             f"アプリ {application} がありません",
+                            english=(
+                                f"The application {application} is not in applications in the "
+                                f"definition of team {team} (config/teams/{team}.yaml)"
+                            ),
                         )
                     )
 
         networks = definition.get("networks", {})
         if networks and definition["management_group"] == "sandbox":
-            problems.append(Problem(source, "/networks", "sandbox には VNet を払い出せません"))
+            problems.append(
+                Problem(
+                    source,
+                    "/networks",
+                    "sandbox には VNet を払い出せません",
+                    english="A VNet cannot be vended to sandbox",
+                )
+            )
         if rules := definition.get("firewall_rules", []):
             if definition["management_group"] != "corp" or not networks:
                 problems.append(
@@ -628,6 +797,9 @@ def _check_landing_zones(
                         source,
                         "/firewall_rules",
                         "ファイアウォールを通るのは、VNet を払い出した corp だけです",
+                        english=(
+                            "Only corp landing zones with a vended VNet go through the firewall"
+                        ),
                     )
                 )
             problems += firewall.check_rules(rules, source, "/firewall_rules", landing_zone=True)
@@ -640,6 +812,7 @@ def _check_landing_zones(
                     source,
                     f"/firewall_rules/{index}/name",
                     f"ルール '{rule['name']}' は、AI ワークロード用に基盤が足します",
+                    english=f"The platform adds the rule '{rule['name']}' for AI workloads",
                 )
                 for index, rule in enumerate(rules)
                 if rule.get("name") in fixed
@@ -653,13 +826,19 @@ def _check_landing_zones(
                     source,
                     "/private_dns_zones",
                     "sandbox には、カスタムの Private DNS ゾーンを作れません",
+                    english="Custom Private DNS zones cannot be created in sandbox",
                 )
             )
         for region, network in networks.items():
             pointer = f"/networks/{region}"
             if region not in platform["regions"]:
                 problems.append(
-                    Problem(source, pointer, "config/settings.yaml の regions にないリージョンです")
+                    Problem(
+                        source,
+                        pointer,
+                        "config/settings.yaml の regions にないリージョンです",
+                        english="This region is not in regions in config/settings.yaml",
+                    )
                 )
             subnets = network.get("subnets", [])
             sizes = [subnet["size"] for subnet in subnets]
@@ -672,7 +851,10 @@ def _check_landing_zones(
                 if count > 1:
                     problems.append(
                         Problem(
-                            source, f"{pointer}/subnets", f"サブネット '{name}' が重複しています"
+                            source,
+                            f"{pointer}/subnets",
+                            f"サブネット '{name}' が重複しています",
+                            english=f"The subnet '{name}' is duplicated",
                         )
                     )
             if not fits(network["size"], sizes):
@@ -681,6 +863,7 @@ def _check_landing_zones(
                         source,
                         f"{pointer}/subnets",
                         f"サブネットが /{network['size']} の VNet に収まりません",
+                        english=f"The subnets do not fit in a /{network['size']} VNet",
                     )
                 )
     problems += firewall.check_rule_collection_limit(ruled, sources)
@@ -697,7 +880,12 @@ def _check_ai_network(
     problems: list[Problem] = []
     if definition["management_group"] != "corp":
         problems.append(
-            Problem(source, f"{pointer}/ai", "AI ワークロード用の VNet は、corp にだけ払い出せます")
+            Problem(
+                source,
+                f"{pointer}/ai",
+                "AI ワークロード用の VNet は、corp にだけ払い出せます",
+                english="A VNet for AI workloads can be vended only to corp",
+            )
         )
     if network["size"] > naming.AI_NETWORK["max_size"]:
         problems.append(
@@ -705,6 +893,9 @@ def _check_ai_network(
                 source,
                 f"{pointer}/size",
                 f"AI ワークロード用の VNet は、/{naming.AI_NETWORK['max_size']} 以上にしてください",
+                english=(
+                    f"Make a VNet for AI workloads /{naming.AI_NETWORK['max_size']} or larger"
+                ),
             )
         )
     reserved = {subnet["name"] for subnet in naming.AI_NETWORK["subnets"]}
@@ -713,6 +904,7 @@ def _check_ai_network(
             source,
             f"{pointer}/subnets/{index}/name",
             f"サブネット '{subnet['name']}' は、AI ワークロード用に基盤が作ります",
+            english=f"The platform creates the subnet '{subnet['name']}' for AI workloads",
         )
         for index, subnet in enumerate(network.get("subnets", []))
         if subnet["name"] in reserved
@@ -733,7 +925,12 @@ def _check_private_dns(
     source = paths.relative(zones_path)
     codes = config.read_yaml(zones_path)["backup_region_codes"]
     problems += [
-        Problem(source, "/backup_region_codes", f"リージョン {region} の略号がありません")
+        Problem(
+            source,
+            "/backup_region_codes",
+            f"リージョン {region} の略号がありません",
+            english=f"There is no code for the region {region}",
+        )
         for region in platform["regions"]
         if region not in codes
     ]
@@ -754,6 +951,7 @@ def _check_private_dns(
                     settings_source,
                     f"/custom_dns_suffixes/{index}",
                     f"基盤の共有のゾーン {clash} と重なります",
+                    english=f"Overlaps the shared platform zone {clash}",
                 )
             )
 
@@ -774,11 +972,15 @@ def _check_private_dns(
         }
         problem = dns.custom_zone_problem(zone, suffixes=suffixes, shared=shared, taken=taken)
         if problem:
+            english = dns.custom_zone_problem(
+                zone, suffixes=suffixes, shared=shared, taken=taken, language="en"
+            )
             problems.append(
                 Problem(
                     paths.relative(paths.config / "landing-zones" / f"{name}.yaml"),
                     f"/private_dns_zones/{index}",
                     problem,
+                    english=english or "",
                 )
             )
     return problems
@@ -795,6 +997,7 @@ def _check_regions(platform: Mapping[str, Any], source: str) -> list[Problem]:
                 source,
                 "/regions",
                 f"role: primary のリージョンはちょうど 1 つにしてください（現在 {len(primaries)} 個）",  # noqa: E501
+                english=f"Exactly one region must have role: primary (now {len(primaries)})",
             )
         )
 
@@ -802,7 +1005,12 @@ def _check_regions(platform: Mapping[str, Any], source: str) -> list[Problem]:
     for short_name, count in short_names.items():
         if count > 1:
             problems.append(
-                Problem(source, "/regions", f"short_name '{short_name}' が重複しています")
+                Problem(
+                    source,
+                    "/regions",
+                    f"short_name '{short_name}' が重複しています",
+                    english=f"The short_name '{short_name}' is duplicated",
+                )
             )
 
     spaces: dict[str, ipaddress.IPv4Network] = {}
@@ -811,15 +1019,34 @@ def _check_regions(platform: Mapping[str, Any], source: str) -> list[Problem]:
         try:
             space = ipaddress.IPv4Network(region["address_space"])
         except ValueError as error:
-            problems.append(Problem(source, pointer, f"CIDR として読めません: {error}"))
+            problems.append(
+                Problem(
+                    source,
+                    pointer,
+                    f"CIDR として読めません: {error}",
+                    english=f"Cannot be read as a CIDR: {error}",
+                )
+            )
             continue
         if not space.is_private or not 8 <= space.prefixlen <= 20:
             problems.append(
-                Problem(source, pointer, "プライベートアドレスの /8〜/20 にしてください")
+                Problem(
+                    source,
+                    pointer,
+                    "プライベートアドレスの /8〜/20 にしてください",
+                    english="Use a private address range from /8 to /20",
+                )
             )
         for other, taken in spaces.items():
             if space.overlaps(taken):
-                problems.append(Problem(source, pointer, f"{other} の範囲と重なっています"))
+                problems.append(
+                    Problem(
+                        source,
+                        pointer,
+                        f"{other} の範囲と重なっています",
+                        english=f"Overlaps the range of {other}",
+                    )
+                )
         spaces[name] = space
     return problems
 
@@ -845,7 +1072,12 @@ def _check_control_plane_region(
         f"主リージョン（{region}）と、その短縮名（{short_name}）は、変えられません。"
         "常設部分（ポータル、state の置き場所）の場所と名前に入っているためです"
     )
-    return [Problem(source, "/regions", message)]
+    english = (
+        f"The primary region ({region}) and its short name ({short_name}) cannot be changed, "
+        "because they are part of the location and names of the always-on part (the portal "
+        "and the state storage)"
+    )
+    return [Problem(source, "/regions", message, english=english)]
 
 
 def _check_reservations(platform: Mapping[str, Any], source: str) -> list[Problem]:
@@ -857,11 +1089,25 @@ def _check_reservations(platform: Mapping[str, Any], source: str) -> list[Proble
     for index, item in enumerate(platform.get("reservations", [])):
         pointer = f"/reservations/{index}"
         if names[item["name"]] > 1:
-            problems.append(Problem(source, f"{pointer}/name", "同じ名前の予約があります"))
+            problems.append(
+                Problem(
+                    source,
+                    f"{pointer}/name",
+                    "同じ名前の予約があります",
+                    english="Another reservation has the same name",
+                )
+            )
         try:
             network = ipaddress.IPv4Network(item["prefix"])
         except ValueError as error:
-            problems.append(Problem(source, f"{pointer}/prefix", f"CIDR として読めません: {error}"))
+            problems.append(
+                Problem(
+                    source,
+                    f"{pointer}/prefix",
+                    f"CIDR として読めません: {error}",
+                    english=f"Cannot be read as a CIDR: {error}",
+                )
+            )
             continue
         found = naming.reservation_pool(item["prefix"], address_spaces)
         if found is None:
@@ -871,6 +1117,10 @@ def _check_reservations(platform: Mapping[str, Any], source: str) -> list[Proble
                     f"{pointer}/prefix",
                     "どのリージョンのアドレス空間にも収まっていません"
                     "（基盤が管理していない範囲は、予約しなくても、VNet に割り当てられません）",
+                    english=(
+                        "Does not fit in the address space of any region (ranges the platform "
+                        "does not manage are never assigned to VNets, so they need no reservation)"
+                    ),
                 )
             )
             continue
@@ -886,12 +1136,22 @@ def _check_reservations(platform: Mapping[str, Any], source: str) -> list[Proble
                     f"{pointer}/prefix",
                     f"基盤用（{pools['platform']}）か払い出し用（{pools['landingzones']}）の"
                     "プールを含んでいます。どちらかの中に収まる範囲に分けてください",
+                    english=(
+                        f"Contains the platform pool ({pools['platform']}) or the landing zone "
+                        f"pool ({pools['landingzones']}). Split it into ranges that each fit in "
+                        "one of them"
+                    ),
                 )
             )
         for other, reserved in taken.items():
             if network.overlaps(reserved):
                 problems.append(
-                    Problem(source, f"{pointer}/prefix", f"予約 '{other}' の範囲と重なっています")
+                    Problem(
+                        source,
+                        f"{pointer}/prefix",
+                        f"予約 '{other}' の範囲と重なっています",
+                        english=f"Overlaps the range of the reservation '{other}'",
+                    )
                 )
         taken[item["name"]] = network
     return problems
@@ -905,6 +1165,7 @@ def _check_subscriptions(platform: Mapping[str, Any], source: str) -> list[Probl
             source,
             "/subscriptions",
             f"サブスクリプション ID {value} が複数の用途に指定されています",
+            english=f"The subscription ID {value} is used for more than one purpose",
         )
         for value, count in real_ids.items()
         if count > 1
@@ -915,7 +1176,12 @@ def _check_subscriptions(platform: Mapping[str, Any], source: str) -> list[Probl
 def _check_profile(toggles: Mapping[str, Any], keys: Iterable[str], source: str) -> list[Problem]:
     """プロファイルは、すべての切り替え項目に値を書く。"""
     problems = [
-        Problem(source, "/toggles", f"切り替え項目 '{key}' の値がありません")
+        Problem(
+            source,
+            "/toggles",
+            f"切り替え項目 '{key}' の値がありません",
+            english=f"The toggle '{key}' has no value",
+        )
         for key in keys
         if key not in toggles
     ]
@@ -926,6 +1192,10 @@ def _check_profile(toggles: Mapping[str, Any], keys: Iterable[str], source: str)
                 "/toggles",
                 "log_replication と vm_insights は併用できません"
                 "（複製先のワークスペースが VM Insights に対応していない）",
+                english=(
+                    "log_replication and vm_insights cannot be used together "
+                    "(the replica workspace does not support VM Insights)"
+                ),
             )
         )
     problems += _check_defender_plans(toggles.get("defender_plans", []), source, "/toggles")
@@ -958,6 +1228,10 @@ def _check_toggles(
                 where("log_replication" if "log_replication" in changed else "vm_insights"),
                 "log_replication と vm_insights は併用できません"
                 "（複製先のワークスペースが VM Insights に対応していない）",
+                english=(
+                    "log_replication and vm_insights cannot be used together "
+                    "(the replica workspace does not support VM Insights)"
+                ),
             )
         )
     if "defender_plans" in changed:
@@ -975,6 +1249,7 @@ def _check_defender_plans(selected: Iterable[str], source: str, pointer: str) ->
             source,
             f"{pointer}/defender_plans",
             f"{' と '.join(keys)} は、どちらか 1 つにしてください（同じプランの段階）",
+            english=f"Choose only one of {', '.join(keys)} (tiers of the same plan)",
         )
         for keys in chosen.values()
         if len(keys) > 1
@@ -986,13 +1261,35 @@ def _check_placeholders(platform: Mapping[str, Any], source: str, *, strict: boo
     problems: list[Problem] = []
 
     if platform["tenant_id"] == PLACEHOLDER_GUID:
-        problems.append(Problem(source, "/tenant_id", "仮の値のままです", level))
+        problems.append(
+            Problem(
+                source,
+                "/tenant_id",
+                "仮の値のままです",
+                level,
+                english="This is still a placeholder value",
+            )
+        )
     for name, value in platform["subscriptions"].items():
         if value == PLACEHOLDER_GUID:
-            problems.append(Problem(source, f"/subscriptions/{name}", "仮の値のままです", level))
+            problems.append(
+                Problem(
+                    source,
+                    f"/subscriptions/{name}",
+                    "仮の値のままです",
+                    level,
+                    english="This is still a placeholder value",
+                )
+            )
     if platform["control_plane"]["subscription_id"] == PLACEHOLDER_GUID:
         problems.append(
-            Problem(source, "/control_plane/subscription_id", "仮の値のままです", level)
+            Problem(
+                source,
+                "/control_plane/subscription_id",
+                "仮の値のままです",
+                level,
+                english="This is still a placeholder value",
+            )
         )
     return problems
 
@@ -1002,7 +1299,13 @@ def _check_placeholder_emails(
 ) -> list[Problem]:
     level = "error" if strict else "warning"
     return [
-        Problem(source, f"/contacts/{name}/{index}", f"仮のメールアドレスです: {email}", level)
+        Problem(
+            source,
+            f"/contacts/{name}/{index}",
+            f"仮のメールアドレスです: {email}",
+            level,
+            english=f"This is a placeholder email address: {email}",
+        )
         for name, emails in settings["contacts"].items()
         for index, email in enumerate(emails)
         if is_placeholder_email(email)

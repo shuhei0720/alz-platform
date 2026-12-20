@@ -1,7 +1,8 @@
-import { Route, Routes } from "react-router";
+import { Route, Routes, useLocation } from "react-router";
 import { useSession } from "./api";
 import { Shell } from "./components/Shell";
 import { ErrorState, Loading } from "./components/States";
+import { defineText, useText } from "./i18n";
 import { AddressesPage } from "./pages/Addresses";
 import { Admin } from "./pages/Admin";
 import { AdminRecommendations } from "./pages/AdminRecommendations";
@@ -10,6 +11,8 @@ import { AllocationPage } from "./pages/Allocation";
 import { Diagram } from "./pages/Diagram";
 import { Docs } from "./pages/Docs";
 import { Home } from "./pages/Home";
+import { Intro } from "./pages/Intro";
+import { Learn } from "./pages/Learn";
 import { LedgerPage } from "./pages/Ledger";
 import { NotFound } from "./pages/NotFound";
 import { RequestDetail } from "./pages/RequestDetail";
@@ -18,14 +21,30 @@ import { Requests } from "./pages/Requests";
 import { SubscriptionPage } from "./pages/Subscription";
 import { TeamPage, TeamsPage } from "./pages/Teams";
 
+const TEXT = defineText(
+  { loading: "ポータルを読み込んでいます" },
+  { loading: "Loading the portal" },
+);
+
+/** サインインなしで開ける画面（紹介ページ。FR-PRT-35）。組み込み認証も、このパスを除いている（stacks/portal）。 */
+const PUBLIC = new Set(["/intro", "/intro/"]);
+
 export function App() {
+  const { pathname } = useLocation();
+  // サインインを確かめる前に出す。確かめると、サインインしていない人は、サインインの画面へ送られる。
+  if (PUBLIC.has(pathname)) return <Intro />;
+  return <Portal />;
+}
+
+function Portal() {
+  const text = useText(TEXT);
   const session = useSession();
 
   if (session.isPending) {
     return (
       <div className="site">
         <div className="columns">
-          <Loading label="ポータルを読み込んでいます" />
+          <Loading label={text.loading} />
         </div>
       </div>
     );
@@ -72,6 +91,9 @@ export function App() {
         <Route path="/consult/:id" element={<ConversationPage />} />
         <Route path="/docs" element={<Docs session={session.data} />} />
         <Route path="/docs/:id" element={<Docs session={session.data} />} />
+        {/* 学習資料。サインインしていればだれでも読める（中身は、公開のリポジトリの文書と同じ）。 */}
+        <Route path="/learn" element={<Learn session={session.data} />} />
+        <Route path="/learn/:id" element={<Learn session={session.data} />} />
         <Route path="/admin" element={<Admin session={session.data} />} />
         <Route
           path="/admin/recommendations"

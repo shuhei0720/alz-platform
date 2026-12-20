@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import copy
 import time
 from collections.abc import Callable, Iterator
 from typing import Any, Protocol
@@ -74,15 +75,21 @@ class ArmClient:
         Resource Graph の検索結果は、いつも英語。
         """
         self._credential = credential
-        self._http = httpx.Client(
-            base_url=ARM_ENDPOINT,
-            transport=transport,
-            timeout=60,
-            headers={"Accept-Language": language} if language else None,
-        )
+        self._http = httpx.Client(base_url=ARM_ENDPOINT, transport=transport, timeout=60)
+        self._language = language
         self._max_attempts = max_attempts
         self._sleep = sleep
         self._token: AccessToken | None = None
+
+    def speaking(self, language: str) -> ArmClient:
+        """同じサインインと接続のまま、Azure に頼む文の言語だけを変えたクライアント。
+
+        ポータルが、画面の言語（ADR-0048）で推奨事項の名前などを読むのに使う。
+        接続は元のクライアントと共有するので、閉じるのは元のクライアントだけでよい。
+        """
+        other = copy.copy(self)
+        other._language = language
+        return other
 
     def close(self) -> None:
         self._http.close()
@@ -234,6 +241,12 @@ class ArmClient:
             self._token = self._credential.get_token(ARM_SCOPE)
         return self._token.token
 
+    def _headers(self) -> dict[str, str]:
+        headers = {"Authorization": f"Bearer {self._bearer()}"}
+        if self._language:
+            headers["Accept-Language"] = self._language
+        return headers
+
     def _request(
         self, method: str, url: str, *, resend: bool | None = None, **kwargs: Any
     ) -> httpx.Response:
@@ -241,9 +254,7 @@ class ArmClient:
             resend = method in RESEND_METHODS
         for attempt in range(1, self._max_attempts + 1):
             try:
-                response = self._http.request(
-                    method, url, headers={"Authorization": f"Bearer {self._bearer()}"}, **kwargs
-                )
+                response = self._http.request(method, url, headers=self._headers(), **kwargs)
             except httpx.TransportError:
                 # 2026-12-20、修復の完了待ちの GET が、接続のリセットで落ちた。
                 if not resend or attempt == self._max_attempts:

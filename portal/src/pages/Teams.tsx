@@ -2,7 +2,7 @@
 // メンバーの追加と削除は、チームの管理者と基盤管理者が、申請なしで行う。
 import { useQueryClient } from "@tanstack/react-query";
 import { Crown, PenLine, Search, ShieldCheck, UserMinus, UserPlus, Users } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Link, useParams } from "react-router";
 import {
   ApiError,
@@ -19,66 +19,245 @@ import { Badge } from "../components/Badge";
 import { Callout } from "../components/Callout";
 import { Confirm } from "../components/Confirm";
 import { Empty, ErrorState, Loading } from "../components/States";
+import { defineText, useText } from "../i18n";
 import { when } from "./Requests";
 
-/** ユーザーでないメンバーの種類（Graph の @odata.type）。ポータルからは外せない */
-const KINDS: Record<string, string> = {
-  group: "グループ",
-  servicePrincipal: "アプリ",
-  device: "デバイス",
-  orgContact: "連絡先",
-};
-
-const ROLES: Record<Role, string> = {
-  owner: "所有者",
-  contributor: "共同作成者",
-  reader: "閲覧者",
-};
-
-const YOU: Record<Team["you"], string> = {
-  "team-admin": "チームの管理者",
-  "platform-admin": "基盤管理者",
-  member: "メンバー",
-};
+const TEXT = defineText(
+  {
+    /** ユーザーでないメンバーの種類（Graph の @odata.type）。ポータルからは外せない */
+    kinds: {
+      group: "グループ",
+      servicePrincipal: "アプリ",
+      device: "デバイス",
+      orgContact: "連絡先",
+    } as Record<string, string>,
+    roles: {
+      owner: "所有者",
+      contributor: "共同作成者",
+      reader: "閲覧者",
+    } as Record<Role, string>,
+    you: {
+      "team-admin": "チームの管理者",
+      "platform-admin": "基盤管理者",
+      member: "メンバー",
+    },
+    title: "チーム",
+    intro:
+      "チームは、Entra ID のセキュリティグループです。払い出しの権限をチームに付けると、メンバー全員に効きます。メンバーは、チームの管理者が、この画面から申請なしで足したり外したりできます。",
+    requests: "チームを作ること、チームの管理者やアプリの登録を変えることは、申請で行います。",
+    requestTeam: "チームの作成を申請する",
+    loading: "チームを読み込んでいます",
+    noTeams: "入っているチームは、まだありません",
+    noTeamsBody: "チームに入るには、チームの管理者に頼んでください。",
+    teams: "チーム",
+    members: "メンバー",
+    people: (count: number) => `${count} 人`,
+    waiting: "グループの作成待ち",
+    admins: "チームの管理者",
+    subscriptions: "サブスクリプション",
+    none: "なし",
+    separator: "、",
+    notFound: "チームが見つかりません",
+    notFoundBody: "名前が違うか、このチームの管理者でもメンバーでもありません。",
+    backToTeams: "チームの一覧へ戻る",
+    name: "名前",
+    group: "Entra ID のグループ",
+    inParens: (value: string) => `（${value}）`,
+    missing: " — Entra ID に見つかりません",
+    yourRole: "あなたの立場",
+    requestChange: "チームの変更を申請する",
+    requestApplication: "アプリの登録を申請する",
+    groupWaiting: "グループの作成を待っています",
+    groupWaitingBody:
+      "このチームの Entra ID のグループは、まだありません。チームを足した申請が適用されると、メンバーを足せるようになります。",
+    membersNote: "。メンバーに、下の「使えるサブスクリプション」のロールが付きます。",
+    noMembers: "メンバーは、まだいません。",
+    signInName: "サインインの名前",
+    actions: "操作",
+    remove: "外す",
+    removeWho: (name: string) => `${name} を外す`,
+    removeTitle: (name: string) => `${name} をチームから外しますか`,
+    removing: "外しています",
+    removeBody:
+      "このチームに付いているサブスクリプションのロールが、この人から外れます。Azure に反映されるまで、数分かかることがあります。",
+    addFailed: "足せませんでした。",
+    search: "メンバーに足す人を探す",
+    searchLabel: "名前かサインインの名前",
+    searchPlaceholder: "足す人の名前かサインインの名前（2 文字から）",
+    searching: "探しています",
+    nobody: "見つかりません。テナントにいない人は、下から申請してください。",
+    found: "見つかった人",
+    member: "メンバー",
+    addWho: (name: string) => `${name} を足す`,
+    adding: "足しています",
+    add: "足す",
+    account: (link: ReactNode) => (
+      <>
+        テナントにいない人は、{link}
+        を申請します。承認されると、申請した人がはじめのパスワードを受け取り、その人はチームに入ります。
+      </>
+    ),
+    accountLink: "アカウントの作成",
+    grants: "使えるサブスクリプション",
+    grantsNote: "払い出しの定義で、このチームにロールを付けているもの",
+    noGrants: "まだありません。払い出しの「権限の付与」の申請で、チームを選ぶと付けられます。",
+    landingZone: "払い出し",
+    role: "ロール",
+    applications: "アプリの登録",
+    applicationsNote:
+      "シークレットのないアプリの登録。足す、変えるのは申請（チームの管理者と基盤管理者）",
+    noApplications: "ありません。",
+    clientId: "クライアント ID",
+    notCreated: "まだ作られていません",
+    credentials: "アプリとして動けるもの",
+    redirects: "サインインの後に戻る URL",
+    history: "メンバーの変更の履歴",
+    historyNote: "このポータルで行ったもの。新しい順",
+    noHistory: "まだありません。",
+    when: "いつ",
+    who: "だれが",
+    what: "何を",
+    added: (person: string) => `${person} を足した`,
+    removed: (person: string) => `${person} を外した`,
+  },
+  {
+    kinds: {
+      group: "Group",
+      servicePrincipal: "App",
+      device: "Device",
+      orgContact: "Contact",
+    },
+    roles: {
+      owner: "Owner",
+      contributor: "Contributor",
+      reader: "Reader",
+    },
+    you: {
+      "team-admin": "Team administrator",
+      "platform-admin": "Platform administrator",
+      member: "Member",
+    },
+    title: "Teams",
+    intro:
+      "A team is an Entra ID security group. Permissions for a landing zone given to a team apply to all of its members. Team administrators add and remove members on this screen, without a request.",
+    requests:
+      "Creating a team, and changing its team administrators or app registrations, are done with requests.",
+    requestTeam: "Request a team",
+    loading: "Loading teams",
+    noTeams: "You are not in any team yet",
+    noTeamsBody: "To join a team, ask its team administrator.",
+    teams: "Teams",
+    members: "Members",
+    people: (count: number) => `${count} ${count === 1 ? "person" : "people"}`,
+    waiting: "Waiting for the group to be created",
+    admins: "Team administrators",
+    subscriptions: "Subscriptions",
+    none: "None",
+    separator: ", ",
+    notFound: "Team not found",
+    notFoundBody:
+      "The name is wrong, or you are neither an administrator nor a member of this team.",
+    backToTeams: "Back to teams",
+    name: "Name",
+    group: "Entra ID group",
+    inParens: (value: string) => ` (${value})`,
+    missing: " — not found in Entra ID",
+    yourRole: "Your role",
+    requestChange: "Request a change to the team",
+    requestApplication: "Request an app registration",
+    groupWaiting: "Waiting for the group to be created",
+    groupWaitingBody:
+      "The Entra ID group of this team does not exist yet. Members can be added once the request that added the team is applied.",
+    membersNote: '. Members get the roles in "Subscriptions you can use" below.',
+    noMembers: "No members yet.",
+    signInName: "Sign-in name",
+    actions: "Actions",
+    remove: "Remove",
+    removeWho: (name: string) => `Remove ${name}`,
+    removeTitle: (name: string) => `Remove ${name} from the team?`,
+    removing: "Removing",
+    removeBody:
+      "This person loses the subscription roles given to this team. It can take a few minutes for Azure to reflect this.",
+    addFailed: "Could not add.",
+    search: "Find people to add as members",
+    searchLabel: "Name or sign-in name",
+    searchPlaceholder: "Name or sign-in name of the person to add (2 characters or more)",
+    searching: "Searching",
+    nobody: "Not found. For people who are not in the tenant, request below.",
+    found: "People found",
+    member: "Member",
+    addWho: (name: string) => `Add ${name}`,
+    adding: "Adding",
+    add: "Add",
+    account: (link: ReactNode) => (
+      <>
+        For people who are not in the tenant, request {link}. Once it is approved, the requester
+        receives the initial password, and the person joins the team.
+      </>
+    ),
+    accountLink: "an account",
+    grants: "Subscriptions you can use",
+    grantsNote: "Landing zone definitions that give this team a role",
+    noGrants:
+      'None yet. They are added by choosing the team in a "Grant access" request for a landing zone.',
+    landingZone: "Landing zone",
+    role: "Role",
+    applications: "App registrations",
+    applicationsNote:
+      "App registrations without secrets. Adding and changing them is done with requests (team administrators and platform administrators)",
+    noApplications: "None.",
+    clientId: "Client ID",
+    notCreated: "Not created yet",
+    credentials: "What can act as the app",
+    redirects: "Redirect URLs after sign-in",
+    history: "History of member changes",
+    historyNote: "Changes made in this portal, newest first",
+    noHistory: "None yet.",
+    when: "When",
+    who: "Who",
+    what: "What",
+    added: (person: string) => `Added ${person}`,
+    removed: (person: string) => `Removed ${person}`,
+  },
+);
 
 function YouBadge({ you }: { you: Team["you"] }) {
+  const text = useText(TEXT);
   return (
     <Badge tone={you === "member" ? "neutral" : "info"} icon={you === "member" ? Users : Crown}>
-      {YOU[you]}
+      {text.you[you]}
     </Badge>
   );
 }
 
 export function TeamsPage() {
+  const text = useText(TEXT);
   const teams = useTeams();
   return (
     <>
       <header className="entry">
-        <h1 className="entry__title">チーム</h1>
+        <h1 className="entry__title">{text.title}</h1>
         <div className="entry__body">
-          <p>
-            チームは、Entra ID
-            のセキュリティグループです。払い出しの権限をチームに付けると、メンバー全員に効きます。メンバーは、チームの管理者が、この画面から申請なしで足したり外したりできます。
-          </p>
-          <p>チームを作ること、チームの管理者やアプリの登録を変えることは、申請で行います。</p>
+          <p>{text.intro}</p>
+          <p>{text.requests}</p>
         </div>
         <p className="entry__foot">
           <Link to="/requests/new/team">
             <PenLine size={13} aria-hidden="true" style={{ verticalAlign: "-2px" }} />{" "}
-            チームの作成を申請する
+            {text.requestTeam}
           </Link>
         </p>
       </header>
       {teams.isPending ? (
-        <Loading label="チームを読み込んでいます" />
+        <Loading label={text.loading} />
       ) : teams.isError ? (
         <ErrorState error={teams.error} onRetry={() => teams.refetch()} />
       ) : teams.data.length === 0 ? (
-        <Empty title="入っているチームは、まだありません">
-          <p>チームに入るには、チームの管理者に頼んでください。</p>
+        <Empty title={text.noTeams}>
+          <p>{text.noTeamsBody}</p>
         </Empty>
       ) : (
-        <ul className="grid" aria-label="チーム">
+        <ul className="grid" aria-label={text.teams}>
           {teams.data.map((team) => (
             <li key={team.name}>
               <TeamCard team={team} />
@@ -91,6 +270,7 @@ export function TeamsPage() {
 }
 
 function TeamCard({ team }: { team: Team }) {
+  const text = useText(TEXT);
   return (
     <article className="card" aria-label={team.display_name}>
       <div className="card__head">
@@ -103,15 +283,15 @@ function TeamCard({ team }: { team: Team }) {
         <YouBadge you={team.you} />
       </div>
       <dl className="kv">
-        <dt>メンバー</dt>
-        <dd>{team.group_id ? `${team.members.length} 人` : "グループの作成待ち"}</dd>
-        <dt>チームの管理者</dt>
-        <dd>{team.admins.map((person) => person.name).join("、")}</dd>
-        <dt>サブスクリプション</dt>
+        <dt>{text.members}</dt>
+        <dd>{team.group_id ? text.people(team.members.length) : text.waiting}</dd>
+        <dt>{text.admins}</dt>
+        <dd>{team.admins.map((person) => person.name).join(text.separator)}</dd>
+        <dt>{text.subscriptions}</dt>
         <dd>
           {team.grants.length === 0
-            ? "なし"
-            : team.grants.map((grant) => grant.display_name).join("、")}
+            ? text.none
+            : team.grants.map((grant) => grant.display_name).join(text.separator)}
         </dd>
       </dl>
     </article>
@@ -119,18 +299,19 @@ function TeamCard({ team }: { team: Team }) {
 }
 
 export function TeamPage() {
+  const text = useText(TEXT);
   const { name = "" } = useParams();
   const team = useTeam(name);
 
-  if (team.isPending) return <Loading label="チームを読み込んでいます" />;
+  if (team.isPending) return <Loading label={text.loading} />;
   if (team.isError) {
     if (team.error instanceof ApiError && team.error.status === 404) {
       return (
-        <Empty title="チームが見つかりません">
-          <p>名前が違うか、このチームの管理者でもメンバーでもありません。</p>
+        <Empty title={text.notFound}>
+          <p>{text.notFoundBody}</p>
           <p>
             <Link className="button" to="/teams">
-              チームの一覧へ戻る
+              {text.backToTeams}
             </Link>
           </p>
         </Empty>
@@ -142,28 +323,30 @@ export function TeamPage() {
   return (
     <>
       <p className="crumbs">
-        <Link to="/teams">チーム</Link> › {found.display_name}
+        <Link to="/teams">{text.title}</Link> › {found.display_name}
       </p>
       <header className="entry">
         <h1 className="entry__title">{found.display_name}</h1>
         <div className="entry__body">
           {found.description && <p>{found.description}</p>}
           <dl className="kv">
-            <dt>名前</dt>
+            <dt>{text.name}</dt>
             <dd className="mono">{found.name}</dd>
-            <dt>Entra ID のグループ</dt>
+            <dt>{text.group}</dt>
             <dd className="mono">{found.group_name}</dd>
-            <dt>チームの管理者</dt>
+            <dt>{text.admins}</dt>
             <dd>
               {found.admins.map((person) => (
                 <span key={person.upn} style={{ display: "block" }}>
                   {person.name}
-                  {person.upn !== person.name && <span className="muted">（{person.upn}）</span>}
-                  {!person.id && <span className="muted"> — Entra ID に見つかりません</span>}
+                  {person.upn !== person.name && (
+                    <span className="muted">{text.inParens(person.upn)}</span>
+                  )}
+                  {!person.id && <span className="muted">{text.missing}</span>}
                 </span>
               ))}
             </dd>
-            <dt>あなたの立場</dt>
+            <dt>{text.yourRole}</dt>
             <dd>
               <YouBadge you={found.you} />
             </dd>
@@ -173,22 +356,19 @@ export function TeamPage() {
           <p className="entry__foot">
             <Link to={`/requests/new/team_change?team=${found.name}`}>
               <PenLine size={13} aria-hidden="true" style={{ verticalAlign: "-2px" }} />{" "}
-              チームの変更を申請する
+              {text.requestChange}
             </Link>
             <Link to={`/requests/new/application?team=${found.name}`}>
               <PenLine size={13} aria-hidden="true" style={{ verticalAlign: "-2px" }} />{" "}
-              アプリの登録を申請する
+              {text.requestApplication}
             </Link>
           </p>
         )}
       </header>
 
       {!found.group_id && (
-        <Callout tone="warn" title="グループの作成を待っています">
-          <p>
-            このチームの Entra ID
-            のグループは、まだありません。チームを足した申請が適用されると、メンバーを足せるようになります。
-          </p>
+        <Callout tone="warn" title={text.groupWaiting}>
+          <p>{text.groupWaitingBody}</p>
         </Callout>
       )}
 
@@ -201,6 +381,7 @@ export function TeamPage() {
 }
 
 function Members({ team }: { team: Team }) {
+  const text = useText(TEXT);
   const client = useQueryClient();
   const [leaving, setLeaving] = useState<Person | null>(null);
   const changed = (next: Team) => {
@@ -210,25 +391,25 @@ function Members({ team }: { team: Team }) {
   return (
     <section className="entry" aria-labelledby="members-title">
       <h2 className="entry__title" id="members-title">
-        メンバー
+        {text.members}
       </h2>
       <p className="entry__note">
-        {team.group_id ? `${team.members.length} 人` : "グループの作成待ち"}
-        。メンバーに、下の「使えるサブスクリプション」のロールが付きます。
+        {team.group_id ? text.people(team.members.length) : text.waiting}
+        {text.membersNote}
       </p>
       <div className="entry__body">
         {team.manageable && team.group_id && <AddMember team={team} onAdded={changed} />}
         {team.members.length === 0 ? (
-          <p>メンバーは、まだいません。</p>
+          <p>{text.noMembers}</p>
         ) : (
-          <table className="plain stack" aria-label="メンバー">
+          <table className="plain stack" aria-label={text.members}>
             <thead>
               <tr>
-                <th scope="col">名前</th>
-                <th scope="col">サインインの名前</th>
+                <th scope="col">{text.name}</th>
+                <th scope="col">{text.signInName}</th>
                 {team.manageable && (
                   <th scope="col">
-                    <span className="visually-hidden">操作</span>
+                    <span className="visually-hidden">{text.actions}</span>
                   </th>
                 )}
               </tr>
@@ -239,23 +420,25 @@ function Members({ team }: { team: Team }) {
                   <th scope="row" className="plain__wrap">
                     {person.name}
                     {person.kind !== "user" && (
-                      <span className="muted">（{KINDS[person.kind] ?? person.kind}）</span>
+                      <span className="muted">
+                        {text.inParens(text.kinds[person.kind] ?? person.kind)}
+                      </span>
                     )}
                   </th>
-                  <td data-label="サインインの名前" className="mono">
+                  <td data-label={text.signInName} className="mono">
                     {person.upn || "—"}
                   </td>
                   {team.manageable && (
-                    <td data-label="操作">
+                    <td data-label={text.actions}>
                       {person.kind === "user" && (
                         <button
                           type="button"
                           className="button button--ghost"
                           onClick={() => setLeaving(person)}
-                          aria-label={`${person.name} を外す`}
+                          aria-label={text.removeWho(person.name)}
                         >
                           <UserMinus size={15} aria-hidden="true" />
-                          外す
+                          {text.remove}
                         </button>
                       )}
                     </td>
@@ -268,9 +451,9 @@ function Members({ team }: { team: Team }) {
       </div>
       {leaving && (
         <Confirm
-          title={`${leaving.name} をチームから外しますか`}
-          submit="外す"
-          busyLabel="外しています"
+          title={text.removeTitle(leaving.name)}
+          submit={text.remove}
+          busyLabel={text.removing}
           danger
           onSubmit={async () => {
             changed(
@@ -282,10 +465,7 @@ function Members({ team }: { team: Team }) {
           }}
           onClose={() => setLeaving(null)}
         >
-          <p>
-            このチームに付いているサブスクリプションのロールが、この人から外れます。Azure
-            に反映されるまで、数分かかることがあります。
-          </p>
+          <p>{text.removeBody}</p>
         </Confirm>
       )}
     </section>
@@ -293,6 +473,7 @@ function Members({ team }: { team: Team }) {
 }
 
 function AddMember({ team, onAdded }: { team: Team; onAdded: (team: Team) => void }) {
+  const words = useText(TEXT);
   const [text, setText] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
@@ -306,21 +487,21 @@ function AddMember({ team, onAdded }: { team: Team; onAdded: (team: Team) => voi
       onAdded(await post<Team>(`/api/teams/${encodeURIComponent(team.name)}/members`, person));
       setText("");
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "足せませんでした。");
+      setError(failure instanceof Error ? failure.message : words.addFailed);
     } finally {
       setBusy("");
     }
   };
   const searched = text.trim().length >= 2;
   return (
-    <search className="team-search" aria-label="メンバーに足す人を探す">
+    <search className="team-search" aria-label={words.search}>
       <label className="field">
         <Search size={15} aria-hidden="true" className="field__icon" />
-        <span className="visually-hidden">名前かサインインの名前</span>
+        <span className="visually-hidden">{words.searchLabel}</span>
         <input
           type="search"
           value={text}
-          placeholder="足す人の名前かサインインの名前（2 文字から）"
+          placeholder={words.searchPlaceholder}
           onChange={(event) => setText(event.target.value)}
         />
       </label>
@@ -331,15 +512,15 @@ function AddMember({ team, onAdded }: { team: Team; onAdded: (team: Team) => voi
       )}
       {searched &&
         (candidates.isPending ? (
-          <p className="muted">探しています</p>
+          <p className="muted">{words.searching}</p>
         ) : candidates.isError ? (
           <p role="alert" className="form__error">
             {candidates.error.message}
           </p>
         ) : candidates.data.length === 0 ? (
-          <p className="muted">見つかりません。テナントにいない人は、下から申請してください。</p>
+          <p className="muted">{words.nobody}</p>
         ) : (
-          <ul className="team-search__results" aria-label="見つかった人">
+          <ul className="team-search__results" aria-label={words.found}>
             {candidates.data.map((person) => (
               <li key={person.id}>
                 <span>
@@ -347,7 +528,7 @@ function AddMember({ team, onAdded }: { team: Team; onAdded: (team: Team) => voi
                 </span>
                 {members.has(person.id) ? (
                   <Badge tone="ok" icon={ShieldCheck}>
-                    メンバー
+                    {words.member}
                   </Badge>
                 ) : (
                   <button
@@ -355,10 +536,10 @@ function AddMember({ team, onAdded }: { team: Team; onAdded: (team: Team) => voi
                     className="button"
                     disabled={busy !== ""}
                     onClick={() => add(person)}
-                    aria-label={`${person.name} を足す`}
+                    aria-label={words.addWho(person.name)}
                   >
                     <UserPlus size={15} aria-hidden="true" />
-                    {busy === person.id ? "足しています" : "足す"}
+                    {busy === person.id ? words.adding : words.add}
                   </button>
                 )}
               </li>
@@ -366,30 +547,31 @@ function AddMember({ team, onAdded }: { team: Team; onAdded: (team: Team) => voi
           </ul>
         ))}
       <p className="muted">
-        テナントにいない人は、
-        <Link to={`/requests/new/account?team=${team.name}`}>アカウントの作成</Link>
-        を申請します。承認されると、申請した人がはじめのパスワードを受け取り、その人はチームに入ります。
+        {words.account(
+          <Link to={`/requests/new/account?team=${team.name}`}>{words.accountLink}</Link>,
+        )}
       </p>
     </search>
   );
 }
 
 function Grants({ team }: { team: Team }) {
+  const text = useText(TEXT);
   return (
     <section className="entry" aria-labelledby="grants-title">
       <h2 className="entry__title" id="grants-title">
-        使えるサブスクリプション
+        {text.grants}
       </h2>
-      <p className="entry__note">払い出しの定義で、このチームにロールを付けているもの</p>
+      <p className="entry__note">{text.grantsNote}</p>
       <div className="entry__body">
         {team.grants.length === 0 ? (
-          <p>まだありません。払い出しの「権限の付与」の申請で、チームを選ぶと付けられます。</p>
+          <p>{text.noGrants}</p>
         ) : (
-          <table className="plain stack" aria-label="使えるサブスクリプション">
+          <table className="plain stack" aria-label={text.grants}>
             <thead>
               <tr>
-                <th scope="col">払い出し</th>
-                <th scope="col">ロール</th>
+                <th scope="col">{text.landingZone}</th>
+                <th scope="col">{text.role}</th>
               </tr>
             </thead>
             <tbody>
@@ -398,7 +580,7 @@ function Grants({ team }: { team: Team }) {
                   <th scope="row" className="plain__wrap">
                     {grant.display_name}
                   </th>
-                  <td data-label="ロール">{ROLES[grant.role]}</td>
+                  <td data-label={text.role}>{text.roles[grant.role]}</td>
                 </tr>
               ))}
             </tbody>
@@ -410,30 +592,29 @@ function Grants({ team }: { team: Team }) {
 }
 
 function Applications({ team }: { team: Team }) {
+  const text = useText(TEXT);
   return (
     <section className="entry" aria-labelledby="applications-title">
       <h2 className="entry__title" id="applications-title">
-        アプリの登録
+        {text.applications}
       </h2>
-      <p className="entry__note">
-        シークレットのないアプリの登録。足す、変えるのは申請（チームの管理者と基盤管理者）
-      </p>
+      <p className="entry__note">{text.applicationsNote}</p>
       <div className="entry__body">
         {team.applications.length === 0 ? (
-          <p>ありません。</p>
+          <p>{text.noApplications}</p>
         ) : (
           team.applications.map((application) => (
             <article key={application.name} className="card" aria-label={application.display_name}>
               <h3 className="card__title">{application.display_name}</h3>
               <dl className="kv">
-                <dt>名前</dt>
+                <dt>{text.name}</dt>
                 <dd className="mono">{application.name}</dd>
-                <dt>クライアント ID</dt>
-                <dd className="mono">{application.client_id || "まだ作られていません"}</dd>
-                <dt>アプリとして動けるもの</dt>
+                <dt>{text.clientId}</dt>
+                <dd className="mono">{application.client_id || text.notCreated}</dd>
+                <dt>{text.credentials}</dt>
                 <dd>
                   {application.credentials.length === 0
-                    ? "なし"
+                    ? text.none
                     : application.credentials.map((item) => (
                         <span key={item} style={{ display: "block" }}>
                           {item}
@@ -442,7 +623,7 @@ function Applications({ team }: { team: Team }) {
                 </dd>
                 {application.redirect_uris.length > 0 && (
                   <>
-                    <dt>サインインの後に戻る URL</dt>
+                    <dt>{text.redirects}</dt>
                     <dd className="mono">
                       {application.redirect_uris.map((uri) => (
                         <span key={uri} style={{ display: "block", overflowWrap: "anywhere" }}>
@@ -462,31 +643,34 @@ function Applications({ team }: { team: Team }) {
 }
 
 function History({ team }: { team: Team }) {
+  const text = useText(TEXT);
   return (
     <section className="entry" aria-labelledby="history-title">
       <h2 className="entry__title" id="history-title">
-        メンバーの変更の履歴
+        {text.history}
       </h2>
-      <p className="entry__note">このポータルで行ったもの。新しい順</p>
+      <p className="entry__note">{text.historyNote}</p>
       <div className="entry__body">
         {team.history.length === 0 ? (
-          <p>まだありません。</p>
+          <p>{text.noHistory}</p>
         ) : (
-          <table className="plain stack" aria-label="メンバーの変更の履歴">
+          <table className="plain stack" aria-label={text.history}>
             <thead>
               <tr>
-                <th scope="col">いつ</th>
-                <th scope="col">だれが</th>
-                <th scope="col">何を</th>
+                <th scope="col">{text.when}</th>
+                <th scope="col">{text.who}</th>
+                <th scope="col">{text.what}</th>
               </tr>
             </thead>
             <tbody>
               {team.history.map((change) => (
                 <tr key={`${change.at}/${change.person}/${change.action}`}>
                   <th scope="row">{when(change.at)}</th>
-                  <td data-label="だれが">{change.who}</td>
-                  <td data-label="何を" className="plain__wrap">
-                    {change.person} を{change.action === "added" ? "足した" : "外した"}
+                  <td data-label={text.who}>{change.who}</td>
+                  <td data-label={text.what} className="plain__wrap">
+                    {change.action === "added"
+                      ? text.added(change.person)
+                      : text.removed(change.person)}
                   </td>
                 </tr>
               ))}

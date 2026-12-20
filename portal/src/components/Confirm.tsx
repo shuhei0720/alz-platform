@@ -1,12 +1,18 @@
 // 確かめの窓。押す前に、何が起きるかを読んでもらう。
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { ApiError } from "../api";
+import { defineText, useText } from "../i18n";
+
+const TEXT = defineText(
+  { busy: "送っています", failed: "できませんでした。", cancel: "やめる" },
+  { busy: "Sending", failed: "Could not do this.", cancel: "Cancel" },
+);
 
 export function Confirm({
   title,
   children,
   submit,
-  busyLabel = "送っています",
+  busyLabel,
   danger = false,
   ready = true,
   onSubmit,
@@ -24,6 +30,7 @@ export function Confirm({
   onSubmit: () => Promise<void>;
   onClose: () => void;
 }) {
+  const text = useText(TEXT);
   const dialog = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -40,7 +47,7 @@ export function Confirm({
       const problems = failure instanceof ApiError ? failure.problems : [];
       setError(
         problems.map((problem) => problem.message).join(" / ") ||
-          (failure instanceof Error ? failure.message : "できませんでした。"),
+          (failure instanceof Error ? failure.message : text.failed),
       );
       setBusy(false);
     }
@@ -64,10 +71,10 @@ export function Confirm({
             className={danger ? "button button--danger" : "button"}
             disabled={busy || !ready}
           >
-            {busy ? busyLabel : submit}
+            {busy ? (busyLabel ?? text.busy) : submit}
           </button>
           <button type="button" className="button button--ghost" onClick={onClose}>
-            やめる
+            {text.cancel}
           </button>
         </p>
       </form>

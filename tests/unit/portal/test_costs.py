@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from alzkit.arm import ArmClient
 from alzkit.config import Platform
 from alzportal import costs as module
-from alzportal import demo
+from alzportal import demo, i18n
 from alzportal.costs import FAILED, PENDING, READY, Costs, allocate
 from alzportal.directory import Directory, Subscription
 from alzportal.records import Records
@@ -408,3 +408,34 @@ def test_costs_are_not_shown_without_the_platform(client: TestClient) -> None:
     assert client.get(f"/api/subscriptions/{SALES}/costs").status_code == 409
     assert client.get("/api/costs").status_code == 409
     assert client.get("/api/insights").json() == {}
+
+
+# --- 言語（ADR-0048） ----------------------------------------------------------
+
+
+def test_cost_labels_follow_the_language_of_the_screen(client: TestClient) -> None:
+    sign_in(client, "tanaka")
+
+    english = client.get("/api/costs", headers={"Accept-Language": "en"}).json()
+    view = client.get(
+        f"/api/subscriptions/{SALES}/costs?tag=env", headers={"Accept-Language": "en"}
+    ).json()
+
+    assert [row["name"] for row in english["platform"]["subscriptions"]] == [
+        "Management",
+        "Connectivity",
+        "Security",
+        "Always-on part",
+    ]
+    assert view["by"]["tag"][-1]["name"] == "(without this tag)"
+
+
+def test_folded_rest_starts_with_other_in_both_languages() -> None:
+    """画面は、まとめた行を、名前の頭（「その他（」「Other (」）で見分ける。"""
+    many = {f"service-{number}": float(100 - number) for number in range(module.SHOWN + 2)}
+    one_more = {f"service-{number}": float(100 - number) for number in range(module.SHOWN + 1)}
+
+    with i18n.using("en"):
+        assert module._top(many)[-1]["name"] == "Other (2 items)"
+        assert module._top(one_more)[-1]["name"] == "Other (1 item)"
+    assert module._top(many)[-1]["name"] == "その他（2 件）"

@@ -314,6 +314,28 @@ def _models(paths: RepoPaths) -> int:
     return 1
 
 
+def _translations(paths: RepoPaths) -> int:
+    """英語版の状態を Markdown で出す（週 1 回の確認が Issue にする）。"""
+    missing, stale = docs.stale_translations(paths)
+    if not missing and not stale:
+        print("英語版の文書は、すべて日本語版に追いついています")
+        return 0
+    if missing:
+        print(f"## 英語版がない文書（{len(missing)} 件）\n")
+        print("\n".join(f"- `{paths.relative(path)}`" for path in missing) + "\n")
+    if stale:
+        print(f"## 訳したあとに日本語版が変わった文書（{len(stale)} 件）\n")
+        for path in stale:
+            original = paths.relative(docs.source_path(path))
+            print(f"- `{paths.relative(path)}`（日本語版: `{original}`）")
+        print()
+    print(
+        "訳を直したら `uv run alzkit docs translated <英語版のファイル>` でハッシュを書き直す"
+        "（ADR-0048）。"
+    )
+    return 1
+
+
 def _report(problems: list[Problem], ok_message: str) -> int:
     for problem in problems:
         print(problem, file=sys.stderr)
@@ -337,6 +359,13 @@ def main(argv: list[str] | None = None) -> int:
     docs_commands = docs_parser.add_subparsers(dest="docs_command", required=True)
     docs_commands.add_parser("check", help="文書を検証する")
     docs_commands.add_parser("generate", help="自動生成ブロックを更新する")
+    docs_commands.add_parser(
+        "translations", help="英語版がない文書と、訳が古い文書を出す。あれば 1 を返す"
+    )
+    docs_translated = docs_commands.add_parser(
+        "translated", help="訳を直した英語版に、いまの日本語の本文のハッシュを書く"
+    )
+    docs_translated.add_argument("files", nargs="+", type=Path, help="英語版の文書（*.en.md）")
 
     terraform_parser = commands.add_parser("terraform", help="Terraform を検査する")
     terraform_commands = terraform_parser.add_subparsers(dest="terraform_command", required=True)
@@ -514,6 +543,17 @@ def main(argv: list[str] | None = None) -> int:
         for path in changed:
             print(f"更新: {paths.relative(path)}")
         return _report(problems, "自動生成ブロックは最新です")
+
+    if args.docs_command == "translations":
+        return _translations(paths)
+
+    if args.docs_command == "translated":
+        problems = [
+            problem
+            for path in args.files
+            for problem in docs.mark_translated(paths, path.resolve())
+        ]
+        return _report(problems, f"{len(args.files)} 件の英語版のハッシュを書き直しました")
 
     return _report(docs.check_documents(paths), "文書に問題はありません")
 

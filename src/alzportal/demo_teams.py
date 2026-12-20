@@ -22,49 +22,60 @@ from alzkit import naming
 from alzkit.config import Platform
 from alzportal import demo_access
 
-# チームの定義（config/teams/ に当たるもの）。見本の GitHub の `main` に、はじめからある。
-TEAMS: dict[str, dict[str, Any]] = {
-    "sales-portal": {
-        "display_name": "営業ポータルの開発チーム",
-        "description": "営業ポータルを作り、運用する。",
-        "admins": ["sato@example.com"],
-        "applications": [
-            {
-                "name": "web",
-                "display_name": "営業ポータル",
-                "web_redirect_uris": [
-                    "https://sales-portal.contoso.example/.auth/login/aad/callback"
-                ],
-                "federated_credentials": [
-                    {
-                        "name": "github-production",
-                        "github": {
-                            "repository": "contoso/sales-portal",
-                            "environment": "production",
-                        },
-                    }
-                ],
-            }
-        ],
-    },
-    "recruit": {
-        "display_name": "採用サイトのチーム",
-        "description": "採用サイトを作り、運用する。",
-        "admins": ["suzuki@example.com"],
-    },
-}
 
-# Entra ID にいる人。(オブジェクト ID, 表示名, サインインの名前)
-PEOPLE = [
-    ("11111111-1111-4111-8111-111111111111", "佐藤 花子", "sato@example.com"),
-    ("22222222-2222-4222-8222-222222222222", "鈴木 一郎", "suzuki@example.com"),
-    ("33333333-3333-4333-8333-333333333333", "田中 恵", "tanaka@example.com"),
-    ("44444444-4444-4444-8444-444444444444", "山田 太郎", "yamada@example.com"),
-    ("55555555-5555-4555-8555-555555555555", "高橋 健", "takahashi@example.com"),
-    ("66666666-6666-4666-8666-666666666666", "伊藤 さくら", "ito@example.com"),
-    ("77777777-7777-4777-8777-777777777777", "渡辺 翔", "watanabe@example.com"),
-    ("88888888-8888-4888-8888-888888888888", "中村 由美", "nakamura@example.com"),
-]
+def _teams() -> dict[str, dict[str, Any]]:
+    """チームの定義（config/teams/ に当たるもの）。見本の GitHub の `main` に、はじめからある。
+
+    利用者の申請の中身なので、訳さない。
+    """
+    return {
+        "sales-portal": {
+            "display_name": "営業ポータルの開発チーム",
+            "description": "営業ポータルを作り、運用する。",
+            "admins": ["sato@example.com"],
+            "applications": [
+                {
+                    "name": "web",
+                    "display_name": "営業ポータル",
+                    "web_redirect_uris": [
+                        "https://sales-portal.contoso.example/.auth/login/aad/callback"
+                    ],
+                    "federated_credentials": [
+                        {
+                            "name": "github-production",
+                            "github": {
+                                "repository": "contoso/sales-portal",
+                                "environment": "production",
+                            },
+                        }
+                    ],
+                }
+            ],
+        },
+        "recruit": {
+            "display_name": "採用サイトのチーム",
+            "description": "採用サイトを作り、運用する。",
+            "admins": ["suzuki@example.com"],
+        },
+    }
+
+
+def _people() -> list[tuple[str, str, str]]:
+    """Entra ID にいる人。(オブジェクト ID, 表示名, サインインの名前)。名前は、訳さない。"""
+    return [
+        ("11111111-1111-4111-8111-111111111111", "佐藤 花子", "sato@example.com"),
+        ("22222222-2222-4222-8222-222222222222", "鈴木 一郎", "suzuki@example.com"),
+        ("33333333-3333-4333-8333-333333333333", "田中 恵", "tanaka@example.com"),
+        ("44444444-4444-4444-8444-444444444444", "山田 太郎", "yamada@example.com"),
+        ("55555555-5555-4555-8555-555555555555", "高橋 健", "takahashi@example.com"),
+        ("66666666-6666-4666-8666-666666666666", "伊藤 さくら", "ito@example.com"),
+        ("77777777-7777-4777-8777-777777777777", "渡辺 翔", "watanabe@example.com"),
+        ("88888888-8888-4888-8888-888888888888", "中村 由美", "nakamura@example.com"),
+    ]
+
+
+TEAMS = _teams()
+PEOPLE = _people()
 
 # はじめのメンバー。チームの名前から、オブジェクト ID。
 MEMBERS = {
@@ -262,7 +273,7 @@ class DemoGraph:
                 return _missing()
             members.remove(person_id)
             return httpx.Response(204)
-        return _error(405, "Request_BadRequest", "対応していない操作")
+        return _error(405, "Request_BadRequest", "Operation not supported.")
 
     def _person(self, key: str) -> dict[str, Any] | None:
         for person in self.people:
@@ -318,4 +329,4 @@ def _error(status: int, code: str, message: str) -> httpx.Response:
 
 
 def _missing() -> httpx.Response:
-    return _error(404, "Request_ResourceNotFound", "見つかりません")
+    return _error(404, "Request_ResourceNotFound", "Resource not found.")

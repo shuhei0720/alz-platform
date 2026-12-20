@@ -20,8 +20,10 @@ import httpx
 from alzkit import naming, purchases
 from alzkit.arm import ArmClient
 from alzkit.config import Platform
+from alzportal import i18n
 from alzportal.cache import TtlCache
 from alzportal.directory import Subscription
+from alzportal.i18n import t
 
 GLOBAL_TYPES = ("CosmosDb", "Databricks", "AzureDataExplorer", "MDC")
 """リージョンを書かない種類（schemas/landing-zone.schema.json の purchase と同じ）。"""
@@ -60,7 +62,7 @@ class Priced:
     amount: float | None
     """概算（期間の全体。請求の通貨）。出せなければ None。"""
     problem: str = ""
-    """出せなかったわけ（カタログにない SKU、その SKU で選べない期間など）。"""
+    """出せなかったわけ（カタログにない SKU、その SKU で選べない期間など）。画面の言語で書く。"""
 
 
 @dataclass(frozen=True)
@@ -107,7 +109,7 @@ class Prices:
                     self._arm, body, limit.currency, transport=self._transport
                 )
             except purchases.Unknown as error:
-                priced.append(Priced(item["name"], None, str(error)))
+                priced.append(Priced(item["name"], None, error.message_in(i18n.current())))
             else:
                 priced.append(Priced(item["name"], amount.amount))
         total = round(sum(item.amount or 0 for item in priced), 2)
@@ -117,12 +119,12 @@ class Prices:
         """この種類（とリージョン）で買える SKU の名前。"""
         regional = resource_type in REGIONAL_TYPES
         if not (regional or resource_type in GLOBAL_TYPES):
-            raise Unsupported("選べない種類です")
+            raise Unsupported(t("選べない種類です", "This type cannot be chosen"))
         if regional and not location:
             # リージョンを選ぶまでは、選べる SKU はない。
             return []
         if regional and location not in self._platform.regions:
-            raise Unsupported("基盤のリージョンを選んでください")
+            raise Unsupported(_choose_region())
         where = location if regional else None
         subscription = f"/subscriptions/{self._subscription(landing_zone)}"
 
@@ -140,7 +142,7 @@ class Prices:
         時間単位のものには、月 730 時間の額を添える。Azure に聞けなければ httpx.HTTPError。
         """
         if region not in self._platform.regions:
-            raise Unsupported("基盤のリージョンを選んでください")
+            raise Unsupported(_choose_region())
         key = ("retail", service.strip(), sku.strip(), region)
         found: dict[str, Any] = self._catalogs.get(key, lambda: self._retail(service, sku, region))
         return found
@@ -194,3 +196,7 @@ class Prices:
             if subscription.landing_zone == landing_zone:
                 return subscription.id
         return self._platform.subscriptions["management"]
+
+
+def _choose_region() -> str:
+    return t("基盤のリージョンを選んでください", "Choose a region of the platform")

@@ -1,73 +1,119 @@
 # alz-platform
 
-Azure の基盤（管理グループ、ポリシー、共有ネットワーク、ログ基盤）を Terraform で構築・運用し、
-社内の利用者がセルフサービスで Azure を使い始められるようにするためのリポジトリ。
+[![CI](https://github.com/shuhei0720/alz-platform/actions/workflows/ci.yaml/badge.svg)](https://github.com/shuhei0720/alz-platform/actions/workflows/ci.yaml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-学習と検証に使う環境なので、基盤は何度も作っては消す。
-セルフサービスポータルと、パイプラインの土台（state、CI 用の ID）は常設部分として基盤の外に置き、
-基盤のデプロイと削除はポータルの管理者用の画面から起動する。
+English | [日本語](README.ja.md)
 
-ポータルでできることは、[紹介ページ](https://ca-alz-portal.livelypond-470f0714.japaneast.azurecontainerapps.io/intro/)（サインインなしで見られる）に、実際の画面の動きでまとめてある。
-画面は、見本のデータ（架空の人と会社）でポータルを動かして撮ったもの。
+An Azure landing zone — management groups, policies, shared network and log platform — built and run
+with Terraform, together with a self-service portal through which people in the organization start
+using Azure on their own.
+
+The environment is used for learning and verification, so the landing zone is created and destroyed
+many times. The self-service portal and the base of the pipeline (state, CI identities) are kept
+outside the landing zone as a permanent control plane, and the landing zone is deployed and destroyed
+from the administrator pages of the portal.
+
+What the portal does is shown with real screen recordings on the
+[introduction page](https://ca-alz-portal.livelypond-470f0714.japaneast.azurecontainerapps.io/intro)
+(no sign-in needed). The recordings were taken with sample data (fictional people and companies).
 
 <p>
-  <img src="portal/public/intro/consult.gif" width="49%" alt="構成の相談: 作りたいものを伝えると、エージェントが推奨の構成と月額の目安を出す">
-  <img src="portal/public/intro/request.gif" width="49%" alt="申請と承認: 利用者が申請し、基盤管理者が承認すると、パイプラインが Azure に反映する">
+  <img src="portal/public/media/consult.en.gif" width="49%" alt="Configuration advice: describe what you want to build, and an agent proposes a configuration and a monthly estimate">
+  <img src="portal/public/media/request.en.gif" width="49%" alt="Request and approval: a user requests, a platform administrator approves, and the pipeline applies it to Azure">
 </p>
 
-## いまの状態
+## Highlights
 
-**すべてのフェーズを作り終え、`free` と `production` の両方の構成を実環境にデプロイして確かめた。ふだんは `free` で動かしている。**
+- **Terraform with Microsoft providers only**: `azapi`, `alz` and `msgraph`. No third-party modules.
+- **Two profiles**: `free` leaves out the costly parts but keeps every no-cost setting (policy
+  enforcement included) the same as `production`. Each part can also be switched on its own.
+- **Canary first**: every change is applied to a canary management group hierarchy and its live specs
+  before it reaches production.
+- **No secrets**: Azure is reached with managed identities and GitHub OIDC; identities that can change
+  Azure only trust jobs that run the content of `main`.
+- **Self-service portal**: requests become pull requests, approvals merge them, the pipeline applies
+  them. Ledgers, cost/security/compliance dashboards, IP address management, notifications, and three
+  agents (configuration advice, questions, administrator investigation).
+- **Tested at every layer**: unit tests, checks on Terraform plans, live specs against Azure, browser
+  end-to-end tests of the portal, and evaluations of the agents.
 
-| フェーズ | 内容 | 状態 |
+## Status
+
+**All phases are built. Both the `free` and the `production` configurations were deployed to a live
+tenant and verified. The environment normally runs on `free`.**
+
+| Phase | Content | Status |
 |:--|:--|:--|
-| 0 | リポジトリの骨格、設定とスキーマ、検証ツール、テストの枠組み、静的検査の CI、文書の枠組み | 完了 |
-| 1 | 常設部分の土台（種まき、CI 用の ID、スタックを plan・apply するパイプライン） | 完了 |
-| 2 | 管理グループ、ポリシー、基盤全体のデプロイと削除のワークフロー | 完了（デプロイ、再実行で差分なし、削除、削除後の再デプロイを実環境で確認） |
-| 3 | ログ基盤、セキュリティ（Defender for Cloud） | 完了（`free` と `production` の両方を実環境で確認） |
-| 4 | ネットワーク | 完了（`free` と `production` の両方を実環境で確認） |
-| 5 | サブスクリプションの払い出し | 完了（既存のサブスクリプションへの払い出しは、作成、変更、廃止、取り消しを実環境で確認。新しく作る流れは、アカウントの上限のため未確認） |
-| 6 | セルフサービスポータル、利用者ガイド、紹介ページ、基盤管理者の学習ページ | 完了（GitHub とのやり取り（申請の PR、基盤のデプロイの起動）は、基盤管理者が GitHub App を作った後に、実環境で確かめる。[ポータルの詳細設計書の 13 章](docs/design/DES-007-portal.md)） |
-| 7 | 模擬利用者とサンプルアプリでの通しの確認、全体の見直し | 完了 |
+| 0 | Repository skeleton, configuration and schemas, validation tool, test framework, static CI, document framework | Done |
+| 1 | Control plane base (seeding, CI identities, pipeline that plans and applies stacks) | Done |
+| 2 | Management groups, policies, workflow that deploys and destroys the whole landing zone | Done (deploy, re-run without changes, destroy, and redeploy after destroy verified live) |
+| 3 | Log platform, security (Defender for Cloud) | Done (`free` and `production` verified live) |
+| 4 | Network | Done (`free` and `production` verified live) |
+| 5 | Subscription vending | Done (vending to existing subscriptions verified live: create, change, decommission, cancel. Creating new subscriptions not verified because of an account limit) |
+| 6 | Self-service portal, user guides, introduction page, learning pages for platform administrators | Done |
+| 7 | End-to-end check with mock users and a sample app, overall review | Done |
 
-- 構成の切り替え: `free` → `production` → `free` を、2026-12-20 に実環境で確かめた（[ADR-0047](docs/adr/ADR-0047-detach-before-removal.md)）。
-- 基盤全体の削除: `free` の構成からの削除は、2026-12-18 に実環境で確かめた。`production` の構成のままの削除は、費用がかかるので確かめていない（`free` に戻してから削除すれば、確かめた手順だけになる）。
+- Switching configurations: `free` → `production` → `free` was verified live on 2026-12-20
+  ([ADR-0047](docs/adr/ADR-0047-detach-before-removal.en.md)).
+- Destroying the whole landing zone: verified live from the `free` configuration on 2026-12-18.
+  Destroying while on `production` was not verified because of its cost (switch back to `free` first,
+  and only verified steps remain).
 
-## 文書
+## Documents
 
-要件、設計、設計判断の理由は [docs/](docs/README.md) にある。最初に読むなら次の 5 つ。
+Requirements, design and the reasons behind decisions are in [docs/](docs/README.en.md). The documents
+are written in Japanese, and each has an English version next to it (`*.en.md`); a translation that fell
+behind its Japanese source is marked in the portal and reported every week (see
+[CONTRIBUTING.md](CONTRIBUTING.md#documents)). Start with these five:
 
-- [要件定義書](docs/requirements/REQ-001-requirements.md)
-- [基本設計書](docs/design/DES-001-architecture.md)
-- [初期構築の手順（種まき）](docs/operations/OPS-001-initial-setup.md)
-- [基盤のデプロイと削除の手順](docs/operations/OPS-002-landing-zone-lifecycle.md)
-- [運用設計（自動で動くものと、人に残る作業）](docs/operations/OPS-003-operations.md)
+- [Requirements](docs/requirements/REQ-001-requirements.en.md)
+- [Architecture](docs/design/DES-001-architecture.en.md)
+- [Initial setup (seeding)](docs/operations/OPS-001-initial-setup.en.md)
+- [Deploying and destroying the landing zone](docs/operations/OPS-002-landing-zone-lifecycle.en.md)
+- [Operations design (what runs automatically, and what is left to people)](docs/operations/OPS-003-operations.en.md)
 
-## 構成
+## Repository layout
 
-ディレクトリごとの内容は、[基本設計書の 2 章](docs/design/DES-001-architecture.md)にある。
+What each directory holds is described in
+[chapter 2 of the architecture document](docs/design/DES-001-architecture.en.md).
 
-## 設定
+| Directory | Content |
+|:--|:--|
+| `stacks/` | Terraform root modules, one per trust boundary (state and identity) |
+| `modules/` | Shared Terraform modules |
+| `lib/` | Azure Landing Zones library overrides and custom policies |
+| `config/` | Input for the whole platform, and one file per landing zone or team |
+| `schemas/` | JSON schemas for the configuration |
+| `src/alzkit/` | Python tooling: seeding, validation, CI helpers, documents |
+| `src/alzportal/`, `portal/` | The self-service portal: API (FastAPI) and screens (React) |
+| `tests/` | Unit tests, plan checks, live specs, end-to-end tests, agent evaluations |
+| `docs/` | Requirements, design, ADRs, operations, user guides |
 
-基盤全体の入力は、2 つのファイルに書く。リポジトリを公開しているので、ここに書いた ID とメールアドレスは誰でも読める。
+## Configuration
 
-| ファイル | 書くこと | 変え方 |
+Input for the whole platform is written in two files. The repository is public, so the IDs and
+addresses written there can be read by anyone.
+
+| File | What to write | How to change it |
 |:--|:--|:--|
-| `config/platform.yaml` | テナント、基盤用と常設部分用のサブスクリプション、リポジトリ、請求先 | PR と、種まきのやり直し |
-| `config/settings.yaml` | リージョンとアドレス空間、アドレスの予約、予算、通知先、定期通知、共通タグ、基盤の構成（プロファイルと切り替え項目） | ポータルの申請（PR でも変えられる） |
+| `config/platform.yaml` | Tenant, platform and control plane subscriptions, repository, billing scope | Pull request, then seed again |
+| `config/settings.yaml` | Regions and address spaces, address reservations, budgets, contacts, notifications, common tags, the platform configuration (profile and toggles) | A request in the portal (a pull request also works) |
 
-プロファイルは 2 つある。違うのは、費用のかかる部品だけ。ポリシーの強制など、費用のかからない設定は同じにしている。
-どちらかを選んだうえで、部品の有無や SKU を、項目ごとに変えられる（ポータルの「管理」→「基盤の構成を変える」）。
-部品ごとの違いは[基本設計書の 3 章](docs/design/DES-001-architecture.md)にある。
+There are two profiles. They differ only in the parts that cost money; no-cost settings such as policy
+enforcement are the same. After choosing one, each part and SKU can be changed one by one (portal:
+**Administration → Change the platform configuration**). The differences per part are in
+[chapter 3 of the architecture document](docs/design/DES-001-architecture.en.md).
 
-| プロファイル | 内容 | 月額の目安（2026 年 12 月の定価） |
+| Profile | Content | Monthly estimate (list prices, December 2026) |
 |:--|:--|:--|
-| `free` | 費用のかかる部品（Azure Firewall、ゲートウェイ、Bastion など）を置かない | 約 65〜75 ドルと、払い出し 1 件あたり約 5 ドル（VNet つきなら約 20 ドル） |
-| `production` | すべての部品を置く | 約 7,800 ドルと、ログの従量分 |
+| `free` | Leaves out the costly parts (Azure Firewall, gateways, Bastion, and so on) | About USD 65–75, plus about USD 5 per landing zone (about USD 20 with a virtual network) |
+| `production` | All parts | About USD 7,800, plus log ingestion |
 
-## 検査とテスト
+## Checks and tests
 
-必要なもの: [uv](https://docs.astral.sh/uv/)、Terraform 1.17 以上、[TFLint](https://github.com/terraform-linters/tflint)（なくても動くが、その検査は飛ばす）。
+You need [uv](https://docs.astral.sh/uv/), Terraform 1.17 or later, and
+[TFLint](https://github.com/terraform-linters/tflint) (without it, that check is skipped).
 
 ```bash
 uv sync
@@ -93,9 +139,11 @@ uv run pytest
 uv run alzkit terraform check
 ```
 
-CI（`.github/workflows/ci.yaml`）は、同じコマンドに加えてワークフロー自体の検査（actionlint、zizmor）を実行する。
+CI (`.github/workflows/ci.yaml`) runs the same commands, plus checks on the workflows themselves
+(actionlint, zizmor).
 
-固定しているバージョン（Azure の API、ALZ ライブラリ、Terraform、uv、TFLint）を最新版と比べる。差があれば、書き換える。
+Compare the pinned versions (Azure APIs, ALZ library, Terraform, uv, TFLint) with the latest, and
+rewrite them if they differ:
 
 ```bash
 uv run alzkit versions check
@@ -105,7 +153,7 @@ uv run alzkit versions check
 uv run alzkit versions update
 ```
 
-Azure に接続するもの:
+Commands that connect to Azure:
 
 ```bash
 uv run alzkit seed plan
@@ -119,18 +167,18 @@ uv run pytest tests/plan --plan-json tfplan.json --stack bootstrap
 uv run pytest tests/spec --live
 ```
 
-- `validate --strict` は、仮の値（`00000000-...` の ID、`example.invalid` のアドレス）が残っていると失敗する。
-- `seed plan` は、初期構築（種まき）で作成・変更するものを、読み取りだけで表示する。
-- `tests/plan` は、`terraform show -json` の出力を検査する。パイプラインが plan のたびに実行する。
-- `tests/spec --live` は、設定したテナントに読み取りで接続する。`--live` を付けなければ接続しない。
-  基盤を削除した後の検査（`test_destroyed.py`）は、`--after-destroy` を付けたときだけ実行する。
+- `validate --strict` fails while placeholder values (`00000000-...` IDs, `example.invalid` addresses) remain.
+- `seed plan` shows, read-only, what the initial setup (seeding) would create or change.
+- `tests/plan` checks the output of `terraform show -json`. The pipeline runs it on every plan.
+- `tests/spec --live` connects read-only to the configured tenant. Without `--live`, it does not connect.
+  The after-destroy checks (`test_destroyed.py`) run only with `--after-destroy`.
 
-## ポータル
+## Portal
 
-セルフサービスポータルは、API（`src/alzportal/`、Python）と画面（`portal/`、React）でできている。
-設計は[詳細設計書（ポータル）](docs/design/DES-007-portal.md)にある。
+The self-service portal is an API (`src/alzportal/`, Python) and screens (`portal/`, React).
+The design is in the [portal design document](docs/design/DES-007-portal.en.md).
 
-手元では、見本のデータで動かせる。Azure にも GitHub にもつながない。必要なもの: Node.js 26。
+It runs locally with sample data, without Azure or GitHub. You need Node.js 26.
 
 ```bash
 (cd portal && npm ci && npm run build)
@@ -140,15 +188,17 @@ uv run pytest tests/spec --live
 uv run alzportal --demo
 ```
 
-<http://127.0.0.1:8000> を開く。画面の上の帯で、見る人（利用者、基盤管理者など）と、基盤の状態を切り替えられる。
+Open <http://127.0.0.1:8000>. The bar at the top switches who is looking (a user, a platform
+administrator, and so on) and the platform state.
 
-画面を直すときは、API を上のコマンドで動かしたまま、画面だけを開発用に起動する（<http://127.0.0.1:5173>）。
+To work on the screens, keep the API running and start the screens in development mode
+(<http://127.0.0.1:5173>):
 
 ```bash
 (cd portal && npm run dev)
 ```
 
-検査と、画面を通したテスト（ブラウザーの自動操作）:
+Checks and browser end-to-end tests:
 
 ```bash
 (cd portal && npm run check)
@@ -162,7 +212,19 @@ uv run --group e2e playwright install chromium
 uv run --group e2e pytest tests/e2e
 ```
 
-API の単体テスト（`tests/unit/portal/`）は、`uv run pytest` に含まれる。
-パイプライン（`.github/workflows/portal.yaml`）は、PR ごとに同じコマンドを実行する。`main` へのマージで、
-確かめた画面を入れた配布物を作り、Azure（Container Apps）にデプロイして、デプロイしたポータルを同じように確かめる。
-コンテナーイメージは作らない（[ADR-0032](docs/adr/ADR-0032-portal-release-without-registry.md)）。
+The API unit tests (`tests/unit/portal/`) are part of `uv run pytest`. The pipeline
+(`.github/workflows/portal.yaml`) runs the same commands for every pull request. On a merge to `main`
+it builds a release with the checked screens, deploys it to Azure Container Apps, and checks the
+deployed portal the same way. No container image is built
+([ADR-0032](docs/adr/ADR-0032-portal-release-without-registry.en.md)).
+
+## Contributing
+
+Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) and the
+[Code of Conduct](CODE_OF_CONDUCT.md). How the repository is kept up to date is in
+[MAINTAINING.md](MAINTAINING.md). Report security problems privately as described in
+[SECURITY.md](SECURITY.md).
+
+## License
+
+[MIT](LICENSE)

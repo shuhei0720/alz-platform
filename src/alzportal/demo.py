@@ -36,180 +36,246 @@ from alzportal.demo_insights import CUSTOM_RBAC, PREVIOUS_NOTICE, Insights, scor
 from alzportal.demo_purchases import DemoPrices
 from alzportal.demo_teams import TEAMS, DemoGraph
 from alzportal.forms import PLATFORM_FILE
+from alzportal.i18n import Language, pick, t
 from alzportal.notices import Notices
 from alzportal.pipeline import DRIFT_STEP
 from alzportal.vault import jwk
 
 PERSONA_COOKIE = "demo_user"
-STATES = {"deployed": "基盤がある", "none": "基盤がない", "setup": "初期設定がまだ"}
+STATES = ("deployed", "none", "setup")
+"""見本の基盤の状態。画面の帯で切り替える。"""
 # 見本の GitHub の画面の代わり。ポータル自身が答える。
 GITHUB_WEB = "/api/demo/github"
 # 見本のパイプラインの、ジョブ 1 つの長さ（秒）。画面を通したテストは、短くして起動する。
 PACE = float(os.environ.get("ALZPORTAL_DEMO_PACE", "1.5"))
 
 
+def state_labels() -> dict[str, str]:
+    """画面の帯に出す、基盤の状態の名前。"""
+    return pick(
+        {
+            "ja": {"deployed": "基盤がある", "none": "基盤がない", "setup": "初期設定がまだ"},
+            "en": {
+                "deployed": "Platform deployed",
+                "none": "No platform",
+                "setup": "Initial setup not done",
+            },
+        }
+    )
+
+
 @dataclass(frozen=True)
 class Persona:
     key: str
-    label: str
     principal: Principal
 
+    @property
+    def label(self) -> str:
+        """画面の帯に出す、役の名前。"""
+        return _persona_labels()[self.key]
 
-PERSONAS = [
-    Persona(
-        "sato",
-        "利用者（営業ポータルの責任者）",
-        Principal("11111111-1111-4111-8111-111111111111", "佐藤 花子", "sato@example.com", False),
-    ),
-    Persona(
-        "suzuki",
-        "利用者（採用サイトの開発者）",
-        Principal("22222222-2222-4222-8222-222222222222", "鈴木 一郎", "suzuki@example.com", False),
-    ),
-    Persona(
-        "tanaka",
-        "基盤管理者",
-        Principal("33333333-3333-4333-8333-333333333333", "田中 恵", "tanaka@example.com", True),
-    ),
-    Persona(
-        "yamada",
-        "サブスクリプションを持たない人",
-        Principal("44444444-4444-4444-8444-444444444444", "山田 太郎", "yamada@example.com", False),
-    ),
-]
+
+def _persona_labels() -> dict[str, str]:
+    """見本の人の鍵から、画面の帯に出す役の名前。"""
+    return pick(
+        {
+            "ja": {
+                "sato": "利用者（営業ポータルの責任者）",
+                "suzuki": "利用者（採用サイトの開発者）",
+                "tanaka": "基盤管理者",
+                "yamada": "サブスクリプションを持たない人",
+            },
+            "en": {
+                "sato": "User (owner of the sales portal)",
+                "suzuki": "User (developer of the recruiting site)",
+                "tanaka": "Platform administrator",
+                "yamada": "Person without a subscription",
+            },
+        }
+    )
+
+
+def _personas() -> list[Persona]:
+    """見本の人。名前とメールアドレスは、見本のデータ（訳さない）。"""
+    return [
+        Persona(
+            "sato",
+            Principal(
+                "11111111-1111-4111-8111-111111111111", "佐藤 花子", "sato@example.com", False
+            ),
+        ),
+        Persona(
+            "suzuki",
+            Principal(
+                "22222222-2222-4222-8222-222222222222", "鈴木 一郎", "suzuki@example.com", False
+            ),
+        ),
+        Persona(
+            "tanaka",
+            Principal(
+                "33333333-3333-4333-8333-333333333333", "田中 恵", "tanaka@example.com", True
+            ),
+        ),
+        Persona(
+            "yamada",
+            Principal(
+                "44444444-4444-4444-8444-444444444444", "山田 太郎", "yamada@example.com", False
+            ),
+        ),
+    ]
+
+
+PERSONAS = _personas()
 BY_KEY = {persona.key: persona for persona in PERSONAS}
 
-# 払い出しの定義（config/landing-zones/ に当たるもの）。見本の GitHub の `main` に、はじめからある。
-LANDING_ZONES: dict[str, dict[str, Any]] = {
-    "sales-portal": {
-        "display_name": "営業ポータル",
-        "owner": "sato@example.com",
-        "management_group": "corp",
-        "subscription_id": "aaaaaaaa-0000-4000-8000-000000000001",
-        "budget": 30000,
-        "access": [
-            {
-                "principal_id": "11111111-1111-4111-8111-111111111111",
-                "principal_type": "User",
-                "role": "owner",
+
+def _landing_zones() -> dict[str, dict[str, Any]]:
+    """払い出しの定義（config/landing-zones/ に当たるもの）。
+
+    見本の GitHub の `main` に、はじめからある。利用者の申請の中身なので、訳さない。
+    """
+    return {
+        "sales-portal": {
+            "display_name": "営業ポータル",
+            "owner": "sato@example.com",
+            "management_group": "corp",
+            "subscription_id": "aaaaaaaa-0000-4000-8000-000000000001",
+            "budget": 30000,
+            "access": [
+                {
+                    "principal_id": "11111111-1111-4111-8111-111111111111",
+                    "principal_type": "User",
+                    "role": "owner",
+                },
+                # チームのアプリ（GitHub Actions から動く）に、共同作成者のロールが付く。
+                {"application": "sales-portal/web", "role": "contributor"},
+                # チーム（demo_teams.TEAMS）のメンバーに、共同作成者のロールが付く。
+                {"team": "sales-portal", "role": "contributor"},
+            ],
+            "private_dns_zones": ["sales-portal.internal"],
+            # ファイアウォールの穴あけ。ファイアウォールのある構成（production）で効く。
+            "firewall_rules": [
+                {
+                    "name": "payment-api",
+                    "description": "決済サービスの API を呼ぶ",
+                    "type": "application",
+                    "fqdns": ["api.payment.example.com"],
+                },
+                {
+                    "name": "partner-sftp",
+                    "description": "取引先の SFTP サーバーへ、受注のデータを送る",
+                    "type": "network",
+                    "protocols": ["TCP"],
+                    "addresses": ["203.0.113.10"],
+                    "ports": ["22"],
+                },
+            ],
+            "networks": {
+                "japaneast": {
+                    "size": 24,
+                    "subnets": [
+                        {"name": "snet-app", "size": 26},
+                        {"name": "snet-data", "size": 27},
+                    ],
+                }
             },
-            # チームのアプリ（GitHub Actions から動く）に、共同作成者のロールが付く。
-            {"application": "sales-portal/web", "role": "contributor"},
-            # チーム（demo_teams.TEAMS）のメンバーに、共同作成者のロールが付く。
-            {"team": "sales-portal", "role": "contributor"},
-        ],
-        "private_dns_zones": ["sales-portal.internal"],
-        # ファイアウォールの穴あけ。ファイアウォールのある構成（production）で効く。
-        "firewall_rules": [
-            {
-                "name": "payment-api",
-                "description": "決済サービスの API を呼ぶ",
-                "type": "application",
-                "fqdns": ["api.payment.example.com"],
-            },
-            {
-                "name": "partner-sftp",
-                "description": "取引先の SFTP サーバーへ、受注のデータを送る",
-                "type": "network",
-                "protocols": ["TCP"],
-                "addresses": ["203.0.113.10"],
-                "ports": ["22"],
-            },
-        ],
-        "networks": {
-            "japaneast": {
-                "size": 24,
-                "subnets": [{"name": "snet-app", "size": 26}, {"name": "snet-data", "size": 27}],
-            }
+            "exemptions": [
+                {
+                    "name": "disks-without-customer-key",
+                    "assignment": "landingzones/Enforce-Encrypt-CMK0",
+                    "policies": ["Deny-OsAndDataDisk-Cmk"],
+                    "category": "waiver",
+                    "reason": (
+                        "検証用で、守るべきデータを置かない。Azure が管理する鍵で暗号化する。"
+                    ),
+                    # 期限は、いつ動かしても、半年先。
+                    "expires": (exemptions.today() + timedelta(days=180)).isoformat(),
+                },
+                # 期限のないもの。外す申請をするまで効く。
+                {
+                    "name": "gateway-subnet-without-nsg",
+                    "assignment": "landingzones/Deny-Subnet-Without-Nsg",
+                    "resource_group": "rg-sales-network",
+                    "category": "mitigated",
+                    "reason": (
+                        "ゲートウェイ用のサブネットには NSG を付けられない。"
+                        "通信はファイアウォールで絞っている。"
+                    ),
+                },
+                # MCSB のポリシー（セキュリティの画面から申請したもの）。
+                # v1 と v2 の割り当てに、まとめて掛かる。
+                {
+                    "name": "custom-roles",
+                    "mcsb": [CUSTOM_RBAC],
+                    "category": "waiver",
+                    "reason": (
+                        "アプリの配布だけを許す、狭いカスタムロールを使う。中身は基盤管理者が確かめた。"
+                    ),
+                },
+            ],
+            # 買った予約。申請では、変えることも消すこともできない。
+            "purchases": [
+                {
+                    "name": "web-vms",
+                    "resource_type": "VirtualMachines",
+                    "sku": "Standard_D2s_v5",
+                    "location": "japaneast",
+                    "quantity": 2,
+                    "term": "P1Y",
+                    "billing": "monthly",
+                    "reason": (
+                        "Web サーバー 2 台を、1 年は止めずに動かす。従量課金より 4 割ほど安い。"
+                    ),
+                }
+            ],
         },
-        "exemptions": [
-            {
-                "name": "disks-without-customer-key",
-                "assignment": "landingzones/Enforce-Encrypt-CMK0",
-                "policies": ["Deny-OsAndDataDisk-Cmk"],
-                "category": "waiver",
-                "reason": "検証用で、守るべきデータを置かない。Azure が管理する鍵で暗号化する。",
-                # 期限は、いつ動かしても、半年先。
-                "expires": (exemptions.today() + timedelta(days=180)).isoformat(),
+        "data-lab": {
+            "display_name": "データ分析基盤",
+            "owner": "sato@example.com",
+            "management_group": "corp",
+            "subscription_id": "aaaaaaaa-0000-4000-8000-000000000002",
+            "budget": 80000,
+            "access": [
+                {
+                    "principal_id": "11111111-1111-4111-8111-111111111111",
+                    "principal_type": "User",
+                    "role": "reader",
+                }
+            ],
+            "networks": {
+                "japanwest": {"size": 24, "subnets": [{"name": "snet-batch", "size": 25}]}
             },
-            # 期限のないもの。外す申請をするまで効く。
-            {
-                "name": "gateway-subnet-without-nsg",
-                "assignment": "landingzones/Deny-Subnet-Without-Nsg",
-                "resource_group": "rg-sales-network",
-                "category": "mitigated",
-                "reason": (
-                    "ゲートウェイ用のサブネットには NSG を付けられない。"
-                    "通信はファイアウォールで絞っている。"
-                ),
-            },
-            # MCSB のポリシー（セキュリティの画面から申請したもの）。
-            # v1 と v2 の割り当てに、まとめて掛かる。
-            {
-                "name": "custom-roles",
-                "mcsb": [CUSTOM_RBAC],
-                "category": "waiver",
-                "reason": (
-                    "アプリの配布だけを許す、狭いカスタムロールを使う。中身は基盤管理者が確かめた。"
-                ),
-            },
-        ],
-        # 買った予約。申請では、変えることも消すこともできない。
-        "purchases": [
-            {
-                "name": "web-vms",
-                "resource_type": "VirtualMachines",
-                "sku": "Standard_D2s_v5",
-                "location": "japaneast",
-                "quantity": 2,
-                "term": "P1Y",
-                "billing": "monthly",
-                "reason": "Web サーバー 2 台を、1 年は止めずに動かす。従量課金より 4 割ほど安い。",
-            }
-        ],
-    },
-    "data-lab": {
-        "display_name": "データ分析基盤",
-        "owner": "sato@example.com",
-        "management_group": "corp",
-        "subscription_id": "aaaaaaaa-0000-4000-8000-000000000002",
-        "budget": 80000,
-        "access": [
-            {
-                "principal_id": "11111111-1111-4111-8111-111111111111",
-                "principal_type": "User",
-                "role": "reader",
-            }
-        ],
-        "networks": {"japanwest": {"size": 24, "subnets": [{"name": "snet-batch", "size": 25}]}},
-    },
-    "recruit-site": {
-        "display_name": "採用サイト",
-        "owner": "suzuki@example.com",
-        "management_group": "online",
-        "subscription_id": "aaaaaaaa-0000-4000-8000-000000000003",
-        "budget": 15000,
-        "access": [
-            {
-                "principal_id": "22222222-2222-4222-8222-222222222222",
-                "principal_type": "User",
-                "role": "contributor",
-            }
-        ],
-        # online のスポークは、ハブにつながない。
-        "networks": {"japaneast": {"size": 26, "subnets": [{"name": "snet-web", "size": 27}]}},
-        # 期限の近いもの（お知らせに出る）。期限は、いつ動かしても 20 日先。
-        "exemptions": [
-            {
-                "name": "campaign-site-without-cmk",
-                "assignment": "landingzones/Enforce-Encrypt-CMK0",
-                "category": "waiver",
-                "reason": "採用キャンペーンの間だけ置く、静的なサイト。期限で終える。",
-                "expires": (exemptions.today() + timedelta(days=20)).isoformat(),
-            }
-        ],
-    },
-}
+        },
+        "recruit-site": {
+            "display_name": "採用サイト",
+            "owner": "suzuki@example.com",
+            "management_group": "online",
+            "subscription_id": "aaaaaaaa-0000-4000-8000-000000000003",
+            "budget": 15000,
+            "access": [
+                {
+                    "principal_id": "22222222-2222-4222-8222-222222222222",
+                    "principal_type": "User",
+                    "role": "contributor",
+                }
+            ],
+            # online のスポークは、ハブにつながない。
+            "networks": {"japaneast": {"size": 26, "subnets": [{"name": "snet-web", "size": 27}]}},
+            # 期限の近いもの（お知らせに出る）。期限は、いつ動かしても 20 日先。
+            "exemptions": [
+                {
+                    "name": "campaign-site-without-cmk",
+                    "assignment": "landingzones/Enforce-Encrypt-CMK0",
+                    "category": "waiver",
+                    "reason": "採用キャンペーンの間だけ置く、静的なサイト。期限で終える。",
+                    "expires": (exemptions.today() + timedelta(days=20)).isoformat(),
+                }
+            ],
+        },
+    }
+
+
+LANDING_ZONES = _landing_zones()
 _ROLES = {"owner": roles.OWNER, "contributor": roles.CONTRIBUTOR, "reader": roles.READER}
 
 # サービスが、スポークに作った Private DNS ゾーン。
@@ -217,13 +283,6 @@ _ROLES = {"owner": roles.OWNER, "contributor": roles.CONTRIBUTOR, "reader": role
 _SERVICE_ZONES = [
     ("data-lab", "rg-data-lab-db", "lab-db.private.postgres.database.azure.com", 2),
     ("recruit-site", "mc_rg-recruit-aks", "3f9a1c2e.privatelink.japaneast.azmk8s.io", 1),
-]
-
-# 払い出したサブスクリプション。(ID, Azure での名前, 管理グループ)
-_LANDING_ZONE_SUBSCRIPTIONS = [
-    ("aaaaaaaa-0000-4000-8000-000000000001", "サブスクリプション 3", "corp"),
-    ("aaaaaaaa-0000-4000-8000-000000000002", "{root}-data-lab", "corp"),
-    ("aaaaaaaa-0000-4000-8000-000000000003", "{root}-recruit-site", "online"),
 ]
 
 # だれが、どのサブスクリプションで、どのロールを持つか。
@@ -345,6 +404,13 @@ class DemoAzure:
         # 払い出しのスタックが置く。置かれるまでは、最上位の管理グループの直下にある。
         platform = self._has("management-groups")
         vended = platform and self._has("landing-zones")
+        # Azure での名前は、Azure にある値なので、訳さない。
+        # 払い出したサブスクリプション。(ID, Azure での名前, 管理グループ)
+        landing_zones = [
+            ("aaaaaaaa-0000-4000-8000-000000000001", "サブスクリプション 3", "corp"),
+            ("aaaaaaaa-0000-4000-8000-000000000002", "{root}-data-lab", "corp"),
+            ("aaaaaaaa-0000-4000-8000-000000000003", "{root}-recruit-site", "online"),
+        ]
         rows = [
             {
                 "id": subscription_id,
@@ -361,7 +427,7 @@ class DemoAzure:
                 "state": "Enabled",
                 "groups": self._chain(group if vended else ""),
             }
-            for subscription_id, name, group in _LANDING_ZONE_SUBSCRIPTIONS
+            for subscription_id, name, group in landing_zones
         ]
         rows += [
             {
@@ -613,7 +679,7 @@ class DemoAzure:
     def _entra_logs(self) -> httpx.Response:
         if not self._has("management"):
             return _json(
-                {"error": {"code": "ResourceNotFound", "message": "ワークスペースがない"}}, 404
+                {"error": {"code": "ResourceNotFound", "message": "Workspace not found."}}, 404
             )
         now = datetime.now(UTC)
         rows = [
@@ -681,8 +747,9 @@ class DemoAzure:
                 }
             )
             return _json({"id": request.headers["Operation-Id"], "status": "Running"}, 202)
+        # 推奨事項とポリシーの定義の文は、本物と同じく、頼まれた言語で答える。
         if "/providers/microsoft.authorization/policydefinitions/" in path.lower():
-            definition = self._insights.definition(path)
+            definition = self._insights.definition(path, _asked_language(request))
             if definition:
                 return _json(definition)
         if "/providers/microsoft.authorization/policysetdefinitions/" in path.lower():
@@ -690,7 +757,9 @@ class DemoAzure:
             if initiative:
                 return _json(initiative)
         if path.startswith("/providers/Microsoft.Security/assessmentMetadata/"):
-            assessment = self._insights.assessment(path.rsplit("/", 1)[-1])
+            assessment = self._insights.assessment(
+                path.rsplit("/", 1)[-1], _asked_language(request)
+            )
             if assessment:
                 return _json(assessment)
         pools = _POOLS_PATH.fullmatch(path)
@@ -709,7 +778,7 @@ class DemoAzure:
                 return _json(
                     {"value": self.role_assignments(assignments.group(1), object_id.group(1))}
                 )
-        return _json({"error": {"code": "NotInDemo", "message": f"見本にない: {path}"}}, 404)
+        return _json({"error": {"code": "NotInDemo", "message": f"Not in the demo: {path}"}}, 404)
 
     def _chain(self, group: str) -> list[dict[str, str]]:
         """サブスクリプションの上にある管理グループ。近いものから。空なら、最上位の直下。"""
@@ -723,6 +792,12 @@ class DemoAzure:
             )
         top = {"displayName": self._platform.root_display_name, "name": self._platform.root_id}
         return [*chain, top]
+
+
+def _asked_language(request: httpx.Request) -> Language:
+    """Azure に頼まれた文の言語（Accept-Language）。本物と同じく、日本語でなければ英語。"""
+    asked = request.headers.get("Accept-Language", "")
+    return "ja" if asked.strip().lower().startswith("ja") else "en"
 
 
 def _zone_id(group_id: str, zone: str) -> str:
@@ -1377,7 +1452,7 @@ class DemoTable:
             return httpx.Response(204)
         if path == "/records()" and method == "GET":
             wanted = re.fullmatch(r"PartitionKey eq '([\w-]+)'", request.url.params["$filter"])
-            assert wanted, "見本にない問い合わせ"
+            assert wanted, "query not in the demo"
             rows = [row for row in self.rows if row["PartitionKey"] == wanted.group(1)]
             # 本物と同じく、行の名前の順に返す。
             rows.sort(key=lambda row: row["RowKey"])
@@ -1477,14 +1552,17 @@ class Demo:
             ],
             "persona": persona_of(request).key,
             "persona_cookie": PERSONA_COOKIE,
-            "states": [{"key": key, "label": label} for key, label in STATES.items()],
+            "states": [{"key": key, "label": label} for key, label in state_labels().items()],
             "state": self._azure.state,
         }
 
     def set_state(self, state: str) -> None:
         """画面の帯から、状態を切り替える。パイプラインの履歴と記録も、はじめの状態に戻す。"""
         if state not in STATES:
-            raise ValueError(f"状態は {', '.join(STATES)} のどれか: {state}")
+            states = ", ".join(STATES)
+            raise ValueError(
+                t(f"状態は {states} のどれか: {state}", f"State must be one of {states}: {state}")
+            )
         self.github.reset_runs()
         self._table.reset()
         self._azure.reset()

@@ -383,3 +383,86 @@ def test_run_now_is_refused_without_the_platform(client: TestClient) -> None:
     admin.post("/api/demo/state", json={"state": "none"})
 
     assert admin.post("/api/platform/notifications/run").status_code == 409
+
+
+# --- 英語（ADR-0048） ---------------------------------------------------------
+
+
+def test_notices_are_shown_in_the_language_of_the_screen(
+    client: TestClient, records: Records
+) -> None:
+    sign_in(client, "sato")
+    english = client.get("/api/notices", headers={"Accept-Language": "en"}).json()
+    japanese = client.get("/api/notices").json()
+
+    def titles(found: dict[str, Any], subscription_id: str) -> dict[str, str]:
+        notice = next(n for n in found["notices"] if n["subscription_id"] == subscription_id)
+        return {item["key"]: item["title"] for item in notice["items"]}
+
+    # 推奨事項の名前は、読む人の言語。ポリシーの割り当ての名前は、Azure にある名前のまま。
+    assert titles(english, SALES) == {
+        SHARED_KEY: "Storage accounts should prevent shared key access",
+        STORAGE_GUARDRAILS: "Enforce recommended guardrails for Storage Account",
+    }
+    assert titles(japanese, SALES)[SHARED_KEY] == (
+        "ストレージ アカウントでは、共有キーによるアクセスを禁止する必要がある"
+    )
+    # 画面に返す項目は、前と同じ形（言語ごとの名前は、置き場所の中だけ）。
+    assert all("titles" not in item for n in english["notices"] for item in n["items"])
+    # 置いた名前は、基盤の言語（日本語）。
+    stored = json.loads(records.get(NOTICE, SALES)["Items"])
+    assert next(item for item in stored if item["key"] == SHARED_KEY)["title"].startswith(
+        "ストレージ アカウント"
+    )
+
+
+def test_notice_stored_before_the_names_per_language_is_shown_as_stored(
+    client: TestClient, records: Records
+) -> None:
+    old = {"kind": "security", "key": SHARED_KEY, "title": "前の名前", "total": 1, "new": True}
+    records.put(
+        NOTICE,
+        SALES,
+        {"At": "2026-12-01T00:00:00+00:00", "Items": json.dumps([old]), "Total": 1, "New": 1},
+    )
+
+    found = sign_in(client, "sato").get("/api/notices", headers={"Accept-Language": "en"}).json()
+
+    sales = next(n for n in found["notices"] if n["subscription_id"] == SALES)
+    assert [item["title"] for item in sales["items"]] == ["前の名前"]
+
+
+def test_run_started_from_an_english_screen_still_mails_in_japanese(
+    client: TestClient, azure: demo.DemoAzure
+) -> None:
+    admin = sign_in(client, "tanaka")
+    azure.mails.clear()
+
+    started = admin.post("/api/platform/notifications/run", headers={"Accept-Language": "en"})
+
+    assert started.json() == {"status": "started"}
+    assert [mail["subject"] for mail in azure.mails] == [
+        "【Azure Landing Zones】リスクの高い項目が 4 件あります",
+        "【Azure Landing Zones】リスクの高い項目が 2 件あります",
+    ]
+
+
+def test_refusals_are_in_the_language_of_the_screen(client: TestClient, notices: Notices) -> None:
+    admin = sign_in(client, "tanaka")
+    now = datetime.now(UTC).isoformat(timespec="seconds")
+    notices._records.put(
+        RUN, "0000000000000-y", {"At": now, "Trigger": "manual", "State": "running"}
+    )
+    english = {"Accept-Language": "en"}
+
+    running = admin.post("/api/platform/notifications/run", headers=english)
+    notices.mail = None
+    off = admin.post(
+        "/api/platform/notifications/test-mail", json={"to": "ops@example.com"}, headers=english
+    )
+
+    assert (running.status_code, running.json()["detail"]) == (
+        409,
+        "The last run has not finished yet.",
+    )
+    assert (off.status_code, off.json()["detail"]) == (409, "Sending mail is turned off.")

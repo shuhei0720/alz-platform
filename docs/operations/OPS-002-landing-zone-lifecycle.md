@@ -150,7 +150,7 @@ uv run pytest --live tests/spec/test_management_groups_canary.py tests/spec/test
 削除後。
 
 ```bash
-uv run pytest --live --after-destroy tests/spec/test_destroyed.py tests/spec/test_bootstrap.py
+uv run pytest --live --after-destroy tests/spec/test_tenant.py tests/spec/test_destroyed.py tests/spec/test_bootstrap.py
 ```
 
 ## 差分だけを見る

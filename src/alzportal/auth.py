@@ -15,6 +15,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from alzportal.i18n import t
+
 PRINCIPAL_HEADER = "x-ms-client-principal"
 ADMIN_ROLE = "admin"
 
@@ -46,18 +48,25 @@ class NotSignedIn(Exception):
 
 def parse_principal(header: str | None) -> Principal:
     if not header:
-        raise NotSignedIn("サインインの情報がありません")
+        raise NotSignedIn(t("サインインの情報がありません", "No sign-in information"))
     try:
         data = json.loads(base64.b64decode(header, validate=True))
         claims: dict[str, list[str]] = {}
         for claim in data["claims"]:
             claims.setdefault(str(claim["typ"]), []).append(str(claim["val"]))
     except (binascii.Error, ValueError, KeyError, TypeError) as error:
-        raise NotSignedIn("サインインの情報を読めません") from error
+        raise NotSignedIn(
+            t("サインインの情報を読めません", "The sign-in information cannot be read")
+        ) from error
 
     object_id = _first(claims, OBJECT_ID_CLAIMS).lower()
     if not OBJECT_ID.fullmatch(object_id):
-        raise NotSignedIn("サインインの情報に、オブジェクト ID がありません")
+        raise NotSignedIn(
+            t(
+                "サインインの情報に、オブジェクト ID がありません",
+                "The sign-in information has no object ID",
+            )
+        )
     roles = {role for name in ROLE_CLAIMS for role in claims.get(name, [])}
     email = _first(claims, EMAIL_CLAIMS)
     return Principal(

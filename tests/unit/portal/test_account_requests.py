@@ -11,10 +11,10 @@ import httpx
 import pytest
 
 from alzkit.config import Platform
-from alzkit.graph import GraphClient
+from alzkit.graph import GraphClient, GraphError
 from alzkit.paths import RepoPaths
-from alzportal import demo
-from alzportal.accounts import Accounts, new_password
+from alzportal import demo, i18n
+from alzportal.accounts import Accounts, new_password, refusal
 from alzportal.demo_teams import TEAMS, object_id
 from alzportal.forms import Forms, Invalid
 from alzportal.github import GitHubApp
@@ -189,3 +189,41 @@ def test_new_account_must_change_its_password_at_first_sign_in() -> None:
     }
     assert sent[0]["mailNickname"] == "k"
     assert len({new_password() for _ in range(20)}) == 20
+
+
+def test_account_that_was_taken_is_explained_in_the_language_of_the_screen(
+    requests: Requests, graph: demo.DemoGraph
+) -> None:
+    found = requests.submit(SATO, "account", "sales-portal", KIMURA, REASON)
+    requests.approve(TANAKA, found.id)
+    graph.people.append(
+        {"id": "x", "displayName": "別の人", "userPrincipalName": "kimura@example.com", "mail": ""}
+    )
+
+    with i18n.using("en"), pytest.raises(Refused, match="already exists"):
+        requests.receive(SATO, found.id)
+
+    # 記録には、日本語で書いてある。見る人の言語で見せる。
+    assert requests.get(SATO, found.id).note.startswith("このサインインの名前のアカウントが")
+    with i18n.using("en"):
+        assert requests.get(SATO, found.id).note.startswith("An account with this sign-in name")
+
+
+def test_refusal_from_entra_is_told_in_the_language_of_the_screen() -> None:
+    def answer(status: int, message: str) -> GraphError:
+        request = httpx.Request("POST", "https://graph.microsoft.com/v1.0/users")
+        body = {"error": {"code": "Denied", "message": message}}
+        return GraphError(httpx.Response(status, json=body, request=request))
+
+    forbidden = answer(403, "Insufficient privileges")
+    failed = answer(500, "Service unavailable")
+
+    with i18n.using("en"):
+        assert refusal(forbidden, "create the account") == (
+            "Entra ID did not let the portal create the account (Insufficient privileges). "
+            "Tell a platform administrator."
+        )
+        assert refusal(failed, "create the account").startswith("Could not create the account")
+    assert refusal(forbidden, "アカウントを作成").startswith(
+        "Entra ID が、ポータルにアカウントを作成させませんでした"
+    )
