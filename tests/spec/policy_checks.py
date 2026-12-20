@@ -208,12 +208,14 @@ class PolicySpec:
     def test_network_guardrails_need_only_what_the_platform_has(
         self, platform: Platform, assigned: dict[tuple[str, str], Assigned]
     ) -> None:
-        """基盤の部品がないと満たせないガードレールは、部品があるときだけ有効にしていること。"""
-        routes = "Deny" if platform.toggles["firewall"] else "Disabled"
+        """基盤の部品がないと満たせないガードレールは、部品があるときだけ有効にしていること。
+
+        サブネットの経路表は、払い出しがいつも付けるので、ファイアウォールがなくても拒否にする。
+        """
         ddos = "Modify" if platform.toggles["ddos_protection"] == "network" else "Disabled"
         for group in ("platform", "landingzones"):
             item = assigned[(group, "Enforce-GR-Network0")]
-            assert item.parameter("subnetUdr") == routes, group
+            assert item.parameter("subnetUdr") == "Deny", group
             assert item.parameter("vnetModifyDdos") == ddos, group
 
     @pytest.mark.req("FR-GOV-10", "FR-IAM-04")

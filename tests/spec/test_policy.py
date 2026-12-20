@@ -118,7 +118,7 @@ def test_platform_subscriptions_carry_only_the_designed_exemptions(
     """基盤用のサブスクリプションの中にある、基盤のポリシーの適用除外が、設計どおりであること。
 
     ログの保存先と書き出し先のストレージの、信頼済みの Azure サービスの例外
-    （ADR-0041、ADR-0042）と、ファイアウォールがあるときの、ハブのサブネットの経路表。
+    （ADR-0041、ADR-0042）と、ハブのサブネットの経路表（部品がない free でも置く）。
     どれも、そのポリシー 1 本だけを外す。
     """
     resources = naming.platform_resources(platform)
@@ -146,17 +146,15 @@ def test_platform_subscriptions_carry_only_the_designed_exemptions(
             "Enforce-GR-Storage0",
             "Deny-Storage-NetworkAclsBypass",
         ),
+    } | {
+        designed(
+            network["resource_group_id"],
+            "hub-subnets-without-route-table",
+            "Enforce-GR-Network0",
+            "Deny-Subnet-Without-Udr",
+        )
+        for network in resources["network_regions"].values()
     }
-    if platform.toggles["firewall"]:
-        expected |= {
-            designed(
-                network["resource_group_id"],
-                "hub-subnets-without-route-table",
-                "Enforce-GR-Network0",
-                "Deny-Subnet-Without-Udr",
-            )
-            for network in resources["network_regions"].values()
-        }
     found = {
         (
             item["id"].lower(),

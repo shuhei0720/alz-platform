@@ -1,13 +1,14 @@
 # ハブのサブネットを、ガードレールの「経路表のないサブネットを拒否する」から外す（本番の階層だけ）。
 #
-# ファイアウォールがある構成では、Enforce-GR-Network0 が、経路表のないサブネットの作成を拒否する
-# （settings.tf の subnetUdr）。ハブのサブネットは、Azure のサービス（ファイアウォール、ゲートウェイ、
-# DNS Private Resolver）のためのもので、経路はサービスと基盤が決める（GatewaySubnet には、基盤が経路表を付ける）。
+# Enforce-GR-Network0 は、経路表のないサブネットの作成を拒否する（settings.tf の subnetUdr。free でも）。
+# ハブのサブネットは、Azure のサービス（ファイアウォール、ゲートウェイ、DNS Private Resolver、Bastion）のためのもので、
+# 経路はサービスと基盤が決める（GatewaySubnet には、基盤が経路表を付ける）。
 # 経路表を付けると、かえって動かなくなるものがある（AzureFirewallManagementSubnet など）。
+# 部品がない free でも置く。切り替え項目で部品を足すとき、接続のスタックがサブネットを作る前に、外れている必要がある。
 # 範囲は、ハブを置くリソースグループだけ。このスタックより先に、接続のスタックが作っている。
 
 locals {
-  hub_exemptions = var.hierarchy == "root" && local.toggles.firewall ? {
+  hub_exemptions = var.hierarchy == "root" ? {
     for region, network in local.resources.network_regions : region => network.resource_group_id
   } : {}
 }
