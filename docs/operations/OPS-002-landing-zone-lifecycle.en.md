@@ -3,7 +3,7 @@ id: OPS-002
 title: Deploying and destroying the platform
 status: draft
 updated: 2026-12-19
-source_hash: "e30935a178f2"
+source_hash: "5c4cc866aca8"
 ---
 
 # Deploying and destroying the platform
@@ -48,6 +48,9 @@ gh workflow run landing-zone.yaml --ref main -f action=deploy
 Changes to settings and code are made with a PR merged into `main`.
 
 - In a PR, the plan and checks of all stacks run. The diff is shown in the job summary.
+  While the platform is destroyed, the plan of the vending stack still passes. It skips the parts that read what is in
+  the platform (the assignments that exemptions target, and the hub), so that plan is only for reading. The apply is
+  done by a run after the platform is deployed.
 - A change only to landing zone definitions (`config/landing-zones/`) does not run this workflow.
   The vending workflow "Vending" applies just that one ([OPS-004](OPS-004-vending.en.md)).
 - On merge, apply runs **only when the platform is deployed**. Newly added stacks are also deployed at this time.
