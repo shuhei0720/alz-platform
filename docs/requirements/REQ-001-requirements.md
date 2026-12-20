@@ -34,7 +34,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | 利用者 | 払い出しを受けてワークロードを動かす社内のチーム |
 | チーム | 利用者のまとまり。Entra ID のセキュリティグループとして作り、払い出しの権限を付ける。メンバーはチームの管理者が変える |
 | 基盤管理者 | 基盤を管理し、申請を承認する人 |
-| 模擬利用者 | 通しの確認のために検証用テナントに作る、利用者役のアカウント |
+| 模擬利用者 | 通しの確認で、利用者の役をする ID。模擬のチームのアプリ（ワークロード ID）で、人のアカウントではない（ADR-0019） |
 | 配賦 | 基盤の費用を、利用者のサブスクリプションに割り振ること |
 | 構成図 | ポータルが実環境から読んで描く、管理グループ、サブスクリプション、ネットワーク、主要なリソースの図。要素ごとに状態を表示する |
 | 差分あり | 設定（リポジトリ）と実環境が食い違っている状態。ドリフトともいう |
@@ -342,7 +342,6 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | OpenAI 向けガードレール（外向き通信の制限）と、MCP ツールの呼び出しの両立 | 6 |
 | Container Apps の環境管理料金がかかる条件 | 6 |
 | Azure Policy の API で作った適用除外が、Defender for Cloud の推奨事項とスコアに反映されるか | 6 |
-| 模擬利用者のサインインに、セキュリティの既定値群（多要素認証の登録）がどう影響するか | 7 |
 | 節約プランを、払い出しのサブスクリプションを請求先にして買えるか。購入の事前確認（`Microsoft.BillingBenefits/validate`）が、節約プランの購入者のロールを直接付けても `InvalidSubscriptionId` を返す（2026-12-19、実環境。予約は買える）。買えると分かるまで、申請にしない | 5 |
 | EA の課金アカウントでのサブスクリプションの新規作成（確かめられる環境がない。実装はするが、確認は EA の環境を持つ人に頼る） | 5 |
 
@@ -367,6 +366,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | 消したアプリの登録と同じ一意な名前で、作り直せるか | 30 日間、削除済みの項目に残っている間は作れない（`ObjectConflict`）。削除済みの項目から完全に消すと作れる。グループは作り直せる（2026-12-19、実環境） |
 | アプリの登録に、フェデレーション資格情報を同時に足せるか | まれに「同じ値のプロパティがある」（400）で断られる。やり直せば通る（2026-12-19、実環境） |
 | アプリの権限で、ユーザーを作れるか | `User.Create` で作れる（はじめのサインインでパスワードを変えさせられる）。同じサインインの名前は 400、弱いパスワードと、テナントにないドメインも 400 で断られる。作った人の変更と削除は 403。作った直後は、サインインの名前で探しても見つからず、グループに足すと 1 秒ほどでは 400、10 秒ほどで通る（2026-12-19、実環境） |
+| 模擬利用者を、人のアカウントで作れるか | 作れるが、自動では動かせない。Azure の管理操作（ポータル、CLI、Resource Manager）には、人のアカウントの多要素認証が必須（公式文書）。模擬利用者は、チームのアプリにして、GitHub Actions のフェデレーション資格情報で動かす（ADR-0019） |
 | ゲストを招待できるか | 検証用テナントでは、`User.Invite.All`、ゲストの招待元のロール、グローバル管理者のどれでも、403（Guest invitations not allowed for your company）で断られる。招待の設定を緩めても変わらない（2026-12-19、実環境。設定は戻した） |
 | エージェント ID のブループリントの作成を、利用者に禁止できるか | テナントの既定の利用者の権限（`authorizationPolicy` の `allowedToCreateAgentIdentityBlueprints`）で禁止できる。この項目は Microsoft Graph の beta にしかない（2026-12-19、実環境） |
 | フローログ用のストレージと、ストレージのガードレールの両立 | Network Watcher は、ファイアウォールの例外「信頼済みの Azure サービス」のないストレージを書き込み先に指定させない（`StorageCannotBeReached`）。ガードレールはこの例外を拒否するので、ログの保存先のリソースグループだけ、その 1 本を適用除外にする。公開アクセスを無効、共有キーを禁止のままで、書き込み先に指定できる（2026-12-19、実環境。[ADR-0041](../adr/ADR-0041-flow-logs.md)） |
@@ -377,7 +377,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 テストのない要件は、対応するフェーズで実環境テストを先に書いて追加する。
 
 <!-- generated:traceability:start -->
-テストが対応している要件: 137 / 169
+テストが対応している要件: 138 / 169
 
 | 要件 | テスト |
 |:--|:--|
@@ -516,6 +516,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | NFR-TST-02 | `tests/spec/test_tenant.py::test_control_plane_subscription_is_enabled`, `tests/spec/test_tenant.py::test_credential_can_see_the_configured_tenant`, `tests/spec/test_tenant.py::test_platform_subscriptions_are_enabled` |
 | NFR-TST-03 | `tests/spec/test_landing_zones.py::test_networks_outside_the_pool_are_denied_at_deployment` |
 | NFR-TST-04 | `tests/unit/test_terraform_parity.py::test_terraform_and_python_resolve_the_same_values` |
+| NFR-TST-05 | `tests/unit/test_samples.py` |
 | NFR-TST-07 | `tests/e2e/test_deployed.py`, `tests/e2e/test_screens.py` |
 | NFR-TST-08 | `tests/agents/test_agents.py::test_agent_answers_meet_the_criteria`, `tests/e2e/test_screens.py::test_administrator_reads_usage_models_and_everyones_conversations`, `tests/unit/portal/test_agents.py::test_administrators_see_the_last_evaluation`, `tests/unit/portal/test_evaluation.py`, `tests/unit/test_ci.py::test_agents_are_evaluated_only_when_their_behaviour_may_change`, `tests/unit/test_release.py::test_evaluation_result_is_kept_next_to_the_releases` |
 <!-- generated:traceability:end -->

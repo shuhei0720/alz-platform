@@ -18,6 +18,11 @@ access:
   # 営業ポータルの開発チーム（config/teams/sales-portal.yaml）。メンバーに所有者のロールが付く。
   - team: sales-portal
     role: owner
+  # チームのアプリ（config/teams/sales-portal.yaml の web）。サンプルアプリのワークフローが、この ID で
+  # デプロイする（samples/README.md）。人のアカウントではないので、多要素認証なしで自動で動かせる。
+  # サンプルは、仮想マシンの ID にストレージを読ませるロールの割り当てを作るので、所有者にする。
+  - application: sales-portal/web
+    role: owner
 
 # ポリシーの適用除外。期限は任意。期限を書いたものは、期限を過ぎると消え、ポリシーがまた掛かる。
 # 書き方: docs/guide/GUIDE-002-guardrails.md
