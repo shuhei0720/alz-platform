@@ -56,8 +56,8 @@
 | DES-002 | [詳細設計書（常設部分の土台）](design/DES-002-control-plane.md) | 作成中 | 2026-12-19 |
 | DES-003 | [詳細設計書（管理グループとポリシー）](design/DES-003-governance.md) | 作成中 | 2026-12-19 |
 | DES-004 | [詳細設計書（ログ基盤、通知、予算）](design/DES-004-management.md) | 作成中 | 2026-12-19 |
-| DES-005 | [詳細設計書（ネットワーク）](design/DES-005-network.md) | 作成中 | 2026-12-19 |
-| DES-006 | [詳細設計書（払い出し）](design/DES-006-vending.md) | 作成中 | 2026-12-19 |
+| DES-005 | [詳細設計書（ネットワーク）](design/DES-005-network.md) | 作成中 | 2026-12-20 |
+| DES-006 | [詳細設計書（払い出し）](design/DES-006-vending.md) | 作成中 | 2026-12-20 |
 | DES-007 | [詳細設計書（ポータル）](design/DES-007-portal.md) | 作成中 | 2026-12-19 |
 | DES-008 | [詳細設計書（チームとアプリの登録）](design/DES-008-teams.md) | 作成中 | 2026-12-19 |
 | GUIDE-001 | [ポータルの使い方](guide/GUIDE-001-portal.md) | 作成中 | 2026-12-19 |

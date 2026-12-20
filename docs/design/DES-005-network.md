@@ -2,7 +2,7 @@
 id: DES-005
 title: 詳細設計書（ネットワーク）
 status: draft
-updated: 2026-12-19
+updated: 2026-12-20
 ---
 
 # 詳細設計書（ネットワーク）
@@ -357,8 +357,13 @@ flowchart LR
 - 経路表のないサブネットを拒否するガードレール（`Enforce-GR-Network0` の `Deny-Subnet-Without-Udr`）は、
   ファイアウォールがあるときに効く（[DES-003](DES-003-governance.md)）。ハブのサブネットは Azure のサービスのためのもので、
   経路はサービスと基盤が決めるので、ハブのリソースグループを適用除外にする（`policy` スタック。カテゴリは「軽減済み」）。
-- `GatewaySubnet` に NSG を付けるとガードレールが拒否するので、付けない。ほかのサブネットの NSG は、Azure のサービスが
-  受け付けない（ファイアウォール）か、ガードレールが対象から外している。どれも、ポリシーの事前判定で確かめた。
+- NSG のないサブネットを拒否するガードレール（`Enforce-GR-Network0` の `Deny-Subnet-Without-NSG`）は、`GatewaySubnet`、
+  ファイアウォールの 2 つのサブネット、`RouteServerSubnet` だけを対象から外す。そこには NSG を付けない
+  （`GatewaySubnet` は NSG を付けるとガードレールが拒否し、ファイアウォールは Azure が受け付けない）。
+- `AzureBastionSubnet` には、Bastion に要る規則（Microsoft の文書のとおり。外からは HTTPS だけを受け、仮想マシンへは
+  SSH と RDP だけで出る）の NSG（`nsg-alz-bas-<リージョン>`）を付ける。DNS Private Resolver の 2 つのサブネットには、
+  既定の規則だけの NSG（`nsg-alz-dns-<リージョン>`）を付ける。はじめは付けておらず、production の実機検証で拒否された
+  （2026-12-20）。直した後は、ポリシーの事前判定で確かめた。
 
 ### 8.2 Azure Firewall
 
