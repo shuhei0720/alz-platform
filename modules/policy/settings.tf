@@ -98,7 +98,7 @@ locals {
           }
         }
         # Foundry に置いてよいモデル（config/settings.yaml の ai_models）。両方とも空なら、制限しない。
-        "Deny-AI-Unapproved-Models" = {
+        "Deny-AI-Unapproved-Model" = {
           parameters = {
             effect            = jsonencode({ value = local.ai_models_limited ? "Deny" : "Disabled" })
             allowedPublishers = jsonencode({ value = module.config.ai_models.publishers })

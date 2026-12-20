@@ -121,7 +121,7 @@ flowchart LR
 | `platform_custom` | `platform` | `Audit-Tag-DeployedBy`、`Audit-Tag-DeployedBy-Rg` | 基盤のサブスクリプションで、共通タグ `deployed_by` のないリソースとリソースグループを検出する。Terraform で管理していないものを見つける。リソースの検出は独自の定義で、作り手の分かるタグ（AMBA のアラートのルールに付く `_deployed_by_amba`）があるものを除く（[ADR-0044](../adr/ADR-0044-amba.md)） |
 | `root_custom` | 最上位 | `Deploy-Diag-LogsAudit` | リソースの診断ログのうち、監査の種類だけをログの保存先へ送る（3.4） |
 | `landing_zones_custom` | `landingzones` | `Deny-VNet-Without-Ipam` | 利用者の VNet に、基盤の IPAM プール以外からアドレスを取らせない（[DES-005](DES-005-network.md) 2 章） |
-| `landing_zones_custom` | `landingzones` | `Deny-AI-Unapproved-Models` | 利用者のサブスクリプションの Foundry に、基盤の設定（`ai_models`）で認めた発行元とモデルだけを置かせる（3.10） |
+| `landing_zones_custom` | `landingzones` | `Deny-AI-Unapproved-Model` | 利用者のサブスクリプションの Foundry に、基盤の設定（`ai_models`）で認めた発行元とモデルだけを置かせる（3.10） |
 | `landing_zones_custom` | `landingzones` | `Deny-Spoke-Dns-Zones` | 利用者のサブスクリプションに、サービスが作るもの以外の Private DNS ゾーンを置かせない（[DES-005](DES-005-network.md) 6.1） |
 | （ライブラリの外） | `landingzones` | `Deploy-Hub-Dns-Link-<短縮名>` | 利用者のサブスクリプションの Private DNS ゾーンを、そのリージョンのハブの VNet にリンクする。ハブごとに 1 つ（[DES-005](DES-005-network.md) 6.1） |
 
@@ -401,7 +401,7 @@ ai_models:
 
 | 項目 | 決まり |
 |:--|:--|
-| ポリシー | 組み込みの「Foundry model deployments should only use approved models」（`aafe3651-…`、モードは `Microsoft.CognitiveServices.Data`）。割り当ては `Deny-AI-Unapproved-Models`（`landingzones`） |
+| ポリシー | 組み込みの「Foundry model deployments should only use approved models」（`aafe3651-…`、モードは `Microsoft.CognitiveServices.Data`）。割り当ては `Deny-AI-Unapproved-Model`（`landingzones`） |
 | 効果 | 発行元か、モデルの ID のどちらかに当たらないモデルの配置を拒否する。両方とも空なら、割り当ては置いたまま、効果を `Disabled` にする（何でも拒否する状態を作らない） |
 | モデルの ID | 前方一致で比べる。末尾を `/` で終えると、そのモデルの全部の版。版まで書くと（`.../versions/<版>`）、その版だけ。末尾の `/` がないと、名前が同じ文字で始まるほかのモデルにも当たるので、スキーマで書かせない |
 | 既定 | `OpenAI` と `Microsoft`。ほかの発行元（Anthropic、Meta、Mistral AI など）は、使う理由を確かめてから足す |

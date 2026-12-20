@@ -30,7 +30,7 @@ EXPECTED: Mapping[str, tuple[str, ...]] = {
     ),
     "platform": ("Audit-Tag-DeployedBy", "Audit-Tag-DeployedBy-Rg", "DenyAction-DeleteUAMIAMA"),
     "landingzones": (
-        "Deny-AI-Unapproved-Models",
+        "Deny-AI-Unapproved-Model",
         "Deny-IP-forwarding",
         "Deny-Spoke-Dns-Zones",
         "Deny-Subnet-Without-Nsg",
@@ -312,7 +312,7 @@ class PolicySpec:
         self, platform: Platform, assigned: dict[tuple[str, str], Assigned]
     ) -> None:
         """利用者の Foundry に、基盤の設定で認めたモデルだけを置かせること。"""
-        item = assigned[("landingzones", "Deny-AI-Unapproved-Models")]
+        item = assigned[("landingzones", "Deny-AI-Unapproved-Model")]
         models = platform.ai_models
 
         assert item.parameter("allowedPublishers") == list(models.publishers)
@@ -321,8 +321,8 @@ class PolicySpec:
         assert item.parameter("effect") == ("Deny" if limited else "Disabled")
         assert item.properties["enforcementMode"] == "Default"
         # 基盤の管理グループには掛けない（ポータルのモデルは、管理グループの階層の外にある）。
-        assert [key for key in assigned if key[1] == "Deny-AI-Unapproved-Models"] == [
-            ("landingzones", "Deny-AI-Unapproved-Models")
+        assert [key for key in assigned if key[1] == "Deny-AI-Unapproved-Model"] == [
+            ("landingzones", "Deny-AI-Unapproved-Model")
         ]
 
     @pytest.mark.req("FR-NET-15", "FR-NET-16")

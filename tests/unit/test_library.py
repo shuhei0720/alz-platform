@@ -134,6 +134,18 @@ def test_local_archetypes_list_what_lib_holds(repo: RepoPaths) -> None:
             assert content["name"] == name
 
 
+@pytest.mark.req("FR-GOV-01")
+def test_assignment_names_fit_the_management_group_limit(repo: RepoPaths) -> None:
+    """管理グループに置く割り当ての名前は 24 文字まで（Azure の制限。超えると計画で失敗する）。"""
+    suffix = ".alz_policy_assignment.json"
+    names = [
+        path.name.removesuffix(suffix)
+        for path in (repo.lib / "policy_assignments").glob(f"*{suffix}")
+    ]
+    assert names
+    assert [name for name in names if len(name) > 24] == []
+
+
 @pytest.mark.req("FR-NET-03")
 def test_landing_zone_networks_must_take_addresses_from_the_pools(repo: RepoPaths) -> None:
     """利用者の VNet に、基盤の IPAM プール以外からアドレスを取らせないこと。
