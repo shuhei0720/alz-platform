@@ -11,8 +11,7 @@ updated: 2026-12-20
 `landing-zones` スタックが、払い出しごとに 1 回ずつ実行されて作る。全体の方式は [DES-001](DES-001-architecture.md)、
 ID と権限は [DES-002](DES-002-control-plane.md)、ネットワークの共有部分は [DES-005](DES-005-network.md) にある。
 
-ここに書くのは `free` で作るもの。ファイアウォールのルール（FR-VND-05）と AI ワークロード用の種別（FR-VND-06）は、
-まだ作っていない（12 章）。
+ファイアウォールがある構成（`production`）で足すものは 7.1、AI ワークロード用の VNet（FR-VND-06）は 7.2 にある。
 
 ## 1. 構成
 
@@ -80,6 +79,9 @@ networks: # 省略できる
     subnets: # 省略できる
       - name: snet-app
         size: 26
+  japanwest:
+    size: 21 # AI ワークロード用は /21 以上
+    ai: true # 省略すると false。corp だけ。AI ワークロード用の VNet（7.2）
 firewall_rules: # 省略できる。corp だけ。ファイアウォールの穴あけ（7.1）
   - name: payment-api
     description: 決済の API を呼ぶ
@@ -116,7 +118,8 @@ exemptions: # 省略できる。ポリシーの適用除外
 | `budget` | ○ | 予算の金額が変わる |
 | `defender_plans` | | 有効な Defender for Cloud のプランが変わる。外したプランは、無料の段階に戻る（5 章） |
 | `access` | ○ | ロール割り当てを足し引きする |
-| `networks.<リージョン>.size` | | **反映しない**。払い出した後に広げる方法は、まだ用意していない（12 章） |
+| `networks.<リージョン>.size` | | 変えられない（ポータルの申請が止める）。払い出した後に広げる方法は、まだ用意していない（13 章） |
+| `networks.<リージョン>.ai` | | 変えられない（ポータルの申請が止める）。新しく足すリージョンの VNet なら選べる（7.2） |
 | `networks.<リージョン>.subnets` | | 最後に足したものを作る。途中に足す、順序を変える、大きさを変えるのは不可 |
 | `firewall_rules` | | ファイアウォールのポリシーの、この払い出しのルールのまとまりを書き直す（7.1）。ファイアウォールのない構成では、書いておくだけで効かない |
 | `private_dns_zones` | | 足したゾーンを、接続用サブスクリプションに作り、リンクと使う人のロールを付ける（7 章）。外すのは基盤管理者だけ（`config/destroy-allowlist.yaml` が要る） |
@@ -134,6 +137,8 @@ exemptions: # 省略できる。ポリシーの適用除外
 - Defender for Cloud のプランで、同じプランの段階（`servers_p1` と `servers_p2`）を両方書いていないこと
 - `sandbox` に VNet がないこと、リージョンが `config/settings.yaml` にあること
 - サブネットの名前が重ならず、VNet の大きさに収まること
+- AI ワークロード用の VNet が `corp` にだけあり、/21 以上で、基盤が作るサブネットとルールの名前を使っていないこと。
+  基盤のサブネットも含めて、VNet に収まること（7.2）
 - カスタムの Private DNS ゾーンの名前が、基盤の設定（`custom_dns_suffixes`）の末尾の下にあり、ほかのゾーン
   （基盤の Private Link 用のゾーン、ほかの払い出しのカスタムのゾーン）と重ならないこと。`sandbox` にないこと
 - ファイアウォールのルールが、ハブにつながる `corp` の VNet を持つ払い出しにだけあり、種類と項目の組み合わせ、アドレスとポートの書き方が
@@ -308,6 +313,35 @@ VNet ごとに、VNet フローログ（`fl-vnet-<払い出し>-<短縮名>`）�
   （`UseExisting` の決まり）ので、通信はファイアウォールを通る。
 - ルールの形と検査は [DES-005](DES-005-network.md) の 8.2。ルールは、穴あけの申請で足す（[DES-007](DES-007-portal.md) の 10.9）。共通ルールは、基盤管理者が「ファイアウォールの共通ルール」の申請で変える。どちらも、ポータルのファイアウォールのルールの台帳で確かめられる。
 
+### 7.2 AI ワークロード用の VNet（FR-VND-06）
+
+Microsoft Foundry の Agent Service を、利用者の VNet に入れて使うための器（[ADR-0045](../adr/ADR-0045-ai-workload-network.md)）。
+`networks.<リージョン>.ai: true` で選ぶ。`corp` にだけ置け、大きさは /21 以上。Foundry のリソース、AI Search、Cosmos DB、
+ストレージ、プライベートエンドポイントは、利用者が作る。
+
+基盤が、利用者のサブネット（`subnets`）より前に、次のサブネットを作る（`alzkit.naming.AI_NETWORK`。Terraform の
+`modules/config` と同じ値で、単体テストが一致を確かめる）。どれにも、ほかのサブネットと同じく NSG と（`production` では）経路表を付ける。
+
+| サブネット | 大きさ | 委任 | 使い道 |
+|:--|:--|:--|:--|
+| `snet-agents` | /24 | `Microsoft.App/environments` | Agent Service のエージェント。Foundry のリソースごとに専用（Microsoft の決まり） |
+| `snet-mcp` | /26 | `Microsoft.App/environments` | MCP サーバーを置く Container Apps の環境（ワークロードプロファイル） |
+| `snet-pe` | /26 | なし | Foundry、AI Search、Cosmos DB、ストレージのプライベートエンドポイント |
+
+ほかの `corp` の VNet との違い。
+
+| もの | ほかの `corp` | AI ワークロード用 |
+|:--|:--|:--|
+| DNS サーバー | ファイアウォールがあれば、その DNS プロキシ | いつも Azure の既定（`10.0.0.0/8` の DNS サーバーを、エージェントが引けないことがあるため） |
+| Private DNS ゾーンのリンク | ファイアウォールがないときだけ | いつも、すべてのゾーンに直接リンクする |
+| 転送ルールセットのリンク `<払い出し>-<短縮名>` | なし（DNS プロキシが、DNS Private Resolver に転送する） | DNS Private Resolver があるとき、そのリージョンの `dnsfrs-<root_id>-<短縮名>` にリンクする。オンプレミスの名前も引ける |
+| ファイアウォールのルール | 利用者が書いたものだけ | 基盤が `ai-entra-id`（`AzureActiveDirectory` へ TCP 443）と `ai-identity`（`login.microsoftonline.com`、`<リージョン>.login.microsoft.com`、`control-<リージョン>.identity.azure.net`）を足す。ルールを書かなくても、ルールのまとまりと IP グループを作る |
+
+- 作った後に、AI ワークロード用に変えたり、戻したりはできない。基盤のサブネットが前に並ぶので、変えると、利用者のサブネットとアドレスが重なる。
+  別のリージョンに、新しい VNet として足す。
+- 払い出し用の ID は、ルールセットへのリンクの作成と削除の権限を持つ（`alz-vending-network`。[DES-002](DES-002-control-plane.md)）。
+- ポータルのファイアウォールの台帳では、基盤が足したルールを、その払い出しの行として出す（申請では変えられない）。
+
 ## 8. 取り消し
 
 定義に `removed: true` を書いて `main` にマージすると、その払い出しのために作ったものを消す。
@@ -391,7 +425,7 @@ purchases:
 |:--|:--|:--|
 | 最上位の管理グループ（`alz`） | 管理グループ共同作成者 | サブスクリプションを、管理グループの間で動かす |
 | 最上位の管理グループ（`alz`） | `alz-policy-exemption`（`bootstrap` スタックが作るロール） | ポリシーの割り当てとイニシアティブを読み、割り当てを適用除外の対象に指定する。操作は 3 個。割り当てや定義そのものは変えられない |
-| 接続用サブスクリプション | `alz-vending-network`（`bootstrap` スタックが作るロール） | プールからの割り当て、ネットワークグループの所属、DNS のリンク、ハブの VNet をリンクの相手にする |
+| 接続用サブスクリプション | `alz-vending-network`（`bootstrap` スタックが作るロール） | プールからの割り当て、ネットワークグループの所属、DNS のリンク（Private DNS ゾーンと転送ルールセット）、ハブの VNet をリンクの相手にする、ファイアウォールの経路とルール |
 | カスタムの Private DNS ゾーンの置き場所（`rg-alz-dns-custom-jpe`） | `alz-vending-dns`（`bootstrap` スタックが作るロール） | カスタムのゾーンとリンクの作成・変更・削除。`connectivity` スタックが与える（[DES-005](DES-005-network.md) の 6.2） |
 | 同上 | ロールベースのアクセス制御の管理者 | 使う人に、ゾーンのレコードのロール（`alz-dns-records`）と閲覧者を割り当てる。ほかのロールは割り当てられない（条件）。`connectivity` スタックが与える |
 | 管理用サブスクリプション | `alz-log-destination`（`bootstrap` スタックが作るロール） | アクティビティログの送り先に、運用ログのワークスペースを指定する。操作は 2 個（ワークスペースの読み取りと、送り先への指定）。ログは読めない |
@@ -400,11 +434,17 @@ purchases:
 | 購入用の ID（`id-alz-cicd-purchasing`） | 閲覧者 | 購入のあるサブスクリプションに、予約の購入者のロールを付けるため、ID のオブジェクト ID を読む |
 | 払い出したサブスクリプション | 所有者 | 初期構成のすべて。新しく作ったものは作成者として得る。既存のものは、人が割り当てる |
 
-`alz-vending-network` の操作は、次の 22 個。はじめの 13 個は、ファイアウォールがある構成のためのもの（7.1）で、
-`production` の実環境では、まだ確かめていない。残りの 9 個のうち、はじめの 8 個で、作成、変更、削除が通ることを、
+`alz-vending-network` の操作は、次の 28 個。はじめの 6 個は、AI ワークロード用の VNet を転送ルールセットにリンクするためのもの（7.2）。
+次の 13 個は、ファイアウォールがある構成のためのもの（7.1）。残りの 9 個のうち、はじめの 8 個で、作成、変更、削除が通ることを、
 実環境で確かめた。最後の 1 つは、カスタムの Private DNS ゾーンを、ハブの VNet にリンクするためのもの。
 
 ```text
+Microsoft.Network/dnsForwardingRulesets/read
+Microsoft.Network/dnsForwardingRulesets/virtualNetworkLinks/read
+Microsoft.Network/dnsForwardingRulesets/virtualNetworkLinks/write
+Microsoft.Network/dnsForwardingRulesets/virtualNetworkLinks/delete
+Microsoft.Network/locations/dnsResolverOperationResults/read
+Microsoft.Network/locations/dnsResolverOperationStatuses/read
 Microsoft.Network/virtualNetworks/read
 Microsoft.Network/firewallPolicies/read
 Microsoft.Network/firewallPolicies/ruleCollectionGroups/read
@@ -453,8 +493,8 @@ Defender for Cloud の料金は、払い出したサブスクリプションそ�
 ## 12. テスト
 
 - 実環境テストは `tests/spec/test_landing_zones.py`。払い出しごとに、置き場所、使う人、予算、リソースプロバイダー、ホストでの暗号化の機能、
-  Defender for Cloud のプランと通知先、アクティビティログの送信、サービス正常性の通知、VNet のアドレス、サブネット、ハブとの接続、DNS のリンク、
-  適用除外を確かめる。パイプラインは、apply した払い出しだけを確かめる。
+  Defender for Cloud のプランと通知先、アクティビティログの送信、サービス正常性の通知、VNet のアドレス、サブネット（AI ワークロード用の
+  サブネットと委任を含む）、ハブとの接続、DNS のリンク、転送ルールセットのリンク、適用除外を確かめる。パイプラインは、apply した払い出しだけを確かめる。
 - 基盤全体を削除した後は `tests/spec/test_destroyed.py` が、払い出しのために作ったものが残っていないことを確かめる。
 - vending の権限は `tests/spec/test_bootstrap.py` が確かめる。
 - 予約を買う ID の権限（購入のあるサブスクリプションの予約の購入者と、自分の state だけ）は `tests/spec/test_purchases.py` が、
@@ -481,6 +521,5 @@ Defender for Cloud の料金は、払い出したサブスクリプションそ�
 | 請求先でのロールの割り当てを、種まきに入れる。Enterprise Agreement での確認 | 同上 |
 | 払い出した VNet を広げる（プールから追加で割り当てる） | フェーズ 5 |
 | 利用者が自分で VNet を足せるようにするか（プールを使う権限を渡すか）。いまは、VNet は払い出しだけが作る | フェーズ 6 |
-| AI ワークロード用の種別（FR-VND-06）。申請の画面のひな型として用意する | フェーズ 6 |
 | 既存のサブスクリプションの所有者の割り当てを、ポータルの画面から行う | フェーズ 6 |
 | 管理グループ共同作成者を、サブスクリプションの移動だけのロールに絞れるか | フェーズ 7 |

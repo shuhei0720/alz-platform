@@ -116,13 +116,17 @@ def check_rules(
 
 
 def rule_collection_groups(landing_zones: Mapping[str, Mapping[str, Any]]) -> dict[str, list[str]]:
-    """リージョンごとに、ルールのまとまりを持つ払い出し（ルールを書いた corp の払い出し）。"""
+    """リージョンごとに、ルールのまとまりを持つ払い出し。
+
+    ルールを書いた corp の払い出しと、AI ワークロード用の VNet（基盤がルールを足す）。
+    """
     found: dict[str, list[str]] = {}
     for name, definition in landing_zones.items():
-        if not definition.get("firewall_rules") or definition.get("management_group") != "corp":
+        if definition.get("management_group") != "corp":
             continue
-        for region in definition.get("networks", {}):
-            found.setdefault(region, []).append(name)
+        for region, network in definition.get("networks", {}).items():
+            if definition.get("firewall_rules") or network.get("ai"):
+                found.setdefault(region, []).append(name)
     return found
 
 

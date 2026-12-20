@@ -47,8 +47,15 @@ locals {
     # はじめの 8 個で、作成、変更、削除が通ることを、実環境で確かめた。
     # 最後の 1 つは、カスタムの Private DNS ゾーンを、ハブの VNet にリンクするためのもの。
     vending_network = {
-      description = "払い出した VNet を、アドレスのプール、ネットワークグループ、Private DNS ゾーンに結び付け、ハブの VNet を Private DNS ゾーンにリンクし、ファイアウォールに払い出しごとの経路とルールを足す操作だけを持つ。"
+      description = "払い出した VNet を、アドレスのプール、ネットワークグループ、Private DNS ゾーン、DNS の転送ルールセットに結び付け、ハブの VNet を Private DNS ゾーンにリンクし、ファイアウォールに払い出しごとの経路とルールを足す操作だけを持つ。"
       actions = [
+        # AI ワークロード用の VNet を、DNS Private Resolver の転送ルールセットにリンクする（stacks/landing-zones/network.tf）。
+        "Microsoft.Network/dnsForwardingRulesets/read",
+        "Microsoft.Network/dnsForwardingRulesets/virtualNetworkLinks/delete",
+        "Microsoft.Network/dnsForwardingRulesets/virtualNetworkLinks/read",
+        "Microsoft.Network/dnsForwardingRulesets/virtualNetworkLinks/write",
+        "Microsoft.Network/locations/dnsResolverOperationResults/read",
+        "Microsoft.Network/locations/dnsResolverOperationStatuses/read",
         # ファイアウォールがある構成（stacks/landing-zones/firewall.tf）。ファイアウォールの IP を出すのにハブの VNet を読み、
         # GatewaySubnet の経路表に払い出しの経路を足し、払い出しの IP グループとルールのまとまりを作る。
         "Microsoft.Network/virtualNetworks/read",
