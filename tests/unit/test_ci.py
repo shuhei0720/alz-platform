@@ -603,10 +603,13 @@ def test_portal_workflow_deploys_what_the_screen_tests_checked(repo: RepoPaths) 
     assert "sha" in deploy["with"]["release"]
     steps = [step.get("name") for step in jobs["screens"]["steps"]]
     assert steps.index("Screen tests") < steps.index("Build the release")
-    # デプロイしたポータルを、読み取り専用の ID で確かめる。
+    # デプロイしたポータルを、読み取り専用の ID で確かめる。main でデプロイしたときは、いつも。
+    # 既定の条件は、飛ばした評価（agents）につられて飛ぶので、条件を明示する。
     assert set(_needs(jobs["deployed"])) == {"bootstrap", "portal"}
     assert jobs["deployed"]["environment"] == "plan"
-    assert "if" not in jobs["deployed"]
+    assert jobs["deployed"]["if"] == (
+        "!cancelled() && needs.bootstrap.result == 'success' && needs.portal.result == 'success'"
+    )
 
 
 @pytest.mark.req("FR-CICD-10", "FR-CICD-11")
@@ -853,6 +856,34 @@ def test_identities_that_change_azure_are_used_only_by_the_apply_job(repo: RepoP
             assert path.name == naming.APPLY_WORKFLOW, f"{path.name}: {name}"
             assert environment == "${{ inputs.identity }}"
             assert name == "apply"
+
+
+@pytest.mark.req("FR-CICD-12")
+def test_jobs_after_a_job_that_may_be_skipped_state_their_condition(repo: RepoPaths) -> None:
+    """依存の先（その先も含む）に、飛ばされうるジョブがあるジョブは、実行する条件を明示すること。
+
+    既定の条件（success()）は、依存の先の先まで見る。途中のジョブが飛ばされると、後ろも飛ぶ。
+    デプロイ後の画面のテストが、エージェントの評価を飛ばした実行で、ずっと飛ばされていた。
+    """
+    for path in sorted((repo.root / ".github" / "workflows").glob("*.yaml")):
+        jobs = yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"]
+
+        def ancestors(name: str, jobs: dict = jobs) -> set[str]:
+            found: set[str] = set()
+            pending = _needs(jobs[name])
+            while pending:
+                current = pending.pop()
+                if current not in found:
+                    found.add(current)
+                    pending.extend(_needs(jobs[current]))
+            return found
+
+        unstated = [
+            name
+            for name, job in jobs.items()
+            if "if" not in job and any("if" in jobs[other] for other in ancestors(name))
+        ]
+        assert unstated == [], path.name
 
 
 @pytest.mark.req("NFR-TST-08", "NFR-CST-08")
