@@ -22,6 +22,10 @@ locals {
   emails = distinct(concat(module.config.contacts.security, var.owner == null ? [] : [var.owner]))
 
   contact_id = "${var.subscription_id}/providers/Microsoft.Security/securityContacts/default"
+
+  # 同じサブスクリプションのプランを並べて変えると、Azure が 409（Another update operation is in progress）
+  # で断ることがある。プランの多い production で、実環境で起きた。しばらく待てば通るので、再試行する。
+  retry_plan_busy = concat(var.retry_errors, ["Another update operation is in progress"])
 }
 
 # --- プラン ---------------------------------------------------------------------
@@ -45,7 +49,7 @@ resource "azapi_update_resource" "plan" {
     )
   }
 
-  retry = { error_message_regex = var.retry_errors }
+  retry = { error_message_regex = local.retry_plan_busy }
 }
 
 # 削除のとき（設定からプランを外したときも）は、無料の段階に戻す。
@@ -60,6 +64,8 @@ resource "azapi_resource_action" "plan_off" {
   body = {
     properties = { pricingTier = "Free" }
   }
+
+  retry = { error_message_regex = local.retry_plan_busy }
 }
 
 # --- 通知先 ---------------------------------------------------------------------
