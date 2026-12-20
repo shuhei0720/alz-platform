@@ -208,9 +208,8 @@ resource "azapi_resource" "subnet" {
         # 既定の送信アクセス（暗黙の送信元 IP）を使わない。
         defaultOutboundAccess = false
         networkSecurityGroup  = { id = azapi_resource.security_group[each.value.region].id }
+        routeTable            = { id = azapi_resource.route_table[each.value.region].id }
       },
-      # ファイアウォールがある構成では、経路表を付ける（firewall.tf）。
-      local.toggles.firewall ? { routeTable = { id = azapi_resource.route_table[each.value.region].id } } : {},
       # AI ワークロード用のエージェントと MCP サーバーのサブネットは、Container Apps の環境に委任する。
       each.value.delegation == null ? {} : {
         delegations = [{ name = "delegation", properties = { serviceName = each.value.delegation } }]
@@ -225,6 +224,58 @@ resource "azapi_resource" "subnet" {
   lifecycle {
     ignore_changes = [body]
   }
+}
+
+# --- 経路表 -----------------------------------------------------------------------
+#
+# 経路表は、プロファイルによらず作り、基盤のサブネットに付ける（経路表は無料）。
+# - ファイアウォールがある構成では、AVNM のルーティング構成が、既定の経路（0.0.0.0/0 → ファイアウォール）を書き足す（corp）。
+#   ガードレールが、経路表のないサブネットの作成を拒否する（DES-005 8.1）
+# - プロファイルを切り替えても、サブネットの経路表は変わらない。production だけで作ると、free に戻すときに、
+#   サブネットが使っている経路表を消せず（InUseRouteTableCannotBeDeleted）、apply が止まる。また、free で作った
+#   サブネットには経路表がなく、production に切り替えると、AVNM が自分の経路表を作って付け、基盤の経路表が使われない
+#   （実環境で確かめた）
+
+resource "azapi_resource" "route_table" {
+  for_each = local.networks
+
+  type      = "Microsoft.Network/routeTables@2026-03-01"
+  parent_id = azapi_resource.network_group[each.key].id
+  name      = "rt-${var.name}-${each.value.short}"
+  location  = each.key
+  tags      = local.tags
+
+  body = {
+    properties = {
+      # ゲートウェイが学んだ経路は伝えない。オンプレミスへの通信も、ファイアウォールを通す。
+      disableBgpRoutePropagation = true
+    }
+  }
+
+  # 経路は、AVNM が書き足す。利用者が足してもよい（宛先が 0.0.0.0/0 の経路は書かない。DES-006）。
+  # ここで本体を書き直すと、経路が消える。
+  lifecycle {
+    ignore_changes = [body, tags]
+  }
+}
+
+# 基盤のサブネットの経路表は、作った後も基盤が持つ（サブネットのほかの設定は、利用者が変えてよい）。
+# 経路表を付ける前に作ったサブネットにも、ここで付ける（AVNM が付けた経路表から、付け替える）。
+resource "azapi_update_resource" "subnet_route_table" {
+  for_each = local.subnets
+
+  type        = "Microsoft.Network/virtualNetworks/subnets@2026-03-01"
+  resource_id = azapi_resource.subnet[each.key].id
+
+  body = {
+    properties = {
+      routeTable = { id = azapi_resource.route_table[each.value.region].id }
+    }
+  }
+
+  # 同じ VNet への変更は、同時に 1 つだけ。
+  locks = [azapi_resource.network[each.value.region].id]
+  retry = { error_message_regex = ["AnotherOperationInProgress"] }
 }
 
 # ネットワークグループに入れる。入れると、AVNM が 1〜2 分でハブとのピアリングを張る（corp）。
@@ -243,7 +294,7 @@ resource "azapi_resource" "member" {
 
   # VNet の中を作り終えてから入れる。サブネットの作成と同時に入れると、AVNM が VNet を変更できず、
   # 所属が失敗の状態になる（実環境で確認）。
-  depends_on = [azapi_resource.subnet, azapi_resource.dns_link, azapi_update_resource.network, azapi_resource.forwarding_link]
+  depends_on = [azapi_resource.subnet, azapi_update_resource.subnet_route_table, azapi_resource.dns_link, azapi_update_resource.network, azapi_resource.forwarding_link]
 }
 
 resource "azapi_resource" "dns_link" {
