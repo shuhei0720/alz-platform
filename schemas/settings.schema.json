@@ -61,7 +61,7 @@
     },
     "budgets": {
       "title": "月ごとの予算",
-      "description": "基盤用サブスクリプションごとの、1 か月の予算。単位は請求の通貨。実際の費用か月末の見込みが超えると、基盤アラートの通知先に通知する。課金は止まらない。",
+      "description": "基盤用と常設部分のサブスクリプションごとの、1 か月の予算。単位は請求の通貨。実際の費用か月末の見込みが超えると、基盤アラートの通知先に通知する。課金は止まらない。",
       "type": "object",
       "additionalProperties": false,
       "required": ["management", "connectivity", "security"],
@@ -73,7 +73,12 @@
           "description": "ID 用のサブスクリプションを置いている基盤だけ、書く。",
           "$ref": "#/$defs/amount"
         },
-        "security": { "title": "セキュリティ用", "$ref": "#/$defs/amount" }
+        "security": { "title": "セキュリティ用", "$ref": "#/$defs/amount" },
+        "control_plane": {
+          "title": "常設部分",
+          "description": "常設部分のサブスクリプション（ポータル、state、エージェントのモデル）。基盤を削除しても残る。書かなければ、作らない。",
+          "$ref": "#/$defs/amount"
+        }
       }
     },
     "contacts": {

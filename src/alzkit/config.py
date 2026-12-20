@@ -139,6 +139,8 @@ class Platform:
     """ファイアウォールの共通ルール（schemas/firewall-rules.schema.json の形）。"""
     dns_forwarding_rules: Sequence[Mapping[str, Any]] = ()
     """DNS Private Resolver の転送ルール。`name`、`domain`、`servers`。"""
+    control_plane_budget: int | None = None
+    """常設部分のサブスクリプションの、1 か月の予算（請求の通貨）。なければ None（作らない）。"""
 
     @property
     def primary_region(self) -> Region:
@@ -170,7 +172,9 @@ def resolve(platform: Mapping[str, Any], profile: Mapping[str, Any]) -> Platform
         regions=regions,
         toggles=effective_toggles(profile, platform),
         reservations=[dict(item) for item in platform.get("reservations", [])],
-        budgets=dict(platform["budgets"]),
+        budgets={
+            name: amount for name, amount in platform["budgets"].items() if name != "control_plane"
+        },
         billing_scope=platform.get("billing", {}).get("scope"),
         user_domain=platform.get("user_domain"),
         contacts={name: list(emails) for name, emails in platform["contacts"].items()},
@@ -185,6 +189,7 @@ def resolve(platform: Mapping[str, Any], profile: Mapping[str, Any]) -> Platform
         custom_dns_suffixes=list(platform.get("custom_dns_suffixes", [])),
         firewall_rules=[dict(item) for item in platform.get("firewall_rules", [])],
         dns_forwarding_rules=[dict(item) for item in platform.get("dns_forwarding_rules", [])],
+        control_plane_budget=platform["budgets"].get("control_plane"),
     )
 
 

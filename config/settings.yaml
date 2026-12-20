@@ -25,6 +25,7 @@ budgets:
   management: 3000
   connectivity: 5000
   security: 1000
+  control_plane: 5000
 contacts:
   security:
   - shuhei@testcojp596.onmicrosoft.com

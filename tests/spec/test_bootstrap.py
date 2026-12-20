@@ -14,6 +14,7 @@ from alzkit import naming, roles, seed
 from alzkit.arm import ArmClient
 from alzkit.config import Platform, Stack
 
+BUDGET_API = "2026-06-01"
 STORAGE_API = "2026-09-01"
 IDENTITY_API = "2024-11-30"
 MANAGEMENT_GROUP_API = "2023-04-01"
@@ -804,3 +805,27 @@ def test_new_subscriptions_land_inside_the_hierarchy(arm: ArmClient, platform: P
     assert properties["defaultManagementGroup"] == root
     # 権限のない人が、階層の外に管理グループを作れないこと。
     assert properties["requireAuthorizationForGroupCreation"] is True
+
+
+@pytest.mark.req("NFR-CST-06")
+def test_control_plane_subscription_has_a_budget_that_notifies(
+    arm: ArmClient, platform: Platform
+) -> None:
+    """常設部分のサブスクリプションにも、基盤用と同じ通知の予算があること（基盤を削除しても残る）。"""
+    budget_id = (
+        f"/subscriptions/{platform.control_plane_subscription_id}/providers/"
+        f"Microsoft.Consumption/budgets/budget-{platform.root_id}-control-plane"
+    )
+    found = arm.get_or_none(budget_id, BUDGET_API)
+    if platform.control_plane_budget is None:
+        assert found is None
+        return
+    assert found is not None
+    budget = found["properties"]
+    assert budget["amount"] == platform.control_plane_budget
+    assert budget["timeGrain"] == "Monthly"
+    notifications = [item for item in budget["notifications"].values() if item["enabled"]]
+    contacts = sorted(platform.contacts["platform_alerts"])
+    assert all(sorted(item["contactEmails"]) == contacts for item in notifications)
+    kinds = {(item["thresholdType"], int(item["threshold"])) for item in notifications}
+    assert {("Forecasted", 100), ("Actual", 100)} <= kinds

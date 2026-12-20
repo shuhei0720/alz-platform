@@ -21,6 +21,7 @@ stacks:
     resource_types:
       - Microsoft.Authorization/roleAssignments
       - Microsoft.Authorization/roleDefinitions
+      - Microsoft.Consumption/budgets
       - Microsoft.ManagedIdentity/userAssignedIdentities
       - Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials
       - Microsoft.Storage/storageAccounts/blobServices/containers
