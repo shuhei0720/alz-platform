@@ -645,6 +645,39 @@ def test_release_is_put_in_storage_before_apply(repo: RepoPaths) -> None:
         assert steps[names.index(name)]["if"] == "inputs.release != ''"
 
 
+@pytest.mark.req("NFR-OPS-01")
+def test_users_of_a_part_detach_it_before_the_connectivity_apply(repo: RepoPaths) -> None:
+    """接続のスタックの apply の前に、使っている側が手放すこと（ADR-0047）。
+
+    ポリシーの効果を止めてから払い出しが手放し、apply の直前にハブの VNet を外す。
+    手放すジョブは、そのリソースを作ったスタックと同じ ID で動く。失敗したら apply しない。
+    """
+    stacks = {stack.name: stack.identity for stack in config.load_stacks(repo.config)}
+    jobs = _workflow(repo, "terraform.yaml")["jobs"]
+
+    assert jobs["detach-policy"]["environment"] == stacks["policy"]
+    assert jobs["detach-landing-zones"]["environment"] == stacks["landing-zones"]
+    assert _needs(jobs["detach-landing-zones"]) == ["plan", "detach-policy"]
+    assert _needs(jobs["apply"]) == ["plan", "detach-policy", "detach-landing-zones"]
+    for name in ("detach-landing-zones", "apply"):
+        assert jobs[name]["if"].startswith("!cancelled() && !failure() &&"), name
+    commands = {
+        name: [step.get("run", "") for step in jobs[name]["steps"]]
+        for name in ("plan", "detach-policy", "detach-landing-zones")
+    }
+    assert "uv run alzkit detach policy --dry-run --github-output" in commands["plan"]
+    assert "uv run alzkit detach landing-zones --dry-run --github-output" in commands["plan"]
+    assert "uv run alzkit detach policy" in commands["detach-policy"]
+    assert "uv run alzkit detach landing-zones" in commands["detach-landing-zones"]
+
+    steps = jobs["apply"]["steps"]
+    names = [step.get("name") for step in steps]
+    assert names.index("Plan checks") < names.index("Detach hub networks") < names.index("Apply")
+    hub = steps[names.index("Detach hub networks")]
+    assert hub["if"] == "inputs.stack == 'connectivity'"
+    assert "uv run alzkit detach connectivity" in hub["run"]
+
+
 def test_client_id_is_empty_until_bootstrap_creates_the_identity(
     platform: config.Platform,
 ) -> None:
@@ -841,7 +874,10 @@ def test_identities_that_change_azure_are_used_only_by_the_apply_job(repo: RepoP
     ポータルの ID だけは、エージェントの評価のワークフローも信頼する（ADR-0034）。
     サンプルのワークフローは、基盤の ID ではなく、チームのアプリ（払い出しの使う人）で動く
     （ADR-0019）。
+    apply のワークフローの中では、apply のジョブのほか、接続のスタックの前に使っている側が
+    手放すジョブ（ADR-0047）が、ポリシーと払い出しの ID を使う。
     """
+    detach = {"detach-policy": "governance", "detach-landing-zones": "vending"}
     for path in sorted((repo.root / ".github" / "workflows").glob("*.yaml")):
         for name, job in yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"].items():
             environment = job.get("environment")
@@ -854,6 +890,9 @@ def test_identities_that_change_azure_are_used_only_by_the_apply_job(repo: RepoP
                 assert environment == f"sample-{name}", name
                 continue
             assert path.name == naming.APPLY_WORKFLOW, f"{path.name}: {name}"
+            if name in detach:
+                assert environment == detach[name]
+                continue
             assert environment == "${{ inputs.identity }}"
             assert name == "apply"
 

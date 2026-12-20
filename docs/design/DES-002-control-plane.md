@@ -301,6 +301,10 @@ flowchart LR
   検査を通ったものだけが適用される。plan のファイルは成果物として保存しない（公開リポジトリのため）。
 - apply するのは `main` だけ。ほかのブランチから手動で実行すると plan になる。
 - フォークと Dependabot の PR では、Azure に接続するジョブを実行しない。
+- 接続のスタックでは、apply の前に、費用のかかる部品を使っている側が手放す（`uv run alzkit detach`。
+  [ADR-0047](../adr/ADR-0047-detach-before-removal.md)）。ポリシーの効果を止め（governance）、払い出しが手放し
+  （vending）、スポークにハブのゲートウェイを使わせない接続を反映し、ハブの VNet を DDoS 保護プランから外す（connectivity）。plan のジョブが手放すものを表示し、
+  何もなければ（ふだん）、手放すジョブは動かない。変更用の ID は `terraform.yaml` だけを信頼するので、ここに置く。
 - Azure に接続するジョブでは、ほかの実行が作ったキャッシュを使わない。
 
 ### plan の検査（`tests/plan`）
