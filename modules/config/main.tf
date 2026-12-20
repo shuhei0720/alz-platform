@@ -136,8 +136,14 @@ locals {
     open_source_databases = { name = "OpenSourceRelationalDatabases", sub_plan = null, extensions = {} }
     cosmos_db             = { name = "CosmosDbs", sub_plan = null, extensions = {} }
     containers            = { name = "Containers", sub_plan = null, extensions = {} }
-    cspm                  = { name = "CloudPosture", sub_plan = null, extensions = {} }
-    ai                    = { name = "AI", sub_plan = null, extensions = {} }
+    # 機密データの検出は、CSPM と Storage のプランで連動する（片方を変えると、もう片方も変わる）。
+    # CSPM を拡張の指定なしで更新すると、Storage の分まで無効に戻るので、両方に同じ値を書く。実環境で確かめた。
+    cspm = {
+      name       = "CloudPosture"
+      sub_plan   = null
+      extensions = { SensitiveDataDiscovery = true }
+    }
+    ai = { name = "AI", sub_plan = null, extensions = {} }
     # アップロード時のマルウェアスキャンは、スキャンした量に応じて別に費用がかかり、
     # ストレージアカウントのリソースグループに Event Grid のリソースを作るので、無効にする。
     storage = {

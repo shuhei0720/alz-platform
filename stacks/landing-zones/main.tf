@@ -151,6 +151,24 @@ resource "azapi_resource_action" "provider" {
   method      = "POST"
 
   retry = { error_message_regex = local.retry_not_ready }
+
+  # 機能は、登録した後のリソースプロバイダーの登録で行き渡る。
+  depends_on = [azapi_resource_action.encryption_at_host]
+}
+
+# ホストでの暗号化の機能。基盤のガードレール（Enforce-GR-Compute0 の Deny-VmAndVmss-Encryption-Host）が、
+# 仮想マシンにホストでの暗号化を求めるので、これがないと、払い出したサブスクリプションに仮想マシンを 1 台も作れない
+# （2026-12-20、実環境のサンプルで確認）。承認の要らない機能で、登録はすぐ済む。登録は取り消さない。
+resource "azapi_resource_action" "encryption_at_host" {
+  count = local.defined ? 1 : 0
+
+  type        = "Microsoft.Features/featureProviders/subscriptionFeatureRegistrations@2021-07-01"
+  resource_id = "${local.subscription}/providers/Microsoft.Features/featureProviders/Microsoft.Compute/subscriptionFeatureRegistrations/EncryptionAtHost"
+  method      = "PUT"
+
+  body = { properties = {} }
+
+  retry = { error_message_regex = local.retry_not_ready }
 }
 
 # --- 使う人 ---------------------------------------------------------------------

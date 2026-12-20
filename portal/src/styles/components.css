@@ -816,6 +816,11 @@ h2.entry__title {
     white-space: normal;
   }
 
+  /* 札の中では、数の欄も、ほかの欄と同じく左に寄せる。 */
+  table.stack tbody tr > .num {
+    text-align: left;
+  }
+
   table.stack tbody tr > :first-child {
     margin-bottom: 6px;
     padding-bottom: 5px;

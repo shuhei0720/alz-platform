@@ -39,6 +39,46 @@ locals {
     }
   ]...)
 
+  # サブネットに付ける NSG。強制しているガードレール（Enforce-GR-Network0 の Deny-Subnet-Without-NSG）は、
+  # ゲートウェイ、ファイアウォール、Route Server のサブネットのほかに、NSG のないサブネットを作らせない
+  # （2026-12-20、実環境で Bastion と DNS Private Resolver のサブネットが拒否された）。
+  hub_subnet_nsg = {
+    AzureBastionSubnet = "bas"
+    snet-dns-in        = "dns"
+    snet-dns-out       = "dns"
+  }
+  hub_nsgs = merge(
+    { for region, short in local.hub_regions.bastion : "${region}/bas" => { region = region, kind = "bas", short = short } },
+    { for region, short in local.hub_regions.resolver : "${region}/dns" => { region = region, kind = "dns", short = short } },
+  )
+
+  # Bastion のサブネットに要る規則（Microsoft の文書「Azure Bastion の NSG アクセス」のとおり）。
+  # 外からは HTTPS だけを受け、仮想マシンへは SSH と RDP だけで出る。
+  bastion_rules = [
+    for rule in [
+      { name = "AllowHttpsInbound", direction = "Inbound", priority = 120, protocol = "Tcp", from = "Internet", to = "*", ports = ["443"] },
+      { name = "AllowGatewayManagerInbound", direction = "Inbound", priority = 130, protocol = "Tcp", from = "GatewayManager", to = "*", ports = ["443"] },
+      { name = "AllowAzureLoadBalancerInbound", direction = "Inbound", priority = 140, protocol = "Tcp", from = "AzureLoadBalancer", to = "*", ports = ["443"] },
+      { name = "AllowBastionHostCommunicationInbound", direction = "Inbound", priority = 150, protocol = "*", from = "VirtualNetwork", to = "VirtualNetwork", ports = ["8080", "5701"] },
+      { name = "AllowSshRdpOutbound", direction = "Outbound", priority = 100, protocol = "*", from = "*", to = "VirtualNetwork", ports = ["22", "3389"] },
+      { name = "AllowAzureCloudOutbound", direction = "Outbound", priority = 110, protocol = "Tcp", from = "*", to = "AzureCloud", ports = ["443"] },
+      { name = "AllowBastionHostCommunicationOutbound", direction = "Outbound", priority = 120, protocol = "*", from = "VirtualNetwork", to = "VirtualNetwork", ports = ["8080", "5701"] },
+      { name = "AllowHttpOutbound", direction = "Outbound", priority = 130, protocol = "*", from = "*", to = "Internet", ports = ["80"] },
+      ] : {
+      name = rule.name
+      properties = {
+        direction                = rule.direction
+        priority                 = rule.priority
+        access                   = "Allow"
+        protocol                 = rule.protocol
+        sourceAddressPrefix      = rule.from
+        sourcePortRange          = "*"
+        destinationAddressPrefix = rule.to
+        destinationPortRanges    = rule.ports
+      }
+    }
+  ]
+
   short = { for region in keys(local.regions) : region => module.config.regions[region].short_name }
   hub_regions = {
     firewall = local.toggles.firewall ? local.short : {}
@@ -104,6 +144,9 @@ resource "azapi_resource" "hub_subnet" {
     properties = merge(
       { addressPrefix = each.value.prefix },
       each.value.name == "GatewaySubnet" && local.toggles.firewall ? { routeTable = { id = azapi_resource.gateway_routes[each.value.region].id } } : {},
+      contains(keys(local.hub_subnet_nsg), each.value.name) ? {
+        networkSecurityGroup = { id = azapi_resource.hub_nsg["${each.value.region}/${local.hub_subnet_nsg[each.value.name]}"].id }
+      } : {},
       each.value.delegation == null ? {} : {
         delegations = [{ name = "resolver", properties = { serviceName = each.value.delegation } }]
       },
@@ -113,6 +156,21 @@ resource "azapi_resource" "hub_subnet" {
   # 同じ VNet への変更は、同時に 1 つだけ。
   locks = [azapi_resource.hub[each.value.region].id]
   retry = { error_message_regex = ["AnotherOperationInProgress", "InUseSubnetCannotBeUpdated"] }
+}
+
+# ハブのサブネットの NSG。DNS Private Resolver のサブネットは、既定の規則（VNet の中とピアリング先からは通す）だけでよい。
+resource "azapi_resource" "hub_nsg" {
+  for_each = local.hub_nsgs
+
+  type      = "Microsoft.Network/networkSecurityGroups@2026-03-01"
+  parent_id = azapi_resource.network_group[each.value.region].id
+  name      = "nsg-${local.root_id}-${each.value.kind}-${each.value.short}"
+  location  = each.value.region
+  tags      = local.tags
+
+  body = {
+    properties = { securityRules = each.value.kind == "bas" ? local.bastion_rules : [] }
+  }
 }
 
 # GatewaySubnet の経路表。オンプレミスからスポークへの通信を、ファイアウォールに通す。

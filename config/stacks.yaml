@@ -148,6 +148,7 @@ stacks:
       - Microsoft.Network/networkManagers/securityAdminConfigurations
       - Microsoft.Network/networkManagers/securityAdminConfigurations/ruleCollections
       - Microsoft.Network/networkManagers/securityAdminConfigurations/ruleCollections/rules
+      - Microsoft.Network/networkSecurityGroups
       - Microsoft.Network/networkWatchers/flowLogs
       - Microsoft.Network/privateDnsZones
       - Microsoft.Network/privateDnsZones/virtualNetworkLinks
@@ -193,10 +194,12 @@ stacks:
     # 払い出したサブスクリプションそれぞれに登録する。基盤のポリシーと、ここで作るリソースに要る。
     # Microsoft.Capacity と Microsoft.BillingBenefits は、予約のカタログを読むのと、予約を買うのに要る。
     # Microsoft.Sql は、SQL Database の予約のカタログを読むのに要る（登録だけでは費用はかからない）。
+    # Microsoft.Compute は、ホストでの暗号化の機能を登録した後に登録し直して、機能を行き渡らせる。
     resource_providers:
       - Microsoft.AlertsManagement
       - Microsoft.BillingBenefits
       - Microsoft.Capacity
+      - Microsoft.Compute
       - Microsoft.Insights
       - Microsoft.Network
       - Microsoft.PolicyInsights
@@ -210,6 +213,7 @@ stacks:
       - Microsoft.CognitiveServices/accounts/projects
       - Microsoft.CognitiveServices/accounts/projects/connections
       - Microsoft.Consumption/budgets
+      - Microsoft.Features/featureProviders/subscriptionFeatureRegistrations
       - Microsoft.Insights/actionGroups
       - Microsoft.Insights/activityLogAlerts
       - Microsoft.Insights/diagnosticSettings
