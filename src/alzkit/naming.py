@@ -762,7 +762,8 @@ DEFENDER_PLANS: Mapping[str, Mapping[str, Any]] = {
     "open_source_databases": _plan("OpenSourceRelationalDatabases"),
     "cosmos_db": _plan("CosmosDbs"),
     "containers": _plan("Containers"),
-    "cspm": _plan("CloudPosture"),
+    # 機密データの検出は、CSPM と Storage のプランで連動する。両方に同じ値を書く（modules/config）。
+    "cspm": _plan("CloudPosture", None, {"SensitiveDataDiscovery": True}),
     "ai": _plan("AI"),
     "storage": _plan(
         "StorageAccounts",
