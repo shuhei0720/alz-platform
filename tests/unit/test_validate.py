@@ -836,6 +836,33 @@ def test_landing_zone_networks_are_checked(landing_zones) -> None:
     )
 
 
+@pytest.mark.req("FR-VND-06")
+def test_ai_networks_are_large_corp_networks_with_room_for_the_platform_subnets(
+    landing_zones,
+) -> None:
+    """AI 用の VNet は /21 以上の corp だけ。基盤のサブネット名は使えず、それも含めて収まる。"""
+
+    def found(network: dict, **changes: object) -> str:
+        return "\n".join(
+            landing_zones(**{"shop__yaml": _zone(networks={"japaneast": network}, **changes)})
+        )
+
+    assert found({"size": 21, "ai": True}) == ""
+    assert found({"size": 20, "ai": True, "subnets": [{"name": "snet-app", "size": 22}]}) == ""
+    assert "/21 以上" in found({"size": 22, "ai": True})
+    assert "corp にだけ" in found({"size": 21, "ai": True}, management_group="online")
+    assert "基盤が作ります" in found(
+        {"size": 21, "ai": True, "subnets": [{"name": "snet-agents", "size": 26}]}
+    )
+    # 基盤が足すファイアウォールのルールと、同じ名前は使えない。
+    rule = {"name": "ai-identity", "description": "重なる", "type": "application"}
+    assert "基盤が足します" in found({"size": 21, "ai": True}, firewall_rules=[rule])
+    # 基盤のサブネット（/24 と /26 が 2 つ）のあとに、/21 の残りより大きいものは入らない。
+    assert "収まりません" in found(
+        {"size": 21, "ai": True, "subnets": [{"name": "snet-app", "size": 21}]}
+    )
+
+
 @pytest.mark.req("FR-NET-17")
 def test_custom_dns_zones_sit_under_the_suffixes_and_do_not_overlap(landing_zones) -> None:
     """カスタムの Private DNS ゾーンは、決めた末尾の下にだけ作れ、ほかのゾーンと重ならないこと。"""

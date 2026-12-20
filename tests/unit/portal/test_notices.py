@@ -53,9 +53,52 @@ def test_high_risks_are_noticed_per_subscription_with_new_ones_first(
         ("security", VULNERABILITIES, 2, True),
         ("security", SHARED_KEY, 1, True),
     ]
-    assert _items(records, RECRUIT) == [("policy", STORAGE_GUARDRAILS, 1, True)]
+    # 期限の近い適用除外は、ほかの項目より先に。
+    assert _items(records, RECRUIT) == [
+        ("exemption", "exemption:campaign-site-without-cmk", 0, True),
+        ("policy", STORAGE_GUARDRAILS, 1, True),
+    ]
     assert result["Notified"] == 3
-    assert result["Items"] == 5
+    assert result["Items"] == 6
+
+
+def test_exemptions_near_their_end_come_first_on_their_landing_zone(
+    notices: Notices, records: Records
+) -> None:
+    sales = next(item for item in notices._directory.all() if item.id == SALES).landing_zone
+    definitions = {
+        name: {**item, "exemptions": []} for name, item in notices._landing_zones().items()
+    }
+    first = notices._landing_zones()[sales]["exemptions"][0]
+    definitions[sales]["exemptions"] = [
+        {**first, "name": "later", "expires": "2027-03-01"},
+        {**first, "name": "soon", "expires": "2027-01-31"},
+        {**first, "name": "past", "expires": "2027-01-09"},
+        {key: value for key, value in first.items() if key != "expires"} | {"name": "open"},
+    ]
+    now = datetime(2027, 1, 10, 3, tzinfo=UTC).timestamp()
+    due = Notices(
+        notices._platform,
+        notices._directory,
+        notices._posture,
+        records,
+        lambda: definitions,
+        portal_url=PORTAL_URL,
+        clock=lambda: now,
+    )
+
+    due.run()
+
+    # 30 日以内のものと、過ぎたものだけ。期限の早い順に、ほかの項目より先に。
+    found = _items(records, SALES)
+    assert found[:2] == [
+        ("exemption", "exemption:past", 0, True),
+        ("exemption", "exemption:soon", 0, True),
+    ]
+    assert all(kind != "exemption" for kind, *_ in found[2:])
+    soon = json.loads(records.get(NOTICE, SALES)["Items"])[1]
+    assert (soon["title"], soon["expires"], soon["days_left"]) == ("soon", "2027-01-31", 21)
+    assert all(kind != "exemption" for kind, *_ in _items(records, RECRUIT))
 
 
 def test_policy_is_noticed_only_when_named_important(
@@ -73,7 +116,7 @@ def test_policy_is_noticed_only_when_named_important(
     unnamed.run()
 
     assert [kind for kind, *_ in _items(records, SALES)] == ["security"]
-    assert _items(records, RECRUIT) == []
+    assert [kind for kind, *_ in _items(records, RECRUIT)] == ["exemption"]
 
 
 def test_subscription_without_risks_has_an_empty_notice(notices: Notices, records: Records) -> None:
@@ -128,7 +171,7 @@ def test_one_mail_goes_to_each_owner_for_all_their_subscriptions(
         },
         {
             "to": "suzuki@example.com",
-            "subject": "【Azure Landing Zones】リスクの高い項目が 1 件あります（新しいもの 1 件）",
+            "subject": "【Azure Landing Zones】リスクの高い項目が 2 件あります（新しいもの 2 件）",
         },
     ]
     assert (result["Mail"], result["Sent"], result["Failed"]) == (True, 2, "")
@@ -159,6 +202,29 @@ def test_mail_lists_each_subscription_with_a_link_to_its_steps(
     assert "・セキュリティ: 共有キー（リソース 2 件）" in message.text
     assert f"{PORTAL_URL}/subscriptions/{SALES}" in message.text
     assert "<br>" in message.html
+
+
+def test_mail_tells_the_end_of_an_exemption_and_what_to_request(
+    notices: Notices, directory: Directory
+) -> None:
+    sales = next(item for item in directory.all() if item.id == SALES)
+    exemption = {"kind": "exemption", "key": "exemption:e", "title": "e", "total": 0}
+    entries = [
+        (
+            sales,
+            [
+                {**exemption, "new": True, "expires": "2027-01-31", "days_left": 21},
+                {**exemption, "key": "exemption:f", "title": "f", "new": False}
+                | {"expires": "2027-01-09", "days_left": -1},
+            ],
+        )
+    ]
+
+    text = notices._compose("sato@example.com", entries, "2027-01-10").text
+
+    assert "・［新］適用除外: e（期限 2027-01-31、あと 21 日）" in text
+    assert "・適用除外: f（期限 2027-01-09、過ぎています）" in text
+    assert "期限を延ばす申請" in text
 
 
 def test_platform_subscription_goes_to_the_security_contacts(notices: Notices) -> None:

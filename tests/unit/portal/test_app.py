@@ -172,6 +172,16 @@ def test_intro_page_is_served_from_its_directory(client: TestClient, screens: Pa
     assert "画面" in client.get("/assets").text
 
 
+@pytest.mark.req("FR-PRT-36")
+def test_learning_page_is_served_from_its_directory(client: TestClient, screens: Path) -> None:
+    """学習ページも、画面の外の HTML。サインインは、組み込み認証が求める（stacks/portal）。"""
+    (screens / "learn").mkdir()
+    (screens / "learn" / "index.html").write_text("<title>学習</title>", encoding="utf-8")
+
+    for path in ("/learn", "/learn/"):
+        assert "学習" in client.get(path).text
+
+
 def test_files_outside_the_screens_are_not_served(client: TestClient, screens: Path) -> None:
     (screens.parent / "secret.txt").write_text("見せないもの", encoding="utf-8")
 

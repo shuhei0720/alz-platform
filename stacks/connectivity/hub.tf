@@ -284,7 +284,9 @@ resource "azapi_resource" "firewall" {
   location  = each.key
   tags      = local.tags
 
-  body = merge(local.zoned[each.key], {
+  # ゾーンは書かない。ゾーンのあるリージョンでは、Azure が使えるゾーンを選んで、ゾーン冗長に置く（Microsoft の文書）。
+  # ゾーンを書くと、容量の制限のあるリージョンで作れない（Japan East で 1〜3 を書いて拒否された。2026-12-20）。
+  body = {
     properties = {
       sku            = { name = "AZFW_VNet", tier = local.toggles.firewall_sku }
       firewallPolicy = { id = azapi_resource.firewall_policy[each.key].id }
@@ -305,15 +307,17 @@ resource "azapi_resource" "firewall" {
         }
       }
     }
-  })
+  }
 
   response_export_values = ["properties.ipConfigurations"]
 
   retry = { error_message_regex = concat(local.retry_policy_busy, ["InUseSubnetCannotBeUpdated"]) }
 
   lifecycle {
+    # 作った直後は、Azure が IP をまだ返さないことがある（実環境で確かめた）。そのときは、次の plan で確かめる。
+    # 実環境テスト（tests/spec/test_connectivity.py）も、同じ位置にあることを確かめる。
     postcondition {
-      condition     = self.output.properties.ipConfigurations[0].properties.privateIPAddress == local.firewall_private_ip[each.key]
+      condition     = try(self.output.properties.ipConfigurations[0].properties.privateIPAddress, local.firewall_private_ip[each.key]) == local.firewall_private_ip[each.key]
       error_message = "ファイアウォールのプライベート IP が、AzureFirewallSubnet の ${module.config.hub_network.firewall_host} 番目のアドレスではありません。払い出しのスタックは、この位置を前提にしています。"
     }
   }

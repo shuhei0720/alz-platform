@@ -631,6 +631,20 @@ def _check_landing_zones(
                     )
                 )
             problems += firewall.check_rules(rules, source, "/firewall_rules", landing_zone=True)
+        ai = [region for region, network in networks.items() if network.get("ai")]
+        if ai:
+            # AI 用のルールは、払い出しのルールと同じまとまりに入る（名前が重なってはいけない）。
+            fixed = {rule["name"] for rule in naming.AI_NETWORK["firewall_rules"]}
+            problems += [
+                Problem(
+                    source,
+                    f"/firewall_rules/{index}/name",
+                    f"ルール '{rule['name']}' は、AI ワークロード用に基盤が足します",
+                )
+                for index, rule in enumerate(rules)
+                if rule.get("name") in fixed
+            ]
+        if rules or (ai and definition["management_group"] == "corp"):
             ruled[path.stem] = definition
             sources[path.stem] = source
         if definition.get("private_dns_zones") and definition["management_group"] == "sandbox":
@@ -648,6 +662,11 @@ def _check_landing_zones(
                     Problem(source, pointer, "config/settings.yaml の regions にないリージョンです")
                 )
             subnets = network.get("subnets", [])
+            sizes = [subnet["size"] for subnet in subnets]
+            if network.get("ai"):
+                problems += _check_ai_network(source, pointer, definition, network)
+                # 基盤が作る AI 用のサブネットは、利用者のサブネットより前に並ぶ。
+                sizes = [subnet["size"] for subnet in naming.AI_NETWORK["subnets"]] + sizes
             names = Counter(subnet["name"] for subnet in subnets)
             for name, count in names.items():
                 if count > 1:
@@ -656,7 +675,7 @@ def _check_landing_zones(
                             source, f"{pointer}/subnets", f"サブネット '{name}' が重複しています"
                         )
                     )
-            if not fits(network["size"], (subnet["size"] for subnet in subnets)):
+            if not fits(network["size"], sizes):
                 problems.append(
                     Problem(
                         source,
@@ -665,6 +684,39 @@ def _check_landing_zones(
                     )
                 )
     problems += firewall.check_rule_collection_limit(ruled, sources)
+    return problems
+
+
+def _check_ai_network(
+    source: str, pointer: str, definition: Mapping[str, Any], network: Mapping[str, Any]
+) -> list[Problem]:
+    """AI ワークロード用の VNet（networks.<リージョン>.ai。docs/adr/ADR-0045）。
+
+    サブネットの収まりは、基盤が作るサブネットを先に並べて、ほかの VNet と同じ検査で確かめる。
+    """
+    problems: list[Problem] = []
+    if definition["management_group"] != "corp":
+        problems.append(
+            Problem(source, f"{pointer}/ai", "AI ワークロード用の VNet は、corp にだけ払い出せます")
+        )
+    if network["size"] > naming.AI_NETWORK["max_size"]:
+        problems.append(
+            Problem(
+                source,
+                f"{pointer}/size",
+                f"AI ワークロード用の VNet は、/{naming.AI_NETWORK['max_size']} 以上にしてください",
+            )
+        )
+    reserved = {subnet["name"] for subnet in naming.AI_NETWORK["subnets"]}
+    problems += [
+        Problem(
+            source,
+            f"{pointer}/subnets/{index}/name",
+            f"サブネット '{subnet['name']}' は、AI ワークロード用に基盤が作ります",
+        )
+        for index, subnet in enumerate(network.get("subnets", []))
+        if subnet["name"] in reserved
+    ]
     return problems
 
 

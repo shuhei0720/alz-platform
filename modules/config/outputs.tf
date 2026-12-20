@@ -202,6 +202,11 @@ output "hub_network" {
   }
 }
 
+output "ai_network" {
+  description = "AI ワークロード用の VNet の大きさの上限（max_size）と、基盤が先に作るサブネット（subnets）。"
+  value       = local.ai_network
+}
+
 output "primary_region" {
   description = "primary のリージョン名。"
   value       = one(local.primary_regions)

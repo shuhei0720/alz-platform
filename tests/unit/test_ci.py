@@ -836,6 +836,8 @@ def test_identities_that_change_azure_are_used_only_by_the_apply_job(repo: RepoP
     変更用の ID は、main の、このワークフローのジョブだけを信頼する（naming.oidc_main_only）。
     ほかのワークフローに、変更用の ID を使うジョブを書いても、Azure にサインインできない。
     ポータルの ID だけは、エージェントの評価のワークフローも信頼する（ADR-0034）。
+    サンプルのワークフローは、基盤の ID ではなく、チームのアプリ（払い出しの使う人）で動く
+    （ADR-0019）。
     """
     for path in sorted((repo.root / ".github" / "workflows").glob("*.yaml")):
         for name, job in yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"].items():
@@ -844,6 +846,9 @@ def test_identities_that_change_azure_are_used_only_by_the_apply_job(repo: RepoP
                 continue
             if path.name == naming.EVALUATION_WORKFLOW:
                 assert (name, environment) == ("evaluate", naming.EVALUATION_IDENTITY)
+                continue
+            if path.name == "samples.yaml":
+                assert environment == f"sample-{name}", name
                 continue
             assert path.name == naming.APPLY_WORKFLOW, f"{path.name}: {name}"
             assert environment == "${{ inputs.identity }}"

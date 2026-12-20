@@ -18,7 +18,7 @@ locals {
   names     = module.config.platform_resources.subscription_settings
   workspace = module.config.platform_resources.log_analytics_workspace_id
 
-  # 置き直しの番号。Defender for Cloud の通知先と、アクティビティログを送る設定は、上書きで置く。
+  # 置き直しの番号。Defender for Cloud のプランと通知先、アクティビティログを送る設定は、上書きで置く。
   # 外から消されたり変えられたりしても、plan の差分には出ない（見つけるのは、毎日の実環境テスト）。
   # 置き直すときは、この番号を 1 つ上げる。どのサブスクリプションでも、次の実行で置き直す
   # （docs/operations/OPS-003-operations.md）。

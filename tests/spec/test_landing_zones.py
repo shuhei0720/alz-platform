@@ -29,6 +29,7 @@ PATHS = RepoPaths(Path(__file__).resolve().parents[2])
 
 NETWORK_API = "2026-03-01"
 DNS_ZONE_API = "2024-06-01"
+RESOLVER_API = "2022-07-01"
 BUDGET_API = "2026-06-01"
 POLICY_CHECK_API = "2024-10-01"
 DEPLOYMENT_API = "2024-11-01"
@@ -65,6 +66,12 @@ def subscription_id(name: str, landing_zone_subscriptions: dict[str, str]) -> st
 def zone(platform: Platform, name: str, definition: dict, subscription_id: str) -> dict[str, Any]:
     """払い出しのリソースの名前と ID（命名規則から決まる、あるべき姿）。"""
     return naming.landing_zone(platform, name, definition, subscription_id)
+
+
+def _platform_subnets(network: dict[str, Any]) -> list[dict[str, Any]]:
+    """基盤が作るサブネット。AI ワークロード用の VNet では、AI 用のものが先に並ぶ。"""
+    ai = list(naming.AI_NETWORK["subnets"]) if network.get("ai") else []
+    return [*ai, *network.get("subnets", [])]
 
 
 @pytest.mark.req("FR-VND-03", "FR-VND-08")
@@ -528,10 +535,11 @@ def test_platform_made_subnets_are_private_and_filtered(
 ) -> None:
     """基盤が作るサブネットは、VNet の範囲の前から順に切り出す。
 
-    NSG を付け、既定の送信アクセスは使わない。
+    NSG を付け、既定の送信アクセスは使わない。AI ワークロード用の VNet では、エージェントと
+    MCP サーバーのサブネットを先に作り、Container Apps の環境に委任する（FR-VND-06）。
     """
     for region, network in zone["networks"].items():
-        wanted = definition["networks"][region].get("subnets", [])
+        wanted = _platform_subnets(definition["networks"][region])
         if not wanted:
             continue
         live = arm.get(network["virtual_network_id"], NETWORK_API)["properties"]
@@ -547,6 +555,12 @@ def test_platform_made_subnets_are_private_and_filtered(
 
             assert (int(prefix.network_address), prefix.prefixlen) == (start, subnet["size"])
             assert properties["defaultOutboundAccess"] is False
+            delegations = [
+                item["properties"]["serviceName"] for item in properties.get("delegations", [])
+            ]
+            assert delegations == ([subnet["delegation"]] if subnet.get("delegation") else []), (
+                subnet["name"]
+            )
             assert (
                 properties["networkSecurityGroup"]["id"].lower()
                 == network["security_group_id"].lower()
@@ -688,14 +702,22 @@ def test_corp_networks_resolve_private_link_names(
     """ファイアウォールがない構成では、corp の VNet を、すべてのゾーンに直接リンクしていること。
 
     ゾーンにない名前は、インターネットの DNS に問い合わせる（フォールバック）。
+    AI ワークロード用の VNet は、ファイアウォールがあっても直接リンクする（FR-VND-06）。
     """
-    if definition["management_group"] != "corp" or platform.toggles["firewall"]:
-        pytest.skip("ゾーンに直接リンクするのは、ファイアウォールがない構成の corp だけ")
+    linked = {
+        region: network
+        for region, network in zone["networks"].items()
+        if not platform.toggles["firewall"] or definition["networks"][region].get("ai")
+    }
+    if definition["management_group"] != "corp" or not linked:
+        pytest.skip(
+            "ゾーンに直接リンクするのは、ファイアウォールがない構成か AI ワークロード用の corp だけ"
+        )
     group = naming.platform_resources(platform)["dns_resource_group_id"]
     zones = list(arm.list(f"{group}/providers/Microsoft.Network/privateDnsZones", DNS_ZONE_API))
     assert zones
 
-    for network in zone["networks"].values():
+    for network in linked.values():
         for item in zones:
             link = arm.get(
                 f"{item['id']}/virtualNetworkLinks/{network['dns_link_name']}", DNS_ZONE_API
@@ -741,8 +763,10 @@ def test_corp_networks_go_through_the_firewall_when_there_is_one(
             continue
         firewall = arm.get(shared[region]["firewall_id"], NETWORK_API)["properties"]
         address = firewall["ipConfigurations"][0]["properties"]["privateIPAddress"]
-        assert servers == [address], region
-        vended = {subnet["name"] for subnet in definition["networks"][region].get("subnets", [])}
+        # AI ワークロード用の VNet は、DNS を Azure の既定のままにする（FR-VND-06）。
+        ai = definition["networks"][region].get("ai", False)
+        assert servers == ([] if ai else [address]), region
+        vended = {subnet["name"] for subnet in _platform_subnets(definition["networks"][region])}
         for subnet in live.get("subnets", []):
             if subnet["name"] in vended:
                 table = subnet["properties"]["routeTable"]["id"]
@@ -757,6 +781,32 @@ def test_corp_networks_go_through_the_firewall_when_there_is_one(
             assert hops.get("0.0.0.0/0") == address, hops
 
         eventually(default_route)
+
+
+@pytest.mark.req("FR-VND-06")
+def test_ai_networks_follow_the_forwarding_rules(
+    arm: ArmClient, platform: Platform, definition: dict, zone: dict[str, Any]
+) -> None:
+    """AI ワークロード用の VNet を、DNS Private Resolver の転送ルールセットにリンクしている。
+
+    エージェントは、DNS を Azure の既定のままにした VNet から、オンプレミスなどの名前を、
+    ハブと同じ転送ルールで引く。
+    """
+    regions = [region for region in zone["networks"] if definition["networks"][region].get("ai")]
+    if not regions or not platform.toggles["dns_private_resolver"]:
+        pytest.skip("AI ワークロード用の VNet と、DNS Private Resolver があるときだけ")
+    shared = naming.platform_resources(platform)["network_regions"]
+    for region in regions:
+        network = zone["networks"][region]
+        link = arm.get(
+            f"{shared[region]['forwarding_ruleset_id']}/virtualNetworkLinks/"
+            f"{network['dns_link_name']}",
+            RESOLVER_API,
+        )
+        assert (
+            link["properties"]["virtualNetwork"]["id"].lower()
+            == network["virtual_network_id"].lower()
+        )
 
 
 @pytest.mark.req("FR-NET-17")

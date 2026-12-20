@@ -94,6 +94,15 @@ jobs:
       - name: Terraform checks
         run: uv run alzkit terraform check
 
+      # 見本のアプリ（samples/）の Bicep が、警告なしで組み立てられること。
+      - name: Sample checks
+        run: |
+          for file in samples/*/main.bicep; do
+            az bicep build --file "$file" --stdout > /dev/null 2> "$RUNNER_TEMP/bicep.log"
+            cat "$RUNNER_TEMP/bicep.log"
+            if [ -s "$RUNNER_TEMP/bicep.log" ]; then exit 1; fi
+          done
+
       - name: Workflow lint
         run: uv run actionlint
 

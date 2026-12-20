@@ -36,6 +36,8 @@ COSTLY_TYPES = {
 }
 # インターネットから受け付けないポート。
 DENIED_PORTS = {"22", "3389", "5985", "5986", "445"}
+# ファイアウォールの IP は、AzureFirewallSubnet の何番目か（modules/config の firewall_host）。
+FIREWALL_HOST = 4
 
 
 @pytest.fixture(scope="module")
@@ -185,20 +187,20 @@ def firewall(platform: Platform) -> None:
 
 @pytest.mark.req("FR-NET-08", "FR-NET-18")
 @pytest.mark.usefixtures("firewall")
-def test_firewall_is_zone_redundant_with_a_management_nic_and_a_dns_proxy(
+def test_firewall_has_a_management_nic_a_fixed_address_and_a_dns_proxy(
     arm: ArmClient, platform: Platform, resources: dict[str, Any]
 ) -> None:
-    subscription = f"/subscriptions/{platform.subscriptions['connectivity']}"
-    zoned = {
-        location["name"]
-        for location in arm.list(f"{subscription}/locations", "2022-12-01")
-        if location.get("availabilityZoneMappings")
-    }
-    for name, region in resources["network_regions"].items():
+    """ゾーンは書かない（Azure が、使えるゾーンでゾーン冗長に置く）。1 つのゾーンには置かない。"""
+    for region in resources["network_regions"].values():
         found = arm.get(region["firewall_id"], NETWORK_API)
         properties = found["properties"]
-        assert sorted(found.get("zones", [])) == (["1", "2", "3"] if name in zoned else []), name
+        assert len(found.get("zones") or []) != 1
         assert properties["sku"]["tier"] == platform.toggles["firewall_sku"]
+        # 払い出しのスタックは、ファイアウォールを読まずに、この位置の IP を使う。
+        subnet = properties["ipConfigurations"][0]["properties"]["subnet"]["id"]
+        prefix = ipaddress.ip_network(arm.get(subnet, NETWORK_API)["properties"]["addressPrefix"])
+        address = properties["ipConfigurations"][0]["properties"]["privateIPAddress"]
+        assert address == str(prefix[FIREWALL_HOST])
         assert properties["managementIpConfiguration"]["properties"]["subnet"]["id"].endswith(
             "/subnets/AzureFirewallManagementSubnet"
         )

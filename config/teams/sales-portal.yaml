@@ -22,3 +22,11 @@ applications:
         github:
           repository: contoso/sales-portal
           environment: production
+      # 基盤のリポジトリのサンプルのワークフロー（samples/）から、模擬の利用者として動く。
+      # 2026-07-15 以降に作ったリポジトリなので、所有者とリポジトリの ID も書く。
+      - name: github-sample
+        github:
+          repository: shuhei0720/alz-platform
+          environment: sample-sales-portal
+          owner_id: 155175491
+          repository_id: 1500841674

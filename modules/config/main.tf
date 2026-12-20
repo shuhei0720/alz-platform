@@ -135,8 +135,7 @@ locals {
     sql_on_vm             = { name = "SqlServerVirtualMachines", sub_plan = null, extensions = {} }
     open_source_databases = { name = "OpenSourceRelationalDatabases", sub_plan = null, extensions = {} }
     cosmos_db             = { name = "CosmosDbs", sub_plan = null, extensions = {} }
-    # Azure は、無効のセンサー（ContainerSensor）にも追加の設定を付けて返し、それをそのまま送り返すと断る
-    # （拡張の指定なしで更新すると、いまの値が送り返される）。実環境で起きた。そこで、すべての機能を書く。
+    # すべての機能を書く（プランは、書いた内容をそのまま置く。modules/subscription-settings/defender.tf）。
     # 値は、プランを有効にしたときの Azure の既定と同じ。センサーは、Defender が自分でポリシーを割り当てて
     # AKS に入れる（基盤の外で割り当てが増える）ので、使わない。
     containers = {
@@ -283,6 +282,40 @@ locals {
     snet-dns-out                  = { newbits = 6, index = 17, delegation = "Microsoft.Network/dnsResolvers" }
   }
 
+  # AI ワークロード用の VNet（払い出しの定義の networks.<リージョン>.ai。docs/adr/ADR-0045）。基盤が、利用者のサブネットより
+  # 前に、この順で作る。Python の alzkit.naming.AI_NETWORK と同じ内容（tests/unit/test_terraform_parity.py が確かめる）。
+  ai_network = {
+    # VNet の大きさの上限（プレフィックス長）。/21 以上。
+    max_size = 21
+    subnets = [
+      # Foundry Agent Service のエージェント。/27 以上で、本番の負荷なら /24 から（Microsoft の文書）。
+      { name = "snet-agents", size = 24, delegation = "Microsoft.App/environments" },
+      # MCP サーバー（Container Apps の環境。ワークロードプロファイルは /27 以上）。
+      { name = "snet-mcp", size = 26, delegation = "Microsoft.App/environments" },
+      # Foundry、AI Search、Cosmos DB、ストレージのプライベートエンドポイント。
+      { name = "snet-pe", size = 26, delegation = null },
+    ]
+    # ファイアウォールがあるとき、払い出しのルールに足すもの。エージェントのサブネットから通す必要のある宛先
+    # （Microsoft の文書）。{region} は、VNet のリージョンに置き換える。
+    firewall_rules = [
+      {
+        name        = "ai-entra-id"
+        description = "AI ワークロード: エージェントが Entra ID にサインインする"
+        type        = "network"
+        protocols   = ["TCP"]
+        addresses   = ["AzureActiveDirectory"]
+        ports       = ["443"]
+      },
+      {
+        name        = "ai-identity"
+        description = "AI ワークロード: エージェントが ID のトークンを得る"
+        type        = "application"
+        protocols   = ["Https"]
+        fqdns       = ["login.microsoftonline.com", "{region}.login.microsoft.com", "control-{region}.identity.azure.net"]
+      },
+    ]
+  }
+
   # アドレスのプール。リージョンの範囲のうち、先頭の 16 分の 1 を基盤用（ハブなど）、後ろ半分を払い出し用にする。
   ipam_pools = {
     for name, region in local.regions : name => {
@@ -367,7 +400,9 @@ locals {
         firewall_id            = "${local.connectivity_subscription}/resourceGroups/rg-${local.root_id}-network-${region.short_name}/providers/Microsoft.Network/azureFirewalls/afw-${local.root_id}-${region.short_name}"
         firewall_policy_id     = "${local.connectivity_subscription}/resourceGroups/rg-${local.root_id}-network-${region.short_name}/providers/Microsoft.Network/firewallPolicies/afwp-${local.root_id}-${region.short_name}"
         gateway_route_table_id = "${local.connectivity_subscription}/resourceGroups/rg-${local.root_id}-network-${region.short_name}/providers/Microsoft.Network/routeTables/rt-${local.root_id}-gateway-${region.short_name}"
-        ipam_pools             = local.ipam_pools[name]
+        # DNS Private Resolver の転送ルールセット（dns_private_resolver が有効なときだけ作る）。AI ワークロード用の VNet を、払い出しがリンクする
+        forwarding_ruleset_id = "${local.connectivity_subscription}/resourceGroups/rg-${local.root_id}-network-${region.short_name}/providers/Microsoft.Network/dnsForwardingRulesets/dnsfrs-${local.root_id}-${region.short_name}"
+        ipam_pools            = local.ipam_pools[name]
         # スポークの VNet を入れるネットワークグループ。corp はハブにつなぐ。online はつながない。
         network_group_ids = {
           for group in ["corp", "online"] :

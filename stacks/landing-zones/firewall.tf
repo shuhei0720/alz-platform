@@ -2,11 +2,12 @@
 #
 # - 経路表: 払い出しのサブネットに付ける（どの払い出しでも）。ファイアウォールがある構成では、ガードレールが、
 #   経路表のないサブネットの作成を拒否する。経路は、AVNM のルーティング構成が書き足す（corp だけ）
-# - DNS: corp の VNet の DNS を、そのリージョンのファイアウォールの DNS プロキシに向ける。ファイアウォールがないときは、
-#   Azure の既定に戻す（DNS は基盤が持つ。利用者は変えない）
+# - DNS: corp の VNet の DNS を、そのリージョンのファイアウォールの DNS プロキシに向ける。ファイアウォールがないときと、
+#   AI ワークロード用の VNet は、Azure の既定に戻す（DNS は基盤が持つ。利用者は変えない。docs/adr/ADR-0045）
 # - GatewaySubnet の経路: ゲートウェイがあるとき、オンプレミスから corp の VNet への通信を、ファイアウォールに通す
 # - ルール: 定義の firewall_rules を、そのリージョンのファイアウォールのポリシーに、払い出しごとのルールのまとまりとして入れる。
-#   送信元（outbound）と宛先（inbound）は、この払い出しの VNet の範囲を入れた IP グループ
+#   送信元（outbound）と宛先（inbound）は、この払い出しの VNet の範囲を入れた IP グループ。
+#   AI ワークロード用の VNet には、エージェントが Entra ID にサインインする通信のルールを足す
 #
 # 接続用サブスクリプションに作るもの（GatewaySubnet の経路、IP グループ、ルールのまとまり）は、vending の ID の
 # 接続用サブスクリプションのロール（bootstrap の vending_network）で作る。
@@ -19,7 +20,18 @@ locals {
   firewall_networks = local.toggles.firewall && local.corp ? local.networks : {}
 
   firewall_rules = try(local.definition.firewall_rules, [])
-  ruled_networks = length(local.firewall_rules) > 0 ? local.firewall_networks : {}
+  # AI ワークロード用の VNet に足すルール（modules/config の ai_network。{region} を、そのリージョンの名前にする）。
+  ai_firewall_rules = {
+    for region in keys(local.firewall_networks) : region => [
+      for rule in module.config.ai_network.firewall_rules : merge(
+        rule, can(rule.fqdns) ? { fqdns = [for fqdn in rule.fqdns : replace(fqdn, "{region}", region)] } : {}
+      )
+    ] if local.networks[region].ai
+  }
+  region_rules = {
+    for region in keys(local.firewall_networks) : region => concat(local.firewall_rules, try(local.ai_firewall_rules[region], []))
+  }
+  ruled_networks = { for region, network in local.firewall_networks : region => network if length(local.region_rules[region]) > 0 }
 
   # ファイアウォールのプライベート IP。ファイアウォールは読まず、ハブの範囲から、接続のスタックと同じ式で出す
   # （ファイアウォールを足す変更の plan では、まだファイアウォールがない。ハブの VNet は、どのプロファイルにもある）。
@@ -85,7 +97,7 @@ resource "azapi_update_resource" "dns_servers" {
     properties = {
       dhcpOptions = {
         # 空にすると、Azure の既定の DNS に戻る（Azure は、空の一覧をそのまま返す。実環境で確認）。
-        dnsServers = local.toggles.firewall ? [local.firewall_ip[each.key]] : []
+        dnsServers = local.toggles.firewall && !each.value.ai ? [local.firewall_ip[each.key]] : []
       }
     }
   }
@@ -155,7 +167,7 @@ module "firewall_rules" {
   source   = "../../modules/firewall-rules"
   for_each = local.ruled_networks
 
-  rules               = local.firewall_rules
+  rules               = local.region_rules[each.key]
   sources             = { ip_groups = [azapi_resource.ip_group[each.key].id] }
   inbound_destination = azapi_resource.ip_group[each.key].id
 }

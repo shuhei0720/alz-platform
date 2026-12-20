@@ -62,3 +62,19 @@ def test_shared_zones_take_the_primary_region(repo: RepoPaths) -> None:
     assert "privatelink.jpe.backup.windowsazure.com" in names
     assert not [name for name in names if "{" in name]
     assert len(names) == len(set(names))
+
+
+@pytest.mark.req("FR-VND-06")
+def test_shared_zones_hold_what_the_agent_service_resolves(repo: RepoPaths) -> None:
+    """AI 用の VNet は、共有のゾーンに直接リンクして、Agent Service の名前を引く（ADR-0045）。"""
+    platform = config.load(repo.config)
+    names = set(dns.shared_zone_names(repo.config, platform.primary_region.name))
+
+    assert {
+        "privatelink.cognitiveservices.azure.com",
+        "privatelink.openai.azure.com",
+        "privatelink.services.ai.azure.com",
+        "privatelink.search.windows.net",
+        "privatelink.documents.azure.com",
+        "privatelink.blob.core.windows.net",
+    } <= names

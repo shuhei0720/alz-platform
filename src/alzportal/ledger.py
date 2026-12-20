@@ -521,19 +521,29 @@ class Ledger:
                 for prefix in network["prefixes"]
             ]
             state = REMOVING if definition.get("removed") else status(f"rcg-lz-{owner}", places)
-            for rule in sorted(rules, key=lambda rule: rule["name"]):
+            # AI ワークロード用の VNet には、基盤がルールを足す（申請では変えない）。
+            added = [
+                (rule, [region], False)
+                for region in places
+                if definition["networks"][region].get("ai")
+                for rule in naming.ai_firewall_rules(region)
+            ]
+            for rule, where, requestable in [
+                *((rule, places, can_request) for rule in sorted(rules, key=lambda r: r["name"])),
+                *added,
+            ]:
                 rows.append(
                     {
                         **_rule(rule),
                         "scope": "landing_zone",
                         "landing_zone": owner,
                         "display_name": definition.get("display_name", owner),
-                        "regions": places,
+                        "regions": where,
                         # 払い出しの VNet の範囲（IP グループの中身）。
                         # outbound の送信元、inbound の宛先。
                         "networks": prefixes,
                         "status": state,
-                        "can_request": can_request,
+                        "can_request": requestable,
                     }
                 )
         used = firewall.rule_collection_groups(definitions)

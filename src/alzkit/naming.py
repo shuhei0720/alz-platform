@@ -400,6 +400,60 @@ SPOKE_GROUPS = ("corp", "online")
 HUB_CONNECTED_GROUP = "corp"
 """ハブにつなぐスポークの、払い出し先（stacks/connectivity/network-manager.tf）。"""
 
+# AI ワークロード用の VNet（払い出しの定義の networks.<リージョン>.ai。docs/adr/ADR-0045）。
+# 基盤が、利用者のサブネットより前に、この順で作る。Terraform の modules/config の
+# ai_network と同じ内容（tests/unit/test_terraform_parity.py が一致を確かめる）。
+AI_NETWORK: Mapping[str, Any] = {
+    # VNet の大きさの上限（プレフィックス長）。/21 以上。
+    "max_size": 21,
+    "subnets": (
+        # Foundry Agent Service のエージェント。/27 以上、本番の負荷なら /24 から（Microsoft）。
+        {"name": "snet-agents", "size": 24, "delegation": "Microsoft.App/environments"},
+        # MCP サーバー（Container Apps の環境。ワークロードプロファイルは /27 以上）。
+        {"name": "snet-mcp", "size": 26, "delegation": "Microsoft.App/environments"},
+        # Foundry、AI Search、Cosmos DB、ストレージのプライベートエンドポイント。
+        {"name": "snet-pe", "size": 26, "delegation": None},
+    ),
+    # ファイアウォールがあるとき、払い出しのルールに足すもの。エージェントのサブネットから
+    # 通す必要のある宛先（Microsoft の文書）。{region} は、VNet のリージョンに置き換える。
+    "firewall_rules": (
+        {
+            "name": "ai-entra-id",
+            "description": "AI ワークロード: エージェントが Entra ID にサインインする",
+            "type": "network",
+            "protocols": ["TCP"],
+            "addresses": ["AzureActiveDirectory"],
+            "ports": ["443"],
+        },
+        {
+            "name": "ai-identity",
+            "description": "AI ワークロード: エージェントが ID のトークンを得る",
+            "type": "application",
+            "protocols": ["Https"],
+            "fqdns": [
+                "login.microsoftonline.com",
+                "{region}.login.microsoft.com",
+                "control-{region}.identity.azure.net",
+            ],
+        },
+    ),
+}
+
+
+def ai_firewall_rules(region: str) -> list[dict[str, Any]]:
+    """AI ワークロード用の VNet に足すファイアウォールのルール（リージョンの名前を入れたもの）。"""
+    return [
+        {
+            **rule,
+            **(
+                {"fqdns": [fqdn.replace("{region}", region) for fqdn in rule["fqdns"]]}
+                if "fqdns" in rule
+                else {}
+            ),
+        }
+        for rule in AI_NETWORK["firewall_rules"]
+    ]
+
 
 def pool_prefixes(address_space: str) -> dict[str, ipaddress.IPv4Network]:
     """リージョンの範囲から決まる、プールの範囲。
@@ -483,6 +537,11 @@ def _network_region(
         ),
         "gateway_route_table_id": (
             f"{group_id}/providers/Microsoft.Network/routeTables/rt-{root}-gateway-{short}"
+        ),
+        # DNS Private Resolver の転送ルールセット（dns_private_resolver が有効なときだけ作る）。
+        # AI ワークロード用の VNet を、払い出しがリンクする
+        "forwarding_ruleset_id": (
+            f"{group_id}/providers/Microsoft.Network/dnsForwardingRulesets/dnsfrs-{root}-{short}"
         ),
         "ipam_pools": {
             purpose: {
@@ -761,7 +820,7 @@ DEFENDER_PLANS: Mapping[str, Mapping[str, Any]] = {
     "sql_on_vm": _plan("SqlServerVirtualMachines"),
     "open_source_databases": _plan("OpenSourceRelationalDatabases"),
     "cosmos_db": _plan("CosmosDbs"),
-    # すべての機能を書く。無効のセンサーの設定を送り返すと、Azure が断る（modules/config）。
+    # すべての機能を書く。センサーは使わない（modules/config）。
     "containers": _plan(
         "Containers",
         None,
