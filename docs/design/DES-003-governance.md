@@ -258,7 +258,9 @@ ALZ のライブラリの割り当て 80 個のうち、28 個は、違反を拒
   印（`{enforcementMode}`）を持っているので、割り当てるときに、強制するものは `must`、記録だけのものは `should` に置き換える。
   印が残っていないことは、plan の検査と、実環境テストで確かめる。
 - ネットワークのガードレールのうち、基盤の部品がないと満たせないものは、部品があるときだけ有効にする。
-  「サブネットに経路表を付ける」はファイアウォールがあるとき、「VNet を DDoS 保護プランに関連付ける」はプランがあるとき。
+  「VNet を DDoS 保護プランに関連付ける」は、プランがあるとき。
+  「サブネットに経路表を付ける」は、いつも拒否にする。払い出しは、ファイアウォールがなくても経路表を作って
+  サブネットに付けるので、`free` でも満たせる。利用者が自分でサブネットを足すときも、`free` と `production` で同じ手順になる。
 - ストレージのガードレールにある、クラシックの Defender for Storage をストレージごとに有効にするポリシー
   （`Dine-Storage-Threat-Protection`。Azure では非推奨）は、止める。Defender for Cloud のプランは、
   基盤が Terraform でサブスクリプションごとに決める（[ADR-0041](../adr/ADR-0041-flow-logs.md)）。
@@ -331,7 +333,7 @@ ALZ のライブラリの割り当て 80 個のうち、28 個は、違反を拒
 
 | 適用除外 | 範囲 | 外すポリシー | 理由 |
 |:--|:--|:--|:--|
-| `hub-subnets-without-route-table` | ハブのリソースグループ（ファイアウォールがあるとき） | `Enforce-GR-Network0` の `Deny-Subnet-Without-Udr` | ハブのサブネットは Azure のサービスのためのもので、経路はサービスと基盤が決める（[DES-005](DES-005-network.md)） |
+| `hub-subnets-without-route-table` | ハブのリソースグループ | `Enforce-GR-Network0` の `Deny-Subnet-Without-Udr` | ハブのサブネットは Azure のサービスのためのもので、経路はサービスと基盤が決める（[DES-005](DES-005-network.md)） |
 | `log-storage-trusted-services` | 運用ログのリソースグループ | `Enforce-GR-Storage0` の `Deny-Storage-NetworkAclsBypass` | VNet フローログは、信頼済みの Azure サービスの例外がないと書き込めない。公開アクセスは無効、共有キーは禁止のまま（[ADR-0041](../adr/ADR-0041-flow-logs.md)） |
 | `log-archive-trusted-services` | ログの書き出し先のリソースグループ | `Enforce-GR-Storage0` の `Deny-Storage-NetworkAclsBypass` | ワークスペースの書き出しは、信頼済みの Azure サービスの例外がないと書き込めない（[ADR-0042](../adr/ADR-0042-log-archive.md)） |
 

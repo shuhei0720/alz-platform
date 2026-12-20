@@ -57,7 +57,8 @@ locals {
 
   # ネットワークのガードレールのうち、基盤の部品がないと満たせないもの。部品がないときは、その 1 本だけを無効にする。
   # - 「VNet を DDoS 保護プランに関連付ける」: プランがないとき
-  # - 「サブネットに経路表を付ける」: ファイアウォールがないとき（経路の向け先がない）
+  # 「サブネットに経路表を付ける」は、いつも拒否にする。払い出しは、ファイアウォールがなくても経路表を作って
+  # サブネットに付けるので、free でも満たせる（ハブのサブネットは hub-exemptions.tf で外す）。
   ddos_plan_exists = local.toggles.ddos_protection == "network"
   # VNet をプランに関連付ける割り当て（Modify）。修復用の ID は、VNet に書くロール（ライブラリが出す）に加えて、
   # プランに参加する権限（ddosProtectionPlans/join/action）と、VNet が範囲を受けた IPAM のプールへの関連付けの
@@ -69,7 +70,7 @@ locals {
         parameters = {
           ddosPlanResourceId = jsonencode({ value = local.ddos_plan_exists ? local.resources.ddos_protection_plan_id : "" })
           vnetModifyDdos     = jsonencode({ value = local.ddos_plan_exists ? "Modify" : "Disabled" })
-          subnetUdr          = jsonencode({ value = local.toggles.firewall ? "Deny" : "Disabled" })
+          subnetUdr          = jsonencode({ value = "Deny" })
         }
       }
     }

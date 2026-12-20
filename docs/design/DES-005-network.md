@@ -355,8 +355,9 @@ flowchart LR
 - サブネットのアドレスは、IPAM から取らない。IPAM から取ったサブネットは、アドレスが複数の形（`addressPrefixes`）になり、
   ゲートウェイ、ファイアウォール、委任したサブネットでは使えない（Learn の制限）。ハブの範囲そのものは IPAM から取っているので、台帳からは外れない。
 - 経路表のないサブネットを拒否するガードレール（`Enforce-GR-Network0` の `Deny-Subnet-Without-Udr`）は、
-  ファイアウォールがあるときに効く（[DES-003](DES-003-governance.md)）。ハブのサブネットは Azure のサービスのためのもので、
+  `free` でも効く（[DES-003](DES-003-governance.md)）。ハブのサブネットは Azure のサービスのためのもので、
   経路はサービスと基盤が決めるので、ハブのリソースグループを適用除外にする（`policy` スタック。カテゴリは「軽減済み」）。
+  部品を足す前から外しておくので、切り替え項目で部品を足しても、ハブのサブネットは拒否されない。
 - NSG のないサブネットを拒否するガードレール（`Enforce-GR-Network0` の `Deny-Subnet-Without-NSG`）は、`GatewaySubnet`、
   ファイアウォールの 2 つのサブネット、`RouteServerSubnet` だけを対象から外す。そこには NSG を付けない
   （`GatewaySubnet` は NSG を付けるとガードレールが拒否し、ファイアウォールは Azure が受け付けない）。
