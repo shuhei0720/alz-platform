@@ -128,6 +128,21 @@ def test_home_notices_list_high_risks_with_new_ones_marked(page: Page) -> None:
     expect(page.get_by_role("heading", name="ポリシーの非準拠（2 件）")).to_be_visible()
 
 
+@pytest.mark.req("FR-PRT-17", "FR-PRT-32")
+def test_home_notices_tell_an_exemption_near_its_end(page: Page, sign_in: Any) -> None:
+    sign_in("suzuki")
+    page.goto("/")
+    recruit = page.get_by_role("region", name="お知らせ").get_by_role("region", name="採用サイト")
+    exemption = recruit.get_by_role("listitem").filter(has_text="campaign-site-without-cmk")
+    expect(exemption).to_contain_text(re.compile(r"適用除外・期限 \d{4}-\d{2}-\d{2}（あと 20 日）"))
+
+    # 項目から、期限の分かる適用除外の台帳へ。
+    exemption.get_by_role("link").click()
+    expect(page).to_have_url(re.compile(r"/ledger/exemptions$"))
+    row = _exemptions(page).get_by_role("row").filter(has_text="campaign-site-without-cmk")
+    expect(row).to_contain_text("あと 20 日")
+
+
 @pytest.mark.req("FR-PRT-17", "FR-PRT-11")
 def test_notices_wait_for_the_platform(page: Page, platform_state: Any) -> None:
     platform_state("none")
@@ -164,7 +179,7 @@ def test_administrator_runs_the_notices_now_and_sends_a_test_mail(page: Page, si
     expect(section).to_contain_text("差出人 DoNotReply@demo.azurecomm.net")
     runs = section.get_by_role("table")
     expect(runs.get_by_role("row").nth(1)).to_contain_text("定期")
-    expect(runs.get_by_role("row").nth(1)).to_contain_text("6 個のうち 3 個に、合わせて 5 件")
+    expect(runs.get_by_role("row").nth(1)).to_contain_text("6 個のうち 3 個に、合わせて 6 件")
 
     section.get_by_role("button", name="いますぐ実行する").click()
     dialog = page.get_by_role("dialog", name="定期通知を、いますぐ実行しますか")

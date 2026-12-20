@@ -966,14 +966,21 @@ export function useDiagram() {
 
 /** 定期通知が知らせる、リスクの高い項目。 */
 export type NoticeItem = {
-  kind: "security" | "policy";
-  /** セキュリティは推奨事項の名前、ポリシーは割り当て（<管理グループ>/<割り当ての名前>）。 */
+  /** exemption は、期限まで 30 日以内か、期限を過ぎた適用除外。 */
+  kind: "exemption" | "security" | "policy";
+  /**
+   * セキュリティは推奨事項の名前、ポリシーは割り当て（<管理グループ>/<割り当ての名前>）、
+   * 適用除外は exemption:<適用除外の名前>。
+   */
   key: string;
   title: string;
-  /** 該当するリソースの数。 */
+  /** 該当するリソースの数（適用除外は 0）。 */
   total: number;
   /** 前回の定期通知になかった項目。 */
   new: boolean;
+  /** 適用除外の期限（YYYY-MM-DD）と、残りの日数（過ぎたら負）。 */
+  expires?: string;
+  days_left?: number;
 };
 
 export type Notice = {
