@@ -12,6 +12,9 @@
 - ファイアウォール: ポリシーの下の、払い出しごとのルールのまとまり（rcg-lz-*）を消す
   （landing-zones）
 - ゲートウェイ: スポークのピアリングが、ハブのゲートウェイを使わないようにする（connectivity）
+- 切り替え項目で外す割り当て（AMBA など）: ポリシーのスタックが割り当てを消すまで、ポリシーは
+  リソースを作り続ける。各スタックが片付けた後に作り直すので、先に強制をやめる（policy）。
+  management のスタックの前に動く
 
 それぞれ、そのリソースを作った ID で実行する。
 何を手放すかは、切り替え項目と Azure の実際の状態で決まる。
@@ -22,7 +25,7 @@ Terraform が、なくなったものとして state から外す。
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -71,7 +74,50 @@ def ddos_removed(platform: Platform, *, destroy: bool = False) -> bool:
 # --- ポリシー（governance の ID）-----------------------------------------------------
 
 
-def policy_steps(arm: ArmClient, platform: Platform) -> list[Step]:
+def policy_steps(arm: ArmClient, platform: Platform, closed: Sequence[str]) -> list[Step]:
+    """ポリシーが作るもの、付けるものを外す前に、その効果を止める。
+
+    `closed` は、切り替え項目が無効なので割り当てない（ポリシーのスタックが、後で消す）
+    割り当ての名前（config.closed_policy_assignments）。
+    """
+    return [*_closed_steps(arm, platform, closed), *_ddos_policy_steps(arm, platform)]
+
+
+def _closed_steps(arm: ArmClient, platform: Platform, closed: Sequence[str]) -> list[Step]:
+    """切り替え項目で外す割り当てを、強制しない。
+
+    外すまでの間も、DeployIfNotExists などは、リソースの作成と更新のたびに作る。
+    強制しなければ作らない。AMBA を外したとき、management のスタックが消したアラートを、
+    接続のスタックが部品を消している間に作り直した（実環境で起きた）。
+    """
+    if not closed:
+        return []
+    names = ", ".join(f"'{name}'" for name in sorted(closed))
+    query = " ".join(
+        [
+            "policyresources",
+            "| where type =~ 'microsoft.authorization/policyassignments'",
+            f"| where name in~ ({names})",
+            "| where tostring(properties.enforcementMode) !~ 'DoNotEnforce'",
+            "| project id",
+            "| order by id asc",
+        ]
+    )
+    steps: list[Step] = []
+    for row in arm.graph(query, management_groups=[platform.root_id]):
+        found = arm.get(row["id"], ASSIGNMENT_API)
+        body = _not_enforced(found)
+        if body is not None:
+            steps.append(
+                Step(
+                    f"外す割り当てを強制しない: {row['id']}",
+                    _put(arm, row["id"], ASSIGNMENT_API, body),
+                )
+            )
+    return steps
+
+
+def _ddos_policy_steps(arm: ArmClient, platform: Platform) -> list[Step]:
     """VNet をプランに関連付ける効果を止める。ポリシーのスタックが後で書く値と同じにする。
 
     - Enable-DDoS-VNET: 割り当てを強制しない（ポリシーのスタックが、後で割り当てごと消す）
@@ -126,18 +172,28 @@ def _ddos_assignments(arm: ArmClient, platform: Platform) -> list[str]:
 
 def _released_assignment(found: dict[str, Any]) -> dict[str, Any] | None:
     """効果を止めた割り当ての本体。もう止まっていれば None。"""
+    if found["name"].lower() == ENABLE_DDOS:
+        return _not_enforced(found)
     properties = dict(found["properties"])
-    name = found["name"].lower()
-    if name == ENABLE_DDOS:
-        if properties.get("enforcementMode") == "DoNotEnforce":
-            return None
-        properties["enforcementMode"] = "DoNotEnforce"
-    else:
-        parameters = dict(properties.get("parameters") or {})
-        released = {"vnetModifyDdos": {"value": "Disabled"}, "ddosPlanResourceId": {"value": ""}}
-        if all(parameters.get(key) == value for key, value in released.items()):
-            return None
-        properties["parameters"] = {**parameters, **released}
+    parameters = dict(properties.get("parameters") or {})
+    released = {"vnetModifyDdos": {"value": "Disabled"}, "ddosPlanResourceId": {"value": ""}}
+    if all(parameters.get(key) == value for key, value in released.items()):
+        return None
+    properties["parameters"] = {**parameters, **released}
+    return _assignment_body(found, properties)
+
+
+def _not_enforced(found: dict[str, Any]) -> dict[str, Any] | None:
+    """強制しない割り当ての本体。もう強制していなければ None。"""
+    properties = dict(found["properties"])
+    if properties.get("enforcementMode") == "DoNotEnforce":
+        return None
+    properties["enforcementMode"] = "DoNotEnforce"
+    return _assignment_body(found, properties)
+
+
+def _assignment_body(found: dict[str, Any], properties: dict[str, Any]) -> dict[str, Any]:
+    """割り当てを置き直す本体。ID（修復に使う）と場所は、そのまま残す。"""
     body: dict[str, Any] = {"properties": properties}
     for key in ("identity", "location"):
         if key in found:

@@ -10,7 +10,7 @@ uv run alzkit versions update       固定しているバージョンを、最�
 uv run alzkit models check          エージェントのモデルの新しい版、廃止の予定、単価の違いを表示する
 uv run alzkit policy remediate      自動修復型のポリシーに非準拠のリソースを、修復タスクで直す
 uv run alzkit policy exemptions     期限が近いか、過ぎた適用除外を表示する
-uv run alzkit amba cleanup          AMBA のポリシーが作ったアラートを消す（基盤の削除のとき）
+uv run alzkit amba cleanup          AMBA のポリシーが作ったアラートを消す（無効のときと削除のとき）
 uv run alzkit detach <対象>         費用のかかる部品を外す前に、使っている側から手放す
 uv run alzkit seed plan             種まきで何が変わるかを表示する（読み取りだけ）
 uv run alzkit seed apply            種まきを実行する
@@ -204,16 +204,30 @@ def _remediate(paths: RepoPaths, *, skip_evaluation: bool) -> int:
     return 1 if failed else 0
 
 
-def _amba_cleanup(paths: RepoPaths) -> int:
+def _amba_cleanup(paths: RepoPaths, args: argparse.Namespace) -> int:
     from alzkit import amba
-    from alzkit.arm import ArmWriter
+    from alzkit.arm import ArmClient, ArmWriter
     from alzkit.credential import default_credential
 
     platform = config.load(paths.config)
-    with ArmWriter(default_credential(platform.tenant_id)) as arm:
-        removed = amba.cleanup(arm, platform)
-    print(f"AMBA のアラートのルールを {len(removed)} 件消しました")
+    client = ArmClient if args.dry_run else ArmWriter
+    with client(default_credential(platform.tenant_id)) as arm:
+        found = amba.leftovers(arm, platform, destroy=args.destroy)
+        for rule_id, _ in found:
+            print(f"- {rule_id}")
+        if not args.dry_run:
+            amba.delete(arm, found)
+    verb = "消すルール" if args.dry_run else "消したルール"
+    print(f"{verb}: {len(found)} 件" if found else "消す AMBA のルールは、ありません")
+    _github_output(args, needed=bool(found))
     return 0
+
+
+def _github_output(args: argparse.Namespace, *, needed: bool) -> None:
+    """--github-output のとき、後のジョブが使う needed を書く。"""
+    if args.github_output:
+        with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
+            output.write(f"needed={'true' if needed else 'false'}\n")
 
 
 def _detach(paths: RepoPaths, args: argparse.Namespace) -> int:
@@ -226,7 +240,8 @@ def _detach(paths: RepoPaths, args: argparse.Namespace) -> int:
     others: list[str] = []
     with client(default_credential(platform.tenant_id)) as arm:
         if args.target == "policy":
-            steps = detach.policy_steps(arm, platform)
+            closed = config.closed_policy_assignments(platform, paths.config)
+            steps = detach.policy_steps(arm, platform, closed)
         elif args.target == "landing-zones":
             steps = detach.landing_zone_steps(arm, platform)
         else:
@@ -239,9 +254,7 @@ def _detach(paths: RepoPaths, args: argparse.Namespace) -> int:
         print(f"::warning::DDoS 保護プランに、まだ関連付いている VNet があります: {network_id}")
     verb = "手放すもの" if args.dry_run else "手放したもの"
     print(f"{verb}: {len(steps)} 件" if steps else "手放すものは、ありません")
-    if args.github_output:
-        with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
-            output.write(f"needed={'true' if steps else 'false'}\n")
+    _github_output(args, needed=bool(steps))
     return 0
 
 
@@ -365,8 +378,18 @@ def main(argv: list[str] | None = None) -> int:
 
     amba_parser = commands.add_parser("amba", help="AMBA（Azure Monitor Baseline Alerts）")
     amba_commands = amba_parser.add_subparsers(dest="amba_command", required=True)
-    amba_commands.add_parser(
-        "cleanup", help="AMBA のポリシーが作ったアラートのルールを消す（基盤の削除のとき）"
+    amba_cleanup = amba_commands.add_parser(
+        "cleanup",
+        help="AMBA のポリシーが作ったアラートのルールを消す（無効にしたときと、基盤の削除のとき）",
+    )
+    amba_cleanup.add_argument(
+        "--destroy", action="store_true", help="基盤の削除。amba が有効でも、すべて消す"
+    )
+    amba_cleanup.add_argument("--dry-run", action="store_true", help="消すものを表示するだけ")
+    amba_cleanup.add_argument(
+        "--github-output",
+        action="store_true",
+        help="消すものがあるかを、GitHub Actions の出力（needed）に書く",
     )
 
     detach_parser = commands.add_parser(
@@ -475,7 +498,7 @@ def main(argv: list[str] | None = None) -> int:
         return _remediate(paths, skip_evaluation=args.skip_evaluation)
 
     if args.command == "amba":
-        return _amba_cleanup(paths)
+        return _amba_cleanup(paths, args)
 
     if args.command == "detach":
         return _detach(paths, args)

@@ -279,17 +279,24 @@ def load_removed_policy_assignments(config_dir: Path) -> list[str]:
     return [name for item in data["removed_assignments"] for name in item["assignments"]]
 
 
+def closed_policy_assignments(platform: Platform, config_dir: Path) -> list[str]:
+    """切り替え項目が無効なので、割り当てないポリシー。"""
+    return sorted(
+        {
+            name
+            for gate in load_policy_gates(config_dir)
+            if not gate.is_open(platform.toggles)
+            for name in gate.assignments
+        }
+    )
+
+
 def excluded_policy_assignments(platform: Platform, config_dir: Path) -> list[str]:
     """割り当てないポリシー。この基盤では使わないものと、切り替え項目が無効のもの。
 
     Terraform の modules/config と同じ規則。
     """
-    closed = {
-        name
-        for gate in load_policy_gates(config_dir)
-        if not gate.is_open(platform.toggles)
-        for name in gate.assignments
-    }
+    closed = closed_policy_assignments(platform, config_dir)
     return sorted({*load_removed_policy_assignments(config_dir), *closed})
 
 
