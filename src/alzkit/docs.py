@@ -96,7 +96,12 @@ def read_documents(paths: RepoPaths) -> tuple[list[Document], list[Problem]]:
 def check_documents(paths: RepoPaths) -> list[Problem]:
     documents, problems = read_documents(paths)
     problems += _check_identity(paths, documents)
-    for path in [*managed_documents(paths), paths.docs / "README.md", paths.root / "README.md"]:
+    # リポジトリの直下の文書（README、CONTRIBUTING など）も、リンク切れを確かめる。
+    for path in [
+        *managed_documents(paths),
+        paths.docs / "README.md",
+        *sorted(paths.root.glob("*.md")),
+    ]:
         if path.is_file():
             problems += _check_links(paths, path)
     problems += _check_requirements(paths)
@@ -325,7 +330,7 @@ GENERATORS: dict[str, Callable[[RepoPaths, Path], str]] = {
 
 
 def _files_with_generated_blocks(paths: RepoPaths) -> list[Path]:
-    candidates = [paths.root / "README.md", *sorted(paths.docs.rglob("*.md"))]
+    candidates = [*sorted(paths.root.glob("*.md")), *sorted(paths.docs.rglob("*.md"))]
     return [path for path in candidates if path.is_file()]
 
 

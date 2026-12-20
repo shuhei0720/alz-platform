@@ -1,0 +1,170 @@
+# alz-platform
+
+[English](README.md) | 日本語
+
+Azure の基盤（管理グループ、ポリシー、共有ネットワーク、ログ基盤）を Terraform で構築・運用し、
+社内の利用者がセルフサービスで Azure を使い始められるようにするためのリポジトリ。
+
+学習と検証に使う環境なので、基盤は何度も作っては消す。
+セルフサービスポータルと、パイプラインの土台（state、CI 用の ID）は常設部分として基盤の外に置き、
+基盤のデプロイと削除はポータルの管理者用の画面から起動する。
+
+ポータルでできることは、[紹介ページ](https://ca-alz-portal.livelypond-470f0714.japaneast.azurecontainerapps.io/intro/)（サインインなしで見られる）に、実際の画面の動きでまとめてある。
+画面は、見本のデータ（架空の人と会社）でポータルを動かして撮ったもの。
+
+<p>
+  <img src="portal/public/intro/consult.gif" width="49%" alt="構成の相談: 作りたいものを伝えると、エージェントが推奨の構成と月額の目安を出す">
+  <img src="portal/public/intro/request.gif" width="49%" alt="申請と承認: 利用者が申請し、基盤管理者が承認すると、パイプラインが Azure に反映する">
+</p>
+
+## いまの状態
+
+**すべてのフェーズを作り終え、`free` と `production` の両方の構成を実環境にデプロイして確かめた。ふだんは `free` で動かしている。**
+
+| フェーズ | 内容 | 状態 |
+|:--|:--|:--|
+| 0 | リポジトリの骨格、設定とスキーマ、検証ツール、テストの枠組み、静的検査の CI、文書の枠組み | 完了 |
+| 1 | 常設部分の土台（種まき、CI 用の ID、スタックを plan・apply するパイプライン） | 完了 |
+| 2 | 管理グループ、ポリシー、基盤全体のデプロイと削除のワークフロー | 完了（デプロイ、再実行で差分なし、削除、削除後の再デプロイを実環境で確認） |
+| 3 | ログ基盤、セキュリティ（Defender for Cloud） | 完了（`free` と `production` の両方を実環境で確認） |
+| 4 | ネットワーク | 完了（`free` と `production` の両方を実環境で確認） |
+| 5 | サブスクリプションの払い出し | 完了（既存のサブスクリプションへの払い出しは、作成、変更、廃止、取り消しを実環境で確認。新しく作る流れは、アカウントの上限のため未確認） |
+| 6 | セルフサービスポータル、利用者ガイド、紹介ページ、基盤管理者の学習ページ | 完了（GitHub とのやり取り（申請の PR、基盤のデプロイの起動）は、基盤管理者が GitHub App を作った後に、実環境で確かめる。[ポータルの詳細設計書の 13 章](docs/design/DES-007-portal.md)） |
+| 7 | 模擬利用者とサンプルアプリでの通しの確認、全体の見直し | 完了 |
+
+- 構成の切り替え: `free` → `production` → `free` を、2026-12-20 に実環境で確かめた（[ADR-0047](docs/adr/ADR-0047-detach-before-removal.md)）。
+- 基盤全体の削除: `free` の構成からの削除は、2026-12-18 に実環境で確かめた。`production` の構成のままの削除は、費用がかかるので確かめていない（`free` に戻してから削除すれば、確かめた手順だけになる）。
+
+## 文書
+
+要件、設計、設計判断の理由は [docs/](docs/README.md) にある。最初に読むなら次の 5 つ。
+
+- [要件定義書](docs/requirements/REQ-001-requirements.md)
+- [基本設計書](docs/design/DES-001-architecture.md)
+- [初期構築の手順（種まき）](docs/operations/OPS-001-initial-setup.md)
+- [基盤のデプロイと削除の手順](docs/operations/OPS-002-landing-zone-lifecycle.md)
+- [運用設計（自動で動くものと、人に残る作業）](docs/operations/OPS-003-operations.md)
+
+## 構成
+
+ディレクトリごとの内容は、[基本設計書の 2 章](docs/design/DES-001-architecture.md)にある。
+
+## 設定
+
+基盤全体の入力は、2 つのファイルに書く。リポジトリを公開しているので、ここに書いた ID とメールアドレスは誰でも読める。
+
+| ファイル | 書くこと | 変え方 |
+|:--|:--|:--|
+| `config/platform.yaml` | テナント、基盤用と常設部分用のサブスクリプション、リポジトリ、請求先 | PR と、種まきのやり直し |
+| `config/settings.yaml` | リージョンとアドレス空間、アドレスの予約、予算、通知先、定期通知、共通タグ、基盤の構成（プロファイルと切り替え項目） | ポータルの申請（PR でも変えられる） |
+
+プロファイルは 2 つある。違うのは、費用のかかる部品だけ。ポリシーの強制など、費用のかからない設定は同じにしている。
+どちらかを選んだうえで、部品の有無や SKU を、項目ごとに変えられる（ポータルの「管理」→「基盤の構成を変える」）。
+部品ごとの違いは[基本設計書の 3 章](docs/design/DES-001-architecture.md)にある。
+
+| プロファイル | 内容 | 月額の目安（2026 年 12 月の定価） |
+|:--|:--|:--|
+| `free` | 費用のかかる部品（Azure Firewall、ゲートウェイ、Bastion など）を置かない | 約 65〜75 ドルと、払い出し 1 件あたり約 5 ドル（VNet つきなら約 20 ドル） |
+| `production` | すべての部品を置く | 約 7,800 ドルと、ログの従量分 |
+
+## 検査とテスト
+
+必要なもの: [uv](https://docs.astral.sh/uv/)、Terraform 1.17 以上、[TFLint](https://github.com/terraform-linters/tflint)（なくても動くが、その検査は飛ばす）。
+
+```bash
+uv sync
+```
+
+```bash
+uv run ruff format --check . && uv run ruff check .
+```
+
+```bash
+uv run alzkit validate --strict
+```
+
+```bash
+uv run alzkit docs check
+```
+
+```bash
+uv run pytest
+```
+
+```bash
+uv run alzkit terraform check
+```
+
+CI（`.github/workflows/ci.yaml`）は、同じコマンドに加えてワークフロー自体の検査（actionlint、zizmor）を実行する。
+
+固定しているバージョン（Azure の API、ALZ ライブラリ、Terraform、uv、TFLint）を最新版と比べる。差があれば、書き換える。
+
+```bash
+uv run alzkit versions check
+```
+
+```bash
+uv run alzkit versions update
+```
+
+Azure に接続するもの:
+
+```bash
+uv run alzkit seed plan
+```
+
+```bash
+uv run pytest tests/plan --plan-json tfplan.json --stack bootstrap
+```
+
+```bash
+uv run pytest tests/spec --live
+```
+
+- `validate --strict` は、仮の値（`00000000-...` の ID、`example.invalid` のアドレス）が残っていると失敗する。
+- `seed plan` は、初期構築（種まき）で作成・変更するものを、読み取りだけで表示する。
+- `tests/plan` は、`terraform show -json` の出力を検査する。パイプラインが plan のたびに実行する。
+- `tests/spec --live` は、設定したテナントに読み取りで接続する。`--live` を付けなければ接続しない。
+  基盤を削除した後の検査（`test_destroyed.py`）は、`--after-destroy` を付けたときだけ実行する。
+
+## ポータル
+
+セルフサービスポータルは、API（`src/alzportal/`、Python）と画面（`portal/`、React）でできている。
+設計は[詳細設計書（ポータル）](docs/design/DES-007-portal.md)にある。
+
+手元では、見本のデータで動かせる。Azure にも GitHub にもつながない。必要なもの: Node.js 26。
+
+```bash
+(cd portal && npm ci && npm run build)
+```
+
+```bash
+uv run alzportal --demo
+```
+
+<http://127.0.0.1:8000> を開く。画面の上の帯で、見る人（利用者、基盤管理者など）と、基盤の状態を切り替えられる。
+
+画面を直すときは、API を上のコマンドで動かしたまま、画面だけを開発用に起動する（<http://127.0.0.1:5173>）。
+
+```bash
+(cd portal && npm run dev)
+```
+
+検査と、画面を通したテスト（ブラウザーの自動操作）:
+
+```bash
+(cd portal && npm run check)
+```
+
+```bash
+uv run --group e2e playwright install chromium
+```
+
+```bash
+uv run --group e2e pytest tests/e2e
+```
+
+API の単体テスト（`tests/unit/portal/`）は、`uv run pytest` に含まれる。
+パイプライン（`.github/workflows/portal.yaml`）は、PR ごとに同じコマンドを実行する。`main` へのマージで、
+確かめた画面を入れた配布物を作り、Azure（Container Apps）にデプロイして、デプロイしたポータルを同じように確かめる。
+コンテナーイメージは作らない（[ADR-0032](docs/adr/ADR-0032-portal-release-without-registry.md)）。
