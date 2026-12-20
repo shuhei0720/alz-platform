@@ -100,18 +100,23 @@ def role_assignments(
     platform: Platform,
     definitions: Mapping[str, Mapping[str, Any]],
     groups: Mapping[str, str],
+    applications: Mapping[str, str],
     *,
     landing_zones: bool,
     policy: bool,
 ) -> list[dict[str, Any]]:
-    """見本の、ロールの割り当て。`groups` は、あるチームのグループ（チームの名前から ID）。"""
+    """見本の、ロールの割り当て。
+
+    `groups` は、あるチームのグループ（チームの名前から ID）。
+    `applications` は、あるチームのアプリのサービスプリンシパル（<チーム>/<アプリ> から ID）。
+    """
     rows: list[dict[str, Any]] = []
     if landing_zones:
         for name, definition in definitions.items():
             target = definition.get("subscription_id", "")
             if not target or definition.get("removed"):
                 continue
-            rows += _from_definition(platform, name, definition, groups)
+            rows += _from_definition(platform, name, definition, groups, applications)
         rows += [
             # サブスクリプションを作った ID（払い出しのパイプライン）に、Azure が所有者を付ける。
             _row(
@@ -213,7 +218,11 @@ def role_assignments(
 
 
 def _from_definition(
-    platform: Platform, name: str, definition: Mapping[str, Any], groups: Mapping[str, str]
+    platform: Platform,
+    name: str,
+    definition: Mapping[str, Any],
+    groups: Mapping[str, str],
+    applications: Mapping[str, str],
 ) -> list[dict[str, Any]]:
     """払い出しのスタックが、定義の使う人から作る割り当て（stacks/landing-zones）。"""
     rows = []
@@ -227,6 +236,11 @@ def _from_definition(
             if item["team"] not in groups:
                 continue  # チームのグループがまだない。払い出しのパイプラインは飛ばす。
             who, principal, kind = f"team:{item['team']}", groups[item["team"]], "Group"
+        elif "application" in item:
+            if item["application"] not in applications:
+                continue  # アプリの登録がまだない。払い出しのパイプラインは飛ばす。
+            who = f"app:{item['application']}"
+            principal, kind = applications[item["application"]], "ServicePrincipal"
         else:
             who, principal, kind = (
                 item["principal_id"],

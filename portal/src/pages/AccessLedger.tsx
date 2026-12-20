@@ -292,16 +292,20 @@ function Table({ rows, open }: { rows: AccessRow[]; open: boolean }) {
 
 function Details({ row, open }: { row: AccessRow; open: boolean }) {
   const { principal, entry } = row;
+  // チームのアプリは、そのチームの画面に、アプリの登録が出る。
+  const team = principal.team || principal.application?.split("/")[0];
+  // 作成待ちのものは、相手ができるのを待っている。
+  const maker = principal.application ? "チームのアプリの登録" : "チームのグループ";
   return (
     <>
       <dl className="kv">
         <dt>相手</dt>
         <dd>
           {whoOf(row)}（{typeOf(row)}）
-          {principal.team && (
+          {team && (
             <>
               {" "}
-              › <Link to={`/teams/${principal.team}`}>チームの画面</Link>
+              › <Link to={`/teams/${team}`}>チームの画面</Link>
             </>
           )}
         </dd>
@@ -335,8 +339,7 @@ function Details({ row, open }: { row: AccessRow; open: boolean }) {
           <>
             <dt>定義の書き方</dt>
             <dd>
-              {entry.team ? `チーム ${entry.team}` : `オブジェクト ID ${entry.principal_id}`}に
-              {ROLES[entry.role] ?? entry.role}
+              {entryName(entry)}に{ROLES[entry.role] ?? entry.role}
               {entry.zone && `（カスタムの Private DNS ゾーン ${entry.zone} のレコード）`}
             </dd>
           </>
@@ -363,8 +366,8 @@ function Details({ row, open }: { row: AccessRow; open: boolean }) {
       )}
       {row.status === "pending" && (
         <p className="muted">
-          定義にはありますが、Azure
-          にはまだありません。チームのグループができると、払い出しのパイプラインが付けます。
+          定義にはありますが、Azure にはまだありません。{maker}
+          ができると、払い出しのパイプラインが付けます。
         </p>
       )}
       <p className="entry__foot">
@@ -384,7 +387,15 @@ function Details({ row, open }: { row: AccessRow; open: boolean }) {
 function whoOf(row: AccessRow) {
   const { principal } = row;
   if (principal.team) return `チーム ${principal.team}`;
+  if (principal.application) return `アプリ ${principal.application}`;
   return principal.display_name || principal.id || "（不明）";
+}
+
+/** 払い出しの定義の、使う人の書き方。 */
+function entryName(entry: NonNullable<AccessRow["entry"]>) {
+  if (entry.team) return `チーム ${entry.team}`;
+  if (entry.application) return `アプリ ${entry.application}`;
+  return `オブジェクト ID ${entry.principal_id}`;
 }
 
 function typeOf(row: AccessRow) {

@@ -25,10 +25,12 @@ flowchart LR
   APP --> SP[サービスプリンシパル]
   APP --> FIC[フェデレーション資格情報]
   PORTAL[ポータル] -. メンバーの足し引き .-> GROUP
-  LZ[config/landing-zones/<br>sales-portal.yaml<br>access: team] --> VEND[landing-zones スタック]
+  LZ[config/landing-zones/<br>sales-portal.yaml<br>access: team、application] --> VEND[landing-zones スタック]
   VEND -. 一意な名前で ID を読む .-> GROUP
+  VEND -. 一意な名前で ID を読む .-> SP
   VEND --> RBAC[サブスクリプションの<br>ロール割り当て]
   RBAC -. 相手 .-> GROUP
+  RBAC -. 相手 .-> SP
 ```
 
 ## 2. 定義
@@ -60,7 +62,8 @@ applications:                 # 任意。20 個まで
 
 - アプリの名前と、アプリの中の資格情報の名前が重ならない。
 - 同じアプリに、同じ相手（リポジトリと環境、またはマネージド ID）を 2 回書かない。
-- 払い出しの定義の `access` の `team` が、定義のあるチームを指す。
+- 払い出しの定義の `access` の `team` が、定義のあるチームを指す。`application`（`<チーム>/<アプリ>`）が、
+  定義のあるチームの `applications` にあるアプリを指す。
 
 ## 3. 名前
 
@@ -89,6 +92,7 @@ applications:                 # 任意。20 個まで
 - シークレットと証明書。アプリの登録の所有者は directory の ID だけなので、チームの人は足せない。
 - グループのメンバー。チームの管理者がポータルで足し引きする。Terraform は見ない。
 - API の権限（Microsoft Graph の委任された権限など）と、その同意。要るときは、基盤管理者が Entra 管理センターで与える。
+- Azure のロール。アプリに Azure の権限が要るときは、払い出しの定義の `access` に `application` を書く（6 章）。
 
 GitHub Actions の資格情報の subject は、リポジトリと環境から決まる（`repo:<持ち主>/<リポジトリ>:environment:<環境>`）。
 2026-07-15 以降に作ったリポジトリは、持ち主とリポジトリの ID を含む形になるので、定義に `owner_id` と
@@ -102,7 +106,7 @@ Graph の権限（アプリケーションの権限）は、種まきが与え�
 |:--|:--|:--|
 | directory | `Application.Read.All`、`Application.ReadWrite.OwnedBy`、`Group.Create`、`User.ReadBasic.All` | `entra` の apply。作れるのはグループとアプリの登録。変えられるのは、自分が所有者のものだけ |
 | plan | `Application.Read.All`、`Group.ReadBasic.All`、`User.ReadBasic.All` | すべてのスタックの plan（読むだけ） |
-| vending | `Group.ReadBasic.All` | `landing-zones` の apply。チームのグループの ID を読むだけ |
+| vending | `Application.Read.All`、`Group.ReadBasic.All` | `landing-zones` の apply。チームのグループと、チームのアプリのサービスプリンシパルの ID を読むだけ |
 | ポータルの ID | `Application.Read.All`、`Group.Create`、`Group.ReadBasic.All`、`User.Create`、`User.ReadBasic.All` | チームのグループのメンバーの足し引き（所有者のグループだけ）。アカウントの作成（作った人の変更と削除はできない） |
 
 - directory は種まきが作り、`main` の GitHub の環境 `directory` だけを信頼する。Azure では、自分とポータルの ID の
@@ -129,11 +133,13 @@ Microsoft 365 グループの作成は、Entra ID P1 がないと制限できな
 
 ## 6. 払い出しとの結び付き
 
-払い出しの定義の `access` に、チームかオブジェクト ID を書く。
+払い出しの定義の `access` に、チーム、チームのアプリ、オブジェクト ID のどれかを書く。
 
 ```yaml
 access:
   - team: sales-portal
+    role: contributor
+  - application: sales-portal/web   # <チーム>/<アプリ>。アプリのサービスプリンシパルに付く
     role: contributor
   - principal_id: 00000000-0000-0000-0000-000000000000
     principal_type: User
@@ -142,9 +148,14 @@ access:
 
 - 払い出しのスタックは、チームのグループの ID を、一意な名前（`uniqueName eq '<root_id>-team-<チーム>'`）で
   Graph から読む。entra の state は読まない（[DES-001](DES-001-architecture.md) の 4 章）。
-- ロール割り当ての名前は、チームとロールから決まる。グループを作り直しても、名前は変わらず、相手だけ変わる。
-- 同じ申請でチームを足したときは、PR の plan の時点ではグループがないので、そのチームの割り当ては plan に出ない。
-  マージの後は、`entra` が `landing-zones` より先に apply されるので、グループがある。
+- アプリに Azure の権限を付けるのは、この `application` だけ。GitHub Actions の環境やマネージド ID が、フェデレーション資格情報で
+  アプリとして動くと、アプリのサービスプリンシパルに付けたロールで、サブスクリプションを操作できる。
+  払い出しのスタックは、アプリの登録を一意な名前（`uniqueName eq '<root_id>-app-<チーム>-<アプリ>'`）で読み、
+  そのアプリケーション ID（`appId eq '<ID>'`）で、サービスプリンシパルの ID を読む。オブジェクト ID を調べて書かなくてよい。
+- ロール割り当ての名前は、チーム（`team:<チーム>`）かアプリ（`app:<チーム>/<アプリ>`）と、ロールから決まる。
+  グループやアプリを作り直しても、名前は変わらず、相手だけ変わる。
+- 同じ申請でチームやアプリを足したときは、PR の plan の時点ではグループやアプリがないので、その割り当ては plan に出ない。
+  マージの後は、`entra` が `landing-zones` より先に apply されるので、グループとアプリがある。
 
 ## 7. 変える、消す
 
@@ -155,7 +166,7 @@ access:
 | チームの名前（ファイル名）を変える | 別のチームとして作り直す。メンバーとロールの割り当ては引き継がれない。古いグループの削除には、下の許可が要る |
 | チームを消す | グループを消す。メンバーと、そのグループへのロールの割り当ては失われる。払い出しの定義から先に外す（検証が、ないチームを指す `access` を通さない）。下の許可が要る |
 | アプリを足す、変える | アプリの登録を作る、定義どおりに変える |
-| アプリを消す | アプリの登録、サービスプリンシパル、資格情報を消す。アプリの登録は 30 日間「削除済みの項目」に残る。下の許可が要る |
+| アプリを消す | アプリの登録、サービスプリンシパル、資格情報を消す。アプリの登録は 30 日間「削除済みの項目」に残る。払い出しの定義の `access` から先に外す（検証が、ないアプリを指す `access` を通さない）。下の許可が要る |
 | 消したアプリを定義に戻す | 削除済みの項目に残っている同じ名前のアプリを、完全に消してから作る（復元しない）。アプリケーション ID は新しくなる |
 | 基盤を削除する | このスタックは削除しない（`config/stacks.yaml` の `kept`）。チームとアプリは残る |
 
@@ -211,13 +222,13 @@ Entra 管理センターの「アプリの登録」→「削除されたアプ�
 
 | テスト | 確かめること |
 |:--|:--|
-| `tests/unit/test_validate.py` | 定義のスキーマ、名前の重なり、払い出しの `access` が指すチーム |
+| `tests/unit/test_validate.py` | 定義のスキーマ、名前の重なり、払い出しの `access` が指すチームとアプリ |
 | `tests/unit/test_seed.py` | ID ごとの Graph の権限（ほかは外す）、テナントの既定、directory の ID の信頼 |
 | `tests/unit/test_plan.py` | Graph のリソースの種類の決め方 |
 | `tests/unit/test_ci.py` | パイプラインの順序と、チームの変更のときだけ動くこと |
 | `tests/spec/test_entra.py` | グループとアプリの登録が定義どおりで、定義にないものがないこと。所有者、シークレットがないこと、Graph の権限 |
 | `tests/spec/test_bootstrap.py` | directory の ID の Azure のロール |
-| `tests/spec/test_landing_zones.py` | 払い出しの `access` のチームに、ロールが付いていること |
+| `tests/spec/test_landing_zones.py` | 払い出しの `access` のチームと、チームのアプリのサービスプリンシパルに、ロールが付いていること |
 | `tests/unit/portal/test_teams.py` | ポータルの、見える範囲、メンバーの足し引きと履歴、権限、反映の遅れの扱い |
 | `tests/unit/portal/test_team_requests.py` | チームの申請（新しいファイル、名前の重なり、テナントにいない管理者、アプリの登録を消せないこと） |
 | `tests/unit/portal/test_account_requests.py` | アカウントの申請（リポジトリに出ないこと、受け取りとパスワード、名前の重なり、チームに入るまでの遅れ、ドメインがないとき） |

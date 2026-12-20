@@ -844,7 +844,9 @@ def _proposal(regions: list[str]) -> dict[str, Any]:
 def _assignment(row: dict[str, Any]) -> dict[str, Any]:
     """権限の台帳の 1 行を、エージェント向けに短くする（名前と、判断に要るものだけ）。"""
     principal = row["principal"]
-    who = principal.get("team") and f"team:{principal['team']}"
+    who = (principal.get("team") and f"team:{principal['team']}") or (
+        principal.get("application") and f"app:{principal['application']}"
+    )
     return {
         "who": who or principal.get("display_name") or principal["id"],
         "type": principal.get("service_type") or principal["type"],

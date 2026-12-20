@@ -51,10 +51,11 @@ updated: 2026-12-19
   - directory: `Application.Read.All`、`Application.ReadWrite.OwnedBy`、`Group.Create`、`User.ReadBasic.All`。
     変えられるのは、自分が所有者のグループとアプリの登録だけ。
   - plan: `Application.Read.All`、`Group.ReadBasic.All`、`User.ReadBasic.All`（読むだけ）。
-  - vending: `Group.ReadBasic.All`（チームのグループの ID を探すだけ）。
+  - vending: `Application.Read.All`、`Group.ReadBasic.All`（チームのグループと、チームのアプリのサービスプリンシパルの ID を探すだけ）。
   - ポータルの ID: メンバーの変更と、アカウントの作成（`Group.Create`、`User.Create` など）。ゲストは招待しない。
 - **払い出しとの結び付き**: 払い出しの定義の `access` に `team: <名前>` と書くと、そのチームのグループにロールを付ける。
-  払い出しのスタックは、グループの ID を、命名規則で決まる一意な名前で Graph から読む。entra の state は読まない。
+  `application: <チーム>/<アプリ>` と書くと、そのアプリのサービスプリンシパルにロールを付ける。
+  払い出しのスタックは、グループとアプリの登録の ID を、命名規則で決まる一意な名前で Graph から読む。entra の state は読まない。
 - **テナントの既定**: 利用者に、セキュリティグループ、アプリの登録、テナント、エージェント ID のブループリントを
   作らせない。ゲストの招待は、管理者と、ゲストの招待元のロールを持つ人だけ（`authorizationPolicy`。種まきが設定する）。
 - **消す**: 定義から外したチームとアプリは消す。アプリを定義に戻したときは、削除済みの項目に残っている同じ名前のアプリを

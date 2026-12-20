@@ -93,6 +93,8 @@ LANDING_ZONES: dict[str, dict[str, Any]] = {
                 "principal_type": "User",
                 "role": "owner",
             },
+            # チームのアプリ（GitHub Actions から動く）に、共同作成者のロールが付く。
+            {"application": "sales-portal/web", "role": "contributor"},
             # チーム（demo_teams.TEAMS）のメンバーに、共同作成者のロールが付く。
             {"team": "sales-portal", "role": "contributor"},
         ],
@@ -292,6 +294,8 @@ class DemoAzure:
         """チームのグループのメンバー（オブジェクト ID）。見本の Graph が答える。"""
         self.team_groups: Callable[[], dict[str, str]] = dict
         """あるチームのグループ（チームの名前から、オブジェクト ID）。見本の Graph が答える。"""
+        self.application_principals: Callable[[], dict[str, str]] = dict
+        """あるチームのアプリのサービスプリンシパル（<チーム>/<アプリ> から、オブジェクト ID）。"""
         self._insights = Insights(
             platform.root_id,
             {
@@ -444,6 +448,7 @@ class DemoAzure:
             self._platform,
             {**LANDING_ZONES, **self.applied},
             self.team_groups(),
+            self.application_principals(),
             landing_zones=self._has("landing-zones"),
             policy=self._has("policy"),
         )
@@ -1418,6 +1423,7 @@ class Demo:
         azure.changed = github.changed
         azure.team_members = graph.team_members
         azure.team_groups = graph.team_groups
+        azure.application_principals = graph.application_principals
         github.on_applied = self._applied
         # はじめは、初期設定が済んでいる。
         self.set_state(azure.state)

@@ -91,9 +91,10 @@ GRAPH_PERMISSIONS = {
     ),
 }
 # 最初のデプロイで bootstrap スタックが作る CI 用の ID。それまでは与えられない。
-# - vending: 払い出しの使う人に書いたチームの、グループの ID を、一意な名前で探す
+# - vending: 払い出しの使う人に書いたチームの、グループの ID を、一意な名前で探す。
+#            チームのアプリは、アプリの登録を一意な名前で探し、そのサービスプリンシパルの ID を読む
 DEPLOYED_GRAPH_PERMISSIONS = {
-    "vending": ("Group.ReadBasic.All",),
+    "vending": ("Application.Read.All", "Group.ReadBasic.All"),
 }
 PORTAL_GRAPH_PERMISSIONS = (
     "Application.Read.All",
