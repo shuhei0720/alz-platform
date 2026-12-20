@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>セルフサービスポータルの紹介 — Azure Landing Zones</title>
+    <meta
+      name="description"
+      content="Azure を使いたい人が、相談、申請、利用開始までを、ポータルだけで進められる基盤の紹介。"
+    />
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/intro/intro.css" />
+  </head>
+  <body>
+    <header class="hero">
+      <div class="wrap">
+        <p class="hero__eyebrow">Azure Landing Zones</p>
+        <h1>Azure を使い始めるまでを、ポータルだけで。</h1>
+        <p class="hero__lead">
+          作りたいものを相談し、申請し、承認されたら自動で Azure に反映される。ガードレール、ログ、セキュリティは基盤が持つので、利用者はアプリに集中できます。
+        </p>
+        <p class="hero__actions">
+          <a class="button button--primary" href="/">ポータルを開く（サインイン）</a>
+          <a class="button" href="https://github.com/shuhei0720/alz-platform">ソースと設計書（GitHub）</a>
+        </p>
+      </div>
+    </header>
+
+    <main>
+      <section class="points wrap" aria-labelledby="points">
+        <h2 id="points" class="visually-hidden">特長</h2>
+        <ul class="points__list">
+          <li>
+            <h3>セルフサービス</h3>
+            <p>サブスクリプション、ネットワーク、権限、適用除外まで、フォームから申請。基盤管理者が承認すると、パイプラインが反映します。</p>
+          </li>
+          <li>
+            <h3>守りは基盤が持つ</h3>
+            <p>ポリシーのガードレール、ログの集約、Defender for Cloud を、払い出したときから効かせます。人に強い権限を配りません。</p>
+          </li>
+          <li>
+            <h3>すべてコードで</h3>
+            <p>基盤も払い出しも Terraform（azapi）と YAML。ポータルの申請は PR になり、だれが何を変えたかが残ります。</p>
+          </li>
+          <li>
+            <h3>小さく始められる</h3>
+            <p>費用のかかる部品を置かない free と、すべてを置く production。決まりは同じで、部品だけを選べます。</p>
+          </li>
+        </ul>
+      </section>
+
+      <section class="feature wrap" aria-labelledby="consult">
+        <div class="feature__text">
+          <p class="feature__step">1 相談する</p>
+          <h2 id="consult">作りたいものを書くと、推奨の構成が返ってくる</h2>
+          <p>エージェントが、基盤の設計と決まり、利用者ガイド、Microsoft Learn、小売価格を調べて、払い出し先、VNet の大きさ、使うサービスと月額の概算を出します。その構成から、払い出しの申請を始められます。</p>
+          <p class="feature__note">エージェントは読むだけで、何も変えません。使える量は人ごとに決まっています。</p>
+        </div>
+        <figure class="feature__shot">
+          <picture>
+            <source srcset="/intro/consult.png" media="(prefers-reduced-motion: reduce)" />
+            <img src="/intro/consult.gif" width="1100" height="700" loading="lazy" alt="相談の画面で、社内向けの問い合わせ窓口を作りたいと書いて相談すると、推奨の構成（払い出し先 corp、サブネット、使うサービス、守る決まり）が出て、そこから払い出しの申請のフォームが埋まった状態で開く様子。" />
+          </picture>
+        </figure>
+      </section>
+
+      <section class="feature feature--reverse wrap" aria-labelledby="request">
+        <div class="feature__text">
+          <p class="feature__step">2 申請する</p>
+          <h2 id="request">申請は、承認されると自動で Azure に反映される</h2>
+          <p>フォームには、いまの内容が入っています。足りないところはその場で分かり、出すと検査が走ります。基盤管理者がホームで気づいて承認すると、パイプラインが Azure に適用し、進み具合がそのまま見えます。</p>
+          <p class="feature__note">申請の中身は GitHub の PR になります。差し戻しと取り下げもできます。</p>
+        </div>
+        <figure class="feature__shot">
+          <picture>
+            <source srcset="/intro/request.png" media="(prefers-reduced-motion: reduce)" />
+            <img src="/intro/request.gif" width="1100" height="700" loading="lazy" alt="利用者がサブネットを足す申請を出し、検査に通った後、基盤管理者が申請の一覧から開いて承認し、適用が終わるまでの様子。" />
+          </picture>
+        </figure>
+      </section>
+
+      <section class="feature wrap" aria-labelledby="diagram">
+        <div class="feature__text">
+          <p class="feature__step">3 いまを見る</p>
+          <h2 id="diagram">構成図は、Azure を読んでそのまま描く</h2>
+          <p>管理グループとサブスクリプションの階層、ハブとスポークのネットワーク、基盤のスタックを、それぞれの切り口で描きます。正常、差分あり、失敗、デプロイ中が、要素ごとに分かります。</p>
+        </div>
+        <figure class="feature__shot">
+          <picture>
+            <source srcset="/intro/diagram.png" media="(prefers-reduced-motion: reduce)" />
+            <img src="/intro/diagram.gif" width="1100" height="700" loading="lazy" alt="構成図の画面で、階層、ネットワーク、スタックの切り口を順に開き、要素ごとの状態の札が見える様子。" />
+          </picture>
+        </figure>
+      </section>
+
+      <section class="feature feature--reverse wrap" aria-labelledby="dashboard">
+        <div class="feature__text">
+          <p class="feature__step">4 守る</p>
+          <h2 id="dashboard">費用、セキュリティ、準拠を、サブスクリプションごとに</h2>
+          <p>今月の費用と月末の見込み、セキュアスコアと上げ方、ポリシーの非準拠と適用除外の頼み方を、自分のサブスクリプションごとに見られます。リスクの高い項目は、お知らせとメールで届きます。</p>
+        </div>
+        <figure class="feature__shot">
+          <picture>
+            <source srcset="/intro/dashboard.png" media="(prefers-reduced-motion: reduce)" />
+            <img src="/intro/dashboard.gif" width="1100" height="700" loading="lazy" alt="ホームのサブスクリプションの札から開き、費用、セキュリティ、準拠の内容を順に見る様子。" />
+          </picture>
+        </figure>
+      </section>
+
+      <section class="feature wrap" aria-labelledby="investigate">
+        <div class="feature__text">
+          <p class="feature__step">5 運用する</p>
+          <h2 id="investigate">基盤管理者の調査も、エージェントが手伝う</h2>
+          <p>お知らせから、そのまま調査を始められます。エージェントが運用ログ、パイプラインの記録、基盤の設定を読み、「いつ何が起きたか」「影響の範囲」「考えられる原因」「次にやること」にまとめます。直すのは、申請か PR です。</p>
+        </div>
+        <figure class="feature__shot">
+          <picture>
+            <source srcset="/intro/investigate.png" media="(prefers-reduced-motion: reduce)" />
+            <img src="/intro/investigate.gif" width="1100" height="700" loading="lazy" alt="基盤管理者がホームのお知らせから調査を始め、エージェントの答えが 4 つの見出しで出る様子。" />
+          </picture>
+        </figure>
+      </section>
+
+      <section class="feature feature--reverse feature--phone wrap" aria-labelledby="phone">
+        <div class="feature__text">
+          <p class="feature__step">6 どこからでも</p>
+          <h2 id="phone">スマホでも、横にずらさずに使える</h2>
+          <p>メニューは畳み、表はカードにします。申請の進み具合の確認も、相談も、そのままの画面でできます。</p>
+        </div>
+        <figure class="feature__shot">
+          <picture>
+            <source srcset="/intro/phone.png" media="(prefers-reduced-motion: reduce)" />
+            <img src="/intro/phone.gif" width="390" height="760" loading="lazy" alt="スマホの幅で、ホームからメニューを開いて構成図と相談に移り、相談の答えを読む様子。" />
+          </picture>
+        </figure>
+      </section>
+
+      <section class="how wrap" aria-labelledby="how">
+        <h2 id="how">しくみ</h2>
+        <ol class="how__flow">
+          <li><strong>ポータル</strong><span>Container Apps。マネージド ID で Azure と GitHub を読む</span></li>
+          <li><strong>申請</strong><span>GitHub の PR。検査が通り、基盤管理者が承認する</span></li>
+          <li><strong>パイプライン</strong><span>GitHub Actions と Terraform。フェデレーションの資格情報で、シークレットなし</span></li>
+          <li><strong>Azure</strong><span>管理グループ、ポリシー、ハブとスポーク、ログ、払い出したサブスクリプション</span></li>
+        </ol>
+        <p>設計書、決定の記録、利用者ガイドは、リポジトリに置き、ポータルの「文書」で読めます。</p>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <div class="wrap">
+        <p>画面は、見本のデータ（架空の人と会社）でポータルを動かして撮ったものです。</p>
+        <p><a href="/">ポータルを開く</a> ・ <a href="https://github.com/shuhei0720/alz-platform">GitHub</a></p>
+      </div>
+    </footer>
+  </body>
+</html>

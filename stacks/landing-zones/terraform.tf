@@ -22,7 +22,7 @@ provider "azapi" {
   tenant_id = module.config.tenant_id
 }
 
-# チームのグループを読むだけ（Microsoft Graph には何も作らない）。
+# チームのグループと、チームのアプリのサービスプリンシパルを読むだけ（Microsoft Graph には何も作らない）。
 provider "msgraph" {
   tenant_id = module.config.tenant_id
 }

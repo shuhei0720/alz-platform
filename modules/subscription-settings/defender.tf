@@ -22,15 +22,21 @@ locals {
   emails = distinct(concat(module.config.contacts.security, var.owner == null ? [] : [var.owner]))
 
   contact_id = "${var.subscription_id}/providers/Microsoft.Security/securityContacts/default"
+
+  # 同じサブスクリプションのプランを並べて変えると、Azure が 409（Another update operation is in progress）
+  # で断ることがある。プランの多い production で、実環境で起きた。しばらく待てば通るので、再試行する。
+  retry_plan_busy = concat(var.retry_errors, ["Another update operation is in progress"])
 }
 
 # --- プラン ---------------------------------------------------------------------
 
 # 有効にする。手で変えられたら、次の plan に差分として出る。
+# API の版は 2024-01-01 に据え置く（src/alzkit/versions.py の HELD。2026-07-01 は、CSPM の機密データの検出に、
+# まだないセキュリティオペレーターの ID を求めて断る）。
 resource "azapi_update_resource" "plan" {
   for_each = local.plans
 
-  type        = "Microsoft.Security/pricings@2026-07-01"
+  type        = "Microsoft.Security/pricings@2024-01-01"
   resource_id = "${var.subscription_id}/providers/Microsoft.Security/pricings/${each.key}"
 
   body = {
@@ -45,14 +51,14 @@ resource "azapi_update_resource" "plan" {
     )
   }
 
-  retry = { error_message_regex = var.retry_errors }
+  retry = { error_message_regex = local.retry_plan_busy }
 }
 
 # 削除のとき（設定からプランを外したときも）は、無料の段階に戻す。
 resource "azapi_resource_action" "plan_off" {
   for_each = local.plans
 
-  type        = "Microsoft.Security/pricings@2026-07-01"
+  type        = "Microsoft.Security/pricings@2024-01-01"
   resource_id = "${var.subscription_id}/providers/Microsoft.Security/pricings/${each.key}"
   method      = "PUT"
   when        = "destroy"
@@ -60,6 +66,8 @@ resource "azapi_resource_action" "plan_off" {
   body = {
     properties = { pricingTier = "Free" }
   }
+
+  retry = { error_message_regex = local.retry_plan_busy }
 }
 
 # --- 通知先 ---------------------------------------------------------------------

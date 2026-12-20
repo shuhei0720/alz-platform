@@ -150,6 +150,9 @@ resource "azapi_resource" "auth" {
       globalValidation = {
         unauthenticatedClientAction = "RedirectToLoginPage"
         redirectToProvider          = "azureactivedirectory"
+        # 紹介ページ（portal/public/intro）だけは、サインインなしで開ける。見本のデータで撮った画面と、
+        # 説明だけで、Azure も GitHub も読まない。アプリも、ここではサインインした人を扱わない。
+        excludedPaths = ["/intro", "/intro/*"]
       }
       httpSettings = { requireHttps = true }
       identityProviders = {

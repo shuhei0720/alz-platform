@@ -329,7 +329,7 @@ export type LedgerRow = {
   owner: string;
   workload: string;
   budget: number | null;
-  access: { team?: string; principal_id?: string; role: string }[];
+  access: { team?: string; application?: string; principal_id?: string; role: string }[];
   networks: { region: string; size: number; subnets: number }[];
   /** null は、全体の既定のまま。 */
   defender_plans: string[] | null;
@@ -504,6 +504,8 @@ export type AccessRow = {
     detail?: string;
     /** チームのグループなら、チームの名前。 */
     team?: string;
+    /** 定義に書いたチームのアプリなら、<チーム>/<アプリ>。 */
+    application?: string;
     service_type?: string;
     microsoft?: boolean;
     /** マネージド ID の、元のリソース。 */
@@ -514,6 +516,8 @@ export type AccessRow = {
   /** 払い出しの定義の、使う人の書き方。定義から作ったものだけ。 */
   entry: {
     team: string;
+    /** チームのアプリ（<チーム>/<アプリ>）。 */
+    application: string;
     principal_id: string;
     principal_type: string;
     role: string;

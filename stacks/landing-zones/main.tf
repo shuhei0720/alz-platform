@@ -45,15 +45,28 @@ locals {
     # 予約の購入者。購入用の ID に付ける（purchases.tf）。
     reservation_purchaser = "f7b75c60-3036-4b75-91c3-6b41c27c1689"
   }
-  # 使う人。チームは、チームのグループに割り当てる。キーは、割り当てる相手とロールから決める。
+  # 使う人。チームは、チームのグループに、アプリ（<チーム>/<アプリ>）は、そのサービスプリンシパルに割り当てる。
+  # キーは、割り当てる相手とロールから決める。
   access_items = try(local.definition.access, [])
   access_teams = toset([for item in local.access_items : item.team if can(item.team)])
+  access_applications = toset([
+    for item in local.access_items : item.application if !can(item.team) && can(item.application)
+  ])
   team_groups = {
     for team, found in data.msgraph_resource.team : team => one(found.output.ids)
     if length(found.output.ids) > 0
   }
+  # アプリの登録のアプリケーション ID と、サービスプリンシパルのオブジェクト ID。キーは <チーム>/<アプリ>。
+  application_ids = {
+    for key, found in data.msgraph_resource.application : key => one(found.output.app_ids)
+    if length(found.output.app_ids) > 0
+  }
+  application_principals = {
+    for key, found in data.msgraph_resource.application_principal : key => one(found.output.ids)
+    if length(found.output.ids) > 0
+  }
   access = merge(
-    { for item in local.access_items : "${item.principal_id}/${item.role}" => item if !can(item.team) },
+    { for item in local.access_items : "${item.principal_id}/${item.role}" => item if !can(item.team) && !can(item.application) },
     {
       # まだ作っていないチーム（同じ申請で足したチーム）は、PR の plan では飛ばす。
       # マージのあとは、チームのスタックが先に apply されるので、グループがある。
@@ -62,6 +75,14 @@ locals {
         principal_type = "Group"
         role           = item.role
       } if can(item.team) && contains(keys(local.team_groups), try(item.team, ""))
+    },
+    {
+      # アプリも同じ。まだ作っていないアプリ（同じ申請で足したアプリ）は、PR の plan では飛ばす。
+      for item in local.access_items : "app:${item.application}/${item.role}" => {
+        principal_id   = local.application_principals[item.application]
+        principal_type = "ServicePrincipal"
+        role           = item.role
+      } if !can(item.team) && contains(keys(local.application_principals), try(item.application, ""))
     },
   )
 
@@ -130,6 +151,24 @@ resource "azapi_resource_action" "provider" {
   method      = "POST"
 
   retry = { error_message_regex = local.retry_not_ready }
+
+  # 機能は、登録した後のリソースプロバイダーの登録で行き渡る。
+  depends_on = [azapi_resource_action.encryption_at_host]
+}
+
+# ホストでの暗号化の機能。基盤のガードレール（Enforce-GR-Compute0 の Deny-VmAndVmss-Encryption-Host）が、
+# 仮想マシンにホストでの暗号化を求めるので、これがないと、払い出したサブスクリプションに仮想マシンを 1 台も作れない
+# （2026-12-20、実環境のサンプルで確認）。承認の要らない機能で、登録はすぐ済む。登録は取り消さない。
+resource "azapi_resource_action" "encryption_at_host" {
+  count = local.defined ? 1 : 0
+
+  type        = "Microsoft.Features/featureProviders/subscriptionFeatureRegistrations@2021-07-01"
+  resource_id = "${local.subscription}/providers/Microsoft.Features/featureProviders/Microsoft.Compute/subscriptionFeatureRegistrations/EncryptionAtHost"
+  method      = "PUT"
+
+  body = { properties = {} }
+
+  retry = { error_message_regex = local.retry_not_ready }
 }
 
 # --- 使う人 ---------------------------------------------------------------------
@@ -142,6 +181,31 @@ data "msgraph_resource" "team" {
   url = "groups"
   query_parameters = {
     "$filter" = ["uniqueName eq '${module.config.entra_names.team_group_prefix}${each.key}'"]
+    "$select" = ["id"]
+  }
+  response_export_values = { ids = "value[].id" }
+}
+
+# チームのアプリのサービスプリンシパルのオブジェクト ID。チームのスタックが作ったアプリの登録を、
+# 命名規則で決まる一意な名前（<application_name_prefix><チーム>-<アプリ>）で読み、
+# そのアプリケーション ID で、サービスプリンシパルを読む。まだないアプリは、空の一覧になる。
+data "msgraph_resource" "application" {
+  for_each = local.access_applications
+
+  url = "applications"
+  query_parameters = {
+    "$filter" = ["uniqueName eq '${module.config.entra_names.application_name_prefix}${replace(each.key, "/", "-")}'"]
+    "$select" = ["appId"]
+  }
+  response_export_values = { app_ids = "value[].appId" }
+}
+
+data "msgraph_resource" "application_principal" {
+  for_each = local.application_ids
+
+  url = "servicePrincipals"
+  query_parameters = {
+    "$filter" = ["appId eq '${each.value}'"]
     "$select" = ["id"]
   }
   response_export_values = { ids = "value[].id" }

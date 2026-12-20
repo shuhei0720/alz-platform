@@ -34,6 +34,7 @@ POLICY_CHECK_API = "2024-10-01"
 DEPLOYMENT_API = "2024-11-01"
 ROLE_ASSIGNMENT_API = "2022-04-01"
 PROVIDERS_API = "2021-04-01"
+FEATURES_API = "2021-07-01"
 
 ROLES = {"owner": roles.OWNER, "contributor": roles.CONTRIBUTOR, "reader": roles.READER}
 DEFINITIONS = config.read_landing_zones(PATHS.config)
@@ -90,7 +91,10 @@ def test_people_in_the_definition_hold_their_roles(
     access_principals: Callable[[dict], list[tuple[str, str]]],
     eventually: Callable[..., Any],
 ) -> None:
-    """定義の access の人とチーム（チームのグループ）が、サブスクリプションにロールを持つこと。"""
+    """定義の access の人とチーム（チームのグループ）が、サブスクリプションにロールを持つこと。
+
+    チームのアプリ（そのサービスプリンシパル）も含む。
+    """
     scope = f"/subscriptions/{subscription_id}"
     expected = {(principal_id, ROLES[role]) for principal_id, role in access_principals(definition)}
 
@@ -103,6 +107,50 @@ def test_people_in_the_definition_hold_their_roles(
         live = {
             (
                 item["properties"]["principalId"],
+                item["properties"]["roleDefinitionId"].rsplit("/", 1)[-1].lower(),
+            )
+            for item in found
+            if item["properties"]["scope"].lower() == scope.lower()
+        }
+        assert expected <= live
+
+    eventually(check)
+
+
+@pytest.mark.req("FR-VND-03", "FR-IAM-08")
+def test_team_applications_in_the_definition_hold_their_roles(
+    arm: ArmClient,
+    definition: dict,
+    subscription_id: str,
+    application_principal_id: Callable[[str], str],
+    eventually: Callable[..., Any],
+) -> None:
+    """定義の access のチームのアプリ（<チーム>/<アプリ>）の、サービスプリンシパルが、
+    サブスクリプションにロールを持つこと。相手の種類はサービスプリンシパル。
+    """
+    applications = [
+        item
+        for item in definition.get("access", [])
+        if "application" in item and "team" not in item
+    ]
+    if not applications:
+        pytest.skip("チームのアプリに権限を付ける払い出しだけが対象")
+    scope = f"/subscriptions/{subscription_id}"
+    expected = {
+        (application_principal_id(item["application"]), "ServicePrincipal", ROLES[item["role"]])
+        for item in applications
+    }
+
+    def check() -> None:
+        found = arm.list(
+            f"{scope}/providers/Microsoft.Authorization/roleAssignments",
+            ROLE_ASSIGNMENT_API,
+            **{"$filter": "atScope()"},
+        )
+        live = {
+            (
+                item["properties"]["principalId"],
+                item["properties"]["principalType"],
                 item["properties"]["roleDefinitionId"].rsplit("/", 1)[-1].lower(),
             )
             for item in found
@@ -210,6 +258,22 @@ def test_resource_providers_are_registered(
     for namespace in stack.resource_providers:
         provider = arm.get(f"/subscriptions/{subscription_id}/providers/{namespace}", PROVIDERS_API)
         assert provider["registrationState"] in ("Registered", "Registering"), namespace
+
+
+@pytest.mark.req("FR-VND-03")
+def test_virtual_machines_can_meet_the_compute_guardrail(
+    arm: ArmClient, subscription_id: str
+) -> None:
+    """ガードレール（Deny-VmAndVmss-Encryption-Host）が求める、ホストでの暗号化の機能が登録してあること。
+
+    ないと、利用者は仮想マシンを 1 台も作れない。
+    """
+    feature = arm.get(
+        f"/subscriptions/{subscription_id}/providers/Microsoft.Features/featureProviders/"
+        "Microsoft.Compute/subscriptionFeatureRegistrations/EncryptionAtHost",
+        FEATURES_API,
+    )
+    assert feature["properties"]["state"] == "Registered"
 
 
 @pytest.mark.req("FR-NET-13", "NFR-CST-01")

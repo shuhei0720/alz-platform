@@ -14,10 +14,13 @@ locals {
 # 共通の設定に要るものと、Sentinel を有効にするときは、そのワークスペース（sentinel.tf）に要るもの。
 # Sentinel を有効にすると、Azure がワークスペースにソリューションを入れるので、
 # Microsoft.OperationsManagement も要る（ないと有効にできない。実環境で確かめた）。
+# AMBA を有効にするときは、アラート処理ルール（modules/subscription-settings/amba.tf）に
+# Microsoft.AlertsManagement も要る（ないと MissingSubscriptionRegistration で断られる。実環境で確かめた）。
 resource "azapi_resource_action" "security_provider" {
   for_each = toset(concat(
     ["Microsoft.Insights", "Microsoft.Security"],
     local.sentinel ? ["Microsoft.OperationalInsights", "Microsoft.OperationsManagement", "Microsoft.SecurityInsights"] : [],
+    local.toggles.amba ? ["Microsoft.AlertsManagement"] : [],
   ))
 
   type        = "Microsoft.Resources/subscriptions@2021-04-01"

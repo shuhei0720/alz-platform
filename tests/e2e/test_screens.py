@@ -2414,6 +2414,17 @@ def test_access_can_be_given_to_a_team(page: Page) -> None:
     expect(team.get_by_role("option", name="採用サイトのチーム（recruit）")).to_be_attached()
 
 
+@pytest.mark.req("FR-PRT-29", "FR-IAM-08")
+def test_access_can_be_given_to_a_team_application(page: Page) -> None:
+    page.goto("/requests/new/access?landing_zone=sales-portal")
+
+    # 見本の営業ポータルは、チームのアプリに共同作成者を付けている（2 つ目の使う人）。
+    application = page.get_by_role("combobox", name="アプリ").nth(1)
+    expect(application).to_have_value("sales-portal/web")
+    name = "営業ポータルの開発チーム の 営業ポータル（sales-portal/web）"
+    expect(application.get_by_role("option", name=name)).to_be_attached()
+
+
 @pytest.mark.req("FR-PRT-19", "FR-PRT-29")
 @pytest.mark.browser_context_args(**PHONE)
 def test_phone_manages_members_without_scrolling_sideways(page: Page) -> None:
@@ -2969,6 +2980,22 @@ def test_administrator_finds_access_granted_outside_the_code(page: Page, sign_in
     expect(table.get_by_role("row").filter(has_text="採用サイト")).to_contain_text("相手がいない")
 
 
+@pytest.mark.req("FR-PRT-33", "FR-IAM-08")
+def test_access_ledger_names_the_team_application_of_the_definition(
+    page: Page, sign_in: Any
+) -> None:
+    sign_in("sato")
+    page.goto("/ledger/access")
+    table = _access(page)
+
+    row = table.get_by_role("row").filter(has_text="アプリ sales-portal/web").first
+    expect(row).to_contain_text("払い出しの定義")
+    row.get_by_role("button", name="アプリ sales-portal/web").click()
+    expect(table.get_by_text("アプリ sales-portal/webに共同作成者").first).to_be_visible()
+    table.get_by_role("link", name="チームの画面").first.click()
+    expect(page).to_have_url(re.compile(r"/teams/sales-portal$"))
+
+
 @pytest.mark.req("FR-PRT-33", "FR-PRT-18")
 def test_person_changes_access_from_the_ledger(page: Page, sign_in: Any) -> None:
     sign_in("sato")
@@ -3008,3 +3035,42 @@ def test_phone_reads_the_access_ledger_as_cards(page: Page, sign_in: Any) -> Non
     expect(table.get_by_text("ID の元のリソース")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth - window.innerWidth") <= 0
     _assert_room_for_fingers(page)
+
+
+@pytest.mark.req("FR-PRT-35")
+def test_intro_shows_the_real_screens_and_leads_to_the_portal(page: Page) -> None:
+    page.goto("/intro/")
+
+    expect(page).to_have_title(re.compile("セルフサービスポータルの紹介"))
+    expect(page.get_by_role("heading", level=1)).to_have_text(
+        "Azure を使い始めるまでを、ポータルだけで。"
+    )
+    pictures = page.get_by_role("img")
+    expect(pictures).to_have_count(6)
+    for index in range(6):
+        picture = pictures.nth(index)
+        picture.scroll_into_view_if_needed()
+        expect(picture).to_have_js_property("complete", True)
+        assert picture.evaluate("image => image.naturalWidth") > 0
+    page.get_by_role("link", name="ポータルを開く（サインイン）").click()
+    expect(page.get_by_role("heading", level=1)).to_contain_text("こんにちは")
+
+
+@pytest.mark.req("FR-PRT-35")
+@pytest.mark.browser_context_args(**PHONE)
+def test_phone_reads_the_intro_without_scrolling_sideways(page: Page) -> None:
+    page.goto("/intro/")
+
+    expect(page.get_by_role("heading", level=1)).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+@pytest.mark.req("FR-PRT-35")
+@pytest.mark.browser_context_args(reduced_motion="reduce")
+def test_intro_holds_still_for_people_who_reduce_motion(page: Page) -> None:
+    page.goto("/intro/")
+
+    first = page.get_by_role("img").first
+    first.scroll_into_view_if_needed()
+    expect(first).to_have_js_property("complete", True)
+    assert first.evaluate("image => image.currentSrc").endswith("/intro/consult.png")

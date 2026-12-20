@@ -59,6 +59,7 @@ def test_admin_sees_every_subscription_with_its_definition(client: TestClient) -
         False,
     )
     assert {"team": "sales-portal", "role": "contributor"} in sales["access"]
+    assert {"application": "sales-portal/web", "role": "contributor"} in sales["access"]
     assert sales["networks"] == [{"region": "japaneast", "size": 24, "subnets": 2}]
     # VNet のアドレスは、IPAM が割り当てた範囲。
     assert [vnet["name"] for vnet in sales["vnets"]] == ["vnet-sales-portal-jpe"]

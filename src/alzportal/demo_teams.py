@@ -141,8 +141,25 @@ class DemoGraph:
         """あるチームのグループ。チームの名前から、オブジェクト ID。"""
         return {team: group_id for group_id, team in self._groups().items()}
 
+    def application_principals(self) -> dict[str, str]:
+        """あるアプリの登録のサービスプリンシパル。<チーム>/<アプリ> から、オブジェクト ID。"""
+        return {
+            f"{team}/{application['name']}": object_id("servicePrincipal", unique)
+            for team, application, unique in self._applications()
+        }
+
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self._handle)
+
+    def _applications(self) -> list[tuple[str, Mapping[str, Any], str]]:
+        """あるアプリの登録。チームの名前、アプリの定義、一意な名前。"""
+        found = []
+        for team, definition in self._teams().items():
+            for application in definition.get("applications", []):
+                unique = naming.application_unique_name(self._platform, team, application["name"])
+                if unique in self.registered:
+                    found.append((team, application, unique))
+        return found
 
     def _groups(self) -> dict[str, str]:
         """あるグループ。オブジェクト ID から、チームの名前。"""
@@ -184,7 +201,18 @@ class DemoGraph:
                 }
                 for group_id, team in self._groups().items()
             ]
-        return demo_access.service_principals(self._platform)
+        # チームのアプリの登録のサービスプリンシパル（entra スタックが作る）。
+        applications = [
+            {
+                "id": object_id("servicePrincipal", unique),
+                "displayName": application["display_name"],
+                "servicePrincipalType": "Application",
+                "appOwnerOrganizationId": self._platform.tenant_id,
+                "alternativeNames": [],
+            }
+            for _, application, unique in self._applications()
+        ]
+        return [*demo_access.service_principals(self._platform), *applications]
 
     def _by_unique_name(self, collection: str, unique: str) -> httpx.Response:
         if collection == "groups":

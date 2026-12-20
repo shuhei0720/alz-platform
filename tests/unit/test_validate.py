@@ -652,6 +652,44 @@ def test_landing_zone_access_can_name_a_defined_team(
     assert landing_zones(**{"shop__yaml": _zone(access=[both])})
 
 
+@pytest.mark.req("FR-VND-03", "FR-IAM-07", "FR-IAM-08")
+def test_landing_zone_access_can_name_an_application_of_a_defined_team(
+    landing_zones, scratch_repo: RepoPaths
+) -> None:
+    """チームのアプリは、<チーム>/<アプリ> で書き、そのサービスプリンシパルに割り当てる。
+
+    定義のないチームと、チームの定義にないアプリ、重複は誤り。
+    """
+    teams = scratch_repo.config / config.TEAMS_DIR
+    teams.mkdir(exist_ok=True)
+    (teams / "sales-portal.yaml").write_text(
+        yaml.safe_dump(TEAM, allow_unicode=True), encoding="utf-8"
+    )
+    application = {"application": "sales-portal/web", "role": "contributor"}
+    team = {"team": "sales-portal", "role": "contributor"}
+    # チームと、そのチームのアプリは、別の相手。
+    assert landing_zones(**{"shop__yaml": _zone(access=[application, team])}) == []
+
+    def found(*access: dict) -> list[str]:
+        return landing_zones(**{"shop__yaml": _zone(access=list(access))})
+
+    nobody = found(application | {"application": "nobody/web"})
+    assert any("/access/0/application" in m and "teams/nobody.yaml" in m for m in nobody)
+    missing = found(application | {"application": "sales-portal/api"})
+    assert any("/access/0/application" in m and "アプリ api がありません" in m for m in missing)
+    assert any(
+        "アプリ sales-portal/web の contributor が重複" in m for m in found(*[application] * 2)
+    )
+    # 書き方は <チーム>/<アプリ>。チームやオブジェクト ID と一緒には書けない。
+    for wrong in (
+        application | {"application": "sales-portal"},
+        application | {"application": "sales-portal/web/x"},
+        application | team,
+        application | LANDING_ZONE["access"][0],
+    ):
+        assert found(wrong), wrong
+
+
 # --- チームの定義 -----------------------------------------------------------------
 
 TEAM = {

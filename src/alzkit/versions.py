@@ -42,6 +42,13 @@ HELD = {
         "2026-06-01 は、Azure が InvalidResourceType で断る（受け付けるのは 2022-11-01 まで。"
         "2026-12-19、実環境）",
     ),
+    "Microsoft.Security/pricings": (
+        "2024-01-01",
+        "2026-07-01 は、CSPM の機密データの検出を有効にするとき、"
+        "securityOperatorResourceId を求めて InvalidInputJson で断る"
+        "（初めて有効にするサブスクリプションには、まだない）。"
+        "2024-01-01 は求めない（2026-12-20、実環境）",
+    ),
 }
 
 

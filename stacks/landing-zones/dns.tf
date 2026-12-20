@@ -36,7 +36,7 @@ locals {
     contributor = module.config.custom_role_ids.dns_records
     reader      = local.role_ids.reader
   }
-  # キーは、ゾーン、相手（使う人のキーの前半。オブジェクト ID か team:<チーム>）、ゾーンでのロール。
+  # キーは、ゾーン、相手（使う人のキーの前半。オブジェクト ID、team:<チーム>、app:<チーム>/<アプリ>）、ゾーンでのロール。
   custom_dns_grant_list = flatten([
     for zone in local.custom_dns_zones : [
       for key, item in local.access : {

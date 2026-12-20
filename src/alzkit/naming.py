@@ -761,8 +761,20 @@ DEFENDER_PLANS: Mapping[str, Mapping[str, Any]] = {
     "sql_on_vm": _plan("SqlServerVirtualMachines"),
     "open_source_databases": _plan("OpenSourceRelationalDatabases"),
     "cosmos_db": _plan("CosmosDbs"),
-    "containers": _plan("Containers"),
-    "cspm": _plan("CloudPosture"),
+    # すべての機能を書く。無効のセンサーの設定を送り返すと、Azure が断る（modules/config）。
+    "containers": _plan(
+        "Containers",
+        None,
+        {
+            "AgentlessDiscoveryForKubernetes": False,
+            "AgentlessVmScanning": False,
+            "ContainerIntegrityContribution": False,
+            "ContainerRegistriesVulnerabilityAssessments": True,
+            "ContainerSensor": False,
+        },
+    ),
+    # 機密データの検出は、CSPM と Storage のプランで連動する。両方に同じ値を書く（modules/config）。
+    "cspm": _plan("CloudPosture", None, {"SensitiveDataDiscovery": True}),
     "ai": _plan("AI"),
     "storage": _plan(
         "StorageAccounts",
