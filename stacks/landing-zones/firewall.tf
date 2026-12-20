@@ -44,8 +44,30 @@ locals {
       module.config.hub_network.firewall_host,
     )
   }
-  network_prefix = {
-    for region in keys(local.networks) : region => azapi_resource.network[region].output.properties.addressSpace.addressPrefixes[0]
+  # VNet の範囲（広げて離れた範囲を足すと、2 つ以上）。広げる apply の中で、広げた後の範囲になる。
+  network_prefixes = {
+    for region in keys(local.networks) : region => azapi_update_resource.network[region].output.properties.addressSpace.addressPrefixes
+  }
+
+  # GatewaySubnet の経路は、VNet の範囲を、払い出したときの大きさ（network.tf の network_unit）の区切りに分けて、
+  # 1 つずつ書く。ピアリングの経路（VNet の範囲ごと）より長いか同じ長さなので、経路表の経路が勝つ。
+  # 区切りの数は定義の大きさで決まるので、広げる plan でも、経路の数（キー）が分かる。
+  gateway_routes = merge([
+    for region, network in(local.gateway ? local.firewall_networks : {}) : {
+      for index in range(pow(2, terraform_data.network_unit[region].input - network.size)) : "${region}/${index}" => {
+        region = region
+        short  = network.short
+        index  = index
+      }
+    }
+  ]...)
+  gateway_route_prefixes = {
+    for region in keys(local.gateway ? local.firewall_networks : {}) : region => flatten([
+      for prefix in local.network_prefixes[region] : [
+        for index in range(pow(2, terraform_data.network_unit[region].input - tonumber(split("/", prefix)[1]))) :
+        cidrsubnet(prefix, terraform_data.network_unit[region].input - tonumber(split("/", prefix)[1]), index)
+      ]
+    ])
   }
 
   # ファイアウォールのポリシーとルールのまとまりは、同時に 1 つしか変えられない（ほかの払い出しと、接続のスタック）。
@@ -85,60 +107,44 @@ resource "azapi_resource" "route_table" {
   }
 }
 
-# --- DNS --------------------------------------------------------------------------
-
-resource "azapi_update_resource" "dns_servers" {
-  for_each = local.corp ? local.networks : {}
-
-  type        = "Microsoft.Network/virtualNetworks@2026-03-01"
-  resource_id = azapi_resource.network[each.key].id
-
-  body = {
-    properties = {
-      dhcpOptions = {
-        # 空にすると、Azure の既定の DNS に戻る（Azure は、空の一覧をそのまま返す。実環境で確認）。
-        dnsServers = local.toggles.firewall && !each.value.ai ? [local.firewall_ip[each.key]] : []
-      }
-    }
-  }
-
-  # この更新は、いまの VNet を読んで書き戻す（PUT）。読み取り専用の割り当て済みの範囲
-  # （allocatedAddressPrefixes）は書き戻されず、範囲（addressPrefixes）だけが残るので、
-  # 「範囲は IPAM の割り当てから」のポリシー（Deny-VNet-Without-Ipam）に拒否される。
-  # 作るときと同じく範囲を空で送ると、Azure は IPAM の割り当てから範囲を保つ（実環境で確認）。
-  # sensitive_body は送るだけで読み戻さないので、毎回の差分にもならない。
-  sensitive_body = {
-    properties = {
-      addressSpace = { addressPrefixes = [] }
-    }
-  }
-
-  # 同じ VNet への変更は、同時に 1 つだけ。
-  locks = [azapi_resource.network[each.key].id]
-  retry = { error_message_regex = ["AnotherOperationInProgress"] }
-
-  depends_on = [azapi_resource.subnet]
-}
-
 # --- GatewaySubnet の経路 ---------------------------------------------------------
 
 resource "azapi_resource" "gateway_route" {
-  for_each = local.gateway ? local.firewall_networks : {}
+  for_each = local.gateway_routes
 
   type      = "Microsoft.Network/routeTables/routes@2026-03-01"
-  parent_id = local.resources.network_regions[each.key].gateway_route_table_id
-  name      = "${var.name}-${each.value.short}"
+  parent_id = local.resources.network_regions[each.value.region].gateway_route_table_id
+  # 最初の区切りは、広げられるようにする前と同じ名前（作り直さない）。
+  name = each.value.index == 0 ? "${var.name}-${each.value.short}" : "${var.name}-${each.value.short}-${each.value.index}"
 
   body = {
     properties = {
-      addressPrefix    = local.network_prefix[each.key]
+      addressPrefix    = local.gateway_route_prefixes[each.value.region][each.value.index]
       nextHopType      = "VirtualAppliance"
-      nextHopIpAddress = local.firewall_ip[each.key]
+      nextHopIpAddress = local.firewall_ip[each.value.region]
+    }
+  }
+
+  lifecycle {
+    precondition {
+      condition     = length(local.gateway_route_prefixes[each.value.region]) == pow(2, terraform_data.network_unit[each.value.region].input - local.networks[each.value.region].size)
+      error_message = "VNet の範囲が、払い出したときの大きさの区切りで分けられません。範囲を確かめてください。"
     }
   }
 
   # ほかの払い出しも、同じ経路表に経路を足す。
   retry = { error_message_regex = ["AnotherOperationInProgress", "RetryableError"] }
+}
+
+# 広げられるようにする前は、リージョンごとに 1 つだった。名前はそのまま、最初の区切りとして引き継ぐ。
+moved {
+  from = azapi_resource.gateway_route["japaneast"]
+  to   = azapi_resource.gateway_route["japaneast/0"]
+}
+
+moved {
+  from = azapi_resource.gateway_route["japanwest"]
+  to   = azapi_resource.gateway_route["japanwest/0"]
 }
 
 # --- ファイアウォールのルール -----------------------------------------------------
@@ -155,7 +161,7 @@ resource "azapi_resource" "ip_group" {
 
   body = {
     properties = {
-      ipAddresses = [local.network_prefix[each.key]]
+      ipAddresses = local.network_prefixes[each.key]
     }
   }
 

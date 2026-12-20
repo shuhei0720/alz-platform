@@ -323,23 +323,37 @@ class Requests:
     def _no_room(
         self, current: Mapping[str, Any] | None, definition: Mapping[str, Any]
     ) -> list[dict[str, str]]:
-        """新しく払い出す VNet のうち、いまの空きに入らないもの。"""
+        """新しく払い出す VNet と、広げる VNet のうち、いまの空きに入らないもの。
+
+        広げる分は、Azure が同じ場所で広げるか、元の大きさにそろった範囲を足す（実環境で確認）。
+        空きの合計が足りて、元の大きさの空きが 1 つはあることを確かめる。
+        """
         before = (current or {}).get("networks", {})
         wanted = {
             region: network
             for region, network in definition.get("networks", {}).items()
-            if region not in before
+            if region not in before or network["size"] < before[region]["size"]
         }
         room = self._room() if wanted else {}
-        return [
-            {
-                "location": f"/networks/{region}/size",
-                "message": f"空きが足りません。いま払い出せるのは、{_largest(room[region])}",
-            }
-            for region, network in wanted.items()
-            if region in room
-            and (room[region]["largest"] is None or network["size"] < room[region]["largest"])
-        ]
+        problems = []
+        for region, network in wanted.items():
+            if region not in room:
+                continue
+            free = room[region]
+            if region not in before:
+                if free["largest"] is None or network["size"] < free["largest"]:
+                    message = f"空きが足りません。いま払い出せるのは、{_largest(free)}"
+                    problems.append({"location": f"/networks/{region}/size", "message": message})
+                continue
+            old = before[region]["size"]
+            extra = 2 ** (32 - network["size"]) - 2 ** (32 - old)
+            if free["largest"] is None or old < free["largest"] or free["available"] < extra:
+                message = (
+                    f"広げる分の空きが足りません。足すアドレスは {extra:,} 個で、"
+                    f"/{old} 以上の空きが要ります。いま払い出せるのは、{_largest(free)}"
+                )
+                problems.append({"location": f"/networks/{region}/size", "message": message})
+        return problems
 
     def _taken(
         self, current: Mapping[str, Any] | None, definition: Mapping[str, Any]
@@ -939,26 +953,37 @@ def _removed_applications(
 def _fixed_networks(
     current: Mapping[str, Any] | None, definition: Mapping[str, Any]
 ) -> list[dict[str, str]]:
-    """払い出した VNet の、大きさと AI ワークロード用かを変える申請。
+    """払い出した VNet を狭める申請と、AI ワークロード用かを変える申請。
 
-    VNet の範囲は、作ったときに IPAM から割り当てたもので、あとから広げも縮めもできない。
-    AI ワークロード用のサブネットは、利用者のサブネットより前に並ぶので、あとから足すと重なる。
+    VNet は、IPAM の割り当ての個数を増やして広げられる（Azure が同じ場所で広げるか、範囲を足す）。
+    狭めると、使っている範囲を返すことになるので、できない。AI ワークロード用かは、DNS の向きと
+    基盤が作るサブネットが変わるので、払い出した後は変えない。
     """
     before = (current or {}).get("networks", {})
-    return [
-        {
-            "location": f"/networks/{region}/{key}",
-            "message": (
-                "払い出した VNet の大きさは、変えられません"
-                if key == "size"
-                else "払い出した VNet を、AI ワークロード用に変えたり、戻したりはできません"
-            ),
-        }
-        for region, network in definition.get("networks", {}).items()
-        if region in before
-        for key in ("size", "ai")
-        if network.get(key, False) != before[region].get(key, False)
-    ]
+    problems = []
+    for region, network in definition.get("networks", {}).items():
+        if region not in before:
+            continue
+        if network["size"] > before[region]["size"]:
+            problems.append(
+                {
+                    "location": f"/networks/{region}/size",
+                    "message": (
+                        "払い出した VNet は、狭められません"
+                        f"（いまは /{before[region]['size']}。広げるときは、数を小さくする）"
+                    ),
+                }
+            )
+        if network.get("ai", False) != before[region].get("ai", False):
+            problems.append(
+                {
+                    "location": f"/networks/{region}/ai",
+                    "message": (
+                        "払い出した VNet を、AI ワークロード用に変えたり、戻したりはできません"
+                    ),
+                }
+            )
+    return problems
 
 
 def _largest(room: Mapping[str, Any]) -> str:
