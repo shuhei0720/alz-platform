@@ -155,6 +155,23 @@ def test_screens_fall_back_to_the_same_page(client: TestClient) -> None:
     assert client.get("/favicon.svg").text == "<svg/>"
 
 
+@pytest.mark.req("FR-PRT-35")
+def test_intro_page_is_served_from_its_directory(client: TestClient, screens: Path) -> None:
+    """紹介ページは、画面（React）の外の HTML。/intro でも /intro/ でも開ける。"""
+    (screens / "intro").mkdir()
+    (screens / "intro" / "index.html").write_text("<title>紹介</title>", encoding="utf-8")
+    (screens / "intro" / "consult.gif").write_bytes(b"GIF89a")
+
+    for path in ("/intro", "/intro/"):
+        response = client.get(path)
+        assert response.status_code == 200
+        assert "紹介" in response.text
+        assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
+    assert client.get("/intro/consult.gif").content == b"GIF89a"
+    # ほかのディレクトリは、画面に戻す。
+    assert "画面" in client.get("/assets").text
+
+
 def test_files_outside_the_screens_are_not_served(client: TestClient, screens: Path) -> None:
     (screens.parent / "secret.txt").write_text("見せないもの", encoding="utf-8")
 

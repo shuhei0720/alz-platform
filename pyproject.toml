@@ -35,6 +35,8 @@ dev = [
 # 画面を通したテスト（tests/e2e）だけが使う。ブラウザーの操作の部品が大きいので、
 # ほかのジョブには入れない。`uv run --group e2e pytest tests/e2e` で使う。
 e2e = [
+  # 紹介ページの GIF を作る（tests/e2e/record_intro.py）。
+  "pillow>=11",
   "pytest-playwright>=0.6",
 ]
 
