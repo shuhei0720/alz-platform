@@ -4,6 +4,7 @@ import {
   type AppState,
   type Insight,
   type Notice,
+  type NoticeItem,
   type Session,
   type Subscription,
   useDocuments,
@@ -219,12 +220,8 @@ function NoticeCard({ notice, admin }: { notice: Notice; admin: boolean }) {
         {notice.items.slice(0, NOTICE_ITEMS).map((item) => (
           <li key={`${item.kind}:${item.key}`}>
             {item.new && <Badge tone="warn">新</Badge>}
-            <Link to={`${base}?tab=${item.kind === "security" ? "security" : "compliance"}`}>
-              {item.title}
-            </Link>
-            <span className="linklist__meta">
-              {item.kind === "security" ? "セキュリティ" : "ポリシー"}・リソース {item.total} 件
-            </span>
+            <Link to={noticeLink(base, item)}>{item.title}</Link>
+            <span className="linklist__meta">{noticeMeta(item)}</span>
           </li>
         ))}
       </ul>
@@ -241,11 +238,25 @@ function NoticeCard({ notice, admin }: { notice: Notice; admin: boolean }) {
   );
 }
 
+/** 項目を開く先。適用除外は期限の分かる台帳、ほかはサブスクリプションの画面のタブ。 */
+function noticeLink(base: string, item: NoticeItem) {
+  if (item.kind === "exemption") return "/ledger/exemptions";
+  return `${base}?tab=${item.kind === "security" ? "security" : "compliance"}`;
+}
+
+function noticeMeta(item: NoticeItem) {
+  if (item.kind === "exemption") {
+    const left = item.days_left ?? 0;
+    return `適用除外・期限 ${item.expires}（${left < 0 ? "過ぎています" : `あと ${left} 日`}）`;
+  }
+  return `${item.kind === "security" ? "セキュリティ" : "ポリシー"}・リソース ${item.total} 件`;
+}
+
 /** お知らせから開く調査の、はじめの質問（FR-AGT-07）。 */
 function investigation(notice: Notice) {
   const items = notice.items
     .slice(0, 10)
-    .map((item) => `- ${item.title}（リソース ${item.total} 件${item.new ? "、新しいもの" : ""}）`);
+    .map((item) => `- ${item.title}（${noticeMeta(item)}${item.new ? "、新しいもの" : ""}）`);
   return [
     `${notice.display_name}（サブスクリプション ${notice.subscription_id}）に、リスクの高い項目が出ています。`,
     ...items,
