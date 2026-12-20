@@ -49,6 +49,51 @@ updated: 2026-12-20
   日本語が残っていないことも確かめる。
 - 紹介ページと学習ページも、両方の言語で作る。画面の動画は、それぞれの言語の画面で撮る。
 
+### 用語の訳
+
+文書と画面で、同じ言葉は同じ訳にする。新しい言葉を訳したら、ここに足す。
+
+| 日本語 | 英語 |
+|:--|:--|
+| 基盤 | platform |
+| 基盤管理者 | platform administrator |
+| 利用者 | user |
+| ランディングゾーン | landing zone |
+| 払い出し | vending（サブスクリプションの払い出しは subscription vending） |
+| 払い出しの定義 | landing zone definition |
+| 申請 / 承認 / 差し戻し / 取り下げ | request / approve / reject / withdraw |
+| 常設部分 | always-on part |
+| 制御用サブスクリプション | control plane subscription |
+| 種まき | seeding（コマンドは `alzkit seed`） |
+| スタック | stack |
+| 検証用の階層（カナリア） | canary hierarchy |
+| 管理グループ | management group |
+| ガードレール | guardrail |
+| 適用除外 | exemption（ポリシーの適用除外は policy exemption） |
+| 拒否 / 監査 | deny / audit |
+| 準拠 | compliance |
+| 推奨事項 | recommendations |
+| 切り替え項目 / プロファイル | toggle / profile |
+| 台帳 | ledger |
+| お知らせ | notices |
+| 定期通知 | scheduled notifications |
+| 構成図 | architecture diagram |
+| 相談（エージェント） | advice |
+| 構成の相談 / 問い合わせ / 管理者の調査 | configuration advice / questions / administrator investigation |
+| 費用の配賦 | cost allocation |
+| ハブ / スポーク | hub / spoke |
+| 経路表 | route table |
+| 不変ストレージ | immutable storage |
+| デプロイ / 削除（基盤全体） | deploy / destroy |
+| 切り離し | detach |
+| 実環境での確認（tests/spec） | live spec |
+| 通し確認 | end-to-end check |
+| 模擬利用者 / 見本のデータ | mock users / sample data |
+| チーム / チームの管理者 | team / team administrator |
+| 予約 / 節約プラン | reservation / savings plan |
+| 見出し情報 / 自動生成ブロック | front matter / generated block |
+| 作成中 / 承認済み / 廃止 | Draft / Approved / Superseded |
+
 ### 変えないもの
 
 - コードのコメント、コミットメッセージ、申請から作る PR の本文は、日本語のまま（リポジトリの言語）。
