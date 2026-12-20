@@ -112,6 +112,7 @@ def test_terraform_and_python_resolve_the_same_values(
     for key in ("root_id", "tenant_id", "subscriptions", "budgets", "contacts", "tags"):
         assert from_terraform[key] == getattr(from_python, key), key
     assert from_terraform["billing_scope"] == from_python.billing_scope
+    assert from_terraform["control_plane_budget"] == from_python.control_plane_budget
     assert from_terraform["firewall_rules"] == list(from_python.firewall_rules)
     assert from_terraform["dns_forwarding_rules"] == list(from_python.dns_forwarding_rules)
     notifications = from_python.notifications

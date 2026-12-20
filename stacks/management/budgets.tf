@@ -1,16 +1,6 @@
 # 基盤用サブスクリプションの予算。金額は config/settings.yaml の budgets（請求の通貨）。
 # 予算は通知するだけで、課金は止めない。
 
-locals {
-  budget_notifications = {
-    # 月末の見込みが予算を超える。
-    forecast-100 = { type = "Forecasted", threshold = 100 }
-    # 実際の費用が予算の 80%、100% を超えた。
-    actual-80  = { type = "Actual", threshold = 80 }
-    actual-100 = { type = "Actual", threshold = 100 }
-  }
-}
-
 resource "azapi_resource" "budget" {
   for_each = module.config.budgets
 
@@ -29,7 +19,7 @@ resource "azapi_resource" "budget" {
         startDate = formatdate("YYYY-MM-01'T'00:00:00Z", plantimestamp())
       }
       notifications = {
-        for name, notification in local.budget_notifications : name => {
+        for name, notification in module.config.budget_notifications : name => {
           enabled       = true
           operator      = "GreaterThan"
           threshold     = notification.threshold

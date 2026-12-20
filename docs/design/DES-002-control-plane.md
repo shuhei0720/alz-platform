@@ -134,6 +134,7 @@ job_workflow_ref: <所有者>/<リポジトリ>/.github/workflows/terraform.yaml
 | bootstrap | マネージド ID 共同作成者 | 常設部分のリソースグループ | |
 | bootstrap | ストレージ BLOB データ共同作成者 | state 用ストレージ | |
 | bootstrap | ロールベースのアクセス制御の管理者 | `alz-canary`、常設部分のサブスクリプション | 割り当て先はサービスプリンシパルだけ |
+| bootstrap | コスト管理の共同作成者 | 常設部分のサブスクリプション | 常設部分の予算を作る（基盤を削除しても残す） |
 | bootstrap | 管理グループ共同作成者 | `alz`、`alz-canary` | |
 | bootstrap | ユーザー アクセス管理者 | `alz` | なし。サブスクリプションを管理グループの間で動かすために要る |
 | bootstrap | 所有者 | 自分が作った管理グループ（`alz`・`alz-canary` の下） | なし。Azure が自動で割り当てる。基盤を削除すると消える |

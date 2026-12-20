@@ -82,12 +82,14 @@ def validate_config(paths: RepoPaths, *, strict: bool = False) -> list[Problem]:
         # 予約を入れるプールは、リージョンの範囲から決まる。範囲が読めないと、確かめられない。
         problems += _check_reservations(settings, settings_source)
     problems += _check_subscriptions(platform, platform_source)
-    # 予算は、基盤用サブスクリプションのすべてに、過不足なく書く。
+    # 予算は、基盤用サブスクリプションのすべてに、過不足なく書く。常設部分（control_plane）は任意
     problems += [
         Problem(
             settings_source, f"/budgets/{key}", "subscriptions と budgets のキーをそろえてください"
         )
-        for key in sorted(set(platform["subscriptions"]) ^ set(settings["budgets"]))
+        for key in sorted(
+            set(platform["subscriptions"]) ^ (set(settings["budgets"]) - {"control_plane"})
+        )
     ]
     if settings["agents"]["weekly_yen"] < settings["agents"]["window_yen"]:
         problems.append(
