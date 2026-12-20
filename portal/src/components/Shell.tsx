@@ -1,28 +1,119 @@
 // 全体の枠。上から、題字の帯、メニュー、記事とサイドバー、奥付。昔のブログの並び。
-import { CircleCheck, CircleDashed, FlaskConical, Menu, Search, X } from "lucide-react";
+import { CircleCheck, CircleDashed, FlaskConical, Languages, Menu, Search, X } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate, useNavigationType } from "react-router";
 import { type Demo, post, type Session, useDocuments } from "../api";
+import { defineText, LANGUAGES, type Language, useLanguage, useText } from "../i18n";
 import { KINDS } from "../kinds";
 import { Badge } from "./Badge";
 import { Module, SearchText, SideSlot } from "./Frame";
 
-const ITEMS = [
-  { to: "/", label: "ホーム", end: true },
-  { to: "/diagram", label: "構成図" },
-  { to: "/ledger", label: "台帳" },
-  { to: "/costs", label: "費用" },
-  { to: "/addresses", label: "IP アドレス" },
-  { to: "/teams", label: "チーム" },
-  { to: "/requests", label: "申請" },
-  { to: "/consult", label: "相談" },
-  { to: "/docs", label: "文書" },
-  { to: "/admin", label: "管理", admin: true },
+const TEXT = defineText(
+  {
+    items: {
+      home: "ホーム",
+      diagram: "構成図",
+      ledger: "台帳",
+      costs: "費用",
+      addresses: "IP アドレス",
+      teams: "チーム",
+      requests: "申請",
+      consult: "相談",
+      docs: "文書",
+      admin: "管理",
+    },
+    skip: "本文へ移動",
+    title: "セルフサービスポータル",
+    subtitle: (name: string) => `${name} ── Azure を使う人のための窓口`,
+    openMenu: "メニューを開く",
+    closeMenu: "メニューを閉じる",
+    menu: "メニュー",
+    search: "文書を探す",
+    language: "表示する言語",
+    sidebar: "サイドバー",
+    source: "このポータルと基盤のソース:",
+    top: "▲ ページの先頭へ",
+    profile: "プロフィール",
+    admin: "基盤管理者",
+    user: "利用者",
+    signOut: "サインアウト",
+    platform: "基盤の状態",
+    name: "名前",
+    profileName: "構成",
+    state: "状態",
+    destroying: "削除中",
+    deploying: "デプロイ中",
+    deployed: "デプロイ済み",
+    notDeployed: "未デプロイ",
+    categories: "カテゴリー",
+    demo: "見本のデータ",
+    demoNote: "見本のデータで表示しています",
+    persona: "役",
+    platformState: "基盤",
+    personaOption: (name: string, label: string) => `${name}（${label}）`,
+  },
+  {
+    items: {
+      home: "Home",
+      diagram: "Diagram",
+      ledger: "Ledger",
+      costs: "Costs",
+      addresses: "IP addresses",
+      teams: "Teams",
+      requests: "Requests",
+      consult: "Advice",
+      docs: "Documents",
+      admin: "Administration",
+    },
+    skip: "Skip to content",
+    title: "Self-service portal",
+    subtitle: (name: string) => `${name} ── the front desk for people who use Azure`,
+    openMenu: "Open the menu",
+    closeMenu: "Close the menu",
+    menu: "Menu",
+    search: "Search documents",
+    language: "Language",
+    sidebar: "Sidebar",
+    source: "Source of this portal and platform:",
+    top: "▲ Back to top",
+    profile: "Profile",
+    admin: "Platform administrator",
+    user: "User",
+    signOut: "Sign out",
+    platform: "Platform",
+    name: "Name",
+    profileName: "Profile",
+    state: "State",
+    destroying: "Destroying",
+    deploying: "Deploying",
+    deployed: "Deployed",
+    notDeployed: "Not deployed",
+    categories: "Categories",
+    demo: "Sample data",
+    demoNote: "Showing sample data",
+    persona: "Role",
+    platformState: "Platform",
+    personaOption: (name: string, label: string) => `${name} (${label})`,
+  },
+);
+
+const ITEMS: { to: string; item: keyof (typeof TEXT)["ja"]["items"]; end?: boolean }[] = [
+  { to: "/", item: "home", end: true },
+  { to: "/diagram", item: "diagram" },
+  { to: "/ledger", item: "ledger" },
+  { to: "/costs", item: "costs" },
+  { to: "/addresses", item: "addresses" },
+  { to: "/teams", item: "teams" },
+  { to: "/requests", item: "requests" },
+  { to: "/consult", item: "consult" },
+  { to: "/docs", item: "docs" },
+  { to: "/admin", item: "admin" },
 ];
 
 export function Shell({ session, children }: { session: Session; children: ReactNode }) {
+  const text = useText(TEXT);
   const [open, setOpen] = useState(false);
-  const [text, setText] = useState("");
+  const [query, setQuery] = useState("");
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const location = useLocation();
   const navigate = useNavigate();
@@ -42,7 +133,7 @@ export function Shell({ session, children }: { session: Session; children: React
 
   // 探した結果は、文書の一覧の場所に出す。そこから文書を開いたり、ほかへ移ったりしたら、探すのを終える。
   useEffect(() => {
-    if (location.pathname !== "/docs" || location.hash) setText("");
+    if (location.pathname !== "/docs" || location.hash) setQuery("");
   }, [location.pathname, location.hash]);
 
   useEffect(() => {
@@ -53,14 +144,14 @@ export function Shell({ session, children }: { session: Session; children: React
   }, [open]);
 
   const search = (value: string) => {
-    setText(value);
+    setQuery(value);
     if (location.pathname !== "/docs" || location.hash) navigate("/docs");
   };
 
   return (
     <>
       <a className="skip-link" href="#content">
-        本文へ移動
+        {text.skip}
       </a>
       {session.demo && <DemoBar demo={session.demo} />}
       <div className="site">
@@ -73,13 +164,13 @@ export function Shell({ session, children }: { session: Session; children: React
                   <path d="M6 23.5 16 7l10 16.5h-5.2L16 15.4l-4.8 8.1z" fill="currentColor" />
                 </svg>
               </span>
-              セルフサービスポータル
+              {text.title}
             </Link>
-            <p className="banner__sub">{session.platform.name} ── Azure を使う人のための窓口</p>
+            <p className="banner__sub">{text.subtitle(session.platform.name)}</p>
             <button
               type="button"
               className="banner__menu"
-              aria-label={open ? "メニューを閉じる" : "メニューを開く"}
+              aria-label={open ? text.closeMenu : text.openMenu}
               aria-expanded={open}
               aria-controls="menu"
               onClick={() => setOpen(!open)}
@@ -88,38 +179,41 @@ export function Shell({ session, children }: { session: Session; children: React
             </button>
           </header>
 
-          <nav id="menu" className="gnav" aria-label="メニュー" data-open={open}>
+          <nav id="menu" className="gnav" aria-label={text.menu} data-open={open}>
             <div className="gnav__links">
-              {ITEMS.filter((item) => !item.admin || session.user.admin).map(
-                ({ to, label, end }) => (
+              {ITEMS.filter((item) => item.item !== "admin" || session.user.admin).map(
+                ({ to, item, end }) => (
                   <NavLink key={to} to={to} end={end} className="gnav__link">
-                    {label}
+                    {text.items[item]}
                   </NavLink>
                 ),
               )}
             </div>
-            <search className="gnav__search">
-              <label className="field">
-                <Search className="field__icon" size={15} aria-hidden="true" />
-                <span className="visually-hidden">文書を探す</span>
-                <input
-                  type="search"
-                  placeholder="文書を探す"
-                  value={text}
-                  onChange={(event) => search(event.target.value)}
-                />
-              </label>
-            </search>
+            <div className="gnav__tools">
+              <search className="gnav__search">
+                <label className="field">
+                  <Search className="field__icon" size={15} aria-hidden="true" />
+                  <span className="visually-hidden">{text.search}</span>
+                  <input
+                    type="search"
+                    placeholder={text.search}
+                    value={query}
+                    onChange={(event) => search(event.target.value)}
+                  />
+                </label>
+              </search>
+              <LanguageSwitch label={text.language} />
+            </div>
           </nav>
         </div>
 
         <div className="columns">
           <main id="content" tabIndex={-1}>
             <SideSlot value={slot}>
-              <SearchText value={text}>{children}</SearchText>
+              <SearchText value={query}>{children}</SearchText>
             </SideSlot>
           </main>
-          <aside className="side" aria-label="サイドバー">
+          <aside className="side" aria-label={text.sidebar}>
             <Profile session={session} />
             <Platform platform={session.platform} />
             <Categories />
@@ -129,7 +223,7 @@ export function Shell({ session, children }: { session: Session; children: React
 
         <footer className="footer">
           <span>
-            このポータルと基盤のソース:{" "}
+            {text.source}{" "}
             <a
               href={`https://github.com/${session.platform.repository}`}
               target="_blank"
@@ -143,7 +237,7 @@ export function Shell({ session, children }: { session: Session; children: React
             className="button button--ghost"
             onClick={() => window.scrollTo({ top: 0 })}
           >
-            ▲ ページの先頭へ
+            {text.top}
           </button>
         </footer>
       </div>
@@ -151,10 +245,29 @@ export function Shell({ session, children }: { session: Session; children: React
   );
 }
 
+/** 表示する言語を選ぶ。選んだ言語は、ブラウザーに覚えておく。 */
+export function LanguageSwitch({ label }: { label: string }) {
+  const { language, setLanguage } = useLanguage();
+  return (
+    <label className="language">
+      <Languages size={15} aria-hidden="true" />
+      <span className="visually-hidden">{label}</span>
+      <select value={language} onChange={(event) => setLanguage(event.target.value as Language)}>
+        {LANGUAGES.map((item) => (
+          <option key={item.language} value={item.language} lang={item.language}>
+            {item.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 function Profile({ session }: { session: Session }) {
+  const text = useText(TEXT);
   const { user, demo } = session;
   return (
-    <Module title="プロフィール">
+    <Module title={text.profile}>
       <div className="profile">
         <span className="profile__picture" aria-hidden="true">
           {user.name.slice(0, 1)}
@@ -163,12 +276,12 @@ function Profile({ session }: { session: Session }) {
           <p className="profile__name" title={user.email}>
             {user.name}
           </p>
-          <p className="profile__role">{user.admin ? "基盤管理者" : "利用者"}</p>
+          <p className="profile__role">{user.admin ? text.admin : text.user}</p>
         </div>
       </div>
       {!demo && (
         <p className="module__more">
-          <a href="/.auth/logout">サインアウト</a>
+          <a href="/.auth/logout">{text.signOut}</a>
         </p>
       )}
     </Module>
@@ -176,26 +289,27 @@ function Profile({ session }: { session: Session }) {
 }
 
 function Platform({ platform }: { platform: Session["platform"] }) {
+  const text = useText(TEXT);
   return (
-    <Module title="基盤の状態">
+    <Module title={text.platform}>
       <dl className="kv">
-        <dt>名前</dt>
+        <dt>{text.name}</dt>
         <dd>{platform.name}</dd>
-        <dt>構成</dt>
+        <dt>{text.profileName}</dt>
         <dd className="mono">{platform.profile}</dd>
-        <dt>状態</dt>
+        <dt>{text.state}</dt>
         <dd>
           {platform.operation ? (
             <Badge tone="info" icon={CircleDashed}>
-              {platform.operation.action === "destroy" ? "削除中" : "デプロイ中"}
+              {platform.operation.action === "destroy" ? text.destroying : text.deploying}
             </Badge>
           ) : platform.deployed ? (
             <Badge tone="ok" icon={CircleCheck}>
-              デプロイ済み
+              {text.deployed}
             </Badge>
           ) : (
             <Badge tone="warn" icon={CircleDashed}>
-              未デプロイ
+              {text.notDeployed}
             </Badge>
           )}
         </dd>
@@ -206,15 +320,19 @@ function Platform({ platform }: { platform: Session["platform"] }) {
 
 /** 文書の種類と、その数。押すと、文書の一覧の、その種類のところへ移る。 */
 function Categories() {
+  const text = useText(TEXT);
+  const kinds = useText(KINDS);
   const documents = useDocuments();
   if (!documents.data) return null;
-  const counted = KINDS.map((item) => ({
-    ...item,
-    count: documents.data.filter((document) => document.kind === item.kind).length,
-  })).filter((item) => item.count > 0);
+  const counted = kinds
+    .map((item) => ({
+      ...item,
+      count: documents.data.filter((document) => document.kind === item.kind).length,
+    }))
+    .filter((item) => item.count > 0);
   if (counted.length === 0) return null;
   return (
-    <Module title="カテゴリー" nav>
+    <Module title={text.categories} nav>
       <ul className="module__list">
         {counted.map(({ kind, label, count }) => (
           <li key={kind}>
@@ -228,6 +346,7 @@ function Categories() {
 
 /** 見本のデータで動いているときの帯。役と、基盤の状態を切り替える。 */
 function DemoBar({ demo }: { demo: Demo }) {
+  const text = useText(TEXT);
   const choosePersona = (key: string) => {
     // biome-ignore lint/suspicious/noDocumentCookie: 見本のデータのときだけ使う。Cookie Store API は対応していないブラウザーがある
     document.cookie = `${demo.persona_cookie}=${key}; path=/; SameSite=Lax`;
@@ -242,27 +361,27 @@ function DemoBar({ demo }: { demo: Demo }) {
     <div className="demobar" role="note">
       <div className="demobar__inner">
         <span className="demobar__title">
-          <FlaskConical size={15} aria-label="見本のデータ" />
-          <span>見本のデータで表示しています</span>
+          <FlaskConical size={15} aria-label={text.demo} />
+          <span>{text.demoNote}</span>
         </span>
         <label>
-          役
+          {text.persona}
           <select
-            aria-label="役"
+            aria-label={text.persona}
             value={demo.persona}
             onChange={(event) => choosePersona(event.target.value)}
           >
             {demo.personas.map((persona) => (
               <option key={persona.key} value={persona.key}>
-                {persona.name}（{persona.label}）
+                {text.personaOption(persona.name, persona.label)}
               </option>
             ))}
           </select>
         </label>
         <label>
-          基盤
+          {text.platformState}
           <select
-            aria-label="基盤"
+            aria-label={text.platformState}
             value={demo.state}
             onChange={(event) => chooseState(event.target.value)}
           >

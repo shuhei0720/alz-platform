@@ -19,6 +19,7 @@ from alzkit.arm import ArmError
 from alzkit.config import TEAM_NAME, Platform
 from alzkit.graph import GraphError
 from alzportal import demo as demo_data
+from alzportal import i18n
 from alzportal.addresses import Addresses
 from alzportal.agents.conversations import Agents, Forbidden, Limited, NotFound
 from alzportal.agents.foundry import Crowded, FoundryError, NoProject
@@ -40,6 +41,7 @@ from alzportal.github import (
     GitHubError,
     SetupError,
 )
+from alzportal.i18n import t
 from alzportal.ledger import Ledger
 from alzportal.mail import MailError
 from alzportal.notices import Notices, StillRunning
@@ -131,19 +133,31 @@ def create_app(services: Services) -> FastAPI:
     async def guard(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
-        # 見本の GitHub の画面へのフォームの送信は、本物と同じく、ヘッダーなしで届く。
-        from_form = services.demo is not None and request.url.path.startswith(demo_data.GITHUB_WEB)
-        if (
-            request.method not in SAFE_METHODS
-            and REQUEST_MARK not in request.headers
-            and not from_form
-        ):
-            return JSONResponse({"detail": "このリクエストは受け付けられません"}, status_code=403)
-        response = await call_next(request)
+        # 返す文言は、画面の送った言語にする（ADR-0048）。
+        with i18n.using(i18n.parse(request.headers.get("accept-language"))):
+            # 見本の GitHub の画面へのフォームの送信は、本物と同じく、ヘッダーなしで届く。
+            from_form = services.demo is not None and request.url.path.startswith(
+                demo_data.GITHUB_WEB
+            )
+            if (
+                request.method not in SAFE_METHODS
+                and REQUEST_MARK not in request.headers
+                and not from_form
+            ):
+                return JSONResponse(
+                    {
+                        "detail": t(
+                            "このリクエストは受け付けられません", "This request is not accepted"
+                        )
+                    },
+                    status_code=403,
+                )
+            response = await call_next(request)
         for name, value in SECURITY_HEADERS.items():
             response.headers.setdefault(name, value)
         if request.url.path.startswith("/api/"):
             response.headers.setdefault("Cache-Control", "no-store")
+            response.headers.setdefault("Vary", "Accept-Language")
         return response
 
     @app.exception_handler(ArmError)

@@ -1,5 +1,6 @@
 // API との通信。画面は Azure や GitHub を直接呼ばない。すべて、ポータルの API から受け取る。
 import { useQuery } from "@tanstack/react-query";
+import { currentLanguage, defineText, textOf } from "./i18n";
 
 export type Session = {
   user: { name: string; email: string; admin: boolean };
@@ -226,17 +227,27 @@ export class ApiError extends Error {
   }
 }
 
+const TEXT = defineText(
+  { failed: "読み込めませんでした。少し待って、もう一度試してください。" },
+  { failed: "Could not load. Wait a moment and try again." },
+);
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
     ...init,
-    headers: { Accept: "application/json", ...init?.headers },
+    // API の返す文言（エラー、フォームの項目名など）を、画面と同じ言語にする（ADR-0048）。
+    headers: {
+      Accept: "application/json",
+      "Accept-Language": currentLanguage(),
+      ...init?.headers,
+    },
   });
   if (response.status === 401) {
     // サインインの期限が切れた。読み込み直すと、サインインの画面へ送られる。
     window.location.reload();
   }
   if (!response.ok) {
-    let detail = "読み込めませんでした。少し待って、もう一度試してください。";
+    let detail = textOf(TEXT).failed;
     let problems: Problem[] = [];
     try {
       const body = (await response.json()) as { detail?: unknown; problems?: Problem[] };
