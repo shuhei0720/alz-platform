@@ -362,6 +362,7 @@ def test_changes_outside_the_declared_resource_types_are_reported() -> None:
             "resource_changes": [
                 *PLAN["resource_changes"],
                 _change("azapi_resource.kept", ["no-op"], "Microsoft.KeyVault/vaults"),
+                _change("null_resource.y", ["create"], None, "null_resource"),
                 {
                     **_change("data.azapi_resource.read", ["read"], "Microsoft.KeyVault/vaults"),
                     "mode": "data",
@@ -373,11 +374,12 @@ def test_changes_outside_the_declared_resource_types_are_reported() -> None:
     found = plan.outside_declared_types(changes, declared)
 
     # 種類の大文字と小文字は区別しない。azapi 以外のリソースも、宣言の外として扱う。
+    # Terraform の中だけの値（terraform_data）は、何も作らないので通す。
     assert _addresses(found) == [
         "azapi_resource.law",
         "azapi_resource.mg",
         "azapi_resource.rule",
-        "terraform_data.x",
+        "null_resource.y",
     ]
 
 

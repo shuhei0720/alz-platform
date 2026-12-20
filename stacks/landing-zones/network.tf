@@ -1,6 +1,9 @@
 # 払い出す VNet。リージョンごとに 1 つ。
 #
-# - アドレスは、払い出し用のプール（AVNM の IPAM）から、大きさを指定して割り当てる
+# - アドレスは、払い出し用のプール（AVNM の IPAM）から、大きさを指定して割り当てる。サブネットも、同じプールから
+#   大きさだけを指定し、範囲は Azure が VNet の中の空きから選ぶ
+# - 大きさは、申請で広げられる（狭められない）。広げると、Azure は同じ場所で広げるか、離れた範囲を足す
+#   （実環境で確認）。DNS サーバーと大きさは、基盤が持ち続ける（azapi_update_resource.network）
 # - corp と online の VNet は、それぞれのネットワークグループに入れる。
 #   corp は AVNM がハブにつなぐ。組織共通の拒否ルールは、どちらにも掛かる
 # - ファイアウォールの DNS プロキシがない構成では、corp の VNet を Private DNS ゾーンに直接リンクする
@@ -16,7 +19,7 @@ locals {
       short = module.config.regions[region].short_name
       size  = network.size
       ai    = try(network.ai, false)
-      # AI ワークロード用のサブネットは、利用者のサブネットより前に並べる。
+      # AI ワークロード用の VNet には、基盤が AI 用のサブネットも作る（範囲は IPAM が選ぶので、順番は関係ない）。
       subnets = concat(
         try(network.ai, false) ? module.config.ai_network.subnets : [],
         [for subnet in try(network.subnets, []) : { name = subnet.name, size = subnet.size, delegation = null }],
@@ -27,17 +30,15 @@ locals {
     }
   }
 
-  # 基盤が作るサブネット。アドレスは、VNet に割り当てられた範囲を、上から順に切り出す。
+  # 基盤が作るサブネット。範囲は、Azure が IPAM の割り当てとして、VNet の中の空きから選ぶ（順番は関係ない）。
   subnets = merge([
     for region, network in local.networks : {
-      for index, subnet in network.subnets : "${region}/${subnet.name}" => {
+      for subnet in network.subnets : "${region}/${subnet.name}" => {
         region     = region
         name       = subnet.name
+        size       = subnet.size
         delegation = subnet.delegation
-        prefix = cidrsubnets(
-          azapi_resource.network[region].output.properties.addressSpace.addressPrefixes[0],
-          [for item in network.subnets : item.size - network.size]...
-        )[index]
+        pool_id    = network.pool_id
       }
     }
   ]...)
@@ -95,13 +96,80 @@ resource "azapi_resource" "network" {
     }
   }
 
+  # 使うのは、下の更新の結果（広げた後の範囲）。この設定を外すと、VNet 本体の更新（PUT）になるので残す。
   response_export_values = ["properties.addressSpace.addressPrefixes"]
 
   retry = { error_message_regex = local.retry_not_ready }
 
-  # 作ったあとは、利用者が変えてよい（サブネット、DNS など）。大きさは、払い出した後は変えられない。
+  # 作ったあとは、利用者が変えてよい（サブネットなど）。大きさと DNS サーバーは、下の更新が持つ。
   lifecycle {
     ignore_changes = [body, tags]
+  }
+}
+
+# VNet 本体のうち、作った後も基盤が持ち続けるもの: 大きさ（IPAM の割り当ての個数）と、DNS サーバー（corp）。
+#
+# この更新は、いまの VNet を読んで書き戻す（PUT）。読み取り専用の割り当て済みの範囲
+# （allocatedAddressPrefixes）は書き戻されず、範囲（addressPrefixes）だけが残るので、
+# 「範囲は IPAM の割り当てから」のポリシー（Deny-VNet-Without-Ipam）に拒否される。
+# 作るときと同じく範囲を空で送ると、Azure は IPAM の割り当てから範囲を保つ（実環境で確認）。
+# sensitive_body は送るだけで読み戻さないので、毎回の差分にもならない。
+resource "azapi_update_resource" "network" {
+  for_each = local.networks
+
+  type        = "Microsoft.Network/virtualNetworks@2026-03-01"
+  resource_id = azapi_resource.network[each.key].id
+
+  body = {
+    properties = merge(
+      {
+        addressSpace = {
+          ipamPoolPrefixAllocations = [{
+            numberOfIpAddresses = tostring(pow(2, 32 - each.value.size))
+            pool                = { id = each.value.pool_id }
+          }]
+        }
+      },
+      # DNS は、ファイアウォールがあれば、そのリージョンのファイアウォールの DNS プロキシ（firewall.tf）。
+      # 空にすると、Azure の既定の DNS に戻る（Azure は、空の一覧をそのまま返す。実環境で確認）。
+      local.corp ? {
+        dhcpOptions = { dnsServers = local.toggles.firewall && !each.value.ai ? [local.firewall_ip[each.key]] : [] }
+      } : {},
+    )
+  }
+
+  sensitive_body = {
+    properties = {
+      addressSpace = { addressPrefixes = [] }
+    }
+  }
+
+  # 広げた後の範囲（離れた範囲を足すと、2 つ以上になる）。経路と IP グループが使う（firewall.tf）。
+  response_export_values = ["properties.addressSpace.addressPrefixes"]
+
+  # 同じ VNet への変更は、同時に 1 つだけ。
+  locks = [azapi_resource.network[each.key].id]
+  retry = { error_message_regex = ["AnotherOperationInProgress"] }
+
+  depends_on = [azapi_resource.subnet]
+}
+
+moved {
+  from = azapi_update_resource.dns_servers
+  to   = azapi_update_resource.network
+}
+
+# 払い出したときの大きさ。広げた後の範囲を、この大きさの区切りに分けて、GatewaySubnet の経路にする（firewall.tf）。
+# Azure は、広げた分を、この大きさにそろった範囲で足すか、同じ場所で広げる（実環境で確認）ので、範囲は必ず
+# この区切りで分けられる。区切りの数は、定義の大きさだけで決まり、plan の時に分かる（広げる plan でも）。
+resource "terraform_data" "network_unit" {
+  for_each = local.networks
+
+  input = each.value.size
+
+  # 作った時の大きさのまま。広げても変えない（作り直したときだけ、新しい大きさになる）。
+  lifecycle {
+    ignore_changes = [input]
   }
 }
 
@@ -132,13 +200,16 @@ resource "azapi_resource" "subnet" {
   body = {
     properties = merge(
       {
-        addressPrefix = each.value.prefix
+        # 範囲は、VNet と同じプールから、大きさだけを指定して割り当てる（Azure が VNet の中の空きから選ぶ）。
+        ipamPoolPrefixAllocations = [{
+          numberOfIpAddresses = tostring(pow(2, 32 - each.value.size))
+          pool                = { id = each.value.pool_id }
+        }]
         # 既定の送信アクセス（暗黙の送信元 IP）を使わない。
         defaultOutboundAccess = false
         networkSecurityGroup  = { id = azapi_resource.security_group[each.value.region].id }
+        routeTable            = { id = azapi_resource.route_table[each.value.region].id }
       },
-      # ファイアウォールがある構成では、経路表を付ける（firewall.tf）。
-      local.toggles.firewall ? { routeTable = { id = azapi_resource.route_table[each.value.region].id } } : {},
       # AI ワークロード用のエージェントと MCP サーバーのサブネットは、Container Apps の環境に委任する。
       each.value.delegation == null ? {} : {
         delegations = [{ name = "delegation", properties = { serviceName = each.value.delegation } }]
@@ -153,6 +224,58 @@ resource "azapi_resource" "subnet" {
   lifecycle {
     ignore_changes = [body]
   }
+}
+
+# --- 経路表 -----------------------------------------------------------------------
+#
+# 経路表は、プロファイルによらず作り、基盤のサブネットに付ける（経路表は無料）。
+# - ファイアウォールがある構成では、AVNM のルーティング構成が、既定の経路（0.0.0.0/0 → ファイアウォール）を書き足す（corp）。
+#   ガードレールが、経路表のないサブネットの作成を拒否する（DES-005 8.1）
+# - プロファイルを切り替えても、サブネットの経路表は変わらない。production だけで作ると、free に戻すときに、
+#   サブネットが使っている経路表を消せず（InUseRouteTableCannotBeDeleted）、apply が止まる。また、free で作った
+#   サブネットには経路表がなく、production に切り替えると、AVNM が自分の経路表を作って付け、基盤の経路表が使われない
+#   （実環境で確かめた）
+
+resource "azapi_resource" "route_table" {
+  for_each = local.networks
+
+  type      = "Microsoft.Network/routeTables@2026-03-01"
+  parent_id = azapi_resource.network_group[each.key].id
+  name      = "rt-${var.name}-${each.value.short}"
+  location  = each.key
+  tags      = local.tags
+
+  body = {
+    properties = {
+      # ゲートウェイが学んだ経路は伝えない。オンプレミスへの通信も、ファイアウォールを通す。
+      disableBgpRoutePropagation = true
+    }
+  }
+
+  # 経路は、AVNM が書き足す。利用者が足してもよい（宛先が 0.0.0.0/0 の経路は書かない。DES-006）。
+  # ここで本体を書き直すと、経路が消える。
+  lifecycle {
+    ignore_changes = [body, tags]
+  }
+}
+
+# 基盤のサブネットの経路表は、作った後も基盤が持つ（サブネットのほかの設定は、利用者が変えてよい）。
+# 経路表を付ける前に作ったサブネットにも、ここで付ける（AVNM が付けた経路表から、付け替える）。
+resource "azapi_update_resource" "subnet_route_table" {
+  for_each = local.subnets
+
+  type        = "Microsoft.Network/virtualNetworks/subnets@2026-03-01"
+  resource_id = azapi_resource.subnet[each.key].id
+
+  body = {
+    properties = {
+      routeTable = { id = azapi_resource.route_table[each.value.region].id }
+    }
+  }
+
+  # 同じ VNet への変更は、同時に 1 つだけ。
+  locks = [azapi_resource.network[each.value.region].id]
+  retry = { error_message_regex = ["AnotherOperationInProgress"] }
 }
 
 # ネットワークグループに入れる。入れると、AVNM が 1〜2 分でハブとのピアリングを張る（corp）。
@@ -171,7 +294,7 @@ resource "azapi_resource" "member" {
 
   # VNet の中を作り終えてから入れる。サブネットの作成と同時に入れると、AVNM が VNet を変更できず、
   # 所属が失敗の状態になる（実環境で確認）。
-  depends_on = [azapi_resource.subnet, azapi_resource.dns_link, azapi_update_resource.dns_servers, azapi_resource.forwarding_link]
+  depends_on = [azapi_resource.subnet, azapi_update_resource.subnet_route_table, azapi_resource.dns_link, azapi_update_resource.network, azapi_resource.forwarding_link]
 }
 
 resource "azapi_resource" "dns_link" {

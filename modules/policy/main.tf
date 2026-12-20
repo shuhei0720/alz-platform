@@ -106,8 +106,27 @@ locals {
     }
   })
 
+  # VNet を DDoS 保護プランに関連付ける割り当ての ID に、プランへの参加を許す（settings.tf の ddos_join_assignment_names）。
+  # - ネットワークの共同作成者を、プランだけを範囲にして与える（ハブの VNet へのリンクと同じ。hub-links.tf）
+  # - IPAM Pool User を、ネットワークの管理（AVNM）を範囲にして与える。VNet の本体は IPAM のプールを指しているので、
+  #   書き戻す（PUT）には、プールへの関連付け（ipamPools/associateResourcesToPool/action）が要る（production、2026-12-20）
+  ddos_join_roles = {
+    (local.hub_link_roles.network) = local.resources.ddos_protection_plan_id
+    (local.ipam_pool_user_role)    = local.resources.network_manager_id
+  }
+  ddos_join_role_assignments = merge([
+    for key, item in local.assignments : {
+      for role_id, scope in local.ddos_join_roles : "${key}/${role_id}@${scope}" => {
+        assignment_key = key
+        role_id        = role_id
+        scope          = scope
+      }
+    } if local.ddos_plan_exists && contains(local.ddos_join_assignment_names, lower(item.name))
+  ]...)
+  ipam_pool_user_role = "7b3e853f-ad5d-4fb5-a7b8-56a3581c7037"
+
   # 修復（DeployIfNotExists、Modify）に必要なロール。割り当てのマネージド ID に与える。
-  role_assignments = merge(local.hub_link_role_assignments, {
+  role_assignments = merge(local.hub_link_role_assignments, local.ddos_join_role_assignments, {
     for item in data.alz_architecture.this.policy_role_assignments :
     "${item.management_group_id}/${item.policy_assignment_name}/${basename(item.role_definition_id)}@${item.scope}" => {
       assignment_key = "${item.management_group_id}/${item.policy_assignment_name}"

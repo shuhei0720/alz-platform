@@ -51,8 +51,9 @@
 | ADR-0041 | [VNet フローログは、すべての VNet で、プロファイルによらず取る。書き込み先は、運用ログのリソースグループに置く、リージョンごとのストレージ](adr/ADR-0041-flow-logs.md) | 作成中 | 2026-12-19 |
 | ADR-0042 | [監査のログの不変の書き出し先は、基盤を削除しても残すスタックが持つ。保持の設定のロックは、書き出しを有効にしたときだけ](adr/ADR-0042-log-archive.md) | 作成中 | 2026-12-19 |
 | ADR-0043 | [基盤の PaaS は、Network Security Perimeter で囲まない](adr/ADR-0043-no-network-security-perimeter.md) | 作成中 | 2026-12-19 |
-| ADR-0044 | [AMBA のアラートは、ライブラリのポリシーで作り、通知の宛先と片付けは Terraform が持つ](adr/ADR-0044-amba.md) | 作成中 | 2026-12-19 |
+| ADR-0044 | [AMBA のアラートは、ライブラリのポリシーで作り、通知の宛先と片付けは Terraform が持つ](adr/ADR-0044-amba.md) | 作成中 | 2026-12-20 |
 | ADR-0045 | [AI ワークロード用の VNet は、DNS を Azure の既定に残し、ゾーンとルールセットに直接リンクする](adr/ADR-0045-ai-workload-network.md) | 作成中 | 2026-12-20 |
+| ADR-0046 | [サブネットの範囲を IPAM に選ばせ、払い出した VNet を申請で広げられるようにする](adr/ADR-0046-vnet-growth.md) | 作成中 | 2026-12-20 |
 | DES-001 | [基本設計書（全体方式）](design/DES-001-architecture.md) | 作成中 | 2026-12-20 |
 | DES-002 | [詳細設計書（常設部分の土台）](design/DES-002-control-plane.md) | 作成中 | 2026-12-20 |
 | DES-003 | [詳細設計書（管理グループとポリシー）](design/DES-003-governance.md) | 作成中 | 2026-12-20 |

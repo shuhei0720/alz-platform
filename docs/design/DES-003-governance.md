@@ -132,6 +132,15 @@ flowchart LR
 - `Deploy-Hub-Dns-Link-<短縮名>` は、ハブの数（リージョンの設定）で増えるので、ライブラリの割り当てにせず、
   `modules/policy/hub-links.tf` が作る。修復用の ID には、Private DNS ゾーンの共同作成者（`landingzones`）と、
   ネットワークの共同作成者（ハブの VNet。リンク先にするため）を与える。後者は、検証用の階層では与えない（修復が動かない）。
+- VNet を DDoS 保護プランに関連付ける割り当て（`Enable-DDoS-VNET` と、`Enforce-GR-Network0` の中の Modify）は、
+  プランがあるとき（`ddos_protection: network`）だけ有効にする。修復用の ID は、VNet に書くロール（ライブラリが出す）のほかに、
+  プランに参加する権限（`Microsoft.Network/ddosProtectionPlans/join/action`）が要る。ライブラリはプランへのロールを出さないので、
+  `modules/policy` が、ネットワークの共同作成者を、プランだけを範囲にして与える。検証用の階層では与えない。
+  与える前は、払い出した VNet の修復が、参加の権限がないと断られた（`production`、2026-12-20）。
+  VNet の本体は IPAM のプールを指しているので、修復で書き戻す（PUT）には、プールへの関連付けの権限も要る
+  （与えた後も、関連付けの権限がないと断られた。同じ日）。IPAM Pool User を、ネットワークの管理（AVNM）を範囲にして与える
+  （`config/policy-roles.yaml` に足した）。
+  VNet を作る ID（払い出し）も、プランへの参加の権限が要る（[DES-006](DES-006-vending.md) の 10 章）。
 - 独自の定義のルールは、Azure に置くまで、書き方の誤りが分からない。検証用の階層へ先に置くことで、
   本番に進む前に見つける。よくある誤り（`count` の中で、別の配列を数える）は、単体テストでも見つける。
 

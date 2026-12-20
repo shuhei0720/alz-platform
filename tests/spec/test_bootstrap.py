@@ -488,6 +488,7 @@ def test_vending_identity_has_exactly_the_designed_roles(
     # ファイアウォールの払い出しごとのルール（ルールのまとまりと IP グループ）、GatewaySubnet の
     # 経路表の経路のほかには、何も触れない。
     # ファイアウォール、そのポリシー、経路表、転送ルールセットそのものは、読むだけ。
+    # DDoS 保護プランは、ポリシーが VNet に付けるので、参加するだけ。
     (permissions,) = network_role["properties"]["permissions"]
     assert network_role["properties"]["assignableScopes"] == [root]
     assert permissions["notActions"] == permissions["dataActions"] == []
@@ -509,6 +510,7 @@ def test_vending_identity_has_exactly_the_designed_roles(
             "Microsoft.Network/firewallPolicies/read",
             "Microsoft.Network/routeTables/read",
             "Microsoft.Network/virtualNetworks/join/action",
+            "Microsoft.Network/ddosProtectionPlans/join/action",
             "Microsoft.Network/dnsForwardingRulesets/read",
             "Microsoft.Network/locations/dnsResolverOperationResults/read",
             "Microsoft.Network/locations/dnsResolverOperationStatuses/read",

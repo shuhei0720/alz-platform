@@ -392,32 +392,71 @@ def test_request_must_change_something_and_pass_the_checks(
 
 
 @pytest.mark.req("FR-VND-04", "FR-VND-06")
-def test_networks_given_out_keep_their_size_and_kind(
+def test_networks_given_out_can_grow_but_not_shrink_or_change_kind(
     requests: Requests, hub: demo.DemoGitHub
 ) -> None:
-    """払い出した VNet の大きさと、AI ワークロード用かは、申請では変えられない。"""
+    """払い出した VNet は、広げられるが、狭められない。AI ワークロード用かは、変えられない。"""
     sales = demo.LANDING_ZONES["sales-portal"]["networks"]["japaneast"]
-    for change, location in (
-        ({"size": 23}, "/networks/japaneast/size"),
-        ({"size": 21, "ai": True}, "/networks/japaneast/size"),
-        ({"ai": True}, "/networks/japaneast/ai"),
+    for change, location, message in (
+        ({"size": 25}, "/networks/japaneast/size", "払い出した VNet は、狭められません"),
+        ({"size": 23, "ai": True}, "/networks/japaneast/ai", "AI ワークロード用"),
+        ({"ai": True}, "/networks/japaneast/ai", "AI ワークロード用"),
     ):
         value = {"networks": {"japaneast": {**sales, **change}}}
         with pytest.raises(Invalid) as raised:
             requests.submit(SATO, "network", "sales-portal", value, REASON)
-        assert raised.value.problems[0]["location"] == location
-    # 新しいリージョンなら、AI ワークロード用にできる。
+        assert [item["location"] for item in raised.value.problems] == [location]
+        assert message in raised.value.problems[0]["message"]
+    assert hub.pulls == {}
+    # 広げるのと、新しいリージョンを AI ワークロード用にするのは、通る。
     found = requests.submit(
         SATO,
         "network",
         "sales-portal",
-        {"networks": {"japaneast": sales, "japanwest": {"size": 21, "ai": True}}},
+        {"networks": {"japaneast": {**sales, "size": 23}, "japanwest": {"size": 21, "ai": True}}},
         REASON,
     )
     (pull,) = hub.pulls.values()
     written = config.parse_yaml(pull["changed"]["config/landing-zones/sales-portal.yaml"])
+    assert written["networks"]["japaneast"]["size"] == 23
     assert written["networks"]["japanwest"] == {"size": 21, "ai": True}
     assert found.landing_zone == "sales-portal"
+
+
+@pytest.mark.req("FR-VND-04", "FR-PRT-28")
+def test_growing_a_network_needs_room_for_what_is_added(
+    requests: Requests, hub: demo.DemoGitHub
+) -> None:
+    """広げる分は、Azure が同じ場所で広げるか、元の大きさにそろった範囲を足す（実環境で確認）。
+
+    空きの合計が、足すアドレスの数より少ないか、元の大きさの空きが 1 つもなければ、PR の前に止める。
+    """
+    sales = demo.LANDING_ZONES["sales-portal"]["networks"]["japaneast"]
+    room = {"japaneast": {"name": "east", "available": 1024, "largest": 25}}
+    requests._room_of = lambda: room
+    wanted = {"networks": {"japaneast": {**sales, "size": 23}}}
+
+    with pytest.raises(Invalid) as caught:
+        requests.submit(SATO, "network", "sales-portal", wanted, REASON)
+
+    assert caught.value.problems == [
+        {
+            "location": "/networks/japaneast/size",
+            "message": (
+                "広げる分の空きが足りません。足すアドレスは 256 個で、/24 以上の空きが要ります。"
+                "いま払い出せるのは、/25（アドレス 128 個）まで"
+            ),
+        }
+    ]
+    # /22 にすると、足すのは 768 個。空きの合計が足りない。
+    room["japaneast"] = {"name": "east", "available": 512, "largest": 23}
+    wanted["networks"]["japaneast"]["size"] = 22
+    with pytest.raises(Invalid):
+        requests.submit(SATO, "network", "sales-portal", wanted, REASON)
+    assert hub.pulls == {}
+    # 元の大きさ（/24）の空きがあって、合計も足りれば、通る。
+    room["japaneast"] = {"name": "east", "available": 1024, "largest": 23}
+    assert requests.submit(SATO, "network", "sales-portal", wanted, REASON).url
 
 
 @pytest.mark.req("FR-PRT-02")
@@ -598,7 +637,7 @@ def test_network_larger_than_the_free_room_is_refused_before_the_pull_request(
         }
     ]
     assert hub.pulls == {}
-    # 空きに入る大きさなら、通る。もうある VNet（japaneast）は、空きと比べない。
+    # 空きに入る大きさなら、通る。大きさを変えない、もうある VNet（japaneast）は、空きと比べない。
     room["japaneast"]["largest"] = 28
     wanted["networks"]["japanwest"]["size"] = 24
     assert requests.submit(SATO, "network", "sales-portal", wanted, REASON).url
