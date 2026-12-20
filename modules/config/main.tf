@@ -86,6 +86,12 @@ locals {
   })
 }
 
+# 払い出したサブスクリプションで、Foundry に置いてよいモデル（config/settings.yaml の ai_models）。
+# 書かなければ、制限しない。
+locals {
+  ai_models = merge({ publishers = [], assets = [] }, try(local.platform.ai_models, {}))
+}
+
 # ポリシーのマネージド ID に割り当ててよいロール（config/policy-roles.yaml）。
 locals {
   policy_role_ids = [for role in yamldecode(file("${var.config_dir}/policy-roles.yaml")).roles : role.id]

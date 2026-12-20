@@ -87,6 +87,8 @@ locals {
     }
   }
 
+  ai_models_limited = length(module.config.ai_models.publishers) + length(module.config.ai_models.assets) > 0
+
   # 割り当てのパラメーターのうち、「既定値」では渡せないもの。
   policy_assignments_to_modify = {
     (local.hierarchy.groups["platform"].id) = {
@@ -98,6 +100,14 @@ locals {
         "Deny-VNet-Without-Ipam" = {
           parameters = {
             networkManagerId = jsonencode({ value = local.resources.network_manager_id })
+          }
+        }
+        # Foundry に置いてよいモデル（config/settings.yaml の ai_models）。両方とも空なら、制限しない。
+        "Deny-AI-Unapproved-Model" = {
+          parameters = {
+            effect            = jsonencode({ value = local.ai_models_limited ? "Deny" : "Disabled" })
+            allowedPublishers = jsonencode({ value = module.config.ai_models.publishers })
+            allowedAssetIds   = jsonencode({ value = module.config.ai_models.assets })
           }
         }
       })

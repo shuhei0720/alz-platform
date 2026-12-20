@@ -30,6 +30,7 @@ EXPECTED: Mapping[str, tuple[str, ...]] = {
     ),
     "platform": ("Audit-Tag-DeployedBy", "Audit-Tag-DeployedBy-Rg", "DenyAction-DeleteUAMIAMA"),
     "landingzones": (
+        "Deny-AI-Unapproved-Model",
         "Deny-IP-forwarding",
         "Deny-Spoke-Dns-Zones",
         "Deny-Subnet-Without-Nsg",
@@ -367,6 +368,24 @@ class PolicySpec:
         assert item.parameter("networkManagerId") == manager
         assert item.parameter("effect") == "Deny"
         assert item.properties["enforcementMode"] == "Default"
+
+    @pytest.mark.req("FR-GOV-08")
+    def test_landing_zones_deploy_only_the_approved_models(
+        self, platform: Platform, assigned: dict[tuple[str, str], Assigned]
+    ) -> None:
+        """利用者の Foundry に、基盤の設定で認めたモデルだけを置かせること。"""
+        item = assigned[("landingzones", "Deny-AI-Unapproved-Model")]
+        models = platform.ai_models
+
+        assert item.parameter("allowedPublishers") == list(models.publishers)
+        assert item.parameter("allowedAssetIds") == list(models.assets)
+        limited = bool(models.publishers or models.assets)
+        assert item.parameter("effect") == ("Deny" if limited else "Disabled")
+        assert item.properties["enforcementMode"] == "Default"
+        # 基盤の管理グループには掛けない（ポータルのモデルは、管理グループの階層の外にある）。
+        assert [key for key in assigned if key[1] == "Deny-AI-Unapproved-Model"] == [
+            ("landingzones", "Deny-AI-Unapproved-Model")
+        ]
 
     @pytest.mark.req("FR-NET-15", "FR-NET-16")
     def test_spoke_private_dns_zones_are_limited_and_linked_to_every_hub(

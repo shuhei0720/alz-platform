@@ -181,6 +181,36 @@
         }
       }
     },
+    "ai_models": {
+      "title": "AI のモデル",
+      "description": "払い出したサブスクリプションで、Foundry（Azure AI Services）に置いてよいモデル。発行元か、モデルの ID のどちらかに当たるものだけを置ける。当たらないものは、置こうとすると拒否される。両方とも空（書かない）なら、制限しない。基盤とポータルのモデルには掛けない。",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "publishers": {
+          "title": "発行元",
+          "description": "モデルの発行元の名前。Foundry のモデルの一覧で、モデルの説明に出るもの（例: OpenAI、Microsoft、Anthropic）。その発行元のモデルは、すべて置ける。",
+          "type": "array",
+          "maxItems": 30,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$"
+          }
+        },
+        "assets": {
+          "title": "モデルの ID",
+          "description": "発行元とは別に、1 つずつ認めるモデル。Foundry のモデルの説明に出る ID（azureml://registries/<レジストリ>/models/<モデル>/）。前方一致で比べるので、末尾を / で終えると、そのモデルの全部の版。版まで書くと（.../versions/<版>）、その版だけ。",
+          "type": "array",
+          "maxItems": 100,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^azureml://registries/[A-Za-z0-9._-]+/models/[A-Za-z0-9._-]+/(versions/[A-Za-z0-9._-]+)?$"
+          }
+        }
+      }
+    },
     "tags": {
       "title": "共通タグ",
       "description": "全リソースに付けるタグ。deployed_by は IaC 管理外のリソースを検出するために使う。",

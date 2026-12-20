@@ -46,6 +46,7 @@ SETTINGS = (
     "notifications",
     "agents",
     "purchases",
+    "ai_models",
     "tags",
     "profile",
     "toggles",
