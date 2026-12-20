@@ -9,12 +9,13 @@
 
 locals {
   network_watcher_group_id = "${local.subscription_id}/resourceGroups/${local.resources.network_watcher.resource_group_name}"
-  # 無効のときは、ワークスペースと間隔を送らない（null は送られない）。
+  # 無効のときは、ワークスペースを送らない（null は送られない）。間隔は 0 を送る。一度有効にした後は、
+  # 間隔を送らなくても Azure が 0 を返すので、送らないと plan に差分が出続ける（production から free に戻したとき。2026-12-20）。
   traffic_analytics = {
     networkWatcherFlowAnalyticsConfiguration = {
       enabled                  = local.toggles.traffic_analytics
       workspaceResourceId      = local.toggles.traffic_analytics ? local.resources.log_analytics_workspace_id : null
-      trafficAnalyticsInterval = local.toggles.traffic_analytics ? 60 : null
+      trafficAnalyticsInterval = local.toggles.traffic_analytics ? 60 : 0
     }
   }
 }
