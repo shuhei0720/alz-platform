@@ -654,6 +654,7 @@ def test_corp_networks_go_through_the_firewall_when_there_is_one(
 ) -> None:
     """corp の VNet の DNS は、ファイアウォールがあればその DNS プロキシ、なければ Azure の既定。
 
+    DNS を書いたあとも、範囲は IPAM の割り当てのままであること（書き戻しで範囲を失わない）。
     ファイアウォールがあれば、払い出しのサブネットに経路表が付き、既定の経路がファイアウォールを向くこと
     （経路は AVNM のルーティング構成が足す）。
     """
@@ -663,6 +664,14 @@ def test_corp_networks_go_through_the_firewall_when_there_is_one(
     for region, network in zone["networks"].items():
         live = arm.get(network["virtual_network_id"], NETWORK_API)["properties"]
         servers = (live.get("dhcpOptions") or {}).get("dnsServers", [])
+        space = live["addressSpace"]
+        allocated = [
+            prefix
+            for allocation in space.get("ipamPoolPrefixAllocations", [])
+            for prefix in allocation.get("allocatedAddressPrefixes", [])
+        ]
+        assert space["addressPrefixes"], region
+        assert set(space["addressPrefixes"]) <= set(allocated), region
         if not platform.toggles["firewall"]:
             assert servers == [], region
             continue
