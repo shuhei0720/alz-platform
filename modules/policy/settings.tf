@@ -60,8 +60,8 @@ locals {
   # - 「サブネットに経路表を付ける」: ファイアウォールがないとき（経路の向け先がない）
   ddos_plan_exists = local.toggles.ddos_protection == "network"
   # VNet をプランに関連付ける割り当て（Modify）。修復用の ID は、VNet に書くロール（ライブラリが出す）に加えて、
-  # プランに参加する権限（ddosProtectionPlans/join/action）が要る。ライブラリはプランへのロールを出さないので、
-  # main.tf で、プランだけを範囲にして足す。足す前は、修復が断られた（production、2026-12-20）。
+  # プランに参加する権限（ddosProtectionPlans/join/action）と、VNet が範囲を受けた IPAM のプールへの関連付けの
+  # 権限が要る。ライブラリはどちらのロールも出さないので、main.tf で足す。足す前は、修復が断られた（production、2026-12-20）。
   ddos_join_assignment_names = ["enable-ddos-vnet", "enforce-gr-network0"]
   network_guardrail = {
     policy_assignments = {
