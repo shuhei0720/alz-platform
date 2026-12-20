@@ -55,6 +55,7 @@
 | ADR-0045 | [AI ワークロード用の VNet は、DNS を Azure の既定に残し、ゾーンとルールセットに直接リンクする](adr/ADR-0045-ai-workload-network.md) | 作成中 | 2026-12-20 |
 | ADR-0046 | [サブネットの範囲を IPAM に選ばせ、払い出した VNet を申請で広げられるようにする](adr/ADR-0046-vnet-growth.md) | 作成中 | 2026-12-20 |
 | ADR-0047 | [費用のかかる部品を外す前に、使っている側から手放す](adr/ADR-0047-detach-before-removal.md) | 作成中 | 2026-12-20 |
+| ADR-0048 | [文書とポータルを、日本語と英語の 2 つの言語で提供する](adr/ADR-0048-bilingual-documents-and-portal.md) | 作成中 | 2026-12-20 |
 | DES-001 | [基本設計書（全体方式）](design/DES-001-architecture.md) | 作成中 | 2026-12-20 |
 | DES-002 | [詳細設計書（常設部分の土台）](design/DES-002-control-plane.md) | 作成中 | 2026-12-20 |
 | DES-003 | [詳細設計書（管理グループとポリシー）](design/DES-003-governance.md) | 作成中 | 2026-12-20 |

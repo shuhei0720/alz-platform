@@ -5,12 +5,15 @@
 - テストの `@pytest.mark.req` が、要件定義書にある要件 ID を指していることを検証する。
 - `<!-- generated:名前:start -->` と `<!-- generated:名前:end -->` で囲んだ部分は、
   設定やスキーマから生成する。手で書いた内容が設定とずれるのを防ぐ。
+- 正本は日本語。英語版は同じ場所に `<名前>.en.md` で置き、訳したときの日本語の本文のハッシュ
+  （`source_hash`）を見出し情報に書く。訳がない文書は問題に、訳が古い文書は注意にする（ADR-0048）。
 """
 
 from __future__ import annotations
 
 import ast
 import datetime
+import hashlib
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -30,7 +33,16 @@ DIRECTORY_BY_PREFIX = {
     "OPS": "operations",
     "GUIDE": "guide",
 }
-STATUS_LABEL = {"draft": "作成中", "approved": "承認済み", "superseded": "廃止"}
+LANGUAGES = ("ja", "en")
+STATUS_LABEL = {
+    "ja": {"draft": "作成中", "approved": "承認済み", "superseded": "廃止"},
+    "en": {"draft": "Draft", "approved": "Approved", "superseded": "Superseded"},
+}
+TRANSLATION_SUFFIX = ".en.md"
+"""英語版のファイル名の終わり。日本語版の `<名前>.md` に対して `<名前>.en.md`。"""
+ROOT_JAPANESE_SUFFIX = ".ja.md"
+"""リポジトリの直下は GitHub の慣習に合わせ、英語が `<名前>.md`、日本語が `<名前>.ja.md`。"""
+SOURCE_HASH_LENGTH = 12
 
 FRONT_MATTER = re.compile(r"\A---\n(.*?)\n---\n", re.DOTALL)
 FENCED_CODE = re.compile(r"^(```|~~~).*?^\1\s*$", re.DOTALL | re.MULTILINE)
@@ -72,15 +84,51 @@ def split_front_matter(text: str) -> tuple[dict[str, Any] | None, str]:
     return meta, text[match.end() :]
 
 
+def is_translation(path: Path) -> bool:
+    return path.name.endswith(TRANSLATION_SUFFIX)
+
+
+def translation_path(path: Path) -> Path:
+    """日本語版の文書に対する、英語版のファイル。"""
+    return path.with_name(path.name.removesuffix(".md") + TRANSLATION_SUFFIX)
+
+
+def source_path(path: Path) -> Path:
+    """英語版の文書に対する、日本語版（正本）のファイル。"""
+    return path.with_name(path.name.removesuffix(TRANSLATION_SUFFIX) + ".md")
+
+
+def language_of(paths: RepoPaths, path: Path) -> str:
+    """文書の言語。docs/ の下は `.en.md` が英語、リポジトリの直下は `.ja.md` が日本語。"""
+    if is_translation(path):
+        return "en"
+    if path.parent == paths.root:
+        return "ja" if path.name.endswith(ROOT_JAPANESE_SUFFIX) else "en"
+    return "ja"
+
+
 def managed_documents(paths: RepoPaths) -> list[Path]:
-    """見出し情報が必要な文書。docs/README.md は一覧なので対象外。"""
-    return sorted(path for path in paths.docs.rglob("*.md") if path != paths.docs / "README.md")
+    """見出し情報が必要な、日本語（正本）の文書。docs/README.md は一覧なので対象外。"""
+    return sorted(
+        path
+        for path in paths.docs.rglob("*.md")
+        if path != paths.docs / "README.md" and not is_translation(path)
+    )
 
 
-def read_documents(paths: RepoPaths) -> tuple[list[Document], list[Problem]]:
+def translated_documents(paths: RepoPaths) -> list[Path]:
+    """英語版の文書。docs/README.en.md は一覧なので対象外。"""
+    return sorted(
+        path
+        for path in paths.docs.rglob(f"*{TRANSLATION_SUFFIX}")
+        if path != paths.docs / "README.en.md"
+    )
+
+
+def _read(paths: RepoPaths, files: list[Path]) -> tuple[list[Document], list[Problem]]:
     documents: list[Document] = []
     problems: list[Problem] = []
-    for path in managed_documents(paths):
+    for path in files:
         source = paths.relative(path)
         meta, body = split_front_matter(path.read_text(encoding="utf-8"))
         if not isinstance(meta, dict):
@@ -93,13 +141,34 @@ def read_documents(paths: RepoPaths) -> tuple[list[Document], list[Problem]]:
     return documents, problems
 
 
+def read_documents(paths: RepoPaths) -> tuple[list[Document], list[Problem]]:
+    """日本語（正本）の文書。"""
+    return _read(paths, managed_documents(paths))
+
+
+def read_translations(paths: RepoPaths) -> tuple[list[Document], list[Problem]]:
+    """英語版の文書。"""
+    return _read(paths, translated_documents(paths))
+
+
+def source_hash(body: str) -> str:
+    """訳の元になった本文のハッシュ。自動生成ブロックの中身は除く（生成し直しただけで古くしない）。"""
+    text = GENERATED.sub(lambda match: match.group(1) + match.group(4), body)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:SOURCE_HASH_LENGTH]
+
+
 def check_documents(paths: RepoPaths) -> list[Problem]:
     documents, problems = read_documents(paths)
+    translations, translation_problems = read_translations(paths)
+    problems += translation_problems
     problems += _check_identity(paths, documents)
+    problems += _check_translations(paths, documents, translations)
     # リポジトリの直下の文書（README、CONTRIBUTING など）も、リンク切れを確かめる。
     for path in [
         *managed_documents(paths),
+        *translated_documents(paths),
         paths.docs / "README.md",
+        paths.docs / "README.en.md",
         *sorted(paths.root.glob("*.md")),
     ]:
         if path.is_file():
@@ -151,6 +220,97 @@ def _check_identity(paths: RepoPaths, documents: list[Document]) -> list[Problem
     return problems
 
 
+def _check_translations(
+    paths: RepoPaths, documents: list[Document], translations: list[Document]
+) -> list[Problem]:
+    problems: list[Problem] = []
+    originals = {document.path: document for document in documents}
+    translated = {source_path(translation.path) for translation in translations}
+    for document in documents:
+        source = paths.relative(document.path)
+        if "source_hash" in document.meta:
+            problems.append(Problem(source, "/source_hash", "source_hash は英語版にだけ書きます"))
+        if document.path not in translated:
+            name = translation_path(document.path).name
+            problems.append(Problem(source, "", f"英語版 {name} がありません（ADR-0048）"))
+    index = paths.docs / "README.md"
+    if index.is_file() and not translation_path(index).is_file():
+        problems.append(
+            Problem(paths.relative(index), "", "英語版 README.en.md がありません（ADR-0048）")
+        )
+
+    for translation in translations:
+        source = paths.relative(translation.path)
+        original = originals.get(source_path(translation.path))
+        if original is None:
+            name = source_path(translation.path).name
+            problems.append(Problem(source, "", f"日本語版 {name} がありません"))
+            continue
+        for key in ("id", "status", "superseded_by"):
+            if translation.meta.get(key) != original.meta.get(key):
+                expected = original.meta.get(key, "なし")
+                problems.append(
+                    Problem(source, f"/{key}", f"日本語版と同じにしてください（{expected}）")
+                )
+        recorded = translation.meta.get("source_hash")
+        if recorded is None:
+            problems.append(
+                Problem(
+                    source,
+                    "/source_hash",
+                    "訳した日本語の本文のハッシュがありません。"
+                    "`uv run alzkit docs translated <ファイル>` で書きます",
+                )
+            )
+        elif recorded != source_hash(original.body):
+            problems.append(
+                Problem(
+                    source,
+                    "/source_hash",
+                    "訳したあとに日本語版が変わっています。"
+                    "訳を直したら `uv run alzkit docs translated <ファイル>`",
+                    level="warning",
+                )
+            )
+    return problems
+
+
+def stale_translations(paths: RepoPaths) -> tuple[list[Path], list[Path]]:
+    """英語版がない日本語の文書と、訳が古い英語版の文書。"""
+    documents, _ = read_documents(paths)
+    translations, _ = read_translations(paths)
+    translated = {source_path(translation.path) for translation in translations}
+    bodies = {document.path: document.body for document in documents}
+    missing = [document.path for document in documents if document.path not in translated]
+    stale = [
+        translation.path
+        for translation in translations
+        if source_path(translation.path) in bodies
+        and translation.meta.get("source_hash")
+        != source_hash(bodies[source_path(translation.path)])
+    ]
+    return missing, stale
+
+
+def mark_translated(paths: RepoPaths, path: Path) -> list[Problem]:
+    """英語版の `source_hash` を、いまの日本語の本文のハッシュに書き直す。"""
+    source = paths.relative(path)
+    original = source_path(path)
+    if not is_translation(path) or not path.is_file():
+        return [Problem(source, "", f"英語版の文書（*{TRANSLATION_SUFFIX}）を指定してください")]
+    if not original.is_file():
+        return [Problem(source, "", f"日本語版 {original.name} がありません")]
+    _, body = split_front_matter(original.read_text(encoding="utf-8"))
+    text = path.read_text(encoding="utf-8")
+    match = FRONT_MATTER.match(text)
+    if not match:
+        return [Problem(source, "", "先頭に見出し情報（--- で囲んだ YAML）がありません")]
+    lines = [line for line in match.group(1).splitlines() if not line.startswith("source_hash:")]
+    lines.append(f"source_hash: {source_hash(body)}")
+    path.write_text("---\n" + "\n".join(lines) + "\n---\n" + text[match.end() :], encoding="utf-8")
+    return []
+
+
 def _strip_code(text: str) -> str:
     return INLINE_CODE.sub("", FENCED_CODE.sub("", text))
 
@@ -158,6 +318,7 @@ def _strip_code(text: str) -> str:
 def _check_links(paths: RepoPaths, path: Path) -> list[Problem]:
     problems: list[Problem] = []
     source = paths.relative(path)
+    english = language_of(paths, path) == "en"
     for target in LINK.findall(_strip_code(path.read_text(encoding="utf-8"))):
         if EXTERNAL.match(target) or target.startswith("#"):
             continue
@@ -167,7 +328,36 @@ def _check_links(paths: RepoPaths, path: Path) -> list[Problem]:
             problems.append(Problem(source, "", f"リポジトリの外を指すリンクです: {target}"))
         elif not resolved.exists():
             problems.append(Problem(source, "", f"リンク先がありません: {target}"))
+        elif english and (counterpart := _english_counterpart(paths, resolved, path)):
+            problems.append(
+                Problem(
+                    source,
+                    "",
+                    f"英語の文書からは英語版にリンクしてください: {target} → {counterpart}",
+                )
+            )
     return problems
+
+
+def _english_counterpart(paths: RepoPaths, resolved: Path, linking: Path) -> str | None:
+    """日本語の文書を指すリンクで、英語版があれば、その名前。
+
+    自分の日本語版へのリンク（言語の切り替え）は、そのままでよい。
+    """
+    root = paths.root.resolve()
+    if resolved.parent == root and resolved.name.endswith(ROOT_JAPANESE_SUFFIX):
+        english = resolved.with_name(resolved.name.removesuffix(ROOT_JAPANESE_SUFFIX) + ".md")
+    elif (
+        resolved.suffix == ".md"
+        and resolved.is_relative_to(paths.docs.resolve())
+        and not is_translation(resolved)
+    ):
+        english = translation_path(resolved)
+    else:
+        return None
+    if not english.is_file() or english == linking.resolve():
+        return None
+    return english.name
 
 
 # --- 要件とテストの対応 -----------------------------------------------------
@@ -251,26 +441,54 @@ def _check_requirements(paths: RepoPaths) -> list[Problem]:
 # --- 自動生成ブロック -------------------------------------------------------
 
 
-def _cell(value: Any) -> str:
+WORDS = {
+    "ja": {
+        True: "有効",
+        False: "無効",
+        "none": "なし",
+        "separator": "、",
+        "index": ["ID", "題名", "状態", "更新日"],
+        "toggles": ["項目", "キー", "説明", "費用がかかるもの"],
+        "traceability": ["要件", "テスト"],
+        "covered": "テストが対応している要件",
+    },
+    "en": {
+        True: "on",
+        False: "off",
+        "none": "none",
+        "separator": ", ",
+        "index": ["ID", "Title", "Status", "Updated"],
+        "toggles": ["Item", "Key", "Description", "What costs money"],
+        "traceability": ["Requirement", "Tests"],
+        "covered": "Requirements covered by tests",
+    },
+}
+
+
+def _cell(value: Any, language: str) -> str:
+    words = WORDS[language]
     if isinstance(value, bool):
-        return "有効" if value else "無効"
+        return str(words[value])
     if isinstance(value, list):
-        return "、".join(_cell(item) for item in value) or "なし"
+        return str(words["separator"]).join(_cell(item, language) for item in value) or str(
+            words["none"]
+        )
     return str(value).replace("|", "\\|").replace("\n", " ")
 
 
-def _table(header: list[str], rows: list[list[Any]]) -> str:
+def _table(header: list[str], rows: list[list[Any]], language: str) -> str:
     lines = [
         "| " + " | ".join(header) + " |",
         "|" + "|".join(":--" for _ in header) + "|",
-        *("| " + " | ".join(_cell(value) for value in row) + " |" for row in rows),
+        *("| " + " | ".join(_cell(value, language) for value in row) + " |" for row in rows),
     ]
     return "\n".join(lines) + "\n"
 
 
 def render_index(paths: RepoPaths, target: Path) -> str:
-    """文書一覧。`target`（一覧を載せるファイル）からの相対リンクにする。"""
-    documents, _ = read_documents(paths)
+    """文書一覧。`target`（一覧を載せるファイル）の言語の文書を、そこからの相対リンクで並べる。"""
+    language = language_of(paths, target)
+    documents, _ = read_translations(paths) if language == "en" else read_documents(paths)
     rows = []
     for document in sorted(documents, key=lambda d: (d.id.split("-")[0], d.id)):
         link = Path(
@@ -280,37 +498,40 @@ def render_index(paths: RepoPaths, target: Path) -> str:
             [
                 document.id,
                 f"[{document.meta.get('title', '')}]({link})",
-                STATUS_LABEL.get(document.meta.get("status"), ""),
+                STATUS_LABEL[language].get(document.meta.get("status", ""), ""),
                 document.meta.get("updated", ""),
             ]
         )
-    return _table(["ID", "題名", "状態", "更新日"], rows)
+    return _table(list(WORDS[language]["index"]), rows, language)
 
 
 def render_toggles(paths: RepoPaths, target: Path) -> str:
-    """切り替え項目の一覧。スキーマとプロファイルから作る。"""
-    del target
+    """切り替え項目の一覧。スキーマとプロファイルから作る。英語はスキーマの `x-en` から。"""
+    language = language_of(paths, target)
     items = config.read_toggle_definitions(paths.schemas)
     profiles = {
         path.stem: config.read_yaml(path)["toggles"]
         for path in sorted((paths.config / "profiles").glob("*.yaml"))
     }
-    rows = [
-        [
-            item["title"],
-            f"`{key}`",
-            *(profile[key] for profile in profiles.values()),
-            item["description"],
-            item.get("x-cost", "なし"),
-        ]
-        for key, item in items.items()
-    ]
-    return _table(["項目", "キー", *profiles, "説明", "費用がかかるもの"], rows)
+    rows = []
+    for key, item in items.items():
+        text = {**item, **item.get("x-en", {})} if language == "en" else item
+        rows.append(
+            [
+                text["title"],
+                f"`{key}`",
+                *(profile[key] for profile in profiles.values()),
+                text["description"],
+                text.get("x-cost", WORDS[language]["none"]),
+            ]
+        )
+    title, key_header, description, cost = WORDS[language]["toggles"]
+    return _table([title, key_header, *profiles, description, cost], rows, language)
 
 
 def render_traceability(paths: RepoPaths, target: Path) -> str:
     """要件とテストの対応表。テストのある要件だけを並べ、全体に対する数を添える。"""
-    del target
+    language = language_of(paths, target)
     defined, _ = requirement_ids(paths)
     references, _ = requirement_references(paths)
     covered = sorted(requirement for requirement in references if requirement in defined)
@@ -318,8 +539,8 @@ def render_traceability(paths: RepoPaths, target: Path) -> str:
         [requirement, ", ".join(f"`{test}`" for test in sorted(set(references[requirement])))]
         for requirement in covered
     ]
-    summary = f"テストが対応している要件: {len(covered)} / {len(defined)}\n\n"
-    return summary + _table(["要件", "テスト"], rows)
+    summary = f"{WORDS[language]['covered']}: {len(covered)} / {len(defined)}\n\n"
+    return summary + _table(list(WORDS[language]["traceability"]), rows, language)
 
 
 GENERATORS: dict[str, Callable[[RepoPaths, Path], str]] = {

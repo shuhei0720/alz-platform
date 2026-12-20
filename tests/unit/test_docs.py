@@ -29,8 +29,30 @@ def _doc(paths: RepoPaths, relative: str, doc_id: str, body: str = "", title: st
     return _write(paths, relative, VALID.format(doc_id=doc_id, title=title) + body)
 
 
-def _messages(paths: RepoPaths) -> list[str]:
-    return [str(problem) for problem in docs.check_documents(paths)]
+def _messages(paths: RepoPaths, *, translations: bool = False) -> list[str]:
+    """問題の一覧。英語版がないことは、英語版を調べるテストだけで見る。"""
+    return [
+        str(problem)
+        for problem in docs.check_documents(paths)
+        if translations or not str(problem).endswith("がありません（ADR-0048）")
+    ]
+
+
+def _translate(paths: RepoPaths, relative: str, body: str, **meta: str) -> Path:
+    """日本語版 `relative` の英語版を、いまの日本語の本文のハッシュで書く。"""
+    original = paths.docs / relative
+    source_meta, source_body = docs.split_front_matter(original.read_text(encoding="utf-8"))
+    assert source_meta is not None
+    fields = {
+        **source_meta,
+        "title": "Title",
+        "source_hash": docs.source_hash(source_body),
+        **meta,
+    }
+    front = "\n".join(f"{key}: {value}" for key, value in fields.items())
+    path = docs.translation_path(original)
+    path.write_text(f"---\n{front}\n---\n\n# Title\n{body}", encoding="utf-8")
+    return path
 
 
 def test_front_matter_is_split_and_dates_stay_strings() -> None:
@@ -70,7 +92,7 @@ def test_front_matter_is_validated_by_schema(scratch_repo: RepoPaths) -> None:
         VALID.format(doc_id="DES-001", title="題名").replace("status: draft", "status: done"),
     )
     problems = docs.check_documents(scratch_repo)
-    assert [problem.location for problem in problems] == ["/status"]
+    assert [p.location for p in problems if "ADR-0048" not in p.message] == ["/status"]
 
 
 def test_id_filename_and_directory_must_agree(scratch_repo: RepoPaths) -> None:
@@ -287,3 +309,137 @@ def test_every_id_prefix_in_schema_has_a_directory(repo: RepoPaths, prefix: str)
         "pattern"
     ]
     assert prefix in pattern
+
+
+# --- 英語版（ADR-0048） ------------------------------------------------------
+
+
+def test_every_document_needs_an_english_version(scratch_repo: RepoPaths) -> None:
+    _doc(scratch_repo, "design/DES-001-x.md", "DES-001")
+
+    assert _messages(scratch_repo, translations=True) == [
+        "[error] docs/design/DES-001-x.md: 英語版 DES-001-x.en.md がありません（ADR-0048）"
+    ]
+
+    _translate(scratch_repo, "design/DES-001-x.md", "")
+    assert _messages(scratch_repo, translations=True) == []
+
+
+def test_english_version_must_match_the_japanese_identity(scratch_repo: RepoPaths) -> None:
+    _doc(scratch_repo, "design/DES-001-x.md", "DES-001")
+    _translate(scratch_repo, "design/DES-001-x.md", "", id="DES-002", status="approved")
+
+    messages = _messages(scratch_repo, translations=True)
+    assert (
+        "[error] docs/design/DES-001-x.en.md:/id: 日本語版と同じにしてください（DES-001）"
+        in messages
+    )
+    assert (
+        "[error] docs/design/DES-001-x.en.md:/status: 日本語版と同じにしてください（draft）"
+        in messages
+    )
+
+
+def test_english_version_without_japanese_source(scratch_repo: RepoPaths) -> None:
+    _write(
+        scratch_repo,
+        "design/DES-001-x.en.md",
+        "---\nid: DES-001\ntitle: T\nstatus: draft\nupdated: 2026-12-20\n"
+        "source_hash: 000000000000\n---\n",
+    )
+    assert "日本語版 DES-001-x.md がありません" in " ".join(_messages(scratch_repo))
+
+
+def test_source_hash_is_required_only_in_english(scratch_repo: RepoPaths) -> None:
+    _write(
+        scratch_repo,
+        "design/DES-001-x.md",
+        VALID.format(doc_id="DES-001", title="題名").replace(
+            "status: draft", "status: draft\nsource_hash: 0123456789ab"
+        ),
+    )
+    _translate(scratch_repo, "design/DES-001-x.md", "")
+    path = scratch_repo.docs / "design/DES-001-x.en.md"
+    path.write_text(
+        "\n".join(line for line in path.read_text().splitlines() if "source_hash" not in line),
+        encoding="utf-8",
+    )
+
+    messages = _messages(scratch_repo)
+    assert any("DES-001-x.md:/source_hash: source_hash は英語版にだけ" in m for m in messages)
+    assert any(
+        "DES-001-x.en.md:/source_hash: 訳した日本語の本文のハッシュがありません" in m
+        for m in messages
+    )
+
+
+def test_changed_japanese_makes_the_translation_stale_but_not_an_error(
+    scratch_repo: RepoPaths,
+) -> None:
+    original = _doc(scratch_repo, "design/DES-001-x.md", "DES-001", "本文\n")
+    english = _translate(scratch_repo, "design/DES-001-x.md", "Body\n")
+    assert docs.stale_translations(scratch_repo) == ([], [])
+
+    original.write_text(original.read_text(encoding="utf-8") + "足した段落\n", encoding="utf-8")
+
+    problems = docs.check_documents(scratch_repo)
+    assert [p.level for p in problems] == ["warning"]
+    assert "訳したあとに日本語版が変わっています" in problems[0].message
+    assert docs.stale_translations(scratch_repo) == ([], [english])
+
+    assert docs.mark_translated(scratch_repo, english) == []
+    assert docs.check_documents(scratch_repo) == []
+    assert english.read_text(encoding="utf-8").endswith("# Title\nBody\n")
+
+
+def test_dates_and_generated_blocks_do_not_make_translations_stale(
+    scratch_repo: RepoPaths,
+) -> None:
+    body = "<!-- generated:index:start -->\n<!-- generated:index:end -->\n"
+    original = _doc(scratch_repo, "design/DES-001-x.md", "DES-001", body)
+    english = _translate(scratch_repo, "design/DES-001-x.md", body)
+    docs.write_generated(scratch_repo)
+    original.write_text(
+        original.read_text(encoding="utf-8").replace("2026-12-17", "2026-12-20"), encoding="utf-8"
+    )
+
+    assert docs.stale_translations(scratch_repo) == ([], [])
+    assert "| DES-001 | [Title](DES-001-x.en.md) | Draft |" in english.read_text(encoding="utf-8")
+    assert "| DES-001 | [題名](DES-001-x.md) | 作成中 |" in original.read_text(encoding="utf-8")
+
+
+def test_english_documents_link_to_english_versions(scratch_repo: RepoPaths) -> None:
+    _doc(scratch_repo, "design/DES-001-x.md", "DES-001", "[次](DES-002-y.md)\n")
+    _doc(scratch_repo, "design/DES-002-y.md", "DES-002")
+    _translate(scratch_repo, "design/DES-002-y.md", "")
+    _translate(
+        scratch_repo, "design/DES-001-x.md", "[Next](DES-002-y.md)\n[日本語](DES-001-x.md)\n"
+    )
+
+    assert _messages(scratch_repo) == [
+        "[error] docs/design/DES-001-x.en.md: 英語の文書からは英語版にリンクしてください: "
+        "DES-002-y.md → DES-002-y.en.md"
+    ]
+
+    _translate(scratch_repo, "design/DES-001-x.md", "[Next](DES-002-y.en.md)\n")
+    assert _messages(scratch_repo) == []
+
+
+def test_root_documents_follow_the_github_convention(scratch_repo: RepoPaths) -> None:
+    (scratch_repo.root / "README.md").write_text("[日本語](README.ja.md) [C](CONTRIBUTING.ja.md)\n")
+    (scratch_repo.root / "README.ja.md").write_text("[English](README.md)\n")
+    (scratch_repo.root / "CONTRIBUTING.md").write_text("# Contributing\n")
+    (scratch_repo.root / "CONTRIBUTING.ja.md").write_text("# 貢献\n")
+
+    assert _messages(scratch_repo) == [
+        "[error] README.md: 英語の文書からは英語版にリンクしてください: "
+        "CONTRIBUTING.ja.md → CONTRIBUTING.md"
+    ]
+
+
+def test_translation_paths() -> None:
+    path = Path("docs/adr/ADR-0001-x.md")
+    assert docs.translation_path(path) == Path("docs/adr/ADR-0001-x.en.md")
+    assert docs.source_path(docs.translation_path(path)) == path
+    assert docs.is_translation(Path("docs/adr/ADR-0001-x.en.md"))
+    assert not docs.is_translation(path)

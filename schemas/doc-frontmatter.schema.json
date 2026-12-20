@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "doc-frontmatter.schema.json",
   "title": "文書の見出し情報",
-  "description": "docs/ 配下の各文書の先頭に置く情報。",
+  "description": "docs/ 配下の各文書の先頭に置く情報。英語版（*.en.md）も同じ形で、source_hash を足す。",
   "type": "object",
   "additionalProperties": false,
   "required": ["id", "title", "status", "updated"],
@@ -32,6 +32,12 @@
       "title": "後継の文書 ID",
       "type": "string",
       "pattern": "^(REQ|DES|ADR|OPS|GUIDE)-[0-9]{3,4}$"
+    },
+    "source_hash": {
+      "title": "訳した日本語の本文のハッシュ",
+      "description": "英語版だけに書く。uv run alzkit docs translated <ファイル> で書き直す（ADR-0048）。",
+      "type": "string",
+      "pattern": "^[0-9a-f]{12}$"
     }
   }
 }
