@@ -1,6 +1,6 @@
 """紹介ページ（portal/public/intro/）が、そろっていること。
 
-画面の GIF は tests/e2e/record_intro.py が撮る。画面を変えたら、撮り直す。
+画面の GIF は tests/e2e/record.py が撮る。画面を変えたら、撮り直す。
 """
 
 from __future__ import annotations

@@ -36,6 +36,10 @@ export function Admin({ session }: { session: Session }) {
             基盤管理者のための画面です。基盤のデプロイと削除を起動し、進み具合を確かめられます。基盤の設定、基盤全体の推奨事項、調査のエージェント、定期通知、Entra
             ID のログ、エージェントの利用状況も、ここから扱います。
           </p>
+          <p>
+            毎日の仕事と画面の使い方は、<a href="/learn/">基盤管理者の学習ページ</a>
+            で、実際の画面の動きとともに確かめられます。
+          </p>
         </div>
       </header>
       {!ready && <SetupSection platform={platform} />}

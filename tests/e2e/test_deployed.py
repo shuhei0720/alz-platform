@@ -277,18 +277,19 @@ def test_requests_without_a_token_are_sent_to_sign_in(page: Page, base_url: str)
     assert response.status in (302, 401)
 
 
-@pytest.mark.req("FR-PRT-35", "FR-PRT-01")
+@pytest.mark.req("FR-PRT-35", "FR-PRT-36", "FR-PRT-01")
 def test_only_the_intro_opens_without_signing_in(base_url: str) -> None:
-    """紹介ページは、サインインなしで開ける。ほかの画面と API は、サインインが要る。"""
+    """サインインなしで開けるのは、紹介ページだけ。学習ページ、画面、API はサインインが要る。"""
     with httpx.Client(base_url=base_url, follow_redirects=False, timeout=60) as anonymous:
         intro = anonymous.get("/intro/")
         picture = anonymous.get("/intro/consult.gif")
         home = anonymous.get("/")
+        learn = anonymous.get("/learn/")
         session = anonymous.get("/api/session")
 
     assert intro.status_code == 200
     assert "セルフサービスポータルの紹介" in intro.text
     assert picture.status_code == 200
     assert picture.headers["content-type"] == "image/gif"
-    for refused in (home, session):
+    for refused in (home, learn, session):
         assert refused.status_code in (302, 401), refused.status_code

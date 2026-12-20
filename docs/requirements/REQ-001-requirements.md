@@ -2,7 +2,7 @@
 id: REQ-001
 title: 要件定義書
 status: draft
-updated: 2026-12-19
+updated: 2026-12-20
 ---
 
 # 要件定義書
@@ -34,7 +34,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | 利用者 | 払い出しを受けてワークロードを動かす社内のチーム |
 | チーム | 利用者のまとまり。Entra ID のセキュリティグループとして作り、払い出しの権限を付ける。メンバーはチームの管理者が変える |
 | 基盤管理者 | 基盤を管理し、申請を承認する人 |
-| 模擬利用者 | 通しの確認で、利用者の役をする ID。模擬のチームのアプリ（ワークロード ID）で、人のアカウントではない（ADR-0019） |
+| 模擬利用者 | 通しの確認のために検証用テナントに作る、利用者役のアカウント |
 | 配賦 | 基盤の費用を、利用者のサブスクリプションに割り振ること |
 | 構成図 | ポータルが実環境から読んで描く、管理グループ、サブスクリプション、ネットワーク、主要なリソースの図。要素ごとに状態を表示する |
 | 差分あり | 設定（リポジトリ）と実環境が食い違っている状態。ドリフトともいう |
@@ -70,7 +70,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-IAM-05 | apply 用の ID は、その ID 専用の GitHub の環境で動くジョブからしか使えないようにする。apply は `main` ブランチからだけ行う。環境に承認者を設定すれば、apply の前に承認を挟める |
 | FR-IAM-06 | 人が行う初期作業は、最初の ID・フェデレーション・ロール割り当ての作成（種まき）に限る。それ以降の初期構築はパイプラインで行う |
 | FR-IAM-07 | 利用者のチームを、定義（`config/teams/`）から Entra ID のセキュリティグループとして作る。払い出しの権限は、チームに付けられる。メンバーの追加と削除は、チームの管理者が申請なしで行える |
-| FR-IAM-08 | チームのアプリの登録を、定義から作る。シークレットと証明書は作らず、認証はフェデレーション資格情報かマネージド ID で行う。チームの人は、シークレットを足せない。払い出しの権限は、チームのアプリにも付けられる（オブジェクト ID を調べずに、チームとアプリの名前で書く） |
+| FR-IAM-08 | チームのアプリの登録を、定義から作る。シークレットと証明書は作らず、認証はフェデレーション資格情報かマネージド ID で行う。チームの人は、シークレットを足せない |
 | FR-IAM-09 | Microsoft Graph の権限は、ID ごとに決めたものだけを持たせる。変更できるのは、基盤が作ったグループとアプリの登録だけにする（例外は FR-IAM-11 のアカウントの作成）。利用者には、グループ、アプリの登録、テナント、エージェント ID のブループリントを作らせない |
 | FR-IAM-10 | チームの作成、チームの変更（表示名、説明、チームの管理者）、アプリの登録の追加と変更は、ポータルの申請で行い、ほかの申請と同じ経路（PR、検査、基盤管理者の承認、パイプラインでの適用）を通る。チームの作成はだれでも、チームの変更とアプリの登録は、そのチームの管理者と基盤管理者が申請できる。テナントにいない人は、チームの管理者にできない。アプリの登録を消す申請は受け付けない（アプリケーション ID が戻らないため。基盤管理者が PR で行う） |
 | FR-IAM-11 | チームに入る人のテナントのアカウントの作成は、ポータルの申請で行う。チームの管理者と基盤管理者が申請でき、基盤管理者が承認する。PR にはせず、名前はリポジトリに置かない。承認の後、申請した人が受け取るときにポータルが作り、はじめのパスワードを、その人に 1 回だけ見せる（保存しない）。作った人は、はじめのサインインでパスワードを変え、チームに入る。サインインの名前が、もう使われていれば受け付けない。ゲストの招待はしない（7 章） |
@@ -177,6 +177,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-PRT-33 | 権限の台帳を持つ。Azure のロールの割り当てを、払い出しごとに、相手（名前と種類）、ロール、スコープ、付けたもの（払い出しの定義、基盤の IaC、Azure のサービス、IaC の外）、状態（有効、相手がいない、作成待ち）とともに並べる。基盤管理者はすべて（基盤の管理グループとサブスクリプションのものを含む）を、利用者は権限を持つサブスクリプションのものだけを見られる。検索と絞り込み、CSV での保存ができ、払い出しのものは、使う人を変える申請に進める |
 | FR-PRT-34 | ファイアウォールのルールの台帳を持つ。基盤の共通ルールと、払い出しごとのルール（穴あけ）を並べ、目的、種類、向き、送信元、宛先、プロトコルとポート、リージョン、状態（効いている、反映待ち、効いていない、削除待ち）を載せる。共通ルールはだれでも見られ、変えられるのは基盤管理者だけ。利用者は、共通ルールと、権限を持つ払い出しのルールを見られ、払い出しのルールを変える申請に進める。検索と絞り込み、CSV での保存ができる |
 | FR-PRT-35 | ポータルの紹介ページを持つ。サインインなしで開け、主な画面の操作を、見本のデータで撮った動く画面（GIF）で見せる。人の名前やメールアドレスなど、実際の情報は写さない。動きを減らす設定の人には、止まった画面を出す。スマホでも読める |
+| FR-PRT-36 | 基盤管理者の学習ページを持つ。毎日の仕事、基盤の変更、調べ方、通知への対応、実機で分かった落とし穴を、見本のデータで撮った動く画面（GIF）と手順で説明し、確かめの問いを置く。サインインが要る。管理の画面から入れる。動きを減らす設定の人には、止まった画面を出す。スマホでも読める |
 
 ### 4.8 エージェント
 
@@ -342,6 +343,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | OpenAI 向けガードレール（外向き通信の制限）と、MCP ツールの呼び出しの両立 | 6 |
 | Container Apps の環境管理料金がかかる条件 | 6 |
 | Azure Policy の API で作った適用除外が、Defender for Cloud の推奨事項とスコアに反映されるか | 6 |
+| 模擬利用者のサインインに、セキュリティの既定値群（多要素認証の登録）がどう影響するか | 7 |
 | 節約プランを、払い出しのサブスクリプションを請求先にして買えるか。購入の事前確認（`Microsoft.BillingBenefits/validate`）が、節約プランの購入者のロールを直接付けても `InvalidSubscriptionId` を返す（2026-12-19、実環境。予約は買える）。買えると分かるまで、申請にしない | 5 |
 | EA の課金アカウントでのサブスクリプションの新規作成（確かめられる環境がない。実装はするが、確認は EA の環境を持つ人に頼る） | 5 |
 
@@ -366,7 +368,6 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | 消したアプリの登録と同じ一意な名前で、作り直せるか | 30 日間、削除済みの項目に残っている間は作れない（`ObjectConflict`）。削除済みの項目から完全に消すと作れる。グループは作り直せる（2026-12-19、実環境） |
 | アプリの登録に、フェデレーション資格情報を同時に足せるか | まれに「同じ値のプロパティがある」（400）で断られる。やり直せば通る（2026-12-19、実環境） |
 | アプリの権限で、ユーザーを作れるか | `User.Create` で作れる（はじめのサインインでパスワードを変えさせられる）。同じサインインの名前は 400、弱いパスワードと、テナントにないドメインも 400 で断られる。作った人の変更と削除は 403。作った直後は、サインインの名前で探しても見つからず、グループに足すと 1 秒ほどでは 400、10 秒ほどで通る（2026-12-19、実環境） |
-| 模擬利用者を、人のアカウントで作れるか | 作れるが、自動では動かせない。Azure の管理操作（ポータル、CLI、Resource Manager）には、人のアカウントの多要素認証が必須（公式文書）。模擬利用者は、チームのアプリにして、GitHub Actions のフェデレーション資格情報で動かす（ADR-0019） |
 | ゲストを招待できるか | 検証用テナントでは、`User.Invite.All`、ゲストの招待元のロール、グローバル管理者のどれでも、403（Guest invitations not allowed for your company）で断られる。招待の設定を緩めても変わらない（2026-12-19、実環境。設定は戻した） |
 | エージェント ID のブループリントの作成を、利用者に禁止できるか | テナントの既定の利用者の権限（`authorizationPolicy` の `allowedToCreateAgentIdentityBlueprints`）で禁止できる。この項目は Microsoft Graph の beta にしかない（2026-12-19、実環境） |
 | フローログ用のストレージと、ストレージのガードレールの両立 | Network Watcher は、ファイアウォールの例外「信頼済みの Azure サービス」のないストレージを書き込み先に指定させない（`StorageCannotBeReached`）。ガードレールはこの例外を拒否するので、ログの保存先のリソースグループだけ、その 1 本を適用除外にする。公開アクセスを無効、共有キーを禁止のままで、書き込み先に指定できる（2026-12-19、実環境。[ADR-0041](../adr/ADR-0041-flow-logs.md)） |
@@ -377,7 +378,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 テストのない要件は、対応するフェーズで実環境テストを先に書いて追加する。
 
 <!-- generated:traceability:start -->
-テストが対応している要件: 138 / 169
+テストが対応している要件: 139 / 170
 
 | 要件 | テスト |
 |:--|:--|
@@ -484,6 +485,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-PRT-33 | `tests/e2e/test_screens.py::test_access_ledger_names_the_team_application_of_the_definition`, `tests/e2e/test_screens.py::test_administrator_finds_access_granted_outside_the_code`, `tests/e2e/test_screens.py::test_person_changes_access_from_the_ledger`, `tests/e2e/test_screens.py::test_phone_reads_the_access_ledger_as_cards`, `tests/unit/portal/test_access_ledger.py::test_access_not_yet_made_is_pending`, `tests/unit/portal/test_access_ledger.py::test_admin_sees_who_holds_which_role_and_who_granted_it`, `tests/unit/portal/test_access_ledger.py::test_application_not_yet_registered_is_pending`, `tests/unit/portal/test_access_ledger.py::test_people_see_only_their_subscriptions`, `tests/unit/portal/test_access_ledger.py::test_team_application_in_the_definition_is_named_after_the_definition`, `tests/unit/portal/test_access_ledger.py::test_without_names_rows_keep_their_ids`, `tests/unit/portal/test_access_ledger.py::test_without_resource_graph_nothing_is_pending` |
 | FR-PRT-34 | `tests/e2e/test_screens.py::test_administrator_reads_every_firewall_rule`, `tests/e2e/test_screens.py::test_person_requests_a_firewall_rule_from_the_ledger`, `tests/e2e/test_screens.py::test_phone_reads_the_firewall_ledger_as_cards`, `tests/unit/portal/test_firewall_ledger.py::test_admin_sees_the_common_rules_and_every_landing_zone_rule`, `tests/unit/portal/test_firewall_ledger.py::test_people_see_the_common_rules_and_those_of_their_landing_zones`, `tests/unit/portal/test_firewall_ledger.py::test_rules_carry_what_they_let_through`, `tests/unit/portal/test_firewall_ledger.py::test_rules_in_the_firewall_policy_are_in_effect`, `tests/unit/portal/test_firewall_ledger.py::test_rules_of_a_cancelled_landing_zone_go_away`, `tests/unit/portal/test_firewall_ledger.py::test_rules_wait_while_the_hub_is_not_there` |
 | FR-PRT-35 | `tests/e2e/test_deployed.py::test_only_the_intro_opens_without_signing_in`, `tests/e2e/test_screens.py::test_intro_holds_still_for_people_who_reduce_motion`, `tests/e2e/test_screens.py::test_intro_shows_the_real_screens_and_leads_to_the_portal`, `tests/e2e/test_screens.py::test_phone_reads_the_intro_without_scrolling_sideways`, `tests/spec/test_portal.py::test_sign_in_is_required_and_uses_no_secret`, `tests/unit/portal/test_app.py::test_intro_page_is_served_from_its_directory`, `tests/unit/test_intro.py` |
+| FR-PRT-36 | `tests/e2e/test_deployed.py::test_only_the_intro_opens_without_signing_in`, `tests/e2e/test_screens.py::test_administrator_learns_the_work_from_the_admin_page`, `tests/e2e/test_screens.py::test_learning_page_holds_still_for_people_who_reduce_motion`, `tests/e2e/test_screens.py::test_phone_reads_the_learning_page_without_scrolling_sideways`, `tests/unit/portal/test_app.py::test_learning_page_is_served_from_its_directory`, `tests/unit/test_learn.py` |
 | FR-SEC-01 | `tests/spec/test_management.py::test_sentinel_follows_the_profile`, `tests/unit/test_naming.py::test_platform_resources_are_named_by_convention`, `tests/unit/test_seed.py::test_entra_id_logs_also_go_to_sentinel_while_it_is_enabled` |
 | FR-SEC-02 | `tests/spec/policy_checks.py::test_assignments_the_platform_does_not_use_are_absent`, `tests/spec/test_connectivity.py::test_defender_plans_and_contacts_follow_the_config`, `tests/spec/test_destroyed.py::test_no_defender_setting_is_left`, `tests/spec/test_landing_zones.py::test_defender_plans_and_contacts_follow_the_definition`, `tests/spec/test_management.py::test_defender_plans_and_contacts_follow_the_config`, `tests/spec/test_policy.py::test_policy_leaves_the_defender_settings_alone`, `tests/unit/test_naming.py::test_defender_plans_default_to_the_profile_and_follow_the_definition`, `tests/unit/test_naming.py::test_defender_plans_of_each_profile`, `tests/unit/test_validate.py::test_defender_plan_tiers_are_exclusive` |
 | FR-SEC-08 | `tests/e2e/test_screens.py::test_administrator_exempts_a_recommendation_across_the_platform`, `tests/e2e/test_screens.py::test_phone_reads_the_platform_recommendations`, `tests/e2e/test_screens.py::test_platform_recommendations_are_for_administrators`, `tests/spec/policy_checks.py::test_benchmark_leaves_out_what_is_covered_elsewhere`, `tests/unit/portal/test_posture.py::test_platform_exemptions_are_shown_once_for_both_versions`, `tests/unit/portal/test_posture.py::test_platform_security_gathers_each_recommendation_across_subscriptions`, `tests/unit/portal/test_posture.py::test_platform_security_is_for_administrators`, `tests/unit/portal/test_requests.py::test_platform_wide_exemption_does_not_repeat_the_designed_ones`, `tests/unit/portal/test_requests.py::test_platform_wide_exemption_is_added_to_the_settings`, `tests/unit/test_config.py::test_benchmark_exemptions_added_by_administrators_follow_the_designed_ones`, `tests/unit/test_config.py::test_benchmark_exemptions_follow_their_toggle`, `tests/unit/test_seed.py::test_default_benchmark_left_on_platform_subscriptions_is_removed`, `tests/unit/test_validate.py::test_benchmark_exemptions_added_by_administrators_do_not_repeat_the_designed_ones`, `tests/unit/test_validate.py::test_benchmark_exemptions_are_checked` |
