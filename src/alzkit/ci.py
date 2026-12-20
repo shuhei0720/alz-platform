@@ -149,6 +149,20 @@ def platform_marker(stacks: Sequence[Stack]) -> str:
     return [stack for stack in before if not stack.kept][-1].name
 
 
+def platform_deployed(
+    platform: Platform,
+    credential: TokenCredential,
+    stacks: Sequence[Stack],
+    *,
+    transport: httpx.BaseTransport | None = None,
+) -> bool:
+    """基盤がデプロイ済みか。払い出しの直前にデプロイするスタック（platform_marker）で見る。
+
+    基盤のデプロイの途中と、削除でポリシーを消した後は、デプロイ済みと見ない。
+    """
+    return deployed(platform, credential, platform_marker(stacks), transport=transport)
+
+
 def landing_zones(
     platform: Platform,
     credential: TokenCredential,

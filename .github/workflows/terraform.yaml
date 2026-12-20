@@ -122,6 +122,14 @@ jobs:
           if [ "$exists" = true ] && [ "$(terraform state list | wc -l)" -gt 0 ]; then deployed=true; else deployed=false; fi
           echo "deployed=$deployed" >> "$GITHUB_OUTPUT"
 
+      # 払い出しのスタックは、基盤にあるもの（適用除外の対象の割り当て、ハブ）を読む。基盤を削除しているあいだは、
+      # 読む相手がなく plan が失敗するので、その部分を飛ばす（stacks/landing-zones/variables.tf の platform_deployed）。
+      - name: Platform deployed
+        if: inputs.stack == 'landing-zones'
+        run: |
+          deployed="$(uv run alzkit ci platform-deployed)"
+          echo "TF_VAR_platform_deployed=$deployed" >> "$GITHUB_ENV"
+
       # この ID は state を読めるが書けない。ロックは取れないので取らない。
       - name: Plan
         id: plan
@@ -287,6 +295,18 @@ jobs:
           init=(terraform init -backend-config="$RUNNER_TEMP/backend.hcl")
           # プロバイダーのダウンロードは、まれに通信で失敗する。Terraform は再試行しないので、時間を置いてやり直す。
           "${init[@]}" || { sleep 30; "${init[@]}"; } || { sleep 60; "${init[@]}"; }
+
+      # 基盤がないときの plan は、基盤を読む部分を飛ばしている（plan のジョブと同じ）。それを適用すると、
+      # 適用除外とファイアウォールのルールを消してしまうので、払い出しの削除のほかは適用しない。
+      - name: Platform deployed
+        if: inputs.stack == 'landing-zones'
+        run: |
+          deployed="$(uv run alzkit ci platform-deployed)"
+          if [ "$deployed" = false ] && [ "$MODE" != destroy ]; then
+            echo "::error::基盤がデプロイされていないので、払い出しは適用しない。基盤のデプロイの後にやり直す。"
+            exit 1
+          fi
+          echo "TF_VAR_platform_deployed=$deployed" >> "$GITHUB_ENV"
 
       # plan のジョブの後に実環境が変わっているかもしれない。ここで作り直した plan を検査し、それを適用する。
       - name: Plan

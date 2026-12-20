@@ -16,7 +16,8 @@ locals {
   corp    = try(local.definition.management_group, null) == "corp"
   gateway = local.toggles.expressroute_gateway || local.toggles.vpn_gateway
 
-  firewall_networks = local.toggles.firewall && local.corp ? local.networks : {}
+  # 基盤を削除しているあいだは、ハブもファイアウォールもないので、読まない（var.platform_deployed）。
+  firewall_networks = var.platform_deployed && local.toggles.firewall && local.corp ? local.networks : {}
 
   firewall_rules = try(local.definition.firewall_rules, [])
   # AI ワークロード用の VNet に足すルール（modules/config の ai_network。{region} を、そのリージョンの名前にする）。
