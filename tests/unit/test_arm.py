@@ -154,6 +154,57 @@ def test_retries_stop_at_the_limit() -> None:
     assert calls["count"] == 5
 
 
+def _reset_once(response: httpx.Response) -> tuple[list[httpx.Request], object]:
+    """1 回目は接続がリセットされ、2 回目からは `response` を返す。"""
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if len(seen) == 1:
+            raise httpx.ReadError("[Errno 104] Connection reset by peer", request=request)
+        return response
+
+    return seen, handler
+
+
+def test_reads_are_sent_again_when_the_connection_is_reset() -> None:
+    seen, handler = _reset_once(httpx.Response(200, json={"ok": True}))
+    sleeps: list[float] = []
+
+    assert _client(handler, sleeps=sleeps).get("/x", "2020-01-01") == {"ok": True}
+    assert len(seen) == 2
+    assert sleeps == [2.0]
+
+
+def test_read_only_posts_are_sent_again_when_the_connection_is_reset() -> None:
+    seen, handler = _reset_once(httpx.Response(200, json={"data": [{"id": 1}]}))
+
+    assert _client(handler).graph("resources | take 1") == [{"id": 1}]
+    assert [request.method for request in seen] == ["POST", "POST"]
+
+
+def test_operations_are_not_sent_again_when_the_connection_is_reset() -> None:
+    # 操作（POST）は、Azure に届いたかが分からない。もう一度送ると、2 回実行されうる。
+    seen, handler = _reset_once(httpx.Response(200, json={}))
+    writer = ArmWriter(Credential(), transport=httpx.MockTransport(handler), sleep=lambda _: None)
+
+    with pytest.raises(httpx.ReadError):
+        writer.post("/x/triggerEvaluation", "2020-01-01")
+    assert len(seen) == 1
+
+
+def test_resets_stop_at_the_limit() -> None:
+    calls = {"count": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["count"] += 1
+        raise httpx.ConnectError("refused", request=request)
+
+    with pytest.raises(httpx.ConnectError):
+        _client(handler).get("/x", "2020-01-01")
+    assert calls["count"] == 5
+
+
 def test_client_errors_are_not_retried() -> None:
     calls = {"count": 0}
 

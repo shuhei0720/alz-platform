@@ -154,7 +154,7 @@ job_workflow_ref: <所有者>/<リポジトリ>/.github/workflows/terraform.yaml
 | connectivity | ストレージ BLOB データ共同作成者 | `tfstate-connectivity` | |
 | vending | 管理グループ共同作成者 | `alz` | サブスクリプションを、管理グループの間で動かすため |
 | vending | `alz-policy-exemption`（このスタックが作るロール） | `alz` | 操作は 3 個。ポリシーの割り当てとイニシアティブを読み、割り当てを適用除外の対象に指定する（[DES-003](DES-003-governance.md) の 3.8） |
-| vending | `alz-vending-network`（このスタックが作るロール） | 接続用のサブスクリプション | 操作は 28 個。プールからの割り当て、ネットワークグループの所属、DNS のリンク（Private DNS ゾーンと転送ルールセット）、ハブの VNet をリンクの相手にする、ファイアウォールの経路とルール（[DES-006](DES-006-vending.md) の 10 章） |
+| vending | `alz-vending-network`（このスタックが作るロール） | 接続用のサブスクリプション | 操作は 29 個。プールからの割り当て、ネットワークグループの所属、DNS のリンク（Private DNS ゾーンと転送ルールセット）、ハブの VNet をリンクの相手にする、ファイアウォールの経路とルール、DDoS 保護プランへの参加（[DES-006](DES-006-vending.md) の 10 章） |
 | vending | `alz-vending-dns`（このスタックが作るロール） | カスタムの Private DNS ゾーンの置き場所（`rg-alz-dns-custom-jpe`） | 操作は 9 個。ゾーンとリンクの作成・変更・削除。connectivity が与える（[DES-005](DES-005-network.md) の 6.2） |
 | vending | ロールベースのアクセス制御の管理者 | 同上 | 割り当てられるのは `alz-dns-records` と閲覧者だけ（条件）。使う人に、自分のゾーンのレコードを登録させるため。connectivity が与える |
 | vending | `alz-log-destination`（このスタックが作るロール） | 管理用のサブスクリプション | 同上 |
@@ -302,6 +302,14 @@ flowchart LR
   検査を通ったものだけが適用される。plan のファイルは成果物として保存しない（公開リポジトリのため）。
 - apply するのは `main` だけ。ほかのブランチから手動で実行すると plan になる。
 - フォークと Dependabot の PR では、Azure に接続するジョブを実行しない。
+- 接続のスタックでは、apply の前に、費用のかかる部品を使っている側が手放す（`uv run alzkit detach`。
+  [ADR-0047](../adr/ADR-0047-detach-before-removal.md)）。ポリシーの効果を止め（governance）、払い出しが手放し
+  （vending）、スポークにハブのゲートウェイを使わせない接続を反映し、ハブの VNet を DDoS 保護プランから外す（connectivity）。plan のジョブが手放すものを表示し、
+  何もなければ（ふだん）、手放すジョブは動かない。変更用の ID は `terraform.yaml` だけを信頼するので、ここに置く。
+  管理のスタックの前にも、切り替え項目で外す割り当て（AMBA など）を強制しないようにする（governance）。
+- 管理のスタックでは、AMBA を無効にしたあと、AMBA のポリシーが作ったアラートのルールが残っていれば、
+  plan のジョブが表示し、差分がなくても apply のジョブが消す（`uv run alzkit amba cleanup`。
+  [ADR-0044](../adr/ADR-0044-amba.md)）。
 - Azure に接続するジョブでは、ほかの実行が作ったキャッシュを使わない。
 
 ### plan の検査（`tests/plan`）

@@ -15,7 +15,7 @@ import flow_log_checks
 import pytest
 import subscription_checks
 
-from alzkit import config, naming, roles
+from alzkit import amba, config, naming, roles
 from alzkit.arm import ArmClient
 from alzkit.config import Platform
 from alzkit.paths import RepoPaths
@@ -347,7 +347,7 @@ def test_custom_dns_zones_belong_to_landing_zones(
     """カスタムの Private DNS ゾーンの置き場所には、払い出しの定義に書いたゾーンだけがあること。
 
     ゾーンのタグ landing_zone が、そのゾーンを定義に書いた払い出しの名前になっていること。
-    ゾーンのほかにあってよいのは、VNet へのリンクだけ。
+    ゾーンのほかにあってよいのは、VNet へのリンクと、AMBA のアラートのルール（ADR-0044）だけ。
     """
     group = resources["custom_dns_resource_group_id"]
     expected = {
@@ -361,7 +361,7 @@ def test_custom_dns_zones_belong_to_landing_zones(
         found = [
             item
             for item in arm.list(f"{group}/resources", RESOURCES_API)
-            if item["type"].lower() != links
+            if item["type"].lower() != links and not amba.made_by_amba(item)
         ]
         assert {item["type"].lower() for item in found} <= {"microsoft.network/privatednszones"}
         assert {
@@ -405,7 +405,8 @@ def test_vending_identity_manages_only_the_custom_dns_zones(
 def test_private_dns_zones_are_in_one_place(arm: ArmClient, resources: dict[str, Any]) -> None:
     """Private Link 用のゾーンは 1 組だけ。DNS 用のリソースグループにあり、ほかの種類のものはない。
 
-    ゾーンのほかにあってよいのは、払い出した VNet へのリンクだけ（払い出しのスタックが作る）。
+    ゾーンのほかにあってよいのは、払い出した VNet へのリンク（払い出しのスタックが作る）と、
+    AMBA のアラートのルール（ADR-0044）だけ。
     ポリシーが登録先にするゾーンがすべてあることは、ポリシーの仕様（test_policy.py）で確かめる。
     """
     group = resources["dns_resource_group_id"]
@@ -413,7 +414,7 @@ def test_private_dns_zones_are_in_one_place(arm: ArmClient, resources: dict[str,
     found = [
         item
         for item in arm.list(f"{group}/resources", RESOURCES_API)
-        if item["type"].lower() != links
+        if item["type"].lower() != links and not amba.made_by_amba(item)
     ]
     assert {item["type"].lower() for item in found} == {"microsoft.network/privatednszones"}
     zones = list(arm.list(f"{group}/providers/Microsoft.Network/privateDnsZones", DNS_ZONE_API))

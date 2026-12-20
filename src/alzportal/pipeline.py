@@ -75,7 +75,14 @@ _TITLE = re.compile(r"(plan|deploy|destroy)(?: ([0-9a-f]{8}))?")
 _JOB = re.compile(
     r"(?P<destroy>destroy )?(?P<stack>[a-z0-9-]+)(?: \((?P<item>[^)]*)\))?(?: / (?P<phase>.+))?"
 )
-_PHASES = {"Plan": "plan", "Apply": "apply", "Live spec": "spec"}
+# 切り離し（ADR-0047）は、connectivity の apply の前に動く、apply の一部。
+_PHASES = {
+    "Plan": "plan",
+    "Detach (policy)": "apply",
+    "Detach (landing-zones)": "apply",
+    "Apply": "apply",
+    "Live spec": "spec",
+}
 _VENDING_STACK = "landing-zones"
 _LAST_PHASE = "spec"
 
@@ -318,7 +325,10 @@ class Pipeline:
                     if vending
                     else (parsed["stack"], parsed["item"] or "")
                 )
-                targets.setdefault(target, {})[phase] = job
+                by_phase = targets.setdefault(target, {})
+                # 同じ段階のジョブ（切り離しと apply）は、失敗と実行中を、後のジョブで隠さない。
+                if phase not in by_phase or _state(by_phase[phase]) not in (FAILED, RUNNING):
+                    by_phase[phase] = job
             for target, phases in targets.items():
                 state = _activity_state(phases, destroying)
                 if state:

@@ -47,6 +47,7 @@ ROLES_ONLY_ON_RESOURCES = {"Deploy-Private-DNS-Zones"}
 # 修復用の ID のロール。ゾーンの読み書きは landingzones に、VNet へのリンクはハブの VNet に。
 PRIVATE_DNS_ZONE_CONTRIBUTOR = "b12aa53e-6015-4669-85d0-8515ebb3ae7f"
 NETWORK_CONTRIBUTOR = "4d97b98b-1d4f-4787-a291-c67834d212e7"
+IPAM_POOL_USER = "7b3e853f-ad5d-4fb5-a7b8-56a3581c7037"
 # AI サービス向けのガードレール。利用者のサブスクリプションと、基盤の両方に掛ける。
 AI_GUARDRAILS = ("Enforce-GR-CogServ0", "Enforce-GR-MachLearn0", "Enforce-GR-OpenAI0")
 
@@ -215,6 +216,62 @@ class PolicySpec:
             assert item.parameter("subnetUdr") == routes, group
             assert item.parameter("vnetModifyDdos") == ddos, group
 
+    @pytest.mark.req("FR-GOV-10", "FR-IAM-04")
+    def test_ddos_assignments_can_join_the_plan(
+        self,
+        arm: ArmClient,
+        platform: Platform,
+        assigned: dict[tuple[str, str], Assigned],
+        eventually: Callable[..., Any],
+    ) -> None:
+        """VNet を DDoS 保護プランに関連付ける割り当ての修復用の ID が、プランに参加できること。
+
+        ライブラリはプランへのロールを出さないので、基盤が、プランだけを範囲にして与える
+        （modules/policy の ddos_join_role_assignments）。
+        VNet の本体は IPAM のプールを指しているので、書き戻すには、プールを使う権限
+        （IPAM Pool User。ネットワークの管理を範囲にする）も要る。
+        プランがない構成と、検証用の階層では与えない。
+        """
+        resources = naming.platform_resources(platform)
+        plan = resources["ddos_protection_plan_id"].lower()
+        manager = resources["network_manager_id"].lower()
+        joins = [
+            item
+            for (_, name), item in assigned.items()
+            if name.lower() in {"enable-ddos-vnet", "enforce-gr-network0"} and item.principal_id
+        ]
+        assert joins
+        wanted = self.hierarchy_key == "root" and platform.toggles["ddos_protection"] == "network"
+        expected = {
+            (item.principal_id.lower(), role, scope)
+            for item in joins
+            for role, scope in ((NETWORK_CONTRIBUTOR, plan), (IPAM_POOL_USER, manager))
+        }
+
+        def check() -> None:
+            principals = ", ".join(f"'{item.principal_id}'" for item in joins)
+            rows = arm.graph(
+                "authorizationresources"
+                " | where type =~ 'microsoft.authorization/roleassignments'"
+                f" | where properties.principalId in~ ({principals})"
+                f" | where tolower(tostring(properties.scope)) in ('{plan}', '{manager}')"
+                " | project principal = tostring(properties.principalId),"
+                " role = tostring(properties.roleDefinitionId),"
+                " scope = tostring(properties.scope)",
+                management_groups=[platform.tenant_id],
+            )
+            held = {
+                (
+                    row["principal"].lower(),
+                    row["role"].rsplit("/", 1)[-1].lower(),
+                    row["scope"].lower(),
+                )
+                for row in rows
+            }
+            assert held == (expected if wanted else set())
+
+        eventually(check)
+
     @pytest.mark.req("NFR-CST-01")
     def test_costly_assignments_follow_the_profile(
         self, platform: Platform, assigned: dict[tuple[str, str], Assigned]
@@ -293,6 +350,9 @@ class PolicySpec:
                 vm.parameter("BYOUserAssignedManagedIdentityResourceId")
                 == (resources["amba_identity_id"])
             )
+            # 1 日の取り込み上限を置かないので、上限に達したときのアラートは作らない。
+            management = assigned[("management", "Deploy-AMBA-Management")]
+            assert management.parameter("LAWDailyCapLimitPolicyEffect") == "disabled"
 
     @pytest.mark.req("FR-NET-03")
     def test_landing_zone_networks_must_use_the_address_pools(

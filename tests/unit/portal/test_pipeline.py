@@ -537,6 +537,30 @@ def test_differences_show_until_they_are_applied(repo: RepoPaths, records: Recor
 
 
 @pytest.mark.req("FR-PRT-21")
+def test_detaching_is_part_of_the_connectivity_apply(repo: RepoPaths, records: Records) -> None:
+    """切り離し（ADR-0047）は、connectivity の apply の前に動く。途中も失敗も、apply として出す。"""
+    change = _a_run(9, "fix: free に戻す", "in_progress", None, NOW)
+    jobs: list[Job] = [
+        ("connectivity / Plan", DONE, OK),
+        ("connectivity / Detach (policy)", DONE, OK),
+        ("connectivity / Detach (landing-zones)", "in_progress", None),
+    ]
+
+    assert _activity(Canned(change, jobs), repo, records) == {("connectivity", ""): DEPLOYING}
+
+    # 切り離しが失敗すると、apply は飛ばされる。失敗が、飛ばした apply で隠れない。
+    change = _a_run(9, "fix: free に戻す", DONE, "failure", NOW)
+    jobs = [
+        ("connectivity / Plan", DONE, OK),
+        ("connectivity / Detach (policy)", DONE, OK),
+        ("connectivity / Detach (landing-zones)", DONE, "failure"),
+        ("connectivity / Apply", DONE, SKIP),
+    ]
+
+    assert _activity(Canned(change, jobs), repo, records) == {("connectivity", ""): FAILED}
+
+
+@pytest.mark.req("FR-PRT-21")
 def test_failure_stays_until_a_later_run_handles_the_stack(
     repo: RepoPaths, records: Records
 ) -> None:

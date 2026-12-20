@@ -25,7 +25,13 @@ locals {
 
   # 同じサブスクリプションのプランを並べて変えると、Azure が 409（Another update operation is in progress）
   # で断ることがある。プランの多い production で、実環境で起きた。しばらく待てば通るので、再試行する。
-  retry_plan_busy = concat(var.retry_errors, ["Another update operation is in progress"])
+  # production から free に戻したとき、SQL 系のプラン（SqlServers、OpenSourceRelationalDatabases）を Free に
+  # する PUT が「Azure Security Center has no access to act on behalf of the subscription」（400）で断られた。
+  # 段階は Free に変わっていて、数分後の同じ PUT は通った（2026-12-20）。これも再試行する。
+  retry_plan_busy = concat(var.retry_errors, [
+    "Another update operation is in progress",
+    "has no access to act on behalf of the subscription",
+  ])
 }
 
 # --- プラン ---------------------------------------------------------------------

@@ -21,6 +21,10 @@ PROVIDER_API_VERSION = "2022-12-01"
 COST_API_VERSION = "2025-03-01"
 LOGS_API_VERSION = "2017-10-01"
 RETRY_STATUS = {429, 500, 502, 503, 504}
+# 通信が途中で切れたとき（接続のリセットなど）に、やり直してよい要求。
+# ARM の PUT と DELETE は、同じ要求を繰り返しても結果が変わらない。
+# POST は、読み取りの操作など、呼ぶ側が安全と分かるときだけ。
+RESEND_METHODS = frozenset({"GET", "HEAD", "PUT", "DELETE"})
 LONG_RUNNING_DONE = {"succeeded", "failed", "canceled"}
 
 
@@ -126,7 +130,7 @@ class ArmClient:
         if not action.startswith(("list", "query")):
             raise ValueError(f"読み取りの操作ではありません: {action}")
         response = self._request(
-            "POST", path, params={"api-version": api_version, **params}, json=body
+            "POST", path, params={"api-version": api_version, **params}, json=body, resend=True
         )
         while True:
             page = response.json()
@@ -135,7 +139,7 @@ class ArmClient:
             if not next_link:
                 return
             # 次ページのリンクは、問い合わせの条件を含んでいる。パラメーターを足すと、条件が消える。
-            response = self._request("POST", next_link, json=body)
+            response = self._request("POST", next_link, json=body, resend=True)
 
     def check(self, path: str, api_version: str, body: dict[str, Any]) -> dict[str, Any]:
         """POST で、1 件の答えを問い合わせる（この内容のリソースを、ポリシーが拒否するかなど）。
@@ -147,7 +151,9 @@ class ArmClient:
         action = path.rsplit("/", 1)[-1]
         if not (action.startswith(("check", "get")) or action in ("validate", "calculatePrice")):
             raise ValueError(f"読み取りの操作ではありません: {action}")
-        return self._request("POST", path, params={"api-version": api_version}, json=body).json()
+        return self._request(
+            "POST", path, params={"api-version": api_version}, json=body, resend=True
+        ).json()
 
     def logs(self, workspace_id: str, query: str, timespan: str) -> list[dict[str, Any]]:
         """Log Analytics のワークスペースを KQL で検索し、列の名前を付けた行を返す。
@@ -160,6 +166,7 @@ class ArmClient:
             f"{workspace_id}/query",
             params={"api-version": LOGS_API_VERSION},
             json={"query": query, "timespan": timespan},
+            resend=True,
         )
         rows: list[dict[str, Any]] = []
         for table in response.json().get("tables", []):
@@ -178,6 +185,7 @@ class ArmClient:
             f"{scope}/providers/Microsoft.CostManagement/query",
             params={"api-version": COST_API_VERSION},
             json=body,
+            resend=True,
         )
         rows: list[dict[str, Any]] = []
         while True:
@@ -187,7 +195,7 @@ class ArmClient:
             next_link = properties.get("nextLink")
             if not next_link:
                 return rows
-            response = self._request("POST", next_link, json=body)
+            response = self._request("POST", next_link, json=body, resend=True)
 
     def graph(
         self,
@@ -210,6 +218,7 @@ class ArmClient:
                 "/providers/Microsoft.ResourceGraph/resources",
                 params={"api-version": RESOURCE_GRAPH_API_VERSION},
                 json=body,
+                resend=True,
             ).json()
             rows += page.get("data", [])
             skip_token = page.get("$skipToken")
@@ -225,11 +234,22 @@ class ArmClient:
             self._token = self._credential.get_token(ARM_SCOPE)
         return self._token.token
 
-    def _request(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
+    def _request(
+        self, method: str, url: str, *, resend: bool | None = None, **kwargs: Any
+    ) -> httpx.Response:
+        if resend is None:
+            resend = method in RESEND_METHODS
         for attempt in range(1, self._max_attempts + 1):
-            response = self._http.request(
-                method, url, headers={"Authorization": f"Bearer {self._bearer()}"}, **kwargs
-            )
+            try:
+                response = self._http.request(
+                    method, url, headers={"Authorization": f"Bearer {self._bearer()}"}, **kwargs
+                )
+            except httpx.TransportError:
+                # 2026-12-20、修復の完了待ちの GET が、接続のリセットで落ちた。
+                if not resend or attempt == self._max_attempts:
+                    raise
+                self._sleep(2.0**attempt)
+                continue
             if response.status_code not in RETRY_STATUS or attempt == self._max_attempts:
                 break
             self._sleep(_retry_delay(response, attempt))
@@ -315,7 +335,10 @@ class ArmWriter(ArmClient):
     def register_provider(self, subscription_id: str, namespace: str) -> None:
         """リソースプロバイダーを登録し、登録が終わるまで待つ。"""
         path = f"/subscriptions/{subscription_id}/providers/{namespace}"
-        self._request("POST", f"{path}/register", params={"api-version": PROVIDER_API_VERSION})
+        # 登録は、何度頼んでも同じ。
+        self._request(
+            "POST", f"{path}/register", params={"api-version": PROVIDER_API_VERSION}, resend=True
+        )
         self.wait_for(
             path, PROVIDER_API_VERSION, lambda found: found.get("registrationState") == "Registered"
         )

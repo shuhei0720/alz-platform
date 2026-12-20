@@ -10,6 +10,8 @@
 # Owner は、一覧に入れない（使う割り当てを、この基盤は外している）。
 # Monitoring Reader は、ポリシーではなく、AMBA のログ検索のアラートが使う ID に割り当てる
 # （modules/policy/amba.tf）。
+# IPAM Pool User は、VNet を DDoS 保護プランに関連付ける修復が、IPAM のプールから範囲を受けた VNet を
+# 書き戻すのに使う（modules/policy/main.tf の ddos_join_role_assignments。ライブラリは出さない）。
 
 roles:
   - id: 312a565d-c81f-4fd8-895a-4e21e48d571c
@@ -44,6 +46,8 @@ roles:
     name: EventGrid Contributor
   - id: 088ab73d-1256-47ae-bea9-9de8e7131f31
     name: Guest Configuration Resource Contributor
+  - id: 7b3e853f-ad5d-4fb5-a7b8-56a3581c7037
+    name: IPAM Pool User
   - id: f25e0fa2-a7c8-4377-a976-54943a77a395
     name: Key Vault Contributor
   - id: 92aaf0da-9dab-42b6-94a3-d43ce8d16293

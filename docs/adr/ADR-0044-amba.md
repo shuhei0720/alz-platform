@@ -2,7 +2,7 @@
 id: ADR-0044
 title: AMBA のアラートは、ライブラリのポリシーで作り、通知の宛先と片付けは Terraform が持つ
 status: draft
-updated: 2026-12-19
+updated: 2026-12-20
 ---
 
 # ADR-0044: AMBA のアラートは、ライブラリのポリシーで作り、通知の宛先と片付けは Terraform が持つ
@@ -54,15 +54,20 @@ AMBA のライブラリのままだと、合わないところが 2 つある。
 6. ログ検索のアラートが使う ID（ユーザー割り当てマネージド ID `id-<root_id>-amba-<短縮名>`）は、
    management スタックが運用ログのリソースグループに作り、割り当てに既定値で渡す（AMBA の BYO の ID）。
    policy スタックが、最上位の管理グループで「監視閲覧者」を割り当てる。
-7. `amba` が無効なとき、management スタックが、最上位の管理グループの下のすべてのサブスクリプションから、
-   タグ `_deployed_by_amba` の付いたルールを Resource Graph で探して消す（置き場所の中は除く。置き場所は、
-   そのサブスクリプションのスタックがリソースグループごと消す）。消すものは plan に出る。
-   消す権限は、management の ID が最上位の管理グループで持つ監視の共同作成者。
-8. 基盤を削除するときは、パイプラインが、management スタックを消す前に、同じタグのルールをすべて消す
-   （`alzkit amba cleanup`。management の ID で実行する）。
-9. 基盤用のサブスクリプションで Terraform の管理外のリソースを見つける監査（`Audit-Tag-DeployedBy`）は、
-   独自の定義にし、作り手の分かるタグ（`_deployed_by_amba`）のあるものを除く。
-10. ある資源ができたときにアラートが作られるのは、ポリシーの評価（作成と更新のとき）か、定期修復のあと
+7. `amba` が無効なとき、management スタックの apply のジョブが、最上位の管理グループの下のすべての
+   サブスクリプションから、タグ `_deployed_by_amba` の付いたルールを Resource Graph で探して消す
+   （`alzkit amba cleanup`）。消すものは、plan のジョブが表示する（`--dry-run`）。見つけたら、Terraform の
+   差分がなくても apply のジョブを動かす。消す権限は、management の ID が最上位の管理グループで持つ監視の共同作成者。
+   Terraform の state では持たない。割り当てが消えるまでの間に、ポリシーが同じ名前で作り直す（はじめて `free` に
+   戻した実行で起きた）。1 件ずつ state に持つと、消した後、次の plan より前に作り直されたものは、state の ID と
+   同じなので、消し済みと見なして残す。毎回探せば、作り直されたものも次の実行で消える
+8. `amba` を無効にするときは、management スタックの前に、AMBA の割り当てを強制しない（ADR-0047 の切り離し）。
+   ポリシーのスタックが割り当てを消すまでの間に、作り直さないため
+9. 基盤を削除するときは、パイプラインが、management スタックを消す前に、同じタグのルールをすべて消す
+   （`alzkit amba cleanup --destroy`。management の ID で実行する）。
+10. 基盤用のサブスクリプションで Terraform の管理外のリソースを見つける監査（`Audit-Tag-DeployedBy`）は、
+    独自の定義にし、作り手の分かるタグ（`_deployed_by_amba`）のあるものを除く。
+11. ある資源ができたときにアラートが作られるのは、ポリシーの評価（作成と更新のとき）か、定期修復のあと
     （`alzkit policy remediate`。すべての DeployIfNotExists の割り当てが対象）。
 
 ## 結果
@@ -84,6 +89,8 @@ AMBA のライブラリのままだと、合わないところが 2 つある。
   残ったルールは、次の実行（毎日の差分検知を含む）で、management スタックが消す
 - management スタックが 1 回に消すのは 1000 件まで。超える分は、次の実行で消える
 - ライブラリのアラートの閾値と重大度は、ライブラリの既定のまま使う（変えるときは、割り当ての上書き）。
+  ただし、ワークスペースの 1 日の取り込み上限に達したときのアラート（`Deploy-AMBA-Management` の
+  `LAWDailyCapLimitPolicyEffect`）は作らない。この基盤は上限を置かない（[DES-004](../design/DES-004-management.md) の 4 章）
   リソースごとに止めるときは、そのリソースにタグ `MonitorDisable`（値 `true`）を付ける（AMBA の既定）
 - 利用者が、自分のリソースにタグ `_deployed_by_amba` のルールを作ると、`amba` が無効なときに消える
 

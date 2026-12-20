@@ -59,6 +59,10 @@ locals {
   # - 「VNet を DDoS 保護プランに関連付ける」: プランがないとき
   # - 「サブネットに経路表を付ける」: ファイアウォールがないとき（経路の向け先がない）
   ddos_plan_exists = local.toggles.ddos_protection == "network"
+  # VNet をプランに関連付ける割り当て（Modify）。修復用の ID は、VNet に書くロール（ライブラリが出す）に加えて、
+  # プランに参加する権限（ddosProtectionPlans/join/action）と、VNet が範囲を受けた IPAM のプールへの関連付けの
+  # 権限が要る。ライブラリはどちらのロールも出さないので、main.tf で足す。足す前は、修復が断られた（production、2026-12-20）。
+  ddos_join_assignment_names = ["enable-ddos-vnet", "enforce-gr-network0"]
   network_guardrail = {
     policy_assignments = {
       "Enforce-GR-Network0" = {
@@ -96,6 +100,17 @@ locals {
           }
         }
       })
+    }
+    (local.hierarchy.groups["management"].id) = {
+      policy_assignments = {
+        # AMBA の「ワークスペースの 1 日の取り込み上限に達した」アラート。この基盤は上限を置かない
+        # （docs/design/DES-004-management.md の 4 章）ので、ルールを作らない。
+        "Deploy-AMBA-Management" = {
+          parameters = {
+            LAWDailyCapLimitPolicyEffect = jsonencode({ value = "disabled" })
+          }
+        }
+      }
     }
     (local.hierarchy.top_id) = {
       policy_assignments = {

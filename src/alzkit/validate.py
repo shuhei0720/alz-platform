@@ -379,15 +379,13 @@ def _check_hierarchy(paths: RepoPaths, platform: Mapping[str, Any]) -> list[Prob
 
 
 def fits(size: int, subnet_sizes: Iterable[int]) -> bool:
-    """大きさ（プレフィックス長）`size` の VNet に、サブネットを上から順に切り出せるか。
+    """大きさ（プレフィックス長）`size` の VNet に、サブネットが収まるか。
 
-    Terraform の cidrsubnets と同じ切り出し方（それぞれの大きさの境界にそろえて、前から詰める）。
+    サブネットの範囲は、Azure が IPAM の割り当てとして VNet の中の空きから選ぶので、順番は関係ない。
+    大きさはどれも 2 のべき乗なので、大きい順に境界にそろえて詰めればすき間はできない。
+    収まるかは、合計で決まる。
     """
-    used = 0
-    for subnet_size in subnet_sizes:
-        block = 2 ** (32 - subnet_size)
-        used = -(-used // block) * block + block
-    return used <= 2 ** (32 - size)
+    return sum(2 ** (32 - subnet_size) for subnet_size in subnet_sizes) <= 2 ** (32 - size)
 
 
 def _check_benchmark_exemptions(
@@ -667,7 +665,7 @@ def _check_landing_zones(
             sizes = [subnet["size"] for subnet in subnets]
             if network.get("ai"):
                 problems += _check_ai_network(source, pointer, definition, network)
-                # 基盤が作る AI 用のサブネットは、利用者のサブネットより前に並ぶ。
+                # 基盤が作る AI 用のサブネットも、同じ VNet に入る。
                 sizes = [subnet["size"] for subnet in naming.AI_NETWORK["subnets"]] + sizes
             names = Counter(subnet["name"] for subnet in subnets)
             for name, count in names.items():
