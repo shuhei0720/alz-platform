@@ -135,8 +135,7 @@ locals {
     sql_on_vm             = { name = "SqlServerVirtualMachines", sub_plan = null, extensions = {} }
     open_source_databases = { name = "OpenSourceRelationalDatabases", sub_plan = null, extensions = {} }
     cosmos_db             = { name = "CosmosDbs", sub_plan = null, extensions = {} }
-    # Azure は、無効のセンサー（ContainerSensor）にも追加の設定を付けて返し、それをそのまま送り返すと断る
-    # （拡張の指定なしで更新すると、いまの値が送り返される）。実環境で起きた。そこで、すべての機能を書く。
+    # すべての機能を書く（プランは、書いた内容をそのまま置く。modules/subscription-settings/defender.tf）。
     # 値は、プランを有効にしたときの Azure の既定と同じ。センサーは、Defender が自分でポリシーを割り当てて
     # AKS に入れる（基盤の外で割り当てが増える）ので、使わない。
     containers = {

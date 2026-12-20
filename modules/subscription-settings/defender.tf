@@ -30,14 +30,19 @@ locals {
 
 # --- プラン ---------------------------------------------------------------------
 
-# 有効にする。手で変えられたら、次の plan に差分として出る。
+# 有効にする。書いた内容を、そのまま送って置く（PUT）。
+# azapi_update_resource は、いまの値を読んで書いた内容と混ぜてから送るので使わない。Azure は、無効の機能にも
+# 追加の設定を付けて返し（Containers の ContainerSensor）、それを送り返すと断る。実環境で起きた。
+# 書いた内容が変わったら、置き直す。外から変えられても、plan の差分には出ない（見つけるのは、毎日の実環境テスト）。
+# 置き直すときは、main.tf の placement を上げる。
 # API の版は 2024-01-01 に据え置く（src/alzkit/versions.py の HELD。2026-07-01 は、CSPM の機密データの検出に、
 # まだないセキュリティオペレーターの ID を求めて断る）。
-resource "azapi_update_resource" "plan" {
-  for_each = local.plans
+resource "azapi_resource_action" "plan" {
+  for_each = { for name, plan in local.plans : "${name}/${local.placement}" => plan }
 
   type        = "Microsoft.Security/pricings@2024-01-01"
-  resource_id = "${var.subscription_id}/providers/Microsoft.Security/pricings/${each.key}"
+  resource_id = "${var.subscription_id}/providers/Microsoft.Security/pricings/${each.value.name}"
+  method      = "PUT"
 
   body = {
     properties = merge(
@@ -128,5 +133,5 @@ resource "azapi_resource_action" "default_benchmark_off" {
 
   retry = { error_message_regex = var.retry_errors }
 
-  depends_on = [azapi_update_resource.plan]
+  depends_on = [azapi_resource_action.plan]
 }

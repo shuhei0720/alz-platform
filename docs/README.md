@@ -36,7 +36,7 @@
 | ADR-0026 | [払い出しは、1 つのスタックを、払い出しごとに 1 回ずつ実行する](adr/ADR-0026-one-run-per-landing-zone.md) | 作成中 | 2026-12-18 |
 | ADR-0027 | [基盤の変更は、検証用の階層に通してから本番に進める](adr/ADR-0027-canary-first.md) | 作成中 | 2026-12-18 |
 | ADR-0028 | [パイプラインは、だれの変更かで 2 本に分ける](adr/ADR-0028-pipelines-by-who-changes.md) | 作成中 | 2026-12-18 |
-| ADR-0029 | [サブスクリプションごとの設定は、ポリシーの修復ではなく Terraform が置く](adr/ADR-0029-subscription-settings-by-terraform.md) | 作成中 | 2026-12-18 |
+| ADR-0029 | [サブスクリプションごとの設定は、ポリシーの修復ではなく Terraform が置く](adr/ADR-0029-subscription-settings-by-terraform.md) | 作成中 | 2026-12-20 |
 | ADR-0030 | [サービス別のガードレールは、どちらのプロファイルでも強制する](adr/ADR-0030-service-guardrails.md) | 作成中 | 2026-12-19 |
 | ADR-0031 | [ポータルは、Python の API と React の画面を 1 つのコンテナーにして、Container Apps に置く](adr/ADR-0031-portal-on-container-apps.md) | 作成中 | 2026-12-18 |
 | ADR-0032 | [ポータルの配布に、コンテナーレジストリを使わない](adr/ADR-0032-portal-release-without-registry.md) | 作成中 | 2026-12-18 |
@@ -55,7 +55,7 @@
 | DES-001 | [基本設計書（全体方式）](design/DES-001-architecture.md) | 作成中 | 2026-12-19 |
 | DES-002 | [詳細設計書（常設部分の土台）](design/DES-002-control-plane.md) | 作成中 | 2026-12-19 |
 | DES-003 | [詳細設計書（管理グループとポリシー）](design/DES-003-governance.md) | 作成中 | 2026-12-19 |
-| DES-004 | [詳細設計書（ログ基盤、通知、予算）](design/DES-004-management.md) | 作成中 | 2026-12-19 |
+| DES-004 | [詳細設計書（ログ基盤、通知、予算）](design/DES-004-management.md) | 作成中 | 2026-12-20 |
 | DES-005 | [詳細設計書（ネットワーク）](design/DES-005-network.md) | 作成中 | 2026-12-20 |
 | DES-006 | [詳細設計書（払い出し）](design/DES-006-vending.md) | 作成中 | 2026-12-20 |
 | DES-007 | [詳細設計書（ポータル）](design/DES-007-portal.md) | 作成中 | 2026-12-19 |
@@ -64,7 +64,7 @@
 | GUIDE-002 | [基盤の決まり（ガードレール）と適用除外](guide/GUIDE-002-guardrails.md) | 作成中 | 2026-12-20 |
 | OPS-001 | [初期構築の手順（種まき）](operations/OPS-001-initial-setup.md) | 作成中 | 2026-12-19 |
 | OPS-002 | [基盤のデプロイと削除の手順](operations/OPS-002-landing-zone-lifecycle.md) | 作成中 | 2026-12-19 |
-| OPS-003 | [運用設計](operations/OPS-003-operations.md) | 作成中 | 2026-12-19 |
+| OPS-003 | [運用設計](operations/OPS-003-operations.md) | 作成中 | 2026-12-20 |
 | OPS-004 | [払い出しの手順](operations/OPS-004-vending.md) | 作成中 | 2026-12-19 |
 | OPS-005 | [通しの確認（模擬利用者とサンプルアプリ）](operations/OPS-005-end-to-end-check.md) | 作成中 | 2026-12-20 |
 | REQ-001 | [要件定義書](requirements/REQ-001-requirements.md) | 作成中 | 2026-12-19 |
