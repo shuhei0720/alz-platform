@@ -272,19 +272,15 @@ PERMISSIONS = {
 [src/alzportal/pipeline.py](../../src/alzportal/pipeline.py) の `start` から。
 
 ```python
-            if self.current():
-                raise Busy(
-                    "基盤のデプロイか削除が、いま動いています。終わってから、試してください。"
-                )
-            if action == DESTROY and self._vending():
-                # 払い出しの適用と、基盤の削除が重なると、消したものが作り直されて残る。
-                raise Busy(
-                    "払い出しの適用が、いま動いています。終わってから、削除を始めてください。"
-                )
-            operation = secrets.token_hex(4)
-            # 記録を残せないなら、起動しない。
-            self._records.add_event(who, action, operation)
-            inputs = {"action": action, "confirm": confirm, "request": operation}
+if self.current():
+    raise Busy("基盤のデプロイか削除が、いま動いています。終わってから、試してください。")
+if action == DESTROY and self._vending():
+    # 払い出しの適用と、基盤の削除が重なると、消したものが作り直されて残る。
+    raise Busy("払い出しの適用が、いま動いています。終わってから、削除を始めてください。")
+operation = secrets.token_hex(4)
+# 記録を残せないなら、起動しない。
+self._records.add_event(who, action, operation)
+inputs = {"action": action, "confirm": confirm, "request": operation}
 ```
 
 - GitHub に渡すのは、意味のない番号（`operation`）だけです。名前は渡しません。番号は、ワークフローの実行の題（`run-name`）に

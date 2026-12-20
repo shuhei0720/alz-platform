@@ -5,7 +5,7 @@ status: draft
 updated: 2026-12-20
 summary: The portal screens seen by a platform administrator, and the code behind them
 minutes: 40
-source_hash: "bd05f1e8144e"
+source_hash: "d86db73c7641"
 ---
 
 # Using the portal
@@ -273,19 +273,15 @@ Before starting, the portal checks the following and writes a record.
 From `start` in [src/alzportal/pipeline.py](../../src/alzportal/pipeline.py).
 
 ```python
-            if self.current():
-                raise Busy(
-                    "基盤のデプロイか削除が、いま動いています。終わってから、試してください。"
-                )
-            if action == DESTROY and self._vending():
-                # If vending applies while the platform is destroyed, what was deleted is created again and left behind.
-                raise Busy(
-                    "払い出しの適用が、いま動いています。終わってから、削除を始めてください。"
-                )
-            operation = secrets.token_hex(4)
-            # If the record cannot be written, do not start.
-            self._records.add_event(who, action, operation)
-            inputs = {"action": action, "confirm": confirm, "request": operation}
+if self.current():
+    raise Busy("基盤のデプロイか削除が、いま動いています。終わってから、試してください。")
+if action == DESTROY and self._vending():
+    # If vending applies while the platform is destroyed, what was deleted is created again and left behind.
+    raise Busy("払い出しの適用が、いま動いています。終わってから、削除を始めてください。")
+operation = secrets.token_hex(4)
+# If the record cannot be written, do not start.
+self._records.add_event(who, action, operation)
+inputs = {"action": action, "confirm": confirm, "request": operation}
 ```
 
 - Only a meaningless number (`operation`) is passed to GitHub. No names are passed. The number appears in the workflow run's title (`run-name`)
