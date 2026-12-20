@@ -895,7 +895,7 @@ The kind of a request is decided by which items of a configuration file it chang
 | Kind | Items changed | Who can submit |
 |:--|:--|:--|
 | Subscription vending | A new definition (name, display name, person responsible, destination, budget, access, network) | Signed-in people |
-| VNet vending and extension | `networks` | Owners and Contributors of that landing zone |
+| VNet vending and expansion | `networks` | Owners and Contributors of that landing zone |
 | Granting permissions | `access` (teams and apps are chosen from those that have a definition) | Same as above |
 | Changing the budget | `budget` | Same as above |
 | Changing the display name and person responsible | `display_name`, `owner` | Same as above |

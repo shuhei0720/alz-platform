@@ -3,7 +3,7 @@
 uv run alzkit validate [--strict]   設定を検証する
 uv run alzkit docs check            文書を検証する
 uv run alzkit docs generate         文書の自動生成ブロックを更新する
-uv run alzkit terraform check       Terraform の静的検査（書式、構文、テスト、tflint）
+uv run alzkit terraform check       Terraform の静的検査（書式、構文、tflint）
 uv run alzkit lib generate          lib/ のアーキテクチャ定義を、設定から作り直す
 uv run alzkit versions check        固定しているバージョンと、最新版の差を表示する
 uv run alzkit versions update       固定しているバージョンを、最新版に書き換える
@@ -369,7 +369,7 @@ def main(argv: list[str] | None = None) -> int:
 
     terraform_parser = commands.add_parser("terraform", help="Terraform を検査する")
     terraform_commands = terraform_parser.add_subparsers(dest="terraform_command", required=True)
-    terraform_commands.add_parser("check", help="書式、構文、テスト、tflint を実行する")
+    terraform_commands.add_parser("check", help="書式、構文、tflint を実行する")
 
     lib_parser = commands.add_parser("lib", help="lib/（ALZ プロバイダー用のライブラリ）")
     lib_commands = lib_parser.add_subparsers(dest="lib_command", required=True)
