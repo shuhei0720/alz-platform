@@ -101,6 +101,17 @@ locals {
         }
       })
     }
+    (local.hierarchy.groups["management"].id) = {
+      policy_assignments = {
+        # AMBA の「ワークスペースの 1 日の取り込み上限に達した」アラート。この基盤は上限を置かない
+        # （docs/design/DES-004-management.md の 4 章）ので、ルールを作らない。
+        "Deploy-AMBA-Management" = {
+          parameters = {
+            LAWDailyCapLimitPolicyEffect = jsonencode({ value = "disabled" })
+          }
+        }
+      }
+    }
     (local.hierarchy.top_id) = {
       policy_assignments = {
         # 監査ログの送り先（この基盤だけの割り当てなので、ライブラリの「既定値」では渡らない）
