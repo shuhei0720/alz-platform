@@ -75,6 +75,15 @@ def test_diagram_is_drawn_from_azure(page: Page) -> None:
     # もとになった実行へのリンクは、基盤管理者にだけ返す。
     assert all(element["url"] == "" for element in found["elements"])
 
+    # production だけの部品は、切り替え項目で有効なときだけ描く。ハブがあれば、Azure のものを読む。
+    firewalls = [element for element in found["elements"] if element["kind"] == "firewall"]
+    assert len(firewalls) == (len(platform.regions) if platform.toggles["firewall"] else 0)
+    hubs = [element for element in found["elements"] if element["kind"] == "hub"]
+    if firewalls and all(hub["state"] == "ok" for hub in hubs):
+        assert all(element["state"] == "ok" for element in firewalls)
+        # ファイアウォールのプライベート IP は、AzureFirewallSubnet の 5 番目のアドレス。
+        assert all(element["detail"].endswith(".4") for element in firewalls)
+
 
 @pytest.mark.req("FR-PRT-14", "FR-PRT-15", "FR-PRT-16", "FR-PRT-11")
 def test_costs_and_findings_are_read_from_azure(page: Page) -> None:
