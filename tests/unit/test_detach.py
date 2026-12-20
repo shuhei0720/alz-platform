@@ -100,11 +100,17 @@ class FakeNetwork:
     def _graph(self, body: dict[str, Any]) -> list[dict[str, str]]:
         query = body["query"]
         if query.startswith("policyresources"):
-            names = set(re.findall(r"'([a-z0-9-]+)'", query.split("name in~", 1)[1]))
+            listed = query.split("name in~ (", 1)[1].split(")", 1)[0]
+            names = {name.lower() for name in re.findall(r"'([^']+)'", listed)}
+            enforced_only = "DoNotEnforce" in query
             return [
                 {"id": value["id"]}
                 for value in self.resources.values()
-                if "/policyassignments/" in value["id"].lower() and value["name"].lower() in names
+                if "/policyassignments/" in value["id"].lower()
+                and value["name"].lower() in names
+                and not (
+                    enforced_only and value["properties"].get("enforcementMode") == "DoNotEnforce"
+                )
             ]
         return [
             {"id": value["id"]}
@@ -202,11 +208,11 @@ def test_policy_stops_the_ddos_modify_with_the_values_the_policy_stack_writes(
     fake.add(role, {"name": "r1"})
 
     with _writer(fake) as arm:
-        steps = detach.policy_steps(arm, platform)
+        steps = detach.policy_steps(arm, platform, [])
         assert len(steps) == 3
         for step in steps:
             step.run()
-        assert detach.policy_steps(arm, platform) == []
+        assert detach.policy_steps(arm, platform, []) == []
 
     put = dict(fake.puts)
     assert put[enable]["properties"]["enforcementMode"] == "DoNotEnforce"
@@ -223,6 +229,45 @@ def test_policy_stops_the_ddos_modify_with_the_values_the_policy_stack_writes(
     assert f'["{detach.ENABLE_DDOS}", "{detach.NETWORK_GUARDRAIL}"]' in settings
 
 
+@pytest.mark.req("NFR-OPS-01")
+def test_policy_stops_enforcing_the_assignments_a_toggle_removes(repo: RepoPaths) -> None:
+    """切り替え項目で外す割り当て（AMBA など）は、ポリシーのスタックが消すまで、強制しない。
+
+    外すまでの間に、ポリシーが、各スタックの片付けたものを作り直さないため。外さない割り当てには触れない。
+    """
+    platform = _free(config.load(repo.config))
+    closed = config.closed_policy_assignments(platform, repo.config)
+    assert "Deploy-AMBA-Connectivity" in closed
+    fake = FakeNetwork(platform)
+    group = "/providers/Microsoft.Management/managementGroups/alz-connectivity"
+    amba = f"{group}/providers/Microsoft.Authorization/policyAssignments/Deploy-AMBA-Connectivity"
+    kept = f"{group}/providers/Microsoft.Authorization/policyAssignments/Deploy-Private-DNS-Zones"
+    for assignment_id in (amba, kept):
+        fake.add(
+            assignment_id,
+            {
+                "name": assignment_id.rsplit("/", 1)[-1],
+                "location": "japaneast",
+                "identity": {"type": "SystemAssigned"},
+                "properties": {"enforcementMode": "Default", "parameters": {}},
+            },
+        )
+
+    with _writer(fake) as arm:
+        steps = detach.policy_steps(arm, platform, closed)
+        assert [step.description for step in steps] == [f"外す割り当てを強制しない: {amba}"]
+        steps[0].run()
+        assert detach.policy_steps(arm, platform, closed) == []
+
+    ((path, body),) = fake.puts
+    assert path == amba
+    assert body["properties"]["enforcementMode"] == "DoNotEnforce"
+    assert body["identity"] == {"type": "SystemAssigned"}
+    assert body["location"] == "japaneast"
+    # 割り当てごと消すのは、ポリシーのスタック。
+    assert set(closed) <= set(config.excluded_policy_assignments(platform, repo.config))
+
+
 def test_nothing_is_detached_while_the_parts_stay(repo: RepoPaths) -> None:
     """部品を外さないとき（production のまま）は、何も手放さない。"""
     platform = _production(config.load(repo.config))
@@ -233,7 +278,7 @@ def test_nothing_is_detached_while_the_parts_stay(repo: RepoPaths) -> None:
     fake.network(_hub(platform))
 
     with _writer(fake) as arm:
-        assert detach.policy_steps(arm, platform) == []
+        assert detach.policy_steps(arm, platform, []) == []
         assert detach.landing_zone_steps(arm, platform) == []
         assert detach.connectivity_steps(arm, platform) == ([], [])
 
@@ -245,7 +290,7 @@ def test_nothing_is_detached_once_the_plan_is_gone(repo: RepoPaths) -> None:
     _assignments(fake)
 
     with _writer(fake) as arm:
-        assert detach.policy_steps(arm, platform) == []
+        assert detach.policy_steps(arm, platform, []) == []
         assert detach.landing_zone_steps(arm, platform) == []
         assert detach.connectivity_steps(arm, platform) == ([], [])
 

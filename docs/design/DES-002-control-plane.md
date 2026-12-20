@@ -305,6 +305,10 @@ flowchart LR
   [ADR-0047](../adr/ADR-0047-detach-before-removal.md)）。ポリシーの効果を止め（governance）、払い出しが手放し
   （vending）、スポークにハブのゲートウェイを使わせない接続を反映し、ハブの VNet を DDoS 保護プランから外す（connectivity）。plan のジョブが手放すものを表示し、
   何もなければ（ふだん）、手放すジョブは動かない。変更用の ID は `terraform.yaml` だけを信頼するので、ここに置く。
+  管理のスタックの前にも、切り替え項目で外す割り当て（AMBA など）を強制しないようにする（governance）。
+- 管理のスタックでは、AMBA を無効にしたあと、AMBA のポリシーが作ったアラートのルールが残っていれば、
+  plan のジョブが表示し、差分がなくても apply のジョブが消す（`uv run alzkit amba cleanup`。
+  [ADR-0044](../adr/ADR-0044-amba.md)）。
 - Azure に接続するジョブでは、ほかの実行が作ったキャッシュを使わない。
 
 ### plan の検査（`tests/plan`）

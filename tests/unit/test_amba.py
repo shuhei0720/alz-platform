@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 
@@ -7,7 +8,7 @@ import httpx
 import pytest
 
 from alzkit import amba, config
-from alzkit.arm import ArmWriter
+from alzkit.arm import ArmClient, ArmWriter
 from alzkit.paths import RepoPaths
 
 RULE = "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/rg-app/providers"
@@ -47,8 +48,11 @@ class FakeAzure:
 
 @pytest.mark.req("FR-MGT-03")
 def test_cleanup_deletes_every_amba_rule_under_the_top_group(repo: RepoPaths) -> None:
-    """基盤の削除のとき、最上位の管理グループの下の AMBA のルールを、すべて消すこと。"""
-    platform = config.load(repo.config)
+    """amba が無効なとき、最上位の管理グループの下の AMBA のルールを、すべて消すこと。
+
+    state に頼らず、毎回探す。割り当てが消えるまでの間に、同じ名前で作り直されたものも消える。
+    """
+    platform = _with_amba(config.load(repo.config), enabled=False)
     rows = [
         {
             "id": f"{RULE}/Microsoft.Insights/metricAlerts/vm-cpu",
@@ -73,6 +77,43 @@ def test_cleanup_deletes_every_amba_rule_under_the_top_group(repo: RepoPaths) ->
     assert f"isnotempty(tags['{amba.TAG}'])" in fake.queries[0]["query"]
 
 
+def _with_amba(platform: config.Platform, *, enabled: bool) -> config.Platform:
+    return dataclasses.replace(platform, toggles={**platform.toggles, "amba": enabled})
+
+
+@pytest.mark.req("FR-MGT-03")
+def test_cleanup_keeps_the_rules_while_amba_is_enabled(repo: RepoPaths) -> None:
+    """amba が有効な間は、何も消さない。基盤の削除のときだけは、すべて消す。"""
+    platform = _with_amba(config.load(repo.config), enabled=True)
+    rule = {
+        "id": f"{RULE}/Microsoft.Insights/metricAlerts/vm-cpu",
+        "type": "microsoft.insights/metricalerts",
+    }
+    fake = FakeAzure([rule])
+
+    with ArmWriter(Credential(), transport=httpx.MockTransport(fake.handler)) as arm:
+        assert amba.cleanup(arm, platform) == []
+        assert fake.queries == []
+        assert amba.cleanup(arm, platform, destroy=True) == [rule["id"]]
+
+
+def test_cleanup_reads_only_in_a_dry_run(repo: RepoPaths) -> None:
+    """dry-run（plan のジョブ）では、読むだけ。消せる書き手でなければ、消すことを断る。"""
+    platform = _with_amba(config.load(repo.config), enabled=False)
+    rule = {
+        "id": f"{RULE}/Microsoft.Insights/metricAlerts/vm-cpu",
+        "type": "microsoft.insights/metricalerts",
+    }
+    fake = FakeAzure([rule])
+
+    with ArmClient(Credential(), transport=httpx.MockTransport(fake.handler)) as arm:
+        found = amba.leftovers(arm, platform)
+        assert found == [(rule["id"], rule["type"])]
+        with pytest.raises(TypeError):
+            amba.delete(arm, found)
+    assert fake.deleted == []
+
+
 def test_rules_made_by_amba_are_told_by_the_creator_tag(repo: RepoPaths) -> None:
     """AMBA が作ったものは、作り手のタグで見分ける。監査（Audit-Tag-DeployedBy）と同じタグ。"""
     audit = json.loads(
@@ -87,12 +128,11 @@ def test_rules_made_by_amba_are_told_by_the_creator_tag(repo: RepoPaths) -> None
     assert not amba.made_by_amba({})
 
 
-def test_cleanup_uses_the_same_types_as_the_management_stack(repo: RepoPaths) -> None:
-    """ふだんの片付け（management スタック）と、同じ種類と API バージョンで消すこと。"""
-    text = (repo.root / "stacks" / "management" / "amba.tf").read_text(encoding="utf-8")
-    found = dict(
-        re.findall(r'"(microsoft\.insights/\w+)"\s*=\s*"Microsoft\.Insights/\w+@([\d-]+)"', text)
+def test_activity_log_alerts_are_deleted_with_the_version_terraform_uses(repo: RepoPaths) -> None:
+    """アクティビティログのアラートは、サービス正常性のアラートと同じ版で消す（版の更新が追う）。"""
+    text = (repo.root / "modules" / "subscription-settings" / "service-health.tf").read_text(
+        encoding="utf-8"
     )
-
-    assert found == amba.RULE_APIS
-    assert f"isnotempty(tags['{amba.TAG}'])" in text
+    found = re.search(r'"Microsoft\.Insights/activityLogAlerts@([\d-]+)"', text)
+    assert found is not None
+    assert amba.RULE_APIS["microsoft.insights/activitylogalerts"] == found[1]

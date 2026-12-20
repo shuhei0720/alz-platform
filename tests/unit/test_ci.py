@@ -677,6 +677,38 @@ def test_users_of_a_part_detach_it_before_the_connectivity_apply(repo: RepoPaths
     assert hub["if"] == "inputs.stack == 'connectivity'"
     assert "uv run alzkit detach connectivity" in hub["run"]
 
+    # ポリシーは、外す割り当てが作り直さないよう、management のスタックの前にも止める。
+    # 払い出しが手放すのは、接続のスタックの前だけ。
+    plan = {step.get("id"): step for step in jobs["plan"]["steps"]}
+    assert plan["detach-policy"]["if"].startswith(
+        "(inputs.stack == 'management' || inputs.stack == 'connectivity')"
+    )
+    assert plan["detach-landing-zones"]["if"].startswith("inputs.stack == 'connectivity'")
+
+
+@pytest.mark.req("FR-MGT-03")
+def test_amba_leftovers_are_cleaned_by_the_management_apply_job(repo: RepoPaths) -> None:
+    """AMBA を無効にしたとき、残ったルールを、management の apply のジョブが毎回探して消すこと。
+
+    plan のジョブが見つけたら、Terraform の差分がなくても、apply のジョブを動かす（ADR-0044）。
+    基盤の削除では、すべて消す。
+    """
+    jobs = _workflow(repo, "terraform.yaml")["jobs"]
+    plan = {step.get("id"): step for step in jobs["plan"]["steps"]}
+    found = plan["amba-cleanup"]
+    assert found["if"] == "inputs.stack == 'management' && inputs.mode != 'destroy'"
+    assert found["run"] == "uv run alzkit amba cleanup --dry-run --github-output"
+    assert jobs["plan"]["outputs"]["amba_cleanup"] == "${{ steps.amba-cleanup.outputs.needed }}"
+    assert "needs.plan.outputs.amba_cleanup == 'true'" in jobs["apply"]["if"]
+
+    steps = jobs["apply"]["steps"]
+    names = [step.get("name") for step in steps]
+    cleanup = steps[names.index("Clean up AMBA alert rules")]
+    assert cleanup["if"] == "inputs.stack == 'management'"
+    assert "args+=(--destroy)" in cleanup["run"]
+    assert 'uv run alzkit amba cleanup "${args[@]}"' in cleanup["run"]
+    assert names.index("Plan checks") < names.index("Clean up AMBA alert rules")
+
 
 def test_client_id_is_empty_until_bootstrap_creates_the_identity(
     platform: config.Platform,
