@@ -27,7 +27,14 @@ from alzkit.config import Agents as AgentSettings
 from alzkit.config import Platform
 from alzkit.seed import COGNITIVE_SERVICES_API
 from alzportal.agents import usage
-from alzportal.agents.definitions import ANSWERING, INVESTIGATE, KINDS, TITLES, definition
+from alzportal.agents.definitions import (
+    ANSWERING,
+    CONSULT,
+    INVESTIGATE,
+    KINDS,
+    TITLES,
+    definition,
+)
 from alzportal.agents.foundry import Answer, Blocked, Foundry, FoundryError, Usage
 from alzportal.agents.tools import Asker, Tools, draft
 from alzportal.auth import Principal
@@ -101,6 +108,7 @@ class Agents:
         foundry: Foundry,
         records: Records,
         arm: ArmClient,
+        evaluation: Callable[[], dict[str, Any]] = lambda: {"state": "none", "result": None},
         clock: Callable[[], float] = time.time,
     ) -> None:
         self._platform = platform
@@ -111,6 +119,7 @@ class Agents:
         self._foundry = foundry
         self._records = records
         self._arm = arm
+        self._evaluation = evaluation
         self._clock = clock
         self._lock = threading.Lock()
         self._busy: set[str] = set()
@@ -315,6 +324,8 @@ class Agents:
                 max_output_tokens=self._settings.max_output_tokens,
                 # 調べ過ぎて上限に掛かっても、推奨の構成は出せるようにする。
                 uncounted=ANSWERING,
+                # 相談は、推奨の構成を出すのが仕事。上限に掛かったら、指名して出させる。
+                closing="submit_proposal" if kind == CONSULT else "",
             )
         except Blocked as error:
             log.warning("エージェントの質問を、コンテンツフィルターが止めた: %s", conversation_id)
@@ -517,6 +528,8 @@ class Agents:
                 ][:20],
             },
             "models": self.models(),
+            # 最後の評価（tests/agents）。質問と答えの本文は入っていない。
+            "evaluation": self._evaluation(),
         }
 
     def models(self) -> list[dict[str, Any]]:

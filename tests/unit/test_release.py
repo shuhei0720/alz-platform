@@ -164,6 +164,35 @@ def test_upload_uses_entra_id_and_keeps_only_recent_releases(
     assert all(request.method == "DELETE" for request in requests[2:])
 
 
+@pytest.mark.req("NFR-TST-08")
+def test_evaluation_result_is_kept_next_to_the_releases(repo: RepoPaths, tmp_path: Path) -> None:
+    """評価の結果は、配布物のコンテナーに 1 つだけ置くこと（前のものは書き換える）。
+
+    古い配布物と一緒に消さない。
+    """
+    platform = config.load(repo.config)
+    result = tmp_path / "evaluation.json"
+    result.write_text('{"passed": true}', encoding="utf-8")
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.method == "GET":
+            return httpx.Response(200, text=_listing([release.EVALUATION]))
+        return httpx.Response(201)
+
+    with release.Releases(
+        platform, FakeCredential(), transport=httpx.MockTransport(handler)
+    ) as releases:
+        releases.upload_evaluation(result)
+        removed = releases.prune(keep=0)
+
+    assert str(requests[0].url) == release.evaluation_url(platform)
+    assert requests[0].headers["content-type"] == "application/json"
+    assert requests[0].content == b'{"passed": true}'
+    assert removed == []
+
+
 def test_upload_waits_for_the_role_assignment_to_take_effect(
     repo: RepoPaths, tmp_path: Path
 ) -> None:

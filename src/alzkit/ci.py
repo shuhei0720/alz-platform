@@ -191,6 +191,26 @@ def _changed(root: Path, base: str, directory: str) -> set[str]:
     return {Path(line).stem for line in listing.splitlines() if line.endswith(".yaml")}
 
 
+AGENT_PATHS = ("src/alzportal/agents", "config/agents.yaml", "tests/agents")
+"""変わると、ポータルを配る前にエージェントを評価するもの（指示文、ツール、モデル、評価の質問）。"""
+
+
+def agents_changed(root: Path, base: str) -> bool:
+    """`base` から今のコミットまでに、エージェントの振る舞いを変えうるものが変わったか。
+
+    評価は本物のモデルに聞くので、費用がかかる。ほかの変更（文書や画面）では評価せず、
+    週 1 回の評価に任せる。
+    """
+    listing = subprocess.run(
+        ["git", "diff", "--name-only", base, "HEAD", "--", *AGENT_PATHS],
+        cwd=root,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    return bool(listing.strip())
+
+
 def changed_landing_zones(root: Path, base: str) -> set[str]:
     """`base` から今のコミットまでに、定義を足した、変えた、消した払い出しの名前。
 

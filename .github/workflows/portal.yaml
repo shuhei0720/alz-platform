@@ -3,7 +3,9 @@
 # - PR:             画面を検査してビルドし、見本のデータで起動して、ブラウザーを自動で操作して確かめる。
 #                   配布物を作り、ポータルのスタックの plan を表示する
 # - main へのマージ: 上に加えて、配布物をストレージに置き、ポータルのスタックを apply し、
-#                   デプロイしたポータルを、ブラウザーを自動で操作して確かめる
+#                   デプロイしたポータルを、ブラウザーを自動で操作して確かめる。エージェントの振る舞いを
+#                   変えうるもの（指示文、ツール、モデル、評価の質問）が変わったときは、配る前に
+#                   エージェントを評価し（agents.yaml）、落ちたら配らない
 #
 # ポータルは、基盤をデプロイしていなくても動く。基盤と払い出しのパイプラインは起動しない。
 # ポータルの ID と権限は bootstrap スタックが作るので、デプロイの前に、bootstrap スタックを apply する。
@@ -17,6 +19,7 @@ on:
       - stacks/portal/**
       - modules/config/**
       - tests/e2e/**
+      - tests/agents/**
       - tests/spec/test_portal.py
       # 文書と設定は、ポータルに入れて配る。画面のテストが、その内容を読む
       - docs/**
@@ -27,6 +30,7 @@ on:
       - .github/actions/setup/**
       - .github/workflows/portal.yaml
       - .github/workflows/terraform.yaml
+      - .github/workflows/agents.yaml
   push:
     branches:
       - main
@@ -125,13 +129,58 @@ jobs:
       identity: bootstrap
       mode: apply
 
+  # エージェントの振る舞いを変えうるものが変わったか（main だけ）。評価は本物のモデルに聞くので、
+  # 費用がかかる。ほかの変更では評価せず、週 1 回の評価（agents.yaml）に任せる。
+  changes:
+    name: Changes
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read # リポジトリを読む
+    outputs:
+      agents: ${{ steps.agents.outputs.changed }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # 前のコミットとの差分を見る
+
+      - name: Set up tools
+        uses: $/.github/actions/setup
+
+      # 手で起動したときは、いつも評価する。
+      - name: Find whether the agents changed
+        id: agents
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            echo "changed=$(uv run alzkit ci agents-changed --changed-from "$BEFORE")" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  # 配る前に、エージェントを評価する。ポータルの CI 用の ID と権限は、bootstrap スタックが作る。
+  agents:
+    name: agents
+    needs: [bootstrap, changes]
+    if: needs.bootstrap.result == 'success' && needs.changes.outputs.agents == 'true'
+    permissions:
+      contents: read # リポジトリを読む
+      id-token: write # Azure へ OIDC でサインインする
+      issues: write # 落ちたら Issue を開く
+    uses: $/.github/workflows/agents.yaml
+
   # PR では plan だけ。main では、配布物をストレージに置いてから apply し、実環境テストを通す。
   portal:
     name: portal
-    needs: [screens, bootstrap]
+    needs: [screens, bootstrap, agents]
     if: >-
       !cancelled() && needs.screens.result == 'success' &&
-      (needs.bootstrap.result == 'success' || needs.bootstrap.result == 'skipped')
+      (needs.bootstrap.result == 'success' || needs.bootstrap.result == 'skipped') &&
+      (needs.agents.result == 'success' || needs.agents.result == 'skipped')
     permissions:
       contents: read # リポジトリを読む
       id-token: write # Azure へ OIDC でサインインする

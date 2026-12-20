@@ -32,8 +32,9 @@ from typing import Any
 
 import uvicorn
 
-from alzkit import config, dns, naming
+from alzkit import config, dns, naming, release
 from alzkit.arm import ArmClient, ArmWriter
+from alzkit.config import Agents as AgentSettings
 from alzkit.graph import GraphClient
 from alzkit.paths import RepoPaths, find_repo_root
 from alzportal import demo
@@ -41,6 +42,7 @@ from alzportal.access import Access, Principals
 from alzportal.accounts import Accounts
 from alzportal.addresses import Addresses
 from alzportal.agents.conversations import Agents
+from alzportal.agents.evaluation import LastEvaluation
 from alzportal.agents.foundry import Foundry
 from alzportal.agents.tools import Tools
 from alzportal.app import Services, create_app
@@ -66,7 +68,17 @@ from alzportal.vault import SigningKey
 JOB_API = "2026-07-01"
 
 
-def build(args: argparse.Namespace) -> Services:
+def build(
+    args: argparse.Namespace,
+    *,
+    foundry: Foundry | None = None,
+    agent_settings: AgentSettings | None = None,
+) -> Services:
+    """ポータルの部品を組み立てる。
+
+    `foundry` と `agent_settings` は、見本のデータでの起動で、エージェントだけを本物にするとき
+    （評価。tests/agents/）に渡す。
+    """
     repo = repo_paths()
     platform = config.load(repo.config)
     static = Path(os.environ.get("ALZPORTAL_STATIC", Path(__file__).parent / "static"))
@@ -74,7 +86,7 @@ def build(args: argparse.Namespace) -> Services:
     library = Library(repo)
 
     portal = naming.portal(platform)
-    agent_settings = config.load_agents(repo.config)
+    agent_settings = agent_settings or config.load_agents(repo.config)
     entra_id_logs = config.load_logging(repo.config).entra_id_logs
     foundry_endpoint = os.environ.get("ALZPORTAL_FOUNDRY_ENDPOINT") or portal.foundry_endpoint
     # ポータルの URL。GitHub App が、基盤管理者をここへ戻す。
@@ -205,15 +217,19 @@ def build(args: argparse.Namespace) -> Services:
             pipeline=pipeline,
             records=records,
             ledger=ledger,
+            prices=prices,
         )
         agents = Agents(
             platform,
             agent_settings,
             directory=directory,
             tools=tools,
-            foundry=Foundry(foundry_endpoint, credential, transport=fake.transport()),
+            foundry=foundry or Foundry(foundry_endpoint, credential, transport=fake.transport()),
             records=records,
             arm=arm,
+            evaluation=LastEvaluation(
+                release.evaluation_url(platform), credential, transport=azure.transport()
+            ).get,
         )
 
         def forget_azure() -> None:
@@ -335,6 +351,7 @@ def build(args: argparse.Namespace) -> Services:
             pipeline=pipeline,
             records=records,
             ledger=ledger,
+            prices=prices,
         )
         agents = Agents(
             platform,
@@ -344,6 +361,7 @@ def build(args: argparse.Namespace) -> Services:
             foundry=Foundry(foundry_endpoint, credential),
             records=records,
             arm=arm,
+            evaluation=LastEvaluation(release.evaluation_url(platform), credential).get,
         )
 
         def forget_azure() -> None:

@@ -1,4 +1,4 @@
-"""見本のデータのうち、予約のカタログと小売価格。予約の購入の申請の、概算に答える中身。
+"""見本のデータのうち、予約のカタログと小売価格。予約の購入の申請と、エージェントの概算に答える中身。
 
 金額は、2026 年 12 月の実環境の見積もり（円）から決めた、1 単位あたりの値。
 見本なので、そのとおりとは限らない。
@@ -19,6 +19,9 @@ _CATALOG_PATH = re.compile(r"/subscriptions/[^/]+/providers/Microsoft\.Capacity/
 _METER = re.compile(r"meterId eq '([^']+)'")
 _TERM = re.compile(r"reservationTerm eq '([^']+)'")
 _TERMS = {"P1M": "1 Month", "P1Y": "1 Year", "P3Y": "3 Years"}
+_SERVICE = re.compile(r"serviceName eq '((?:[^']|'')+)'")
+_REGION = re.compile(r"armRegionName eq '([^']+)'")
+_CONTAINS = re.compile(r"contains\(skuName, '((?:[^']|'')+)'\)")
 _BOTH = ("Upfront", "Monthly")
 
 
@@ -66,6 +69,88 @@ PRODUCTS = [
 ]
 
 
+CONSUMPTION = [
+    # （サービス、製品、SKU、メーター、単位、円）。2026 年 12 月の東日本の小売価格に近い値。
+    ("Azure App Service", "Azure App Service Basic Plan - Linux", "B1", "B1 App", "1 Hour", 2.8),
+    (
+        "Azure App Service",
+        "Azure App Service Standard Plan - Linux",
+        "S1",
+        "S1 App",
+        "1 Hour",
+        14.6,
+    ),
+    (
+        "Azure App Service",
+        "Azure App Service Premium v3 Plan - Linux",
+        "P0v3",
+        "P0v3 App",
+        "1 Hour",
+        14.9549,
+    ),
+    (
+        "Azure App Service",
+        "Azure App Service Premium v3 Plan",
+        "P0v3",
+        "P0v3 App",
+        "1 Hour",
+        27.6825,
+    ),
+    (
+        "Azure App Service",
+        "Azure App Service Premium v4 Plan - Linux",
+        "P0v4",
+        "P0v4",
+        "1 Hour",
+        16.8641,
+    ),
+    (
+        "Azure Database for PostgreSQL",
+        "Azure Database for PostgreSQL Flexible Server Burstable BS Series Compute",
+        "B1ms",
+        "B1ms",
+        "1 Hour",
+        3.2,
+    ),
+    (
+        "Azure Database for PostgreSQL",
+        "Azure Database for PostgreSQL Flexible Server Burstable BS Series Compute",
+        "B2s",
+        "B2s",
+        "1 Hour",
+        12.7,
+    ),
+    (
+        "Azure Database for PostgreSQL",
+        "Azure Database for PostgreSQL Flexible Server Storage",
+        "Storage",
+        "Storage Data Stored",
+        "1 GB/Month",
+        20.7,
+    ),
+    ("Azure Static Web Apps", "Azure Static Web Apps", "Free", "Free App", "1/Month", 0.0),
+    (
+        "Azure Static Web Apps",
+        "Azure Static Web Apps",
+        "Standard",
+        "Standard App",
+        "1/Month",
+        1380.0,
+    ),
+    ("Storage", "Blob Storage", "Hot LRS", "Hot LRS Data Stored", "1 GB/Month", 3.0),
+    (
+        "Azure Private Link",
+        "Azure Private Link",
+        "Standard",
+        "Standard Private Endpoint",
+        "1 Hour",
+        1.53,
+    ),
+    ("Key Vault", "Key Vault", "Standard", "Operations", "10K", 4.6),
+]
+"""見本の、従量課金の小売価格。見本なので、そのとおりとは限らない。"""
+
+
 class DemoPrices:
     """予約のカタログ（Azure Resource Manager）と、小売価格の API の代わりに答える。"""
 
@@ -110,6 +195,8 @@ class DemoPrices:
 
     def _prices(self, request: httpx.Request) -> httpx.Response:
         asked = request.url.params.get("$filter", "")
+        if "priceType eq 'Consumption'" in asked:
+            return self._consumption(asked)
         meter, term = _METER.search(asked), _TERM.search(asked)
         items = [
             {
@@ -126,5 +213,29 @@ class DemoPrices:
             for key, price in product.prices.items()
             if term and _TERMS[key] == term.group(1)
             for region in (self._regions if product.regional else ["Global"])
+        ]
+        return httpx.Response(200, json={"Items": items})
+
+    def _consumption(self, asked: str) -> httpx.Response:
+        service, region = _SERVICE.search(asked), _REGION.search(asked)
+        part = _CONTAINS.search(asked)
+        items = [
+            {
+                "serviceName": name,
+                "productName": product,
+                "skuName": sku,
+                "meterName": meter,
+                "unitOfMeasure": unit,
+                "retailPrice": price,
+                "armRegionName": region.group(1),
+                "type": "Consumption",
+                "currencyCode": "JPY",
+            }
+            for name, product, sku, meter, unit, price in CONSUMPTION
+            if service
+            and region
+            and region.group(1) in self._regions
+            and name == service.group(1).replace("''", "'")
+            and (not part or part.group(1).replace("''", "'") in sku)
         ]
         return httpx.Response(200, json={"Items": items})

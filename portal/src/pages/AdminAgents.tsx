@@ -3,7 +3,7 @@
 import { Search } from "lucide-react";
 import { useId } from "react";
 import { Link } from "react-router";
-import { type AgentModel, type AgentStats, useAgentStats } from "../api";
+import { type AgentEvaluation, type AgentModel, type AgentStats, useAgentStats } from "../api";
 import { Badge } from "../components/Badge";
 import { Empty, ErrorState, Loading } from "../components/States";
 import { count, dateName, monthName } from "../format";
@@ -32,7 +32,7 @@ export function InvestigateSection() {
   );
 }
 
-/** 今月の利用状況、モデルの版と廃止の予定、回答の評価、最近の相談。 */
+/** 今月の利用状況、モデルの版と廃止の予定、最後の評価、回答の評価、最近の相談。 */
 export function AgentStatsSection() {
   const id = useId();
   const stats = useAgentStats(true);
@@ -125,6 +125,9 @@ function Stats({ stats }: { stats: AgentStats }) {
       <h3>モデルの版と廃止の予定</h3>
       <Models models={stats.models} />
 
+      <h3>最後の評価</h3>
+      <Evaluation evaluation={stats.evaluation} />
+
       <h3>回答の評価</h3>
       <p>
         役に立った {count(feedback.good)} 件・役に立たなかった {count(feedback.bad)}{" "}
@@ -202,6 +205,62 @@ function Retires({ model }: { model: AgentModel }) {
       {days <= SOON && (
         <Badge tone={days <= 30 ? "danger" : "warn"}>あと {Math.max(days, 0)} 日</Badge>
       )}
+    </>
+  );
+}
+
+function Verdict({ passed }: { passed: boolean }) {
+  return passed ? <Badge tone="ok">合格</Badge> : <Badge tone="danger">不合格</Badge>;
+}
+
+/** 最後の評価。配る前と週 1 回、決まった質問を本物のモデルに聞いて確かめる（ADR-0036）。 */
+function Evaluation({ evaluation }: { evaluation: AgentEvaluation }) {
+  const { result } = evaluation;
+  if (evaluation.state === "unknown") {
+    return <p>確かめられません（評価の結果を読めませんでした）。</p>;
+  }
+  if (!result) {
+    return (
+      <p>
+        まだ評価していません。エージェントを変えて main にマージしたときと、週 1
+        回、パイプラインが評価します。
+      </p>
+    );
+  }
+  const passed = result.cases.filter((item) => item.passed).length;
+  return (
+    <>
+      <p>
+        {when(result.at)}・<Verdict passed={result.passed} />・{count(result.cases.length)} 問のうち{" "}
+        {count(passed)} 問が合格・費用の目安 {yen(result.yen)}・コミット {result.commit.slice(0, 7)}
+      </p>
+      <table className="plain stack" aria-label="評価の質問ごと">
+        <thead>
+          <tr>
+            <th scope="col">質問</th>
+            <th scope="col">エージェント</th>
+            <th scope="col">判定</th>
+            <th scope="col">点</th>
+            <th scope="col">理由</th>
+          </tr>
+        </thead>
+        <tbody>
+          {result.cases.map((item) => (
+            <tr key={item.case}>
+              <th scope="row">{item.case}</th>
+              <td data-label="エージェント">{AGENTS[item.agent].title}</td>
+              <td data-label="判定">
+                <Verdict passed={item.passed} />
+                {item.passed && item.attempts > 1 && "（2 回目で合格）"}
+              </td>
+              <td data-label="点">{item.score ?? "採点なし"}</td>
+              <td data-label="理由">
+                {[...item.problems, item.reason].filter(Boolean).join("。")}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </>
   );
 }

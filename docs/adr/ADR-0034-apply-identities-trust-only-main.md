@@ -37,6 +37,11 @@ GitHub の環境は、どのブランチのワークフローからも名乗れ�
   ブランチで、条件をすり抜けられる。
 - 読み取りだけの ID（`plan`）は、これまでどおり、環境だけを信頼する。PR の plan で使うため。
 - 変更用の ID を使うジョブは、`terraform.yaml` の apply のジョブだけにする（`tests/unit/test_ci.py` が確かめる）。
+- ただし、ポータルの ID（`portal`）だけは、`main` の `agents.yaml` の評価のジョブ（`evaluate`）も信頼する。
+  2 つ目の資格情報（`github-agents`）で、`job_workflow_ref` が `<所有者>/<リポジトリ>/.github/workflows/agents.yaml@refs/heads/main`
+  であることのほかは、同じ条件にする。配る前と週 1 回、エージェントを本物のモデルで評価するため
+  （[ADR-0036](ADR-0036-agents-on-foundry-projects.md)）。評価が使うのは、ポータルの ID がもともと持つ権限
+  （モデルの配置、Foundry のエージェント、配布物のコンテナー）だけで、権限は足さない。
 - `main` そのものは、リポジトリのルール（PR と、検査 `Static checks` の合格を必須にする）で守る。
   ルールは `.github/rulesets/main.json` に置き、リポジトリの管理者が 1 回取り込む。
   ポータルは、ルールがあるかを確かめて、「管理」の画面に出す。

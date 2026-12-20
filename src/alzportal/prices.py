@@ -1,5 +1,7 @@
 """予約の購入の申請の、概算と、選べる SKU（FR-VND-10）。
 
+エージェントが推奨の構成の月額を概算する、従量課金の小売価格も読む。
+
 申請を受け付けるときに、新しく買う分を、小売価格から概算して、1 回の申請の上限と比べる。
 Azure の見積もりは、購入用の ID にしか取れない。承認のあと、買う直前の plan が、見積もりで比べ直す。
 
@@ -41,6 +43,11 @@ REGIONAL_TYPES = (
     "NetAppStorage",
 )
 """リージョンを書く種類。"""
+
+
+RETAIL_ROWS = 10
+"""従量課金の小売価格を、1 回に返す件数。"""
+HOURS_A_MONTH = 730
 
 
 class Unsupported(ValueError):
@@ -125,6 +132,61 @@ class Prices:
 
         found: list[str] = self._catalogs.get((subscription, resource_type, where), load)
         return found
+
+    def retail(self, service: str, sku: str, region: str) -> dict[str, Any]:
+        """従量課金の小売価格（エージェントが、推奨の構成の月額を概算する）。
+
+        `service` は小売価格のサービスの名前（Azure App Service など）、`sku` は SKU の名前の一部。
+        時間単位のものには、月 730 時間の額を添える。Azure に聞けなければ httpx.HTTPError。
+        """
+        if region not in self._platform.regions:
+            raise Unsupported("基盤のリージョンを選んでください")
+        key = ("retail", service.strip(), sku.strip(), region)
+        found: dict[str, Any] = self._catalogs.get(key, lambda: self._retail(service, sku, region))
+        return found
+
+    def _retail(self, service: str, sku: str, region: str) -> dict[str, Any]:
+        def quoted(text: str) -> str:
+            return text.strip().replace("'", "''")
+
+        asked = (
+            f"serviceName eq '{quoted(service)}' and armRegionName eq '{region}' "
+            "and priceType eq 'Consumption'"
+        )
+        if sku.strip():
+            asked += f" and contains(skuName, '{quoted(sku)}')"
+        currency = self._platform.purchase_limit.currency
+        with httpx.Client(transport=self._transport, timeout=30) as http:
+            response = http.get(
+                purchases.RETAIL_PRICES_URL,
+                params={
+                    "api-version": purchases.RETAIL_PRICES_API,
+                    "currencyCode": f"'{currency}'",
+                    "$filter": asked,
+                },
+            )
+            response.raise_for_status()
+        found = response.json()
+        items = sorted(
+            found.get("Items", []), key=lambda item: (item["productName"], item["skuName"])
+        )
+        rows = [
+            {
+                "product": item["productName"],
+                "sku": item["skuName"],
+                "meter": item["meterName"],
+                "unit": item["unitOfMeasure"],
+                "price": item["retailPrice"],
+                **(
+                    {"monthly": round(item["retailPrice"] * HOURS_A_MONTH)}
+                    if item["unitOfMeasure"] == "1 Hour"
+                    else {}
+                ),
+            }
+            for item in items[:RETAIL_ROWS]
+        ]
+        more = len(items) > RETAIL_ROWS or bool(found.get("NextPageLink"))
+        return {"currency": currency, "rows": rows, "more": more}
 
     def _subscription(self, landing_zone: str) -> str:
         """カタログを読むサブスクリプション。払い出しのもの。まだなければ、管理用のもの。"""
