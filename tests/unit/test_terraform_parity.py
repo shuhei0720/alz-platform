@@ -139,6 +139,10 @@ def test_terraform_and_python_resolve_the_same_values(
         f"claims['sub'] eq '{from_terraform['oidc_subject_prefix']}x'"
         f" and {from_terraform['oidc_main_only']}"
     )
+    assert naming.oidc_main_only(from_python, "x", naming.EVALUATION_WORKFLOW) == (
+        f"claims['sub'] eq '{from_terraform['oidc_subject_prefix']}x'"
+        f" and {from_terraform['oidc_evaluation_only']}"
+    )
     assert from_terraform["state_container_prefix"] + "x" == naming.state_container("x")
     assert from_terraform["stacks"] == [
         {

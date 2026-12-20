@@ -61,6 +61,21 @@ def test_snippet_is_plain_text(library: Library) -> None:
         assert "](" not in snippet and ".md" not in snippet
 
 
+@pytest.mark.req("FR-AGT-14")
+def test_search_finds_documents_with_more_of_the_words_first(library: Library) -> None:
+    """語を並べて探したら、語ごとに探し、多くの語を含む文書を先に返すこと（エージェントの探し方）。"""
+    results = library.search("適用除外　申請 どこにも書いていないことば")
+    ids = [result["id"] for result in results]
+
+    assert "GUIDE-002" in ids
+    both = [
+        result["id"]
+        for result in results
+        if all(word in library.get(result["id"]).body for word in ("適用除外", "申請"))
+    ]
+    assert ids[: len(both)] == both
+
+
 def test_search_ignores_case_and_blank_text(library: Library) -> None:
     assert library.search("container apps") == library.search("Container Apps") != []
     assert library.search("   ") == []

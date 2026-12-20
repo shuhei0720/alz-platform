@@ -18,6 +18,8 @@ uv run alzkit ci client-id <ID 名>  パイプライン用: CI 用の ID のク�
 uv run alzkit ci backend <スタック> パイプライン用: state の置き場所（terraform init に渡す）
 uv run alzkit ci state-exists <スタック>  パイプライン用: state がもう置かれているか
 uv run alzkit ci landing-zones           パイプライン用: 扱う払い出しの名前
+uv run alzkit ci agents-changed --changed-from <コミット>  パイプライン用: エージェントを評価するか
+uv run alzkit ci release evaluation <ファイル>  パイプライン用: エージェントの評価の結果を置く
 """
 
 from __future__ import annotations
@@ -126,9 +128,15 @@ def _ci(paths: RepoPaths, args: argparse.Namespace) -> int:
                 return 1
             return 0
         with release.Releases(platform, credential) as releases:
+            if args.release_command == "evaluation":
+                releases.upload_evaluation(args.file)
+                return 0
             releases.upload(args.name, args.file)
             for name in releases.prune():
                 print(f"古い配布物を消した: {name}")
+        return 0
+    if args.ci_command == "agents-changed":
+        print("true" if ci.agents_changed(paths.root, args.changed_from) else "false")
         return 0
     if args.ci_command == "landing-zones":
         defined = config.read_landing_zones(paths.config)
@@ -363,6 +371,15 @@ def main(argv: list[str] | None = None) -> int:
     )
     release_upload.add_argument("name", help="配布物の名前（コミット ID）")
     release_upload.add_argument("file", type=Path, help="置くファイル")
+    release_evaluation = release_commands.add_parser(
+        "evaluation", help="エージェントの評価の結果を置く（ポータルの管理の画面が読む）"
+    )
+    release_evaluation.add_argument("file", type=Path, help="結果のファイル（JSON）")
+    ci_agents = ci_commands.add_parser(
+        "agents-changed",
+        help="エージェントの振る舞いを変えうるものが変わったかを、true か false で出す",
+    )
+    ci_agents.add_argument("--changed-from", required=True, help="比べるコミット")
     ci_commands.add_parser("portal-url", help="ポータルの URL を出す")
     ci_zones = ci_commands.add_parser(
         "landing-zones", help="パイプラインが扱う払い出しの名前を JSON で出す"

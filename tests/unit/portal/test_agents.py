@@ -23,11 +23,20 @@ from alzportal.agents.definitions import (
     INQUIRY,
     INVESTIGATE,
     KINDS,
+    NEW_CONSULT,
     PORTAL,
     definition,
 )
-from alzportal.agents.foundry import Foundry, FoundryError
-from alzportal.agents.tools import LIMIT, NOT_VISIBLE, Asker, Tools, proposal_problems
+from alzportal.agents.foundry import PER_ROUND, Foundry, FoundryError
+from alzportal.agents.tools import (
+    DOC_CHARS,
+    LIMIT,
+    NOT_VISIBLE,
+    Asker,
+    Tools,
+    _outline,
+    proposal_problems,
+)
 from alzportal.demo_agents import PROPOSAL
 from alzportal.forms import KINDS as REQUEST_KINDS
 from alzportal.forms import Forms
@@ -39,8 +48,8 @@ from .conftest import sign_in
 SALES = "aaaaaaaa-0000-4000-8000-000000000001"
 DATA_LAB = "aaaaaaaa-0000-4000-8000-000000000002"
 RECRUIT = "aaaaaaaa-0000-4000-8000-000000000003"
-# 見本の 1 回の応答で使ったことにするトークン数を、gpt-6.1-terra の単価で数えたもの。
-TERRA_ROUND = 0.555241
+# 見本の 1 回の応答で使ったことにするトークン数を、gpt-6-luna の単価で数えたもの。
+LUNA_ROUND = 0.059342
 
 
 def _start(client: TestClient, agent: str, question: str, subscription: str = "") -> Any:
@@ -79,7 +88,9 @@ def test_consult_reads_the_platform_and_proposes_a_configuration(
     proposal = turn["proposal"]
     assert proposal["management_group"] == "corp"
     assert proposal["vnet_size"] == 25
-    assert {"name", "sku", "reason"} <= set(proposal["services"][0])
+    assert {"name", "sku", "reason", "monthly_yen"} <= set(proposal["services"][0])
+    # 月額は、サービスごとの概算の合計を、ポータルが出す（モデルには書かせない）。
+    assert proposal["monthly_yen"] == sum(item["monthly_yen"] for item in PROPOSAL["services"])
     assert proposal["monthly_yen"] == 18000
     assert proposal["references"] and proposal["open_questions"] and proposal["rules"]
     # ポータルが渡した基盤の構成を、エージェントが受け取っている。
@@ -151,6 +162,17 @@ def test_proposal_becomes_a_draft_of_the_vending_request(client: TestClient, for
         ({"vnet_size": 28}, "VNet より小さく"),
         ({"subnets": [{"name": "Snet", "size": 27, "purpose": ""}]}, "英小文字"),
         ({"display_name": ""}, "1〜60 文字"),
+        # 仮の値のまま出したもの（評価で、モデルが仮の値で出してから出し直した）。
+        ({"display_name": "TBD", "summary": "a"}, "display_name、summary が仮の値です"),
+        (
+            {
+                "services": [
+                    {"name": "Azure App Service", "sku": "要確認", "reason": "仮", "monthly_yen": 0}
+                ]
+            },
+            "services[0].sku が仮の値です",
+        ),
+        ({"services": []}, "services に、使う Azure のサービスと SKU を入れてください"),
     ],
 )
 def test_proposal_that_cannot_be_vended_is_sent_back(change: dict[str, Any], problem: str) -> None:
@@ -161,6 +183,20 @@ def test_proposal_that_cannot_be_vended_is_sent_back(change: dict[str, Any], pro
 
 def test_proposal_that_can_be_vended_has_no_problems() -> None:
     assert proposal_problems(PROPOSAL) == []
+
+
+@pytest.mark.req("FR-AGT-09")
+def test_the_monthly_figure_is_the_sum_of_the_services(tools: Tools) -> None:
+    """月額は、モデルが書いた合計ではなく、サービスごとの概算の合計にする（評価で、予算の上限や、
+    一部のサービスの額だけを書いた）。関数の定義にも、合計の項目を置かない。"""
+    saved: list[dict[str, Any]] = []
+    asker = Asker(demo.BY_KEY["yamada"].principal, None, propose=lambda p: saved.append(p) or "1")
+
+    found = json.loads(tools.run(asker, "submit_proposal", PROPOSAL))
+
+    assert "monthly_yen" not in tools.functions()["submit_proposal"]["parameters"]["properties"]
+    assert found == {"saved": True, "id": "1", "monthly_yen": 18000}
+    assert saved[0]["monthly_yen"] == 18000
 
 
 @pytest.mark.req("FR-AGT-15", "FR-AGT-09")
@@ -277,6 +313,58 @@ def test_administrator_tools_refuse_everyone_else(tools: Tools, name: str) -> No
 
 
 @pytest.mark.req("FR-AGT-03")
+def test_pipeline_runs_say_which_stack_drifted(
+    tools: Tools, hub: demo.DemoGitHub, vault: demo.DemoVault
+) -> None:
+    """調査のエージェントが、構成図と同じく、差分が見つかったスタックを読める。"""
+    hub.exists = hub.installed = True
+    vault.key = {"key": demo.jwk(hub.key), "tags": {"app_id": str(hub.APP_ID), "slug": hub.SLUG}}
+    asker = Asker(demo.BY_KEY["tanaka"].principal, None, propose=lambda _: "")
+
+    found = json.loads(tools.run(asker, "pipeline_runs", {}))
+
+    assert found["runs"]
+    drifted = [item for item in found["stacks"] if item["state"] == "drifted"]
+    assert [item["stack"] for item in drifted] == [demo.DRIFTED_STACK]
+    assert drifted[0]["run"] in {run["id"] for run in found["runs"]}
+
+
+@pytest.mark.req("FR-AGT-09")
+def test_retail_prices_give_a_monthly_figure_for_hourly_meters(tools: Tools) -> None:
+    """相談のエージェントが、推奨の構成の月額を、小売価格から概算できる。"""
+    found = _ask(
+        tools,
+        "suzuki",
+        "retail_prices",
+        service="Azure App Service",
+        sku="P0v3",
+        region="japaneast",
+    )
+
+    assert found["currency"] == "JPY"
+    linux = next(row for row in found["rows"] if row["product"].endswith("- Linux"))
+    assert linux["unit"] == "1 Hour"
+    assert linux["monthly"] == round(linux["price"] * 730)
+    assert {row["sku"] for row in found["rows"]} == {"P0v3"}
+
+
+@pytest.mark.req("FR-AGT-09")
+def test_retail_prices_only_for_platform_regions_and_say_when_nothing_matched(
+    tools: Tools,
+) -> None:
+    outside = _ask(
+        tools, "suzuki", "retail_prices", service="Azure App Service", sku="", region="eastus"
+    )
+    unknown = _ask(
+        tools, "suzuki", "retail_prices", service="App Service", sku="P0v3", region="japaneast"
+    )
+
+    assert "リージョン" in outside["error"]
+    assert unknown["rows"] == []
+    assert "Azure App Service" in unknown["hint"]
+
+
+@pytest.mark.req("FR-AGT-03")
 def test_log_search_is_limited_to_a_month(tools: Tools) -> None:
     asker = Asker(demo.BY_KEY["tanaka"].principal, None, propose=lambda _: "")
 
@@ -334,7 +422,11 @@ def test_definitions_use_only_reading_tools(tools: Tools, kind: str, subscriptio
         assert function["parameters"]["required"] == list(function["parameters"]["properties"])
     names = {tool["name"] for tool in functions}
     # どのエージェントも、ポータルの画面の情報を読める。推奨の構成は、利用者向けの 2 つが出せる。
-    assert set(PORTAL) <= names
+    # 新しく作るものの相談（サブスクリプションを選んでいない）は、基盤の要点と文書だけ。
+    if kind == CONSULT and not subscription:
+        assert names == set(NEW_CONSULT)
+    else:
+        assert set(PORTAL) <= names
     assert ("submit_proposal" in names) == (kind != INVESTIGATE)
     assert ("推奨の構成" in found.body["instructions"]) == (kind != INVESTIGATE)
     assert "読み取りしかしない" in found.body["instructions"]
@@ -394,6 +486,34 @@ def test_portal_tools_return_what_the_person_sees_on_the_screens(
     assert _ask(tools, "sato", "ip_addresses")["hidden"] == 1
     allocation = _ask(tools, "sato", "cost_allocation", month="")
     assert {row["id"] for row in allocation["rows"]} == {SALES, DATA_LAB}
+
+
+@pytest.mark.req("FR-AGT-14", "NFR-CST-08")
+def test_long_documents_are_read_section_by_section(tools: Tools) -> None:
+    """長い文書は、冒頭と目次を返し、節を指すと、その節だけを返すこと。
+
+    回ごとに、それまでの会話をすべて送り直すので、長い結果は、その後の回のたびに高くつく。
+    """
+    section = "7.1 ファイアウォールがある構成（`production`）"
+    whole = _ask(tools, "sato", "read_doc", id="DES-006", section="")
+    assert whole["truncated"] and len(whole["markdown"]) == DOC_CHARS
+    assert section in whole["sections"]
+
+    part = _ask(tools, "sato", "read_doc", id="des-006", section="7.1 ファイアウォール")
+    assert part["markdown"].startswith(f"### {section}\n")
+    assert "## 8. 取り消し" not in part["markdown"] and "truncated" not in part
+    # 深い見出しの節は、浅い次の見出しまで（子の節を含む）。
+    network = _ask(tools, "sato", "read_doc", id="DES-006", section="7. ネットワーク")
+    assert section in network["markdown"] and "## 8. 取り消し" not in network["markdown"]
+
+    missing = _ask(tools, "sato", "read_doc", id="DES-006", section="ない節")
+    assert "error" in missing and missing["sections"] == whole["sections"]
+
+
+def test_hashes_in_code_blocks_are_not_headings() -> None:
+    """コードブロックの中の # （YAML や bash のコメント）を、見出しとして扱わないこと。"""
+    markdown = "# 題\n\n```yaml\n# コメント\n```\n\n## 節\n本文\n"
+    assert [(depth, title) for _, depth, title in _outline(markdown)] == [(1, "題"), (2, "節")]
 
 
 @pytest.mark.req("FR-AGT-14", "FR-AGT-04", "FR-PRT-30", "FR-PRT-31", "FR-PRT-32")
@@ -571,9 +691,9 @@ def test_tool_results_are_returned_until_the_answer_is_complete(
         item["type"] == "function_call_output" for item in second["input"]
     )
     assert second["previous_response_id"] and third["previous_response_id"]
-    assert first["max_tool_calls"] == 20 and first["max_output_tokens"] == 8000
+    assert first["max_tool_calls"] == 10 and first["max_output_tokens"] == 8000
     # 使った量は、3 回の応答の合計。
-    assert found["turns"][0]["yen"] == pytest.approx(3 * TERRA_ROUND, abs=0.001)
+    assert found["turns"][0]["yen"] == pytest.approx(3 * LUNA_ROUND, abs=0.001)
 
 
 def test_continuing_sends_the_previous_answer(
@@ -600,7 +720,13 @@ def test_tool_calls_beyond_the_limit_are_answered_with_an_error(platform: Platfo
     def respond(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
         sent.append(body)
-        call = {"type": "function_call", "call_id": f"c{len(sent)}", "name": "x", "arguments": "{}"}
+        arguments = json.dumps({"page": len(sent)})
+        call = {
+            "type": "function_call",
+            "call_id": f"c{len(sent)}",
+            "name": "x",
+            "arguments": arguments,
+        }
         return httpx.Response(200, json={"id": f"r{len(sent)}", "output": [call], "usage": {}})
 
     foundry = Foundry(
@@ -620,6 +746,123 @@ def test_tool_calls_beyond_the_limit_are_answered_with_an_error(platform: Platfo
     outputs = [body["input"][0]["output"] for body in sent[1:]]
     assert outputs[:2] == ["{}", "{}"]
     assert all("上限に達しました" in output for output in outputs[2:])
+    # 上限に達した後は、ツールを使わせない（答えを出す関数がないので、すぐに none）。
+    assert [body.get("tool_choice") for body in sent[:3]] == [None, None, "none"]
+    assert all(body["tool_choice"] == "none" for body in sent[2:])
+
+
+def _calling(rounds: list[list[tuple[str, str]]], sent: list[dict[str, Any]]) -> Foundry:
+    """`rounds` の順に関数を呼び、尽きたら文で答える Foundry。"""
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        if len(sent) > len(rounds):
+            message = {"type": "message", "content": [{"type": "output_text", "text": "答え"}]}
+            return httpx.Response(200, json={"id": "last", "output": [message], "usage": {}})
+        calls = [
+            {"type": "function_call", "call_id": f"c{len(sent)}-{i}", "name": n, "arguments": a}
+            for i, (n, a) in enumerate(rounds[len(sent) - 1])
+        ]
+        return httpx.Response(200, json={"id": f"r{len(sent)}", "output": calls, "usage": {}})
+
+    return Foundry(
+        "https://foundry.example.com", demo.DemoCredential(), transport=httpx.MockTransport(respond)
+    )
+
+
+def test_too_many_calls_at_once_are_refused_without_using_up_the_limit() -> None:
+    """一度に多くを呼ぶと、PER_ROUND 件だけ実行し、残りは断る。断った分は、上限に数えない。"""
+    sent: list[dict[str, Any]] = []
+    first = [("x", json.dumps({"n": n})) for n in range(PER_ROUND + 3)]
+    foundry = _calling([first, [("y", "{}")]], sent)
+    ran: list[str] = []
+
+    answer = foundry.answer(
+        "shared",
+        {"type": "agent_reference", "name": "inquiry", "version": "1"},
+        [],
+        previous=None,
+        run=lambda name, arguments: ran.append(name) or "{}",
+        max_tool_calls=PER_ROUND + 1,
+        max_output_tokens=500,
+    )
+
+    assert answer.text == "答え"
+    assert ran == ["x"] * PER_ROUND + ["y"]
+    refused = [item["output"] for item in sent[1]["input"]][PER_ROUND:]
+    assert refused and all("件までです" in output for output in refused)
+
+
+def test_a_rejected_proposal_after_the_limit_gets_one_more_chance() -> None:
+    """上限の後に指名した推奨の構成が、中身の誤りで受け取られなかったら、もう 1 回だけ指名する。"""
+    sent: list[dict[str, Any]] = []
+    rounds = [
+        [("search_docs", json.dumps({"query": "a"}))],
+        [("submit_proposal", json.dumps({"n": 1}))],
+        [("submit_proposal", json.dumps({"n": 2}))],
+    ]
+    foundry = _calling(rounds, sent)
+
+    def run(name: str, arguments: dict[str, Any]) -> str:
+        return json.dumps({"saved": arguments.get("n") == 2})
+
+    foundry.answer(
+        "shared",
+        {"type": "agent_reference", "name": "consult", "version": "1"},
+        [],
+        previous=None,
+        run=run,
+        max_tool_calls=1,
+        max_output_tokens=500,
+        uncounted=ANSWERING,
+        closing="submit_proposal",
+    )
+
+    named = {"type": "function", "name": "submit_proposal"}
+    assert [body.get("tool_choice") for body in sent] == [None, named, named, "none"]
+
+
+def test_only_one_answer_is_taken_per_response() -> None:
+    """答えを出す関数を、1 回の応答で何度も呼んでも、実行するのは最初の 1 回だけ。"""
+    sent: list[dict[str, Any]] = []
+    proposals = [("submit_proposal", json.dumps({"n": n})) for n in range(3)]
+    foundry = _calling([proposals], sent)
+    ran: list[str] = []
+
+    foundry.answer(
+        "shared",
+        {"type": "agent_reference", "name": "consult", "version": "1"},
+        [],
+        previous=None,
+        run=lambda name, arguments: ran.append(arguments["n"]) or "{}",
+        max_tool_calls=2,
+        max_output_tokens=500,
+        uncounted=ANSWERING,
+    )
+
+    assert ran == [0]
+    assert all("1 回までです" in item["output"] for item in sent[1]["input"][1:])
+
+
+def test_the_same_call_again_gets_the_same_result_without_counting() -> None:
+    """同じ引数で、もう一度呼ばれたら、実行せずに前の結果を返す。上限にも数えない。"""
+    sent: list[dict[str, Any]] = []
+    foundry = _calling([[("x", "{}")], [("x", "{}"), ("y", "{}")]], sent)
+    ran: list[str] = []
+
+    answer = foundry.answer(
+        "shared",
+        {"type": "agent_reference", "name": "inquiry", "version": "1"},
+        [],
+        previous=None,
+        run=lambda name, arguments: ran.append(name) or json.dumps({"from": name}),
+        max_tool_calls=2,
+        max_output_tokens=500,
+    )
+
+    assert answer.text == "答え"
+    assert ran == ["x", "y"]
+    assert [item["output"] for item in sent[2]["input"]] == ['{"from": "x"}', '{"from": "y"}']
 
 
 @pytest.mark.req("FR-AGT-09", "NFR-CST-08")
@@ -641,7 +884,8 @@ def test_proposal_is_taken_even_after_the_reading_limit() -> None:
             "type": "function_call",
             "call_id": f"c{len(sent)}",
             "name": name,
-            "arguments": "{}",
+            # 毎回ちがう語で探す（同じ引数の 2 回目は、数えずに前の結果を返すので）。
+            "arguments": json.dumps({"query": f"語 {len(sent)}"}),
         }
         return httpx.Response(200, json={"id": f"r{len(sent)}", "output": [call], "usage": {}})
 
@@ -658,11 +902,19 @@ def test_proposal_is_taken_even_after_the_reading_limit() -> None:
         max_tool_calls=2,
         max_output_tokens=500,
         uncounted=ANSWERING,
+        closing="submit_proposal",
     )
 
     assert answer.text == "出しました"
     assert ran == ["search_docs", "search_docs", "submit_proposal"]
     assert [tool.failed for tool in answer.tools] == [False, False, True, False]
+    # 断るときに、答えを出す関数はまだ呼べると伝える（調べ過ぎたあと、文だけで答えないように）。
+    refused = sent[3]["input"][0]["output"]
+    assert "上限に達しました" in refused
+    assert "submit_proposal" in refused
+    # 上限に達したら、推奨の構成を出す関数を指名して 1 回呼ばせ、その後はツールを使わせない。
+    named = {"type": "function", "name": "submit_proposal"}
+    assert [body.get("tool_choice") for body in sent] == [None, None, named, "none", "none"]
 
 
 @pytest.mark.req("FR-AGT-02")
@@ -784,17 +1036,20 @@ def test_person_over_the_limit_is_told_when_it_resets(
 def test_answer_started_under_the_limit_is_finished_and_counted(
     client: TestClient, records: Records
 ) -> None:
-    """佐藤さんは、短い枠の 86 円を使っている。使い切る前に始めた回答は、超えても返す。"""
+    """佐藤さんは、短い枠の 100 円のうち 99.9 円を使っている。
+
+    使い切る前に始めた回答は、超えても返す。
+    """
     sato = demo.BY_KEY["sato"].principal
     row = records.get("agent-usage", sato.object_id)
-    records.merge("agent-usage", sato.object_id, {"WindowYen": 99.5})
+    records.merge("agent-usage", sato.object_id, {"WindowYen": 99.9})
     assert row is not None
 
     answered = _start(sign_in(client, "sato"), CONSULT, "相談したい")
     assert answered.status_code == 200
 
     status = sign_in(client, "sato").get("/api/agents/usage").json()
-    assert status["windows"][0]["used"] == pytest.approx(99.5 + 3 * TERRA_ROUND, abs=0.01)
+    assert status["windows"][0]["used"] == pytest.approx(99.9 + 3 * LUNA_ROUND, abs=0.01)
     assert status["windows"][0]["percent"] == 100
     assert _start(sign_in(client, "sato"), CONSULT, "もう 1 つ").status_code == 429
 
@@ -809,7 +1064,7 @@ def test_administrators_have_no_limit_but_are_counted(client: TestClient) -> Non
 
     stats = sign_in(client, "tanaka").get("/api/agents/stats").json()
     assert {(item["agent"], item["model"], item["answers"]) for item in stats["agents"]} == {
-        ("investigate", "gpt-6.1-terra", 1),
+        ("investigate", "gpt-6-luna", 1),
         ("inquiry", "gpt-6-luna", 1),
     }
     assert {(item["name"], item["admin"]) for item in stats["users"]} == {
@@ -836,6 +1091,22 @@ def test_models_show_their_versions_and_retirement(
     assert [(item["name"], item["version"]) for item in models] == [
         (model.name, model.version) for model in agent_settings.models
     ]
-    terra = next(item for item in models if item["name"] == "gpt-6.1-terra")
-    assert terra["uses"] == ["構成の相談", "調査"]
-    assert terra["retires"].endswith("T00:00:00Z") and terra["known"] is True
+    luna = next(item for item in models if item["name"] == "gpt-6-luna")
+    assert luna["uses"] == ["構成の相談", "問い合わせ", "調査"]
+    assert luna["retires"].endswith("T00:00:00Z") and luna["known"] is True
+
+
+@pytest.mark.req("NFR-TST-08", "FR-AGT-12")
+def test_administrators_see_the_last_evaluation(
+    client: TestClient, agent_settings: config.Agents
+) -> None:
+    """管理の画面に、最後の評価の結果（質問ごとの判定と点、使ったモデルの版、費用）を出すこと。"""
+    found = sign_in(client, "tanaka").get("/api/agents/stats").json()["evaluation"]
+
+    assert found["state"] == "ready"
+    result = found["result"]
+    luna = next(model for model in agent_settings.models if model.name == "gpt-6-luna")
+    assert result["passed"] is True and result["models"]["inquiry"] == f"gpt-6-luna@{luna.version}"
+    assert {item["agent"] for item in result["cases"]} == {"consult", "inquiry", "investigate"}
+    # 質問と答えの本文は、入れない。
+    assert not {"question", "answer"} & {key for item in result["cases"] for key in item}

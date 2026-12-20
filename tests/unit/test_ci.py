@@ -596,8 +596,10 @@ def test_portal_workflow_deploys_what_the_screen_tests_checked(repo: RepoPaths) 
         deploy["with"]["mode"] == "${{ needs.bootstrap.result == 'success' && 'apply' || 'plan' }}"
     )
     # 配布物は、同じ実行の画面のテストが作ったもの。名前は、コミット ID。
-    assert set(_needs(deploy)) == {"screens", "bootstrap"}
+    # エージェントが変わったときは、評価に落ちたら配らない（変わっていなければ、評価は飛ばす）。
+    assert set(_needs(deploy)) == {"screens", "bootstrap", "agents"}
     assert "needs.screens.result == 'success'" in deploy["if"]
+    assert "needs.agents.result == 'success' || needs.agents.result == 'skipped'" in deploy["if"]
     assert "sha" in deploy["with"]["release"]
     steps = [step.get("name") for step in jobs["screens"]["steps"]]
     assert steps.index("Screen tests") < steps.index("Build the release")
@@ -833,12 +835,41 @@ def test_identities_that_change_azure_are_used_only_by_the_apply_job(repo: RepoP
 
     変更用の ID は、main の、このワークフローのジョブだけを信頼する（naming.oidc_main_only）。
     ほかのワークフローに、変更用の ID を使うジョブを書いても、Azure にサインインできない。
+    ポータルの ID だけは、エージェントの評価のワークフローも信頼する（ADR-0034）。
     """
     for path in sorted((repo.root / ".github" / "workflows").glob("*.yaml")):
         for name, job in yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"].items():
             environment = job.get("environment")
             if environment is None or environment == naming.READ_ONLY_IDENTITY:
                 continue
+            if path.name == naming.EVALUATION_WORKFLOW:
+                assert (name, environment) == ("evaluate", naming.EVALUATION_IDENTITY)
+                continue
             assert path.name == naming.APPLY_WORKFLOW, f"{path.name}: {name}"
             assert environment == "${{ inputs.identity }}"
             assert name == "apply"
+
+
+@pytest.mark.req("NFR-TST-08", "NFR-CST-08")
+def test_agents_are_evaluated_only_when_their_behaviour_may_change(tmp_path: Path) -> None:
+    """指示文、ツール、モデル、評価の質問が変わったときだけ、配る前に評価すること。
+
+    評価は本物のモデルに聞くので、費用がかかる。文書や画面だけの変更は、週 1 回の評価に任せる。
+    """
+    for name in ("src/alzportal/agents/tools.py", "config/agents.yaml", "docs/a.md"):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text("a\n", encoding="utf-8")
+    _git(tmp_path, "init", "--quiet")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "--quiet", "-m", "base")
+    base = _git(tmp_path, "rev-parse", "HEAD")
+
+    (tmp_path / "docs/a.md").write_text("b\n", encoding="utf-8")
+    _git(tmp_path, "commit", "--quiet", "-am", "docs")
+    assert ci.agents_changed(tmp_path, base) is False
+
+    docs = _git(tmp_path, "rev-parse", "HEAD")
+    (tmp_path / "config/agents.yaml").write_text("b\n", encoding="utf-8")
+    _git(tmp_path, "commit", "--quiet", "-am", "model")
+    assert ci.agents_changed(tmp_path, docs) is True
+    assert ci.agents_changed(tmp_path, base) is True

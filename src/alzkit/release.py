@@ -43,6 +43,19 @@ SUFFIX = ".tar.gz"
 KEEP = 10
 # ロールの割り当てが効くのを待つ回数（10 秒ごと）。
 WAIT_FOR_ROLE = 30
+# エージェントの最後の評価の結果（tests/agents）。配布物と同じコンテナーに置き、ポータルが
+# 管理の画面に出す。質問と答えの本文は入れない（src/alzportal/agents/evaluation.py の summary）。
+EVALUATION = "evaluation.json"
+
+
+def evaluation_url(platform: Platform) -> str:
+    """評価の結果の置き場所。"""
+    portal = naming.portal(platform)
+    return (
+        f"https://{portal.storage_account_name}.blob.core.windows.net/"
+        f"{portal.releases_container_name}/{EVALUATION}"
+    )
+
 
 Run = Callable[..., Any]
 
@@ -136,11 +149,22 @@ class Releases:
         最初のデプロイでは、書き込むロールの割り当て（bootstrap スタック）が、効くまでに数分かかる
         ことがある。その間は 403 になるので、待ってやり直す。
         """
+        self._put(f"{name}{SUFFIX}", archive.read_bytes(), "application/gzip", sleep)
+
+    def upload_evaluation(
+        self, result: Path, *, sleep: Callable[[float], None] = time.sleep
+    ) -> None:
+        """エージェントの評価の結果を置く（前の結果は書き換える）。"""
+        self._put(EVALUATION, result.read_bytes(), "application/json", sleep)
+
+    def _put(
+        self, blob: str, content: bytes, content_type: str, sleep: Callable[[float], None]
+    ) -> None:
         for attempt in range(WAIT_FOR_ROLE):
             response = self._http.put(
-                f"/{name}{SUFFIX}",
-                content=archive.read_bytes(),
-                headers={"x-ms-blob-type": "BlockBlob", "Content-Type": "application/gzip"},
+                f"/{blob}",
+                content=content,
+                headers={"x-ms-blob-type": "BlockBlob", "Content-Type": content_type},
             )
             if response.status_code != 403 or attempt == WAIT_FOR_ROLE - 1:
                 break

@@ -853,7 +853,10 @@ function ProposalCard({ proposal, mine }: { proposal: Proposal; mine: boolean })
             : `/${proposal.vnet_size}（${proposal.region}）`}
         </dd>
         <dt>月額の概算</dt>
-        <dd>{count(proposal.monthly_yen)} 円（小売価格、税抜き。基盤の費用の配賦は含まない）</dd>
+        <dd>
+          {count(proposal.monthly_yen)}{" "}
+          円（使うサービスの合計。小売価格、税抜き。基盤の費用の配賦は含まない）
+        </dd>
       </dl>
       {proposal.subnets.length > 0 && (
         <>
@@ -886,6 +889,9 @@ function ProposalCard({ proposal, mine }: { proposal: Proposal; mine: boolean })
               <tr>
                 <th scope="col">サービス</th>
                 <th scope="col">SKU</th>
+                <th scope="col" className="num">
+                  月額
+                </th>
                 <th scope="col">理由</th>
               </tr>
             </thead>
@@ -896,6 +902,9 @@ function ProposalCard({ proposal, mine }: { proposal: Proposal; mine: boolean })
                     {service.name}
                   </th>
                   <td data-label="SKU">{service.sku}</td>
+                  <td data-label="月額" className="num">
+                    {service.monthly_yen === undefined ? "—" : `${count(service.monthly_yen)} 円`}
+                  </td>
                   <td data-label="理由">{service.reason}</td>
                 </tr>
               ))}

@@ -32,7 +32,6 @@ ARM_TOOLS = (
     "execute_query",
     "generate_query",
     "validate_query",
-    "get_retail_prices",
     "list_resource_and_action_types",
     "get_deployment_status",
     "get_async_operation_status",
@@ -42,9 +41,9 @@ ARM_TOOLS = (
     "get_pricesheet_status",
 )
 # サブスクリプションを選ばない相談で使うもの。資源を読まない（ID にロールもない）。
-# 価格と、資源の種類の定義だけを読む。
+# 資源の種類の定義だけを読む。価格は、ポータルの関数（retail_prices）で読む
+# （MCP の価格のツールは、評価で、モデルがほとんど選ばなかった）。
 GENERAL_ARM_TOOLS = (
-    "get_retail_prices",
     "get_resource_type_schema",
     "list_resource_and_action_types",
     "get_resource_action_schema",
@@ -68,10 +67,22 @@ PORTAL = (
     "notices",
     "ip_addresses",
     "cost_allocation",
+    "retail_prices",
 )
 ANSWERING = frozenset({"submit_proposal"})
 """調べるのではなく、答えを出す関数。1 回の回答の、ツールの呼び出しの上限に数えない。"""
 # エージェントごとの、ポータルの関数。推奨の構成は、利用者向けの 2 つが出せる（FR-AGT-09）。
+NEW_CONSULT = (
+    "platform_overview",
+    "search_docs",
+    "read_doc",
+    "retail_prices",
+    "submit_proposal",
+)
+"""サブスクリプションを選んでいない相談（新しく作るもの）の関数。
+
+ほかの関数（申請、台帳、お知らせなど）があると、要らないのに呼んで、上限を使い切る（評価で確かめた）。
+"""
 FUNCTIONS = {
     CONSULT: (*PORTAL, "submit_proposal"),
     INQUIRY: (*PORTAL, "submit_proposal"),
@@ -108,7 +119,7 @@ def definition(
     選んだときだけ、Azure の資源を読む。ポータルの関数は、選ばなくても使える（質問した人が画面で
     見られるものを返す）。調査は、いつも基盤管理者のプロジェクトで動く。
     """
-    names = FUNCTIONS[kind]
+    names = NEW_CONSULT if kind == CONSULT and not subscription else FUNCTIONS[kind]
     reads = kind == INVESTIGATE or subscription
     tools = [
         _arm(ARM_TOOLS if reads else GENERAL_ARM_TOOLS),

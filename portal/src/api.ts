@@ -1109,8 +1109,10 @@ export type Proposal = {
   region: string;
   vnet_size: number | null;
   subnets: { name: string; size: number; purpose: string }[];
-  services: { name: string; sku: string; reason: string }[];
+  /** `monthly_yen` は、サービスごとの月額の概算（前の版の推奨の構成にはない）。 */
+  services: { name: string; sku: string; reason: string; monthly_yen?: number }[];
   rules: string[];
+  /** サービスごとの概算の合計（ポータルが出す）。 */
   monthly_yen: number;
   references: { title: string; url: string }[];
   open_questions: string[];
@@ -1186,6 +1188,34 @@ export type AgentModel = {
   known: boolean;
 };
 
+/** エージェントの評価の、質問 1 つの結果。質問と答えの本文は入っていない。 */
+export type EvaluationCase = {
+  case: string;
+  agent: AgentKind;
+  passed: boolean;
+  /** 聞いた回数。1 回目に落ちたら、もう 1 回聞く。 */
+  attempts: number;
+  /** 採点のモデルが付けた点（1〜5）。機械の判定で落ちたら、採点しない。 */
+  score: number | null;
+  reason: string;
+  problems: string[];
+  model: string;
+  yen: number;
+};
+
+/** 最後の評価（tests/agents）。`state` が ready のときだけ `result` がある。 */
+export type AgentEvaluation = {
+  state: "ready" | "none" | "unknown";
+  result: {
+    at: string;
+    commit: string;
+    passed: boolean;
+    models: Record<string, string>;
+    yen: number;
+    cases: EvaluationCase[];
+  } | null;
+};
+
 /** 今月のエージェントの利用状況（基盤管理者）。 */
 export type AgentStats = {
   month: string;
@@ -1206,6 +1236,7 @@ export type AgentStats = {
     }[];
   };
   models: AgentModel[];
+  evaluation: AgentEvaluation;
 };
 
 export function useAgentStats(enabled: boolean) {

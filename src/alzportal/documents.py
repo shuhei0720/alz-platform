@@ -66,19 +66,29 @@ class Library:
         return self._entries.get(document_id)
 
     def search(self, text: str) -> list[dict[str, Any]]:
-        """題名と本文から探す。大文字と小文字は区別しない。題名に含むものを先に返す。"""
-        needle = text.strip().lower()
-        if not needle:
+        """題名と本文から探す。大文字と小文字は区別しない。
+
+        空白で区切った語ごとに探す（エージェントは、語を並べて探す）。多くの語を含むものを先に、
+        同じ数なら、題名に含む語の多いものを先に返す。語を 1 つも含まないものは返さない。
+        """
+        terms = list(dict.fromkeys(text.lower().split()))
+        if not terms:
             return []
-        in_title: list[dict[str, Any]] = []
-        in_body: list[dict[str, Any]] = []
-        for entry in sorted(self._entries.values(), key=lambda e: e.id):
-            position = entry.body.lower().find(needle)
-            if needle in entry.title.lower():
-                in_title.append({**entry.summary(), "snippet": _snippet(entry.body, position)})
-            elif position >= 0:
-                in_body.append({**entry.summary(), "snippet": _snippet(entry.body, position)})
-        return (in_title + in_body)[:MAX_RESULTS]
+        found: list[tuple[tuple[int, int, str], dict[str, Any]]] = []
+        for entry in self._entries.values():
+            title, body = entry.title.lower(), entry.body.lower()
+            hits = [term for term in terms if term in title or term in body]
+            if not hits:
+                continue
+            in_title = sum(term in title for term in hits)
+            position = min((body.find(term) for term in hits if term in body), default=-1)
+            found.append(
+                (
+                    (-len(hits), -in_title, entry.id),
+                    {**entry.summary(), "snippet": _snippet(entry.body, position)},
+                )
+            )
+        return [item for _, item in sorted(found, key=lambda pair: pair[0])][:MAX_RESULTS]
 
 
 # 抜粋から取り除く、Markdown の記号（見出し、表、強調、コード、リンク先）。

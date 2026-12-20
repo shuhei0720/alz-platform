@@ -20,6 +20,13 @@ APPLY_WORKFLOW = "terraform.yaml"
 """apply のジョブがあるワークフロー。変更用の ID は、`main` の、このワークフローだけを信頼する。"""
 READ_ONLY_IDENTITY = "plan"
 """読み取りだけの ID。PR からも使うので、信頼を `main` に絞らない。"""
+EVALUATION_WORKFLOW = "agents.yaml"
+"""エージェントの評価のワークフロー。
+
+ポータルの ID だけは、`main` の、このワークフローも信頼する。
+"""
+EVALUATION_IDENTITY = "portal"
+"""エージェントの評価が使う ID（評価のための配置を置いて消し、エージェントに聞き、結果を置く）。"""
 
 
 @dataclass(frozen=True)
@@ -278,23 +285,26 @@ def oidc_subject(platform: Platform, environment: str) -> str:
     return f"{oidc_subject_prefix(platform)}{environment}"
 
 
-def apply_workflow_ref(platform: Platform) -> str:
-    """apply のジョブがある、`main` のワークフロー。OIDC トークンの `job_workflow_ref` の値。"""
+def apply_workflow_ref(platform: Platform, workflow: str = APPLY_WORKFLOW) -> str:
+    """`main` のワークフロー。OIDC トークンの `job_workflow_ref` の値。
+
+    既定は apply のワークフロー。
+    """
     github = platform.github
-    return f"{github.owner}/{github.repository}/.github/workflows/{APPLY_WORKFLOW}@refs/heads/main"
+    return f"{github.owner}/{github.repository}/.github/workflows/{workflow}@refs/heads/main"
 
 
-def oidc_main_only(platform: Platform, environment: str) -> str:
+def oidc_main_only(platform: Platform, environment: str, workflow: str = APPLY_WORKFLOW) -> str:
     """変更用の ID が受け付ける OIDC トークンの条件（柔軟なフェデレーション資格情報の式）。
 
-    環境名に加えて、`main` の内容で動く apply のジョブだけ、に絞る。
+    環境名に加えて、`main` の内容で動く、そのワークフロー（既定は apply）のジョブだけ、に絞る。
     ブランチに置いたコードやワークフローからは、ID を使えない。
     """
     return " and ".join(
         [
             f"claims['sub'] eq '{oidc_subject(platform, environment)}'",
             f"claims['repository_id'] eq '{platform.github.repository_id}'",
-            f"claims['job_workflow_ref'] eq '{apply_workflow_ref(platform)}'",
+            f"claims['job_workflow_ref'] eq '{apply_workflow_ref(platform, workflow)}'",
         ]
     )
 

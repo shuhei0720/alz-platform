@@ -206,6 +206,14 @@ def test_identities_trust_only_their_own_github_environment(
             )
         )
         # 信頼する相手は 1 つだけ。ほかのリポジトリ、環境からは使えない。
+        # ポータルの ID だけは、main のエージェントの評価も信頼する（ADR-0034）。
+        if name == naming.EVALUATION_IDENTITY:
+            evaluation = next(item for item in credentials if item["name"] == "github-agents")
+            assert evaluation["properties"]["claimsMatchingExpression"] == {
+                "languageVersion": 1,
+                "value": naming.oidc_main_only(platform, name, naming.EVALUATION_WORKFLOW),
+            }
+            credentials = [item for item in credentials if item is not evaluation]
         assert len(credentials) == 1, name
         properties = credentials[0]["properties"]
         assert properties["issuer"] == naming.GITHUB_OIDC_ISSUER

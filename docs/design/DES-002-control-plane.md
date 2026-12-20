@@ -125,6 +125,7 @@ job_workflow_ref: <所有者>/<リポジトリ>/.github/workflows/terraform.yaml
 |:--|:--|:--|
 | `plan`（読み取りだけ） | 環境 `plan` のジョブ | `main`、PR（フォークと Dependabot のものを除く） |
 | そのほか（変更用） | 環境が ID の名前と同じで、`main` の `terraform.yaml` の apply のジョブ | `main` だけ |
+| `portal`（上に加えて） | 環境 `portal` で、`main` の `agents.yaml` の評価のジョブ（資格情報 `github-agents`） | `main` だけ |
 
 | ID | 権限 | 範囲 | 条件 |
 |:--|:--|:--|:--|

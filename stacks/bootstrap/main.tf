@@ -90,6 +90,31 @@ resource "azapi_resource" "federated_credential" {
   }
 }
 
+# ポータルの CI 用の ID は、main の内容で動くエージェントの評価（agents.yaml。配る前と週 1 回）も信頼する。
+# 評価のための配置を置いて消し、エージェントに聞き、結果を置く。どれも、ポータルの ID がもともと持つ権限。
+# 同じ ID の資格情報は、同時に書けないので、上の資格情報の後に作る。
+resource "azapi_resource" "evaluation_credential" {
+  type      = "Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials@2025-05-31-preview"
+  parent_id = azapi_resource.identity["portal"].id
+  name      = "github-agents"
+
+  body = {
+    properties = {
+      issuer    = "https://token.actions.githubusercontent.com"
+      audiences = ["api://AzureADTokenExchange"]
+      claimsMatchingExpression = {
+        languageVersion = 1
+        value = join(" and ", [
+          "claims['sub'] eq '${module.config.oidc_subject_prefix}portal'",
+          module.config.oidc_evaluation_only,
+        ])
+      }
+    }
+  }
+
+  depends_on = [azapi_resource.federated_credential]
+}
+
 # --- ポータルの ID -------------------------------------------------------------
 
 # ポータル（Container App）が、Azure を読むのに使う。GitHub Actions からは使えない（信頼を作らない）。

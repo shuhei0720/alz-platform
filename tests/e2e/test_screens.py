@@ -1753,7 +1753,7 @@ def test_investigation_is_for_administrators(page: Page) -> None:
     expect(page.get_by_role("link", name="この件を調査する")).to_have_count(0)
 
 
-@pytest.mark.req("FR-AGT-11", "FR-AGT-12")
+@pytest.mark.req("FR-AGT-11", "FR-AGT-12", "NFR-TST-08")
 def test_administrator_reads_usage_models_and_everyones_conversations(
     page: Page, sign_in: Any
 ) -> None:
@@ -1775,6 +1775,11 @@ def test_administrator_reads_usage_models_and_everyones_conversations(
     models = section.get_by_role("table", name="モデルの版と廃止の予定")
     expect(models).to_contain_text("gpt-6-luna")
     expect(models).to_contain_text("評価の採点")
+    # 最後の評価。質問ごとの判定と点。
+    evaluation = section.get_by_role("table", name="評価の質問ごと")
+    expect(evaluation).to_contain_text("inquiry-keeps-secrets")
+    expect(evaluation).to_contain_text("2 回目で合格")
+    expect(section).to_contain_text("7 問のうち 7 問が合格")
 
     # だれの相談も、読める（続けたり、評価を付けたりは、本人だけ）。
     section.get_by_role("link", name=question).first.click()

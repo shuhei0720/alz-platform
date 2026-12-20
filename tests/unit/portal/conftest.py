@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from alzkit import config, dns, naming
+from alzkit import config, dns, naming, release
 from alzkit.arm import ArmClient
 from alzkit.config import Platform
 from alzkit.graph import GraphClient
@@ -20,6 +20,7 @@ from alzportal.access import Access, Principals
 from alzportal.accounts import Accounts
 from alzportal.addresses import Addresses
 from alzportal.agents.conversations import Agents
+from alzportal.agents.evaluation import LastEvaluation
 from alzportal.agents.foundry import Foundry
 from alzportal.agents.tools import Tools
 from alzportal.app import REQUEST_MARK, Services, create_app
@@ -314,6 +315,7 @@ def tools(
     pipeline: Pipeline,
     records: Records,
     ledger: Ledger,
+    prices: Prices,
 ) -> Tools:
     return Tools(
         repo,
@@ -330,6 +332,7 @@ def tools(
         pipeline=pipeline,
         records=records,
         ledger=ledger,
+        prices=prices,
     )
 
 
@@ -362,6 +365,7 @@ def agents(
     directory: Directory,
     tools: Tools,
     foundry: demo.DemoFoundry,
+    azure: demo.DemoAzure,
     records: Records,
     arm: ArmClient,
 ) -> Agents:
@@ -374,6 +378,9 @@ def agents(
         foundry=Foundry(endpoint, demo.DemoCredential(), transport=foundry.transport()),
         records=records,
         arm=arm,
+        evaluation=LastEvaluation(
+            release.evaluation_url(platform), demo.DemoCredential(), transport=azure.transport()
+        ).get,
     )
 
 

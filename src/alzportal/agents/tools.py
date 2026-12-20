@@ -19,6 +19,8 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from typing import Any
 
+import httpx
+
 from alzkit import config, naming
 from alzkit.arm import ArmClient, ArmError
 from alzkit.config import Platform
@@ -34,15 +36,26 @@ from alzportal.ledger import Ledger
 from alzportal.notices import Notices
 from alzportal.pipeline import Pipeline
 from alzportal.posture import Posture
+from alzportal.prices import Prices, Unsupported
 from alzportal.records import Records
 from alzportal.requests import Requests
 
 LIMIT = 40_000
 """1 回の結果の文字数の上限。"""
+DOC_CHARS = 6_000
+"""read_doc が 1 回に返す文書の文字数。長い文書は、目次を返し、節ごとに読ませる。"""
+DOC_HITS = 5
+"""search_docs が返す文書の数。"""
+HEADING = re.compile(r"(#{1,6}) +(.+)")
 LOG_ROWS = 200
 TIMESPAN = re.compile(r"P(?:(\d+)D|T(\d+)H)")
 MAX_LOG_DAYS = 31
 SUBNET_NAME = re.compile(r"[a-z][a-z0-9-]{0,30}[a-z0-9]")
+PLACEHOLDER = re.compile(
+    r"(?i)(tbd|tba|todo|n/?a|stub|placeholder|dummy|sample|test|x{3,}|未定|仮|要確認|確認中"
+    r"|未確認|不明|.)"
+)
+"""仮の値。推奨の構成に、これだけの項目があれば、出し直させる（評価で、仮の値で出してから出し直した）。"""
 GUARDRAILS_DOC = "GUIDE-002"
 MANAGEMENT_GROUPS = {
     "corp": "ハブにつなぐ社内向け。インターネットには直接出入りしない。PaaS の公開アクセス、"
@@ -109,6 +122,7 @@ class Tools:
         pipeline: Pipeline,
         records: Records,
         ledger: Ledger,
+        prices: Prices,
     ) -> None:
         self._platform = platform
         self._arm = arm
@@ -123,6 +137,7 @@ class Tools:
         self._pipeline = pipeline
         self._records = records
         self._ledger = ledger
+        self._prices = prices
         profile = config.read_yaml(repo.config / "profiles" / f"{platform.profile}.yaml")
         self._profile_description = str(profile.get("description", ""))
         self._workspace_id = naming.platform_resources(platform)["log_analytics_workspace_id"]
@@ -155,13 +170,27 @@ class Tools:
                 ),
                 (
                     "search_docs",
-                    "ポータルの文書（利用者ガイド、設計書、決定の記録）を探す。題名と抜粋を返す。",
-                    {"query": {"type": "string", "description": "探す語。短い語がよい"}},
+                    "ポータルの文書（この基盤の利用者ガイド、設計書、決定の記録）を探す。題名と抜粋を返す。"
+                    "語を空白で区切ると、多くの語を含む文書から返す。"
+                    "Azure のサービスの文書は、ここにはない（microsoft_docs_search で探す）。",
+                    {
+                        "query": {
+                            "type": "string",
+                            "description": "探す語。短い語を空白で区切って、1 回にまとめる",
+                        }
+                    },
                 ),
                 (
                     "read_doc",
-                    "ポータルの文書を 1 つ読む。",
-                    {"id": {"type": "string", "description": "文書の ID（GUIDE-001 など）"}},
+                    "ポータルの文書を 1 つ読む。長い文書は、冒頭と目次（sections）を返すので、"
+                    "要る節を section に入れて読む。",
+                    {
+                        "id": {"type": "string", "description": "文書の ID（GUIDE-001 など）"},
+                        "section": {
+                            "type": "string",
+                            "description": "読む節の見出し（sections のどれか）。空なら冒頭から",
+                        },
+                    },
                 ),
                 (
                     "my_requests",
@@ -238,6 +267,28 @@ class Tools:
                     month,
                 ),
                 (
+                    "retail_prices",
+                    "Azure の従量課金の小売価格（基盤の請求の通貨、税抜き）。推奨の構成の月額を"
+                    "概算するときに使う。時間単位のものは、月 730 時間の額（monthly）も返す。"
+                    "無料のプランは 0 円。",
+                    {
+                        "service": {
+                            "type": "string",
+                            "description": "サービスの名前（Azure App Service、Azure Database "
+                            "for PostgreSQL、Storage、Key Vault、Azure Container Apps など）",
+                        },
+                        "sku": {
+                            "type": "string",
+                            "description": "SKU の名前の一部（P0v3、B1ms など）。空なら全部",
+                        },
+                        "region": {
+                            "type": "string",
+                            "enum": regions,
+                            "description": "リージョン",
+                        },
+                    },
+                ),
+                (
                     "submit_proposal",
                     "推奨の構成を出す。ポータルが保存して画面に出し、払い出しの申請の下書きにする。",
                     _proposal(regions),
@@ -269,7 +320,8 @@ class Tools:
                 ),
                 (
                     "pipeline_runs",
-                    "基盤のパイプラインの、最近の実行（デプロイ、削除、差分の確認など）。",
+                    "基盤のパイプラインの、最近の実行（デプロイ、削除、差分の確認など）と、"
+                    "スタックごとのいまの状態（失敗、設定と実環境の差分、デプロイ中、削除中）。",
                     {},
                 ),
                 (
@@ -295,6 +347,7 @@ class Tools:
             "notices": self._notices_of,
             "ip_addresses": self._ip_addresses,
             "cost_allocation": self._cost_allocation,
+            "retail_prices": self._retail_prices,
             "submit_proposal": self._submit_proposal,
             "platform_settings": self._platform_settings,
             "platform_security": self._platform_security,
@@ -370,14 +423,28 @@ class Tools:
     def _search_docs(self, asker: Asker, query: str) -> list[dict[str, Any]]:
         return [
             {key: hit[key] for key in ("id", "title", "snippet")}
-            for hit in self._library.search(query)[:8]
+            for hit in self._library.search(query)[:DOC_HITS]
         ]
 
     def _read_doc(self, asker: Asker, **arguments: str) -> dict[str, Any]:
         entry = self._library.get(arguments["id"].strip().upper())
         if entry is None:
             return {"error": "文書が見つかりません。search_docs で探してください"}
-        return {"id": entry.id, "title": entry.title, "markdown": entry.body}
+        outline = _outline(entry.body)
+        section = arguments.get("section", "").strip().lstrip("#").strip()
+        text = _part(entry.body, outline, section) if section else entry.body
+        if text is None:
+            return {
+                "error": "その節は見つかりません。sections の見出しを入れてください",
+                "sections": [title for _, _, title in outline],
+            }
+        found: dict[str, Any] = {"id": entry.id, "title": entry.title, "markdown": text[:DOC_CHARS]}
+        if len(text) > DOC_CHARS:
+            # 続きは、節ごとに読ませる。回ごとに、それまでの会話をすべて送り直すので、
+            # 長い結果は高くつく。
+            found["truncated"] = True
+            found["sections"] = [title for _, _, title in outline]
+        return found
 
     def _my_requests(self, asker: Asker) -> list[dict[str, Any]]:
         admin = asker.principal.admin
@@ -532,11 +599,32 @@ class Tools:
         self._deployed()
         return self._costs.allocation(asker.principal, month.strip())
 
+    def _retail_prices(self, asker: Asker, service: str, sku: str, region: str) -> dict[str, Any]:
+        if not service.strip():
+            raise _Refused("service に、サービスの名前を入れてください")
+        try:
+            found = self._prices.retail(service, sku, region)
+        except Unsupported as unsupported:
+            raise _Refused(str(unsupported)) from unsupported
+        except httpx.HTTPError as failed:
+            raise _Refused("Azure の小売価格を読み取れませんでした") from failed
+        if not found["rows"]:
+            return {
+                **found,
+                "hint": "見つかりません。サービスの名前は、Azure の価格表の名前で"
+                "（Azure App Service など）。SKU は短く（P0v3 など）",
+            }
+        return found
+
     def _submit_proposal(self, asker: Asker, **proposal: Any) -> dict[str, Any]:
         problems = proposal_problems(proposal)
         if problems:
             return {"saved": False, "problems": problems}
-        return {"saved": True, "id": asker.propose(proposal)}
+        # 月額は、サービスごとの概算の合計。モデルに合計を書かせると、予算の上限や一部の額を書く
+        # （評価で確かめた）。
+        monthly = sum(service["monthly_yen"] for service in proposal["services"])
+        saved = asker.propose({**proposal, "monthly_yen": monthly})
+        return {"saved": True, "id": saved, "monthly_yen": monthly}
 
     # --- 基盤管理者 ---------------------------------------------------------
 
@@ -565,9 +653,15 @@ class Tools:
             return {"error": f"検索できませんでした: {error.code} {error.message}"[:2000]}
         return {"rows": rows[:LOG_ROWS], "total": len(rows)}
 
-    def _pipeline_runs(self, asker: Asker) -> Any:
+    def _pipeline_runs(self, asker: Asker) -> dict[str, Any]:
+        """実行の一覧と、構成図と同じ、スタックごとのいまの状態（何も起きていないものは出さない）。"""
         self._installed()
-        return [asdict(run) for run in self._pipeline.runs()]
+        activity, _ = self._pipeline.activity()
+        stacks = [
+            {"stack": stack, "item": item, "state": found.state, "run": found.run.id}
+            for (stack, item), found in sorted(activity.items())
+        ]
+        return {"runs": [asdict(run) for run in self._pipeline.runs()], "stacks": stacks}
 
     def _platform_events(self, asker: Asker) -> list[dict[str, Any]]:
         return [asdict(event) for event in self._records.events(50)]
@@ -616,6 +710,20 @@ def proposal_problems(proposal: dict[str, Any]) -> list[str]:
     problems = []
     if not 1 <= len(proposal["display_name"].strip()) <= 60:
         problems.append("display_name は 1〜60 文字にしてください")
+    texts = {
+        "display_name": proposal["display_name"],
+        "summary": proposal["summary"],
+        "management_group_reason": proposal["management_group_reason"],
+    }
+    texts |= {f"services[{i}].sku": item["sku"] for i, item in enumerate(proposal["services"])}
+    placeholders = [key for key, text in texts.items() if PLACEHOLDER.fullmatch(text.strip())]
+    if placeholders:
+        problems.append(
+            f"{'、'.join(placeholders)} が仮の値です。調べて決めてから出してください"
+            "（SKU と月額は retail_prices で調べる）"
+        )
+    if not proposal["services"]:
+        problems.append("services に、使う Azure のサービスと SKU を入れてください")
     size, subnets = proposal["vnet_size"], proposal["subnets"]
     if proposal["management_group"] == "sandbox" and (size is not None or subnets):
         problems.append("sandbox には VNet を払い出せません。vnet_size は null、subnets は空に")
@@ -698,6 +806,12 @@ def _proposal(regions: list[str]) -> dict[str, Any]:
                     "name": {**text, "description": "サービスの名前"},
                     "sku": {**text, "description": "SKU や価格レベル"},
                     "reason": {**text, "description": "選んだ理由"},
+                    "monthly_yen": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "このサービスの月額の概算（円、税抜き）。retail_prices の"
+                        "小売価格から（時間単位のものは monthly）。無料の枠に収まるなら 0",
+                    },
                 }
             ),
         },
@@ -705,11 +819,6 @@ def _proposal(regions: list[str]) -> dict[str, Any]:
             "type": "array",
             "items": text,
             "description": "守る必要のある基盤の決まり。適用除外が要りそうなものも",
-        },
-        "monthly_yen": {
-            "type": "integer",
-            "minimum": 0,
-            "description": "月額の概算（円、小売価格、税抜き）。基盤の費用の配賦は含めない",
         },
         "references": {
             "type": "array",
@@ -772,6 +881,30 @@ def _object(properties: dict[str, Any]) -> dict[str, Any]:
         "required": list(properties),
         "additionalProperties": False,
     }
+
+
+def _outline(markdown: str) -> list[tuple[int, int, str]]:
+    """見出しの位置、深さ、題。コードブロックの中の # は、見出しではない。"""
+    found: list[tuple[int, int, str]] = []
+    fenced, offset = False, 0
+    for line in markdown.splitlines(keepends=True):
+        if line.startswith("```"):
+            fenced = not fenced
+        elif not fenced and (match := HEADING.fullmatch(line.rstrip())):
+            found.append((offset, len(match.group(1)), match.group(2).strip()))
+        offset += len(line)
+    return found
+
+
+def _part(markdown: str, outline: list[tuple[int, int, str]], section: str) -> str | None:
+    """見出しの節（見出しから、同じか浅い次の見出しまで）。題が同じものを先に、含むものを次に探す。"""
+    wanted = section.lower()
+    for matches in (lambda title: title == wanted, lambda title: wanted in title):
+        for index, (start, depth, title) in enumerate(outline):
+            if matches(title.lower()):
+                ends = [position for position, deeper, _ in outline[index + 1 :] if deeper <= depth]
+                return markdown[start : ends[0] if ends else len(markdown)]
+    return None
 
 
 def _section(markdown: str, heading: str) -> str:
