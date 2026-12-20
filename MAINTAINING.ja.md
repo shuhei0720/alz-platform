@@ -13,6 +13,7 @@
 | GitHub Actions、Python と npm のパッケージ、Terraform のプロバイダー | Dependabot の PR（週 1 回） | 検査が通っていればマージする |
 | `.tf` の Azure の API の版、ALZ と AMBA のライブラリ、Terraform、uv、TFLint | `updates` の Issue（週 1 回、`alzkit versions check`） | `uv run alzkit versions update` を実行して PR を出す |
 | エージェントのモデル（新しい版、後継、廃止、単価） | `agent-models` の Issue（週 1 回、`alzkit models check`） | `config/agents.yaml` を直す。ポータルのパイプラインが、配る前に評価する |
+| 英語版がない文書、日本語版に遅れた英語版 | `translations` の Issue（週 1 回、`alzkit docs translations`） | `.en.md` を直して `uv run alzkit docs translated <ファイル>` を実行する（[ADR-0048](docs/adr/ADR-0048-bilingual-documents-and-portal.md)） |
 | 設定と Azure の差分 | `landing-zone-drift` の Issue（毎日） | 実行の記録の plan を読む。変更は PR で行うよう伝える |
 | apply、修復、実環境テストの失敗 | `landing-zone-failure` / `vending-failure` の Issue | 実行の記録を読む。一時的な失敗ならやり直し、設定の誤りなら PR で直す |
 

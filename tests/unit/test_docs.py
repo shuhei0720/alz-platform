@@ -425,6 +425,55 @@ def test_english_documents_link_to_english_versions(scratch_repo: RepoPaths) -> 
     assert _messages(scratch_repo) == []
 
 
+def test_english_documents_use_english_screen_recordings(scratch_repo: RepoPaths) -> None:
+    media = scratch_repo.root / "portal" / "public" / "media"
+    media.mkdir(parents=True)
+    for name in ("approve.gif", "approve.en.gif", "phone.gif"):
+        (media / name).write_bytes(b"GIF89a")
+    image = "../../portal/public/media"
+    _doc(scratch_repo, "learn/LRN-001-x.md", "LRN-001", f"![承認]({image}/approve.gif)\n")
+    _translate(
+        scratch_repo,
+        "learn/LRN-001-x.md",
+        f"![Approve]({image}/approve.gif)\n![Phone]({image}/phone.gif)\n",
+    )
+
+    assert _messages(scratch_repo) == [
+        "[error] docs/learn/LRN-001-x.en.md: 英語の文書からは英語版にリンクしてください: "
+        f"{image}/approve.gif → approve.en.gif"
+    ]
+
+
+QUIZ = """
+```quiz
+? 申請を承認するのはだれ？
+- 利用者
++ 基盤管理者
+> 承認は基盤管理者の仕事です。
+```
+"""
+
+
+def test_quizzes_follow_the_format(scratch_repo: RepoPaths) -> None:
+    broken = QUIZ.replace("+ 基盤管理者", "- 基盤管理者")
+    _doc(scratch_repo, "learn/LRN-001-x.md", "LRN-001", QUIZ + broken + QUIZ.replace("> ", "* "))
+
+    assert _messages(scratch_repo) == [
+        f"[error] docs/learn/LRN-001-x.md: {number} 問目の書式が違います。`? 問い` の 1 行、"
+        "`- 選択肢` と `+ 正しい選択肢`（正しいものは 1 つ、全部で 2〜5 個）、`> 説明` の行で書く"
+        for number in (2, 3)
+    ]
+
+
+def test_learning_material_must_keep_its_reading_time(scratch_repo: RepoPaths) -> None:
+    _doc(scratch_repo, "learn/LRN-001-x.md", "LRN-001")
+    _translate(scratch_repo, "learn/LRN-001-x.md", "", minutes=10)  # type: ignore[arg-type]
+
+    assert _messages(scratch_repo) == [
+        "[error] docs/learn/LRN-001-x.en.md:/minutes: 日本語版と同じにしてください（なし）"
+    ]
+
+
 def test_root_documents_follow_the_github_convention(scratch_repo: RepoPaths) -> None:
     (scratch_repo.root / "README.md").write_text("[日本語](README.ja.md) [C](CONTRIBUTING.ja.md)\n")
     (scratch_repo.root / "README.ja.md").write_text("[English](README.md)\n")
@@ -443,3 +492,14 @@ def test_translation_paths() -> None:
     assert docs.source_path(docs.translation_path(path)) == path
     assert docs.is_translation(Path("docs/adr/ADR-0001-x.en.md"))
     assert not docs.is_translation(path)
+
+
+def test_source_hash_is_written_as_a_string(scratch_repo: RepoPaths) -> None:
+    """数字だけのハッシュでも、数として読まれないこと。"""
+    _doc(scratch_repo, "design/DES-001-x.md", "DES-001")
+    english = _translate(scratch_repo, "design/DES-001-x.md", "", source_hash="000000000000")
+    assert docs.mark_translated(scratch_repo, english) == []
+
+    meta, _ = docs.split_front_matter(english.read_text(encoding="utf-8"))
+    assert meta is not None and isinstance(meta["source_hash"], str)
+    assert '\nsource_hash: "' in english.read_text(encoding="utf-8")

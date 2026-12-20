@@ -86,7 +86,13 @@ updated: 2026-12-20
 | 不変ストレージ | immutable storage |
 | デプロイ / 削除（基盤全体） | deploy / destroy |
 | 切り離し | detach |
-| 実環境での確認（tests/spec） | live spec |
+| 実環境での確認・実環境テスト（tests/spec） | live spec（実環境で確かめた は verified live） |
+| 部品（production の部品） | part（production parts） |
+| 基盤の設定（画面） | Platform settings |
+| 構成図の状態: 削除中 / デプロイ中 / 失敗 / 差分あり / 正常 / 未デプロイ | Destroying / Deploying / Failed / Drifted / Healthy / Not deployed |
+| 修復用の ID | remediation identity |
+| 見積もり / 概算 | quote / estimate |
+| ファイアウォールの穴あけ（の申請） | firewall opening (request) |
 | 通し確認 | end-to-end check |
 | 模擬利用者 / 見本のデータ | mock users / sample data |
 | チーム / チームの管理者 | team / team administrator |

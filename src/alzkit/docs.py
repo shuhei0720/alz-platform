@@ -32,6 +32,7 @@ DIRECTORY_BY_PREFIX = {
     "ADR": "adr",
     "OPS": "operations",
     "GUIDE": "guide",
+    "LRN": "learn",
 }
 LANGUAGES = ("ja", "en")
 STATUS_LABEL = {
@@ -49,6 +50,10 @@ FENCED_CODE = re.compile(r"^(```|~~~).*?^\1\s*$", re.DOTALL | re.MULTILINE)
 INLINE_CODE = re.compile(r"`[^`\n]*`")
 LINK = re.compile(r"\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
 EXTERNAL = re.compile(r"^[a-z][a-z0-9+.-]*:", re.IGNORECASE)
+QUIZ = re.compile(r"^```quiz\n(.*?)^```\s*$", re.DOTALL | re.MULTILINE)
+"""学習資料（LRN）の確かめの問題。`? 問い`、`- 選択肢`、`+ 正しい選択肢`、`> 説明` の行で書く。"""
+MEDIA = ("portal", "public", "media")
+"""画面の GIF と静止画の置き場所。英語の文書からは、英語の画面のもの（`<名前>.en.gif`）を使う。"""
 REQUIREMENT_ROW = re.compile(r"^\|\s*((?:FR|NFR)-[A-Z]+-[0-9]{2,})\s*\|", re.MULTILINE)
 GENERATED = re.compile(
     r"(<!-- generated:(?P<name>[a-z-]+):start -->\n)"
@@ -173,6 +178,7 @@ def check_documents(paths: RepoPaths) -> list[Problem]:
     ]:
         if path.is_file():
             problems += _check_links(paths, path)
+            problems += _check_quizzes(paths, path)
     problems += _check_requirements(paths)
     problems += _check_generated(paths)
     return problems
@@ -246,7 +252,7 @@ def _check_translations(
             name = source_path(translation.path).name
             problems.append(Problem(source, "", f"日本語版 {name} がありません"))
             continue
-        for key in ("id", "status", "superseded_by"):
+        for key in ("id", "status", "superseded_by", "minutes"):
             if translation.meta.get(key) != original.meta.get(key):
                 expected = original.meta.get(key, "なし")
                 problems.append(
@@ -306,7 +312,8 @@ def mark_translated(paths: RepoPaths, path: Path) -> list[Problem]:
     if not match:
         return [Problem(source, "", "先頭に見出し情報（--- で囲んだ YAML）がありません")]
     lines = [line for line in match.group(1).splitlines() if not line.startswith("source_hash:")]
-    lines.append(f"source_hash: {source_hash(body)}")
+    # 数字だけのハッシュを YAML が数として読まないよう、引用符で囲む。
+    lines.append(f'source_hash: "{source_hash(body)}"')
     path.write_text("---\n" + "\n".join(lines) + "\n---\n" + text[match.end() :], encoding="utf-8")
     return []
 
@@ -353,11 +360,39 @@ def _english_counterpart(paths: RepoPaths, resolved: Path, linking: Path) -> str
         and not is_translation(resolved)
     ):
         english = translation_path(resolved)
+    elif resolved.parent == root.joinpath(*MEDIA) and ".en." not in resolved.name:
+        english = resolved.with_name(f"{resolved.stem}.en{resolved.suffix}")
     else:
         return None
     if not english.is_file() or english == linking.resolve():
         return None
     return english.name
+
+
+def _check_quizzes(paths: RepoPaths, path: Path) -> list[Problem]:
+    """確かめの問題の書式。ポータルの学習の画面が、この形を前提に問題を出す。"""
+    problems: list[Problem] = []
+    source = paths.relative(path)
+    for number, body in enumerate(QUIZ.findall(path.read_text(encoding="utf-8")), start=1):
+        lines = [line for line in body.splitlines() if line.strip()]
+        marks = [line[:2] for line in lines]
+        if (
+            any(mark not in ("? ", "- ", "+ ", "> ") for mark in marks)
+            or marks[:1] != ["? "]
+            or marks.count("? ") != 1
+            or marks.count("+ ") != 1
+            or not 2 <= marks.count("- ") + marks.count("+ ") <= 5
+            or "> " not in marks
+        ):
+            problems.append(
+                Problem(
+                    source,
+                    "",
+                    f"{number} 問目の書式が違います。`? 問い` の 1 行、`- 選択肢` と"
+                    " `+ 正しい選択肢`（正しいものは 1 つ、全部で 2〜5 個）、`> 説明` の行で書く",
+                )
+            )
+    return problems
 
 
 # --- 要件とテストの対応 -----------------------------------------------------
@@ -368,6 +403,8 @@ def requirement_ids(paths: RepoPaths) -> tuple[dict[str, str], list[Problem]]:
     defined: dict[str, str] = {}
     problems: list[Problem] = []
     for path in sorted((paths.docs / DIRECTORY_BY_PREFIX["REQ"]).glob("*.md")):
+        if is_translation(path):
+            continue  # 英語版は、同じ要件 ID を訳しただけ
         source = paths.relative(path)
         # 対応表（自動生成ブロック）にも要件 ID の行があるので、定義としては数えない。
         text = GENERATED.sub("", path.read_text(encoding="utf-8"))
