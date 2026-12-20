@@ -9,9 +9,9 @@
   "properties": {
     "id": {
       "title": "文書 ID",
-      "description": "REQ: 要件 / DES: 設計 / ADR: 設計判断 / OPS: 運用手順 / GUIDE: 利用者ガイド",
+      "description": "REQ: 要件 / DES: 設計 / ADR: 設計判断 / OPS: 運用手順 / GUIDE: 利用者ガイド / LRN: 基盤管理者の学習資料",
       "type": "string",
-      "pattern": "^(REQ|DES|ADR|OPS|GUIDE)-[0-9]{3,4}$"
+      "pattern": "^(REQ|DES|ADR|OPS|GUIDE|LRN)-[0-9]{3,4}$"
     },
     "title": {
       "title": "題名",
@@ -31,7 +31,19 @@
     "superseded_by": {
       "title": "後継の文書 ID",
       "type": "string",
-      "pattern": "^(REQ|DES|ADR|OPS|GUIDE)-[0-9]{3,4}$"
+      "pattern": "^(REQ|DES|ADR|OPS|GUIDE|LRN)-[0-9]{3,4}$"
+    },
+    "summary": {
+      "title": "ひとことの説明",
+      "description": "学習資料（LRN）だけに書く。ポータルの学習の画面で、章の一覧に出す。",
+      "type": "string",
+      "minLength": 1
+    },
+    "minutes": {
+      "title": "読むのにかかる時間（分）",
+      "description": "学習資料（LRN）だけに書く。",
+      "type": "integer",
+      "minimum": 1
     },
     "source_hash": {
       "title": "訳した日本語の本文のハッシュ",
