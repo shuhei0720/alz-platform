@@ -3,7 +3,7 @@ id: ADR-0048
 title: Provide the documents and the portal in two languages, Japanese and English
 status: draft
 updated: 2026-12-20
-source_hash: "eb9a9a521788"
+source_hash: "e6c92f408bc3"
 ---
 
 # ADR-0048: Provide the documents and the portal in two languages, Japanese and English
@@ -112,6 +112,10 @@ here.
 | 予約 / 節約プラン | reservation / savings plan |
 | 見出し情報 / 自動生成ブロック | front matter / generated block |
 | 作成中 / 承認済み / 廃止 | Draft / Approved / Superseded |
+| 学習資料 / 確かめの問題 | course / quiz |
+| 予約のカタログ / 料金メーター / 支払い方法 | reservation catalog / price meter / billing plan |
+| 基盤用のプール / 払い出し用のプール | platform pool / landing zone pool |
+| 週の枠 / 短い枠（AI の利用の上限） | weekly limit / limit for the short window |
 
 ### What does not change
 
