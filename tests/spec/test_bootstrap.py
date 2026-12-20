@@ -484,10 +484,10 @@ def test_vending_identity_has_exactly_the_designed_roles(
         **{"$filter": f"roleName eq '{platform.root_id}-vending-network'"},
     )
     # 払い出した VNet を、共有のリソースに結び付ける操作だけのロール。
-    # アドレスのプール、ネットワークグループ、Private DNS ゾーン、ファイアウォールの
-    # 払い出しごとのルール（ルールのまとまりと IP グループ）、GatewaySubnet の経路表の経路の
-    # ほかには、何も触れない。
-    # ファイアウォール、そのポリシー、経路表そのものは、読むだけ。
+    # アドレスのプール、ネットワークグループ、Private DNS ゾーンと DNS の転送ルールセットのリンク、
+    # ファイアウォールの払い出しごとのルール（ルールのまとまりと IP グループ）、GatewaySubnet の
+    # 経路表の経路のほかには、何も触れない。
+    # ファイアウォール、そのポリシー、経路表、転送ルールセットそのものは、読むだけ。
     (permissions,) = network_role["properties"]["permissions"]
     assert network_role["properties"]["assignableScopes"] == [root]
     assert permissions["notActions"] == permissions["dataActions"] == []
@@ -499,6 +499,7 @@ def test_vending_identity_has_exactly_the_designed_roles(
                 "Microsoft.Network/networkManagers/ipamPools/",
                 "Microsoft.Network/networkManagers/networkGroups/",
                 "Microsoft.Network/privateDnsZones/virtualNetworkLinks/",
+                "Microsoft.Network/dnsForwardingRulesets/virtualNetworkLinks/",
                 "Microsoft.Network/firewallPolicies/ruleCollectionGroups/",
                 "Microsoft.Network/ipGroups/",
                 "Microsoft.Network/routeTables/routes/",
@@ -508,6 +509,9 @@ def test_vending_identity_has_exactly_the_designed_roles(
             "Microsoft.Network/firewallPolicies/read",
             "Microsoft.Network/routeTables/read",
             "Microsoft.Network/virtualNetworks/join/action",
+            "Microsoft.Network/dnsForwardingRulesets/read",
+            "Microsoft.Network/locations/dnsResolverOperationResults/read",
+            "Microsoft.Network/locations/dnsResolverOperationStatuses/read",
         }, action
     custom_roles = naming.custom_role_ids(platform)
     # カスタムの Private DNS ゾーンを作るロール（置き場所のリソースグループだけで持つ）と、
