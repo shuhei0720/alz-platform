@@ -474,9 +474,13 @@ function Details({
               ) : (
                 <ul className="ledger__list">
                   {row.access.map((item) => (
-                    <li key={`${item.team ?? item.principal_id}-${item.role}`}>
+                    <li key={`${item.team ?? item.application ?? item.principal_id}-${item.role}`}>
                       {item.team ? (
                         <Link to={`/teams/${item.team}`}>チーム {item.team}</Link>
+                      ) : item.application ? (
+                        <Link to={`/teams/${item.application.split("/")[0]}`}>
+                          アプリ {item.application}
+                        </Link>
                       ) : (
                         <span className="mono">{item.principal_id}</span>
                       )}
@@ -640,6 +644,13 @@ function Details({
   );
 }
 
+/** 使う人の相手。チーム、チームのアプリ、オブジェクト ID。 */
+function accessName(item: LedgerRow["access"][number]) {
+  if (item.team) return `チーム ${item.team}`;
+  if (item.application) return `アプリ ${item.application}`;
+  return item.principal_id ?? "";
+}
+
 /** 置き場所の違いの説明。廃止したものは、廃止用の管理グループに移る。 */
 function misplaced(row: LedgerRow) {
   const wanted =
@@ -674,7 +685,7 @@ function matches(filter: Filter) {
       row.id,
       row.name,
       row.owner,
-      ...row.access.map((item) => item.team ?? item.principal_id ?? ""),
+      ...row.access.map((item) => item.team ?? item.application ?? item.principal_id ?? ""),
       ...row.vnets.flatMap((vnet) => [vnet.name, ...vnet.prefixes]),
       ...row.private_dns_zones,
     ]
@@ -730,10 +741,7 @@ function save(rows: LedgerRow[], insights: Record<string, Insight>) {
       ready?.forecast ?? "",
       ready?.currency ?? "",
       row.access
-        .map(
-          (item) =>
-            `${item.team ? `チーム ${item.team}` : item.principal_id}（${ROLES[item.role] ?? item.role}）`,
-        )
+        .map((item) => `${accessName(item)}（${ROLES[item.role] ?? item.role}）`)
         .join(" / "),
       row.vnets.map((vnet) => `${vnet.name} ${vnet.prefixes.join(" ")}`).join(" / "),
       row.kind === "landing-zone" ? plans(row.defender_plans) : "",

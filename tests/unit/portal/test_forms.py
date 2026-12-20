@@ -258,8 +258,11 @@ def test_settings_file_is_kept_in_the_form_the_portal_writes(forms: Forms, repo:
 
 
 @pytest.mark.req("FR-PRT-03")
-def test_one_of_two_ways_is_asked_for_in_words(forms: Forms) -> None:
-    """どちらか一方だけを書く項目（チームか相手の ID か）の問題は、項目の名前で知らせる。"""
+def test_one_of_several_ways_is_asked_for_in_words(forms: Forms) -> None:
+    """どれか 1 つだけを書く項目（チームかアプリか相手の ID か）の問題は、項目の名前で知らせる。
+
+    2 つのうちの一方（GitHub かマネージド ID か）は、test_team_requests で確かめる。
+    """
     neither = {"access": [{"role": "owner"}]}
 
     with pytest.raises(Invalid) as invalid:
@@ -268,7 +271,25 @@ def test_one_of_two_ways_is_asked_for_in_words(forms: Forms) -> None:
     assert invalid.value.problems == [
         {
             "location": "/access/0",
-            "message": "「チーム」か、「オブジェクト ID」と「相手の種類」の、"
-            "どちらか一方を書いてください",
+            "message": "「チーム」か、「アプリ」か、「オブジェクト ID」と「相手の種類」の、"
+            "どれか 1 つを書いてください",
         }
     ]
+
+
+@pytest.mark.req("FR-PRT-03", "FR-IAM-08")
+def test_access_offers_the_defined_teams_and_their_applications(forms: Forms) -> None:
+    """使う人のチームとアプリは、定義のあるものから選ぶ。チームとアプリの表示名を添える。"""
+    item = forms.schema(KIND["access"])["properties"]["access"]["items"]["properties"]
+
+    assert item["team"]["enum"] == ["recruit", "sales-portal"]
+    assert item["application"]["enum"] == ["sales-portal/web"]
+    assert item["application"]["x-labels"] == {
+        "sales-portal/web": "営業ポータルの開発チーム の 営業ポータル（sales-portal/web）"
+    }
+    web = {"application": "sales-portal/web", "role": "contributor"}
+    assert forms.accepted(KIND["access"], {"access": [web]}) == {"access": [web]}
+    # 定義にないアプリは、選べない。
+    with pytest.raises(Invalid) as invalid:
+        forms.accepted(KIND["access"], {"access": [{**web, "application": "recruit/web"}]})
+    assert [problem["location"] for problem in invalid.value.problems] == ["/access/0/application"]

@@ -2414,6 +2414,17 @@ def test_access_can_be_given_to_a_team(page: Page) -> None:
     expect(team.get_by_role("option", name="採用サイトのチーム（recruit）")).to_be_attached()
 
 
+@pytest.mark.req("FR-PRT-29", "FR-IAM-08")
+def test_access_can_be_given_to_a_team_application(page: Page) -> None:
+    page.goto("/requests/new/access?landing_zone=sales-portal")
+
+    # 見本の営業ポータルは、チームのアプリに共同作成者を付けている（2 つ目の使う人）。
+    application = page.get_by_role("combobox", name="アプリ").nth(1)
+    expect(application).to_have_value("sales-portal/web")
+    name = "営業ポータルの開発チーム の 営業ポータル（sales-portal/web）"
+    expect(application.get_by_role("option", name=name)).to_be_attached()
+
+
 @pytest.mark.req("FR-PRT-19", "FR-PRT-29")
 @pytest.mark.browser_context_args(**PHONE)
 def test_phone_manages_members_without_scrolling_sideways(page: Page) -> None:
@@ -2967,6 +2978,22 @@ def test_administrator_finds_access_granted_outside_the_code(page: Page, sign_in
     page.get_by_role("combobox", name="付けたもの").select_option(label="すべて")
     page.get_by_role("combobox", name="状態").select_option(label="相手がいない")
     expect(table.get_by_role("row").filter(has_text="採用サイト")).to_contain_text("相手がいない")
+
+
+@pytest.mark.req("FR-PRT-33", "FR-IAM-08")
+def test_access_ledger_names_the_team_application_of_the_definition(
+    page: Page, sign_in: Any
+) -> None:
+    sign_in("sato")
+    page.goto("/ledger/access")
+    table = _access(page)
+
+    row = table.get_by_role("row").filter(has_text="アプリ sales-portal/web").first
+    expect(row).to_contain_text("払い出しの定義")
+    row.get_by_role("button", name="アプリ sales-portal/web").click()
+    expect(table.get_by_text("アプリ sales-portal/webに共同作成者").first).to_be_visible()
+    table.get_by_role("link", name="チームの画面").first.click()
+    expect(page).to_have_url(re.compile(r"/teams/sales-portal$"))
 
 
 @pytest.mark.req("FR-PRT-33", "FR-PRT-18")
