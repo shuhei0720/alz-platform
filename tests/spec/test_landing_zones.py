@@ -533,27 +533,31 @@ def test_only_service_made_private_dns_zones_are_allowed(
 def test_platform_made_subnets_are_private_and_filtered(
     arm: ArmClient, definition: dict, zone: dict[str, Any]
 ) -> None:
-    """基盤が作るサブネットは、VNet の範囲の前から順に切り出す。
+    """基盤が作るサブネットは、定義の大きさで、VNet の範囲の中に、重ならずにある。
 
+    範囲は、Azure が IPAM の割り当てとして選ぶ（docs/adr/ADR-0046）。
+    前からあるものは、範囲を計算して作った。
     NSG を付け、既定の送信アクセスは使わない。AI ワークロード用の VNet では、エージェントと
-    MCP サーバーのサブネットを先に作り、Container Apps の環境に委任する（FR-VND-06）。
+    MCP サーバーのサブネットも作り、Container Apps の環境に委任する（FR-VND-06）。
     """
     for region, network in zone["networks"].items():
         wanted = _platform_subnets(definition["networks"][region])
         if not wanted:
             continue
         live = arm.get(network["virtual_network_id"], NETWORK_API)["properties"]
+        ranges = [
+            ipaddress.ip_network(prefix) for prefix in live["addressSpace"]["addressPrefixes"]
+        ]
         subnets = {item["name"]: item["properties"] for item in live["subnets"]}
-        start = int(
-            ipaddress.ip_network(live["addressSpace"]["addressPrefixes"][0]).network_address
-        )
+        made = []
         for subnet in wanted:
             properties = subnets[subnet["name"]]
-            prefix = ipaddress.ip_network(properties["addressPrefix"])
-            block = 2 ** (32 - subnet["size"])
-            start = -(-start // block) * block
+            found = properties.get("addressPrefixes") or [properties["addressPrefix"]]
+            (prefix,) = (ipaddress.ip_network(item) for item in found)
+            made.append(prefix)
 
-            assert (int(prefix.network_address), prefix.prefixlen) == (start, subnet["size"])
+            assert prefix.prefixlen == subnet["size"], subnet["name"]
+            assert any(prefix.subnet_of(item) for item in ranges), subnet["name"]
             assert properties["defaultOutboundAccess"] is False
             delegations = [
                 item["properties"]["serviceName"] for item in properties.get("delegations", [])
@@ -565,7 +569,13 @@ def test_platform_made_subnets_are_private_and_filtered(
                 properties["networkSecurityGroup"]["id"].lower()
                 == network["security_group_id"].lower()
             )
-            start += block
+        overlaps = [
+            (first, second)
+            for index, first in enumerate(made)
+            for second in made[index + 1 :]
+            if first.overlaps(second)
+        ]
+        assert overlaps == [], region
 
 
 @pytest.mark.req("FR-GOV-10", "FR-VND-04")
@@ -734,14 +744,17 @@ def test_corp_networks_resolve_private_link_names(
 def test_corp_networks_go_through_the_firewall_when_there_is_one(
     arm: ArmClient,
     platform: Platform,
+    name: str,
     definition: dict,
     zone: dict[str, Any],
     eventually: Callable[..., Any],
 ) -> None:
     """corp の VNet の DNS は、ファイアウォールがあればその DNS プロキシ、なければ Azure の既定。
 
-    DNS を書いたあとも、範囲は IPAM の割り当てのままであること（書き戻しで範囲を失わない）。
-    ファイアウォールがあれば、払い出しのサブネットに経路表が付き、既定の経路がファイアウォールを向くこと
+    DNS と大きさを書いたあとも、範囲は IPAM の割り当てのままであること（書き戻しで範囲を失わない）。
+    払い出しのサブネットには、プロファイルによらず、基盤の経路表が付くこと
+    （AVNM が作る経路表ではない）。
+    ファイアウォールがあれば、その経路表の既定の経路がファイアウォールを向くこと
     （経路は AVNM のルーティング構成が足す）。
     """
     if definition["management_group"] != "corp" or not zone["networks"]:
@@ -758,6 +771,11 @@ def test_corp_networks_go_through_the_firewall_when_there_is_one(
         ]
         assert space["addressPrefixes"], region
         assert set(space["addressPrefixes"]) <= set(allocated), region
+        vended = {subnet["name"] for subnet in _platform_subnets(definition["networks"][region])}
+        for subnet in live.get("subnets", []):
+            if subnet["name"] in vended:
+                table = (subnet["properties"].get("routeTable") or {}).get("id", "")
+                assert table.lower() == network["route_table_id"].lower(), subnet["name"]
         if not platform.toggles["firewall"]:
             assert servers == [], region
             continue
@@ -766,11 +784,26 @@ def test_corp_networks_go_through_the_firewall_when_there_is_one(
         # AI ワークロード用の VNet は、DNS を Azure の既定のままにする（FR-VND-06）。
         ai = definition["networks"][region].get("ai", False)
         assert servers == ([] if ai else [address]), region
-        vended = {subnet["name"] for subnet in _platform_subnets(definition["networks"][region])}
-        for subnet in live.get("subnets", []):
-            if subnet["name"] in vended:
-                table = subnet["properties"]["routeTable"]["id"]
-                assert table.lower() == network["route_table_id"].lower(), subnet["name"]
+
+        if platform.toggles["expressroute_gateway"] or platform.toggles["vpn_gateway"]:
+            # オンプレミスからの通信も、ファイアウォールを通る。広げて範囲が増えた VNet でも、
+            # どの範囲にも、この払い出しの GatewaySubnet の経路がある（docs/adr/ADR-0046）。
+            gateway = arm.get(shared[region]["gateway_route_table_id"], NETWORK_API)["properties"]
+            short = platform.regions[region].short_name
+            routes = [
+                route["properties"]
+                for route in gateway.get("routes", [])
+                if route["name"] == f"{name}-{short}"
+                or route["name"].startswith(f"{name}-{short}-")
+            ]
+            assert {route.get("nextHopIpAddress") for route in routes} == {address}, region
+            covered = ipaddress.collapse_addresses(
+                ipaddress.ip_network(route["addressPrefix"]) for route in routes
+            )
+            ranges = ipaddress.collapse_addresses(
+                ipaddress.ip_network(prefix) for prefix in space["addressPrefixes"]
+            )
+            assert list(covered) == list(ranges), region
 
         def default_route(network: dict[str, Any] = network, address: str = address) -> None:
             table = arm.get(network["route_table_id"], NETWORK_API)["properties"]

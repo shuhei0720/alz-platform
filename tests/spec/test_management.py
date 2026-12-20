@@ -214,6 +214,7 @@ def test_resources_carry_the_common_tags(
         for item in found
         if not platform.tags.items() <= item.get("tags", {}).items()
         and not _made_by_traffic_analytics(item)
+        and not amba.made_by_amba(item)
     ]
     assert untagged == []
 
@@ -308,7 +309,9 @@ def test_sentinel_follows_the_profile(
     group = resources["security_resource_group_id"]
     found = list(arm.list(f"{group}/resources", RESOURCE_GROUP_API))
     untagged = [
-        item["id"] for item in found if not platform.tags.items() <= item.get("tags", {}).items()
+        item["id"]
+        for item in found
+        if not platform.tags.items() <= item.get("tags", {}).items() and not amba.made_by_amba(item)
     ]
     assert untagged == []
 

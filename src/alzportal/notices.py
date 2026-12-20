@@ -1,5 +1,8 @@
 """定期通知（FR-PRT-17）。リスクの高い項目を、サブスクリプションごとにまとめて知らせる。
 
+項目は 3 種類: セキュリティの推奨事項、ポリシーの非準拠、期限まで 30 日以内か期限を過ぎた
+適用除外（払い出しの定義の exemptions。払い出したサブスクリプションだけ）。
+
 定期ジョブ（`python -m alzportal notify`）が、設定の頻度で動かす。基盤管理者は、画面からも動かせる。
 
 - お知らせ: サブスクリプションごとに、最新の 1 件をテーブルに置く（`notice`、行の名前は
@@ -22,9 +25,10 @@ import secrets
 import time
 from collections import defaultdict
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
+from alzkit import exemptions
 from alzkit.config import Platform
 from alzportal.auth import Principal
 from alzportal.directory import Directory, LandingZones, Subscription
@@ -46,7 +50,8 @@ HISTORY = 26
 SENDING_BUDGET = 3 * 3600
 # この時間を過ぎても終わっていない実行は、途中で止まったものとして扱う（秒）。
 STALE = 4 * 3600
-_KIND_ORDER = {"security": 0, "policy": 1}
+# 期限のある適用除外を先に（過ぎると、ポリシーがまた効き、デプロイが拒否されうる）。
+_KIND_ORDER = {"exemption": 0, "security": 1, "policy": 2}
 # 行の名前（RowKey）は、新しいものほど小さくする（records.py と同じ）。
 _END_OF_TIME = 10**13
 
@@ -135,10 +140,14 @@ class Notices:
         risks = self._posture.risks(settings.policies)
         scores = self._posture.summary()
         today = _iso(started)[:10]
+        due = self._due(date.fromisoformat(today))
 
         notices: list[tuple[Subscription, list[dict[str, Any]]]] = []
         for subscription in subscriptions:
-            items = self._mark_new(subscription.id, risks.get(subscription.id, []))
+            found = risks.get(subscription.id, [])
+            if subscription.kind == "landing-zone":
+                found = [*due.get(subscription.landing_zone, []), *found]
+            items = self._mark_new(subscription.id, found)
             self._records.put(
                 NOTICE,
                 subscription.id,
@@ -179,6 +188,22 @@ class Notices:
             "Sent": sent,
             "Failed": ", ".join(failed),
         }
+
+    def _due(self, on: date) -> dict[str, list[dict[str, Any]]]:
+        """期限まで 30 日以内か、期限を過ぎた適用除外。払い出しの名前ごと、期限の早い順。"""
+        found: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for item in exemptions.due(self._landing_zones(), on):
+            found[item.landing_zone].append(
+                {
+                    "kind": "exemption",
+                    "key": f"exemption:{item.name}",
+                    "title": item.name,
+                    "total": 0,
+                    "expires": item.expires.isoformat(),
+                    "days_left": item.days_left,
+                }
+            )
+        return found
 
     def _mark_new(self, subscription_id: str, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """前回のお知らせになかった項目に印を付け、先に並べる。"""
@@ -230,12 +255,18 @@ class Notices:
             lines.append(f"■ {subscription.display_name}（{len(items)} 件）")
             for item in items:
                 mark = "［新］" if item["new"] else ""
-                kind = "セキュリティ" if item["kind"] == "security" else "ポリシー"
-                lines.append(f"  ・{mark}{kind}: {item['title']}（リソース {item['total']} 件）")
+                lines.append(f"  ・{mark}{_describe(item)}")
             lines.append(f"  対策の手順: {self._portal_url}/subscriptions/{subscription.id}")
             lines.append("")
+        lines.append(
+            "対策の手順は、ポータルのサブスクリプションの画面（セキュリティ、準拠）にあります。"
+        )
+        if any(item["kind"] == "exemption" for _, items in entries for item in items):
+            lines.append(
+                "適用除外を続けるなら期限を延ばす申請を、やめるなら外す申請を、"
+                "ポータルの申請（払い出しの変更）から出してください。"
+            )
         lines += [
-            "対策の手順は、ポータルのサブスクリプションの画面（セキュリティ、準拠）にあります。",
             "このメールは送信専用です。返信しても届きません。",
         ]
         text = "\n".join(lines) + "\n"
@@ -305,6 +336,16 @@ class Notices:
             # 設定でオンでも、送信の窓口がまだできていなければ、送れない。
             "sender": self.mail.sender if self.mail else None,
         }
+
+
+def _describe(item: dict[str, Any]) -> str:
+    """メールの 1 行。"""
+    if item["kind"] == "exemption":
+        left = item["days_left"]
+        when = "過ぎています" if left < 0 else f"あと {left} 日"
+        return f"適用除外: {item['title']}（期限 {item['expires']}、{when}）"
+    kind = "セキュリティ" if item["kind"] == "security" else "ポリシー"
+    return f"{kind}: {item['title']}（リソース {item['total']} 件）"
 
 
 def _iso(at: float) -> str:

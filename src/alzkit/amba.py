@@ -11,6 +11,9 @@ AMBA のルールのうち、リソースごとのメトリックのルールな
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Any
+
 from alzkit.arm import ArmClient, ArmWriter
 from alzkit.config import Platform
 
@@ -31,6 +34,15 @@ QUERY = " ".join(
         "| order by id asc",
     ]
 )
+
+
+def made_by_amba(resource: Mapping[str, Any]) -> bool:
+    """AMBA のポリシーが作ったもの（作り手のタグがある）か。
+
+    リソースごとのルールは、対象のリソースのリソースグループに置かれる。Terraform の管理外のものを
+    見つける監査（Audit-Tag-DeployedBy）と、実環境テストは、これを除いて数える。
+    """
+    return TAG in (resource.get("tags") or {})
 
 
 def rules(arm: ArmClient, platform: Platform) -> list[tuple[str, str]]:

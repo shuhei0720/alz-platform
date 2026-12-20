@@ -996,15 +996,14 @@ def test_common_firewall_rules_and_forwarding_rules_are_checked(
         (24, [], True),
         (24, [26, 26, 26, 26], True),
         (24, [26, 26, 26, 26, 28], False),
-        # 小さいものの後に大きいものを置くと、境界にそろえる分のすき間ができる。
-        (24, [27, 25], True),
-        (24, [27, 25, 26], False),
-        (24, [25, 27, 26], True),
+        # 範囲は Azure が空きから選ぶので、並べる順番は関係ない。
+        (24, [27, 25, 26, 27], True),
+        (24, [27, 25, 26, 26], False),
         (26, [26], True),
         (26, [25], False),
     ],
 )
-def test_subnets_are_packed_like_cidrsubnets(size: int, subnets: list[int], expected: bool) -> None:
+def test_subnets_fit_by_their_total(size: int, subnets: list[int], expected: bool) -> None:
     assert fits(size, subnets) is expected
 
 
