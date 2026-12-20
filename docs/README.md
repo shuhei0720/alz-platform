@@ -30,8 +30,8 @@
 | ADR-0020 | [構成図は、実環境と実行状況から毎回描く](adr/ADR-0020-live-architecture-diagram.md) | 作成中 | 2026-12-18 |
 | ADR-0021 | [管理グループの階層は bootstrap の ID で作り、governance はポリシーだけを扱う](adr/ADR-0021-hierarchy-is-built-by-bootstrap.md) | 作成中 | 2026-12-18 |
 | ADR-0022 | [state 用ストレージは、削除ロックではなくポリシーで削除から守る](adr/ADR-0022-state-storage-protected-by-policy.md) | 作成中 | 2026-12-18 |
-| ADR-0023 | [リソースプロバイダーは、スタックが宣言して登録する](adr/ADR-0023-resource-providers-declared-per-stack.md) | 作成中 | 2026-12-18 |
-| ADR-0024 | [ポリシーは、基盤のリソースの後にデプロイし、先に削除する](adr/ADR-0024-policy-after-platform-resources.md) | 作成中 | 2026-12-18 |
+| ADR-0023 | [リソースプロバイダーは、スタックが宣言して登録する](adr/ADR-0023-resource-providers-declared-per-stack.md) | 作成中 | 2026-12-20 |
+| ADR-0024 | [ポリシーは、基盤のリソースの後にデプロイし、先に削除する](adr/ADR-0024-policy-after-platform-resources.md) | 作成中 | 2026-12-20 |
 | ADR-0025 | [1 つのリポジトリが 1 つの基盤に対応する。ほかの環境へは、フォークしてデプロイする](adr/ADR-0025-one-repository-per-platform.md) | 作成中 | 2026-12-18 |
 | ADR-0026 | [払い出しは、1 つのスタックを、払い出しごとに 1 回ずつ実行する](adr/ADR-0026-one-run-per-landing-zone.md) | 作成中 | 2026-12-18 |
 | ADR-0027 | [基盤の変更は、検証用の階層に通してから本番に進める](adr/ADR-0027-canary-first.md) | 作成中 | 2026-12-18 |
