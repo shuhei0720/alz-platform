@@ -335,6 +335,9 @@ class PolicySpec:
                 vm.parameter("BYOUserAssignedManagedIdentityResourceId")
                 == (resources["amba_identity_id"])
             )
+            # 1 日の取り込み上限を置かないので、上限に達したときのアラートは作らない。
+            management = assigned[("management", "Deploy-AMBA-Management")]
+            assert management.parameter("LAWDailyCapLimitPolicyEffect") == "disabled"
 
     @pytest.mark.req("FR-NET-03")
     def test_landing_zone_networks_must_use_the_address_pools(

@@ -2,7 +2,7 @@
 id: ADR-0044
 title: AMBA のアラートは、ライブラリのポリシーで作り、通知の宛先と片付けは Terraform が持つ
 status: draft
-updated: 2026-12-19
+updated: 2026-12-20
 ---
 
 # ADR-0044: AMBA のアラートは、ライブラリのポリシーで作り、通知の宛先と片付けは Terraform が持つ
@@ -84,6 +84,8 @@ AMBA のライブラリのままだと、合わないところが 2 つある。
   残ったルールは、次の実行（毎日の差分検知を含む）で、management スタックが消す
 - management スタックが 1 回に消すのは 1000 件まで。超える分は、次の実行で消える
 - ライブラリのアラートの閾値と重大度は、ライブラリの既定のまま使う（変えるときは、割り当ての上書き）。
+  ただし、ワークスペースの 1 日の取り込み上限に達したときのアラート（`Deploy-AMBA-Management` の
+  `LAWDailyCapLimitPolicyEffect`）は作らない。この基盤は上限を置かない（[DES-004](../design/DES-004-management.md) の 4 章）
   リソースごとに止めるときは、そのリソースにタグ `MonitorDisable`（値 `true`）を付ける（AMBA の既定）
 - 利用者が、自分のリソースにタグ `_deployed_by_amba` のルールを作ると、`amba` が無効なときに消える
 
