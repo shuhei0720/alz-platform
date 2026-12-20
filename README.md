@@ -15,12 +15,12 @@ outside the landing zone as a permanent control plane, and the landing zone is d
 from the administrator pages of the portal.
 
 What the portal does is shown with real screen recordings on the
-[introduction page](https://ca-alz-portal.livelypond-470f0714.japaneast.azurecontainerapps.io/intro/)
+[introduction page](https://ca-alz-portal.livelypond-470f0714.japaneast.azurecontainerapps.io/intro)
 (no sign-in needed). The recordings were taken with sample data (fictional people and companies).
 
 <p>
-  <img src="portal/public/intro/consult.gif" width="49%" alt="Configuration advice: describe what you want to build, and an agent proposes a configuration and a monthly estimate">
-  <img src="portal/public/intro/request.gif" width="49%" alt="Request and approval: a user requests, a platform administrator approves, and the pipeline applies it to Azure">
+  <img src="portal/public/media/consult.gif" width="49%" alt="Configuration advice: describe what you want to build, and an agent proposes a configuration and a monthly estimate">
+  <img src="portal/public/media/request.gif" width="49%" alt="Request and approval: a user requests, a platform administrator approves, and the pipeline applies it to Azure">
 </p>
 
 ## Highlights

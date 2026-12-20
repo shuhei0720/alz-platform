@@ -21,6 +21,46 @@ JAPANESE_ONLY: dict[str, set[str]] = {
     # ファイル（src/alzportal からの相対パス）: 日本語のままでよい関数やクラスの名前
     # （"*" はファイル全体）。画面には出ず、リポジトリと基盤の言語（日本語）で残すもの。
     # 足すときは、理由を書く。
+    # build: 手元の確認用の --as の利用者名、notify: 運用者向けの標準エラーと、
+    # 定期ジョブが送る試しのメール、main: argparse のヘルプ
+    "__main__.py": {"build", "notify", "main"},
+    # モデルに添える「ポータルから」の情報。指示文と同じ日本語
+    "agents/conversations.py": {"_context"},
+    # 答える言語のモデルへの指示。指示文と同じ日本語
+    "agents/definitions.py": {"answer_language"},
+    # 評価はパイプライン（リクエストの外）で動く。採点の指示と入力はモデルへの文、
+    # 結果と報告（Issue）は評価のデータ
+    "agents/evaluation.py": {"*"},
+    # モデルへの返事（呼び出しの上限など）と、画面に出ない例外（画面の文は app.py が返す）とログ
+    "agents/foundry.py": {"*"},
+    # ツールの説明と、ツールが返す文。モデルへの文で、画面には出ない
+    "agents/tools.py": {"*"},
+    # 見本の人の名前、払い出しの定義（申請の中身）、Azure にあるサブスクリプションの名前、
+    # 実行の題（コミットメッセージ）。どれもデータ
+    "demo.py": {"_personas", "_landing_zones", "subscriptions", "reset_runs"},
+    # 予約の説明（基盤の設定）と、connectivity スタックが Azure に書くプールの説明。
+    # データ
+    "demo_addresses.py": {"reservations", "Pools"},
+    # 質問の語や、ポータルがモデルに添える文との照合と、見本の評価の結果（評価のデータ。
+    # 本物も日本語）
+    "demo_agents.py": {"_blocked", "_wants_a_design", "_heard", "evaluation"},
+    # config/policy.yaml に書いた、基盤全体の適用除外の理由。データ
+    "demo_insights.py": {"_platform_exemptions"},
+    # チームの定義（config/teams）と、Entra ID の人の名前。データ
+    "demo_teams.py": {"_teams", "_people"},
+    # リポジトリに書く YAML の先頭のコメント
+    "forms.py": {"_header"},
+    # GitHub App の説明（GitHub に保存される）と、ログにだけ出る KeyError の文
+    "github.py": {"registration", "_installation_token"},
+    # 定期通知のメールと試しのメール（基盤の言語、ADR-0048）
+    "notices.py": {"_compose", "_describe", "_test_message"},
+    # 「・」は箇条書きの印。画面（SubscriptionFindings の Lines）が読んで外すもので、
+    # 表示されない
+    "posture.py": {"_Lines"},
+    # PR の題と本文、コミットの文、PR の本文の見積もりの行
+    "requests.py": {"_open_pull", "_commit_message", "_estimate_lines"},
+    # 内部の ValueError。画面には出ない（詳細なしの 500）
+    "vault.py": {"import_pem"},
 }
 """日本語のままでよいところ。PR の本文とコミットメッセージ、定期通知のメール、ログ（ADR-0048）。"""
 

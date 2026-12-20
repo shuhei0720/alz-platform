@@ -19,13 +19,327 @@ import { Badge } from "../components/Badge";
 import { Callout } from "../components/Callout";
 import { Confirm } from "../components/Confirm";
 import { Empty, ErrorState, Loading } from "../components/States";
+import { defineText, useText } from "../i18n";
 import { EstimateTable } from "./RequestPurchase";
 import { nameOf, RequestBadge, when } from "./Requests";
+
+const TEXT = defineText(
+  {
+    loading: "申請を読み込んでいます",
+    notFound: "申請が見つかりません",
+    notFoundNote: "番号が違うか、あなたの申請ではありません。",
+    toList: "申請の一覧へ",
+    requests: "申請",
+    state: "状態",
+    id: "番号",
+    asker: "聞いた人",
+    requester: "申請した人",
+    you: "（あなた）",
+    separator: " ・ ",
+    target: "対象",
+    joinTeam: "入るチーム",
+    platformSettings: "基盤の設定",
+    reason: "申請の理由",
+    steps: {
+      pull: ["提出", "検査", "承認", "適用", "完了"],
+      account: ["提出", "承認", "受け取り", "完了"],
+    },
+    progress: "申請の進み具合",
+    stepDone: "（済み）",
+    stepCurrent: "（いま）",
+    stepFailed: "（失敗）",
+    viewOnGitHub: "GitHub で見る",
+    checkingTitle: "検査が動いています",
+    checkingNote:
+      "数分で終わります。検査に通ると、基盤管理者の承認を待ちます。この画面は、自動で変わります。",
+    checkFailedTitle: "検査に通りませんでした",
+    checkFailedAdmin:
+      "下の「検査」から、原因を確かめられます。差し戻すと、申請した人が、直して出し直せます。",
+    checkFailedUser:
+      "このままでは、承認されません。取り下げて、内容を直してから、出し直してください。わからないときは、問い合わせてください。",
+    waitingTitle: "承認を待っています",
+    waitingAdmin:
+      "検査に通りました。変わるところと理由を確かめて、承認するか、差し戻してください。承認すると、すぐに適用が始まります。",
+    waitingUser: "検査に通りました。基盤管理者が承認すると、適用が始まります。",
+    applyingEntra: "Entra ID に適用しています",
+    applyingAzure: "Azure に適用しています",
+    approved: (who: string) => `${who} が承認しました。`,
+    applyingPlatform:
+      "基盤のパイプラインが、適用しています。変わるところが多いと、30 分ほどかかります。",
+    applyingTeam:
+      "払い出しのパイプラインが、チームのグループとアプリの登録を作っています。数分かかります。",
+    applyingLandingZone: "払い出しのパイプラインが、適用しています。数分から十数分かかります。",
+    doneTitle: "適用が終わりました",
+    approvedAnd: (who: string) => `${who} が承認し、`,
+    donePlatform:
+      "基盤の設定が変わりました。基盤がデプロイされていれば、Azure にも適用されています（されていなければ、次のデプロイで反映されます）。",
+    doneTeam: "Entra ID に適用されました。チームの画面で確かめられます。",
+    doneLandingZone: "Azure に適用されました。",
+    applyFailedTitle: "適用の途中で、失敗しました",
+    applyFailedAdmin: {
+      before:
+        "失敗した実行を確かめ、原因を直してから、GitHub でやり直してください。やり直しが通ると、この申請は完了になります。手順は ",
+      link: "日々の運用の手順",
+      after: " にあります。",
+    },
+    applyFailedUser: "基盤管理者が、原因を確かめます。申請を出し直す必要は、ありません。",
+    rejectedTitle: "差し戻されました",
+    requestAgain: { before: "内容を直して、", link: "もう一度、申請", after: "できます。" },
+    withdrawnTitle: "取り下げました",
+    notSentTitle: "GitHub に出せませんでした",
+    notSentNote:
+      "申請は、進んでいません。少し待って、同じ内容で、もう一度、申請してください。続くときは、基盤管理者に知らせてください。",
+  },
+  {
+    loading: "Loading the request",
+    notFound: "Request not found",
+    notFoundNote: "The ID is wrong, or the request is not yours.",
+    toList: "Back to requests",
+    requests: "Requests",
+    state: "State",
+    id: "ID",
+    asker: "Asked by",
+    requester: "Requested by",
+    you: " (you)",
+    separator: " · ",
+    target: "Target",
+    joinTeam: "Team to join",
+    platformSettings: "Platform settings",
+    reason: "Reason for the request",
+    steps: {
+      pull: ["Submit", "Check", "Approve", "Apply", "Done"],
+      account: ["Submit", "Approve", "Receive", "Done"],
+    },
+    progress: "Progress of the request",
+    stepDone: " (done)",
+    stepCurrent: " (current)",
+    stepFailed: " (failed)",
+    viewOnGitHub: "View on GitHub",
+    checkingTitle: "The checks are running",
+    checkingNote:
+      "They finish in a few minutes. When the checks pass, the request waits for approval by a platform administrator. This page updates by itself.",
+    checkFailedTitle: "The checks did not pass",
+    checkFailedAdmin:
+      "See the cause under “Checks” below. If you reject the request, the requester can fix it and send it again.",
+    checkFailedUser:
+      "The request cannot be approved as it is. Withdraw it, fix the content, and send it again. If you are not sure what to do, ask a question.",
+    waitingTitle: "Waiting for approval",
+    waitingAdmin:
+      "The checks passed. Check the changes and the reason, then approve or reject. When you approve, applying starts right away.",
+    waitingUser: "The checks passed. Applying starts when a platform administrator approves.",
+    applyingEntra: "Applying to Entra ID",
+    applyingAzure: "Applying to Azure",
+    approved: (who: string) => `${who} approved it. `,
+    applyingPlatform:
+      "The platform pipeline is applying it. With many changes, it takes about 30 minutes.",
+    applyingTeam:
+      "The vending pipeline is creating the team's group and app registrations. It takes a few minutes.",
+    applyingLandingZone:
+      "The vending pipeline is applying it. It takes from a few minutes to about 15 minutes.",
+    doneTitle: "Applying finished",
+    approvedAnd: (who: string) => `${who} approved it, and `,
+    donePlatform:
+      "the platform settings were changed. If the platform is deployed, the change is also applied to Azure (if not, it is applied at the next deployment). ",
+    doneTeam: "it was applied to Entra ID. You can check it on the team page. ",
+    doneLandingZone: "it was applied to Azure. ",
+    applyFailedTitle: "Failed while applying",
+    applyFailedAdmin: {
+      before:
+        "Check the failed run, fix the cause, and re-run it on GitHub. When the re-run passes, this request becomes done. The steps are in ",
+      link: "daily operations",
+      after: ". ",
+    },
+    applyFailedUser:
+      "A platform administrator will look into the cause. You do not need to send the request again.",
+    rejectedTitle: "Rejected",
+    requestAgain: { before: "You can fix the content and ", link: "request again", after: "." },
+    withdrawnTitle: "Withdrawn",
+    notSentTitle: "Could not send to GitHub",
+    notSentNote:
+      "The request did not go ahead. Wait a moment and make the same request again. If it keeps happening, tell a platform administrator.",
+  },
+);
+
+const ACCOUNT_TEXT = defineText(
+  {
+    teamPage: "チームの画面",
+    receiveFailed: "受け取れませんでした。",
+    waitingTitle: "承認を待っています",
+    waitingAdmin: "作る人と理由を確かめて、承認するか、差し戻してください。",
+    waitingUser: "基盤管理者が承認すると、この画面で、アカウントを受け取れます。",
+    readyOtherTitle: "受け取りを待っています",
+    readyOther: (who: string) =>
+      `${who} が承認しました。申請した人が、この画面でアカウントを作り、はじめのパスワードを受け取ります。`,
+    readyTitle: "アカウントを受け取れます",
+    ready: (who: string) =>
+      `${who} が承認しました。押すと、アカウントを作り、はじめのパスワードを 1 回だけ出します。あとから出し直すことはできないので、本人に渡せるときに押してください。`,
+    creating: "作っています",
+    receive: "アカウントを作って、パスワードを受け取る",
+    doneTitle: "アカウントを作りました",
+    doneNote:
+      "パスワードは、受け取ったときに 1 回だけ出しました。忘れたときは、問い合わせてください。",
+    joined: { before: "チームに入れました。", after: "で確かめられます。" },
+    notJoined: {
+      before: "チームには、まだ入っていません。",
+      after: "から、メンバーに足してください。",
+    },
+    failedTitle: "アカウントを作れませんでした",
+    passwordTitle: "はじめのパスワード（この画面を離れると、二度と出ません）",
+    signInName: "サインインの名前",
+    password: "パスワード",
+    handOver:
+      "本人に、直接か、別々の経路で渡してください（チャットやメールに、サインインの名前と一緒に残さない）。本人は、はじめのサインインで、パスワードを変えます。",
+    copied: "コピーしました",
+    copy: "パスワードをコピー",
+  },
+  {
+    teamPage: "the team page",
+    receiveFailed: "Could not receive the account.",
+    waitingTitle: "Waiting for approval",
+    waitingAdmin: "Check the person to create and the reason, then approve or reject.",
+    waitingUser:
+      "When a platform administrator approves, you can receive the account on this page.",
+    readyOtherTitle: "Waiting to be received",
+    readyOther: (who: string) =>
+      `${who} approved it. The requester creates the account on this page and receives the initial password.`,
+    readyTitle: "You can receive the account",
+    ready: (who: string) =>
+      `${who} approved it. Pressing the button creates the account and shows the initial password only once. It cannot be shown again later, so press it when you can hand it over to the person.`,
+    creating: "Creating",
+    receive: "Create the account and receive the password",
+    doneTitle: "The account was created",
+    doneNote:
+      "The password was shown only once, when it was received. If it is lost, ask a question.",
+    joined: { before: "Added to the team. You can check it on ", after: "." },
+    notJoined: { before: "Not in the team yet. Add the person as a member on ", after: "." },
+    failedTitle: "Could not create the account",
+    passwordTitle: "Initial password (it is never shown again once you leave this page)",
+    signInName: "Sign-in name",
+    password: "Password",
+    handOver:
+      "Give it to the person directly, or through a separate channel (do not leave it in chat or e-mail together with the sign-in name). The person changes the password at the first sign-in.",
+    copied: "Copied",
+    copy: "Copy the password",
+  },
+);
+
+const DECIDE_TEXT = defineText(
+  {
+    approve: "承認する",
+    reject: "差し戻す",
+    withdraw: "取り下げる",
+    onlyChecked: "承認できるのは、検査に通った申請だけです。",
+    approveTitle: "この申請を承認しますか",
+    approving: "承認しています",
+    approveAccount:
+      "承認すると、申請した人が、アカウントを受け取れるようになります（はじめのパスワードは、申請した人だけに出ます）。承認した人として、あなたの名前が記録に残ります。",
+    approveChange: {
+      before: "承認すると、この変更が ",
+      after: (platform: boolean) =>
+        ` に入り、${platform ? "基盤" : "払い出し"}のパイプラインが、Azure に適用します。承認した人として、あなたの名前が記録に残ります。`,
+    },
+    purchaseStrong: "予約を買います。取り消せません。",
+    purchaseRest: "買う直前に、Azure の見積もりが上限を超えていれば、買わずに止まります。",
+    rejectTitle: "この申請を差し戻しますか",
+    rejecting: "差し戻しています",
+    rejectNote: "差し戻すと、この申請は終わります。申請した人は、直して、出し直せます。",
+    rejectReason: "差し戻す理由（申請した人に見えます）",
+    withdrawTitle: "この申請を取り下げますか",
+    withdrawing: "取り下げています",
+    withdrawNote: "取り下げると、この申請は終わります。あとから、同じ内容で出し直せます。",
+  },
+  {
+    approve: "Approve",
+    reject: "Reject",
+    withdraw: "Withdraw",
+    onlyChecked: "Only requests that passed the checks can be approved.",
+    approveTitle: "Approve this request?",
+    approving: "Approving",
+    approveAccount:
+      "When you approve, the requester can receive the account (the initial password is shown only to the requester). Your name is recorded as the approver.",
+    approveChange: {
+      before: "When you approve, this change goes into ",
+      after: (platform: boolean) =>
+        `, and the ${platform ? "platform" : "vending"} pipeline applies it to Azure. Your name is recorded as the approver.`,
+    },
+    purchaseStrong: "This buys reservations. It cannot be undone.",
+    purchaseRest:
+      " Just before buying, if the quote from Azure is over the limit, it stops without buying.",
+    rejectTitle: "Reject this request?",
+    rejecting: "Rejecting",
+    rejectNote: "Rejecting ends this request. The requester can fix it and send it again.",
+    rejectReason: "Reason for rejecting (the requester can see it)",
+    withdrawTitle: "Withdraw this request?",
+    withdrawing: "Withdrawing",
+    withdrawNote: "Withdrawing ends this request. You can send the same request again later.",
+  },
+);
+
+const CONTENT_TEXT = defineText(
+  {
+    separator: " ・ ",
+    changes: "変わるところ",
+    changesAccount: "作る人（名前は、ポータルの記録にだけ置き、リポジトリには出しません）",
+    changesNote: "定義のうち、この申請で変わる項目",
+    item: "項目",
+    now: "いま",
+    requested: "申請の内容",
+    none: "（なし）",
+    removed: "（外す）",
+    estimate: "概算",
+    estimateNote:
+      "受け付けたときの、小売価格からの概算（期間の全体の総額）。買う直前に、Azure の見積もりで上限と比べ直します。",
+    noEstimate:
+      "受け付けたときには、概算を出せませんでした。承認の前の検査（plan）が、金額を確かめます。",
+    checks: { running: "実行中", passed: "合格", failed: "失敗" },
+    checksTitle: "検査",
+    checksNote: "設定の検証と、Azure に何が起きるかの確認（plan）。",
+    pullRequest: "GitHub の PR",
+    log: "ログ",
+    sendFailed: "送れませんでした。",
+    question: "内容",
+    answerTitle: "基盤管理者の答え",
+    answer: "答え",
+    sending: "送っています",
+    send: "答える",
+    noAnswer: "まだ、答えていません。答えると、ここに出ます。",
+  },
+  {
+    separator: " · ",
+    changes: "Changes",
+    changesAccount:
+      "The person to create (the name is kept only in the portal's records, not in the repository)",
+    changesNote: "Items of the definition that this request changes",
+    item: "Item",
+    now: "Now",
+    requested: "Requested",
+    none: "(none)",
+    removed: "(removed)",
+    estimate: "Estimate",
+    estimateNote:
+      "The estimate from retail prices when the request was received (the total for the whole term). Just before buying, it is checked again against the limit with a quote from Azure.",
+    noEstimate:
+      "No estimate could be made when the request was received. The check before approval (plan) checks the amount.",
+    checks: { running: "Running", passed: "Passed", failed: "Failed" },
+    checksTitle: "Checks",
+    checksNote: "Validation of the settings, and what will happen in Azure (plan). ",
+    pullRequest: "Pull request on GitHub",
+    log: "Log",
+    sendFailed: "Could not send.",
+    question: "Details",
+    answerTitle: "Answer from the platform administrator",
+    answer: "Answer",
+    sending: "Sending",
+    send: "Send the answer",
+    noAnswer: "No answer yet. The answer will appear here.",
+  },
+);
 
 /** まだ決まっていない（承認も、差し戻しも、取り下げも、されていない）状態。 */
 const UNDECIDED: RequestState[] = ["checking", "check_failed", "waiting"];
 
 export function RequestDetail({ session }: { session: Session }) {
+  const text = useText(TEXT);
   const { id } = useParams();
   const request = useRequest(id);
   const client = useQueryClient();
@@ -43,15 +357,15 @@ export function RequestDetail({ session }: { session: Session }) {
     before.current = state;
   }, [state, client]);
 
-  if (request.isPending) return <Loading label="申請を読み込んでいます" />;
+  if (request.isPending) return <Loading label={text.loading} />;
   if (request.isError) {
     if (request.error instanceof ApiError && request.error.status === 404) {
       return (
-        <Empty title="申請が見つかりません">
-          <p>番号が違うか、あなたの申請ではありません。</p>
+        <Empty title={text.notFound}>
+          <p>{text.notFoundNote}</p>
           <p>
             <Link className="button" to="/requests">
-              申請の一覧へ
+              {text.toList}
             </Link>
           </p>
         </Empty>
@@ -75,26 +389,28 @@ export function RequestDetail({ session }: { session: Session }) {
   return (
     <>
       <p className="crumbs">
-        <Link to="/requests">申請</Link> › <span className="mono">{item.id}</span>
+        <Link to="/requests">{text.requests}</Link> › <span className="mono">{item.id}</span>
       </p>
       <article className="entry">
         <h1 className="entry__title">{nameOf(item)}</h1>
         <div className="entry__body">
           <dl className="kv">
-            <dt>状態</dt>
+            <dt>{text.state}</dt>
             <dd>
               <RequestBadge state={item.state} />
             </dd>
-            <dt>番号</dt>
+            <dt>{text.id}</dt>
             <dd className="mono">{item.id}</dd>
-            <dt>{item.kind === "inquiry" ? "聞いた人" : "申請した人"}</dt>
+            <dt>{item.kind === "inquiry" ? text.asker : text.requester}</dt>
             <dd>
               {item.who}
-              {item.mine && "（あなた）"} ・ {when(item.at)}
+              {item.mine && text.you}
+              {text.separator}
+              {when(item.at)}
             </dd>
             {item.landing_zone && (
               <>
-                <dt>対象</dt>
+                <dt>{text.target}</dt>
                 <dd>
                   {item.display_name} <span className="mono">{item.landing_zone}</span>
                 </dd>
@@ -102,7 +418,7 @@ export function RequestDetail({ session }: { session: Session }) {
             )}
             {item.team && (
               <>
-                <dt>{account ? "入るチーム" : "対象"}</dt>
+                <dt>{account ? text.joinTeam : text.target}</dt>
                 <dd>
                   <Link to={`/teams/${item.team}`}>
                     {account ? item.team : item.display_name || item.team}
@@ -113,8 +429,8 @@ export function RequestDetail({ session }: { session: Session }) {
             )}
             {item.platform && (
               <>
-                <dt>対象</dt>
-                <dd>基盤の設定</dd>
+                <dt>{text.target}</dt>
+                <dd>{text.platformSettings}</dd>
               </>
             )}
           </dl>
@@ -136,7 +452,7 @@ export function RequestDetail({ session }: { session: Session }) {
           {item.kind === "purchase" && <Purchase item={item} />}
           <section className="entry" aria-labelledby="reason-title">
             <h2 className="entry__title" id="reason-title">
-              申請の理由
+              {text.reason}
             </h2>
             <div className="entry__body">
               <p className="quote">{item.reason}</p>
@@ -153,13 +469,13 @@ export function RequestDetail({ session }: { session: Session }) {
 
 /** 進み具合の段と、状態ごとの位置。`at` は、進んでいるところ（その前は、済んでいる）。 */
 type Steps = {
-  steps: string[];
+  steps: keyof (typeof TEXT)["ja"]["steps"];
   at: Partial<Record<RequestState, { at: number; failed?: boolean }>>;
 };
 
 /** PR にする申請。 */
 const PULL: Steps = {
-  steps: ["提出", "検査", "承認", "適用", "完了"],
+  steps: "pull",
   at: {
     checking: { at: 1 },
     check_failed: { at: 1, failed: true },
@@ -173,7 +489,7 @@ const PULL: Steps = {
 const TRACKS: Record<string, Steps> = {
   // アカウントの作成は、PR にしない。承認のあと、申請した人が受け取る。
   account: {
-    steps: ["提出", "承認", "受け取り", "完了"],
+    steps: "account",
     at: {
       waiting: { at: 1 },
       ready: { at: 2 },
@@ -184,13 +500,14 @@ const TRACKS: Record<string, Steps> = {
 };
 
 function Track({ item }: { item: RequestItem }) {
+  const text = useText(TEXT);
   const track = TRACKS[item.kind] ?? PULL;
   const position = track.at[item.state];
   // 差し戻し、取り下げで終わったものには、出さない。
   if (!position) return null;
   return (
-    <ol className="track" aria-label="申請の進み具合">
-      {track.steps.map((label, index) => {
+    <ol className="track" aria-label={text.progress}>
+      {text.steps[track.steps].map((label, index) => {
         const step =
           index < position.at
             ? "done"
@@ -214,11 +531,11 @@ function Track({ item }: { item: RequestItem }) {
               {label}
               <span className="visually-hidden">
                 {step === "done"
-                  ? "（済み）"
+                  ? text.stepDone
                   : step === "current"
-                    ? "（いま）"
+                    ? text.stepCurrent
                     : step === "failed"
-                      ? "（失敗）"
+                      ? text.stepFailed
                       : ""}
               </span>
             </span>
@@ -239,110 +556,103 @@ function Guide({
   admin: boolean;
   onReceive: () => Promise<void>;
 }) {
+  const text = useText(TEXT);
   if (item.kind === "account" && ACCOUNT_STATES.includes(item.state)) {
     return <AccountGuide item={item} admin={admin} onReceive={onReceive} />;
   }
   const github = item.url && (
     <a href={item.url} target="_blank" rel="noreferrer">
-      GitHub で見る
+      {text.viewOnGitHub}
       <ArrowUpRight size={13} aria-hidden="true" />
     </a>
   );
   switch (item.state) {
     case "checking":
       return (
-        <Callout title="検査が動いています">
-          <p>
-            数分で終わります。検査に通ると、基盤管理者の承認を待ちます。この画面は、自動で変わります。
-          </p>
+        <Callout title={text.checkingTitle}>
+          <p>{text.checkingNote}</p>
         </Callout>
       );
     case "check_failed":
       return (
-        <Callout tone="danger" title="検査に通りませんでした">
-          <p>
-            {admin
-              ? "下の「検査」から、原因を確かめられます。差し戻すと、申請した人が、直して出し直せます。"
-              : "このままでは、承認されません。取り下げて、内容を直してから、出し直してください。わからないときは、問い合わせてください。"}
-          </p>
+        <Callout tone="danger" title={text.checkFailedTitle}>
+          <p>{admin ? text.checkFailedAdmin : text.checkFailedUser}</p>
         </Callout>
       );
     case "waiting":
       return (
-        <Callout tone={admin ? "warn" : "info"} title="承認を待っています">
-          <p>
-            {admin
-              ? "検査に通りました。変わるところと理由を確かめて、承認するか、差し戻してください。承認すると、すぐに適用が始まります。"
-              : "検査に通りました。基盤管理者が承認すると、適用が始まります。"}
-          </p>
+        <Callout tone={admin ? "warn" : "info"} title={text.waitingTitle}>
+          <p>{admin ? text.waitingAdmin : text.waitingUser}</p>
         </Callout>
       );
     case "applying":
       return (
-        <Callout title={item.team ? "Entra ID に適用しています" : "Azure に適用しています"}>
+        <Callout title={item.team ? text.applyingEntra : text.applyingAzure}>
           <p>
-            {item.decided_by} が承認しました。
+            {text.approved(item.decided_by)}
             {item.platform
-              ? "基盤のパイプラインが、適用しています。変わるところが多いと、30 分ほどかかります。"
+              ? text.applyingPlatform
               : item.team
-                ? "払い出しのパイプラインが、チームのグループとアプリの登録を作っています。数分かかります。"
-                : "払い出しのパイプラインが、適用しています。数分から十数分かかります。"}
+                ? text.applyingTeam
+                : text.applyingLandingZone}
           </p>
         </Callout>
       );
     case "done":
       return (
-        <Callout title="適用が終わりました">
+        <Callout title={text.doneTitle}>
           <p>
-            {item.decided_by} が承認し、
-            {item.platform
-              ? "基盤の設定が変わりました。基盤がデプロイされていれば、Azure にも適用されています（されていなければ、次のデプロイで反映されます）。"
-              : item.team
-                ? "Entra ID に適用されました。チームの画面で確かめられます。"
-                : "Azure に適用されました。"}
+            {text.approvedAnd(item.decided_by)}
+            {item.platform ? text.donePlatform : item.team ? text.doneTeam : text.doneLandingZone}
             {admin && github}
           </p>
         </Callout>
       );
     case "apply_failed":
       return (
-        <Callout tone="danger" title="適用の途中で、失敗しました">
+        <Callout tone="danger" title={text.applyFailedTitle}>
           <p>
             {admin ? (
               <>
-                失敗した実行を確かめ、原因を直してから、GitHub
-                でやり直してください。やり直しが通ると、この申請は完了になります。手順は{" "}
-                <Link to="/docs/OPS-003">日々の運用の手順</Link> にあります。{github}
+                {text.applyFailedAdmin.before}
+                <Link to="/docs/OPS-003">{text.applyFailedAdmin.link}</Link>
+                {text.applyFailedAdmin.after}
+                {github}
               </>
             ) : (
-              "基盤管理者が、原因を確かめます。申請を出し直す必要は、ありません。"
+              text.applyFailedUser
             )}
           </p>
         </Callout>
       );
     case "rejected":
       return (
-        <Callout tone="warn" title="差し戻されました">
+        <Callout tone="warn" title={text.rejectedTitle}>
           <p className="quote">{item.note}</p>
           <p>
-            {item.decided_by && <>{item.decided_by} ・ </>}
+            {item.decided_by && (
+              <>
+                {item.decided_by}
+                {text.separator}
+              </>
+            )}
             {item.decided_at && when(item.decided_at)}
           </p>
           {item.mine && (
             <p>
-              内容を直して、<Link to="/requests/new">もう一度、申請</Link>できます。
+              {text.requestAgain.before}
+              <Link to="/requests/new">{text.requestAgain.link}</Link>
+              {text.requestAgain.after}
             </p>
           )}
         </Callout>
       );
     case "withdrawn":
-      return <Callout title="取り下げました" />;
+      return <Callout title={text.withdrawnTitle} />;
     case "not_sent":
       return (
-        <Callout tone="danger" title="GitHub に出せませんでした">
-          <p>
-            申請は、進んでいません。少し待って、同じ内容で、もう一度、申請してください。続くときは、基盤管理者に知らせてください。
-          </p>
+        <Callout tone="danger" title={text.notSentTitle}>
+          <p>{text.notSentNote}</p>
         </Callout>
       );
     default:
@@ -363,51 +673,42 @@ function AccountGuide({
   admin: boolean;
   onReceive: () => Promise<void>;
 }) {
+  const text = useText(ACCOUNT_TEXT);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const team = <Link to={`/teams/${item.team}`}>チームの画面</Link>;
+  const team = <Link to={`/teams/${item.team}`}>{text.teamPage}</Link>;
   const receive = async () => {
     setBusy(true);
     setError("");
     try {
       await onReceive();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "受け取れませんでした。");
+      setError(failure instanceof Error ? failure.message : text.receiveFailed);
       setBusy(false);
     }
   };
   switch (item.state) {
     case "waiting":
       return (
-        <Callout tone={admin ? "warn" : "info"} title="承認を待っています">
-          <p>
-            {admin
-              ? "作る人と理由を確かめて、承認するか、差し戻してください。"
-              : "基盤管理者が承認すると、この画面で、アカウントを受け取れます。"}
-          </p>
+        <Callout tone={admin ? "warn" : "info"} title={text.waitingTitle}>
+          <p>{admin ? text.waitingAdmin : text.waitingUser}</p>
         </Callout>
       );
     case "ready":
       if (!item.mine) {
         return (
-          <Callout title="受け取りを待っています">
-            <p>
-              {item.decided_by}{" "}
-              が承認しました。申請した人が、この画面でアカウントを作り、はじめのパスワードを受け取ります。
-            </p>
+          <Callout title={text.readyOtherTitle}>
+            <p>{text.readyOther(item.decided_by)}</p>
           </Callout>
         );
       }
       return (
-        <Callout tone="warn" title="アカウントを受け取れます">
-          <p>
-            {item.decided_by} が承認しました。押すと、アカウントを作り、はじめのパスワードを 1
-            回だけ出します。あとから出し直すことはできないので、本人に渡せるときに押してください。
-          </p>
+        <Callout tone="warn" title={text.readyTitle}>
+          <p>{text.ready(item.decided_by)}</p>
           <p>
             <button type="button" className="button" disabled={busy} onClick={receive}>
               <KeyRound size={15} aria-hidden="true" />
-              {busy ? "作っています" : "アカウントを作って、パスワードを受け取る"}
+              {busy ? text.creating : text.receive}
             </button>
           </p>
           {error && (
@@ -419,22 +720,28 @@ function AccountGuide({
       );
     case "done":
       return (
-        <Callout title="アカウントを作りました">
-          <p>
-            パスワードは、受け取ったときに 1 回だけ出しました。忘れたときは、問い合わせてください。
-          </p>
+        <Callout title={text.doneTitle}>
+          <p>{text.doneNote}</p>
           <p>
             {item.joined ? (
-              <>チームに入れました。{team}で確かめられます。</>
+              <>
+                {text.joined.before}
+                {team}
+                {text.joined.after}
+              </>
             ) : (
-              <>チームには、まだ入っていません。{team}から、メンバーに足してください。</>
+              <>
+                {text.notJoined.before}
+                {team}
+                {text.notJoined.after}
+              </>
             )}
           </p>
         </Callout>
       );
     case "apply_failed":
       return (
-        <Callout tone="danger" title="アカウントを作れませんでした">
+        <Callout tone="danger" title={text.failedTitle}>
           <p>{item.note}</p>
         </Callout>
       );
@@ -445,6 +752,7 @@ function AccountGuide({
 
 /** 受け取ったアカウント。この画面を離れると、パスワードは二度と出ない。 */
 function Password({ upn, password }: { upn: string; password: string }) {
+  const text = useText(ACCOUNT_TEXT);
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     // 閉じる、読み込み直す前に、確かめる。
@@ -457,29 +765,28 @@ function Password({ upn, password }: { upn: string; password: string }) {
     setCopied(true);
   };
   return (
-    <Callout tone="warn" title="はじめのパスワード（この画面を離れると、二度と出ません）">
+    <Callout tone="warn" title={text.passwordTitle}>
       <dl className="kv">
-        <dt>サインインの名前</dt>
+        <dt>{text.signInName}</dt>
         <dd className="mono">{upn}</dd>
-        <dt>パスワード</dt>
+        <dt>{text.password}</dt>
         <dd className="mono">{password}</dd>
       </dl>
-      <p>
-        本人に、直接か、別々の経路で渡してください（チャットやメールに、サインインの名前と一緒に残さない）。本人は、はじめのサインインで、パスワードを変えます。
-      </p>
+      <p>{text.handOver}</p>
       <p>
         <button type="button" className="button button--ghost" onClick={copy}>
           <Copy size={15} aria-hidden="true" />
-          {copied ? "コピーしました" : "パスワードをコピー"}
+          {copied ? text.copied : text.copy}
         </button>
       </p>
     </Callout>
   );
 }
 
-/** アカウントの申請の、作るサインインの名前。 */
+/** アカウントの申請の、作るサインインの名前。項目の名前は、申請したときの言語で残っている。 */
 function upnOf(item: RequestItem) {
-  return item.changes.find((change) => change.label === "サインインの名前")?.after ?? "";
+  const labels = [ACCOUNT_TEXT.ja.signInName, ACCOUNT_TEXT.en.signInName];
+  return item.changes.find((change) => labels.includes(change.label))?.after ?? "";
 }
 
 // --- 決める ----------------------------------------------------------------
@@ -495,6 +802,7 @@ function Actions({
   admin: boolean;
   onChanged: (item: RequestItem) => void;
 }) {
+  const text = useText(DECIDE_TEXT);
   const [asking, setAsking] = useState<Deciding>(null);
   const [note, setNote] = useState("");
   if (!UNDECIDED.includes(item.state)) return null;
@@ -517,7 +825,7 @@ function Actions({
               onClick={() => setAsking("approve")}
             >
               <Check size={15} aria-hidden="true" />
-              承認する
+              {text.approve}
             </button>
             <button
               type="button"
@@ -525,7 +833,7 @@ function Actions({
               onClick={() => setAsking("reject")}
             >
               <Undo2 size={15} aria-hidden="true" />
-              差し戻す
+              {text.reject}
             </button>
           </>
         )}
@@ -535,54 +843,50 @@ function Actions({
             className="button button--ghost"
             onClick={() => setAsking("withdraw")}
           >
-            取り下げる
+            {text.withdraw}
           </button>
         )}
       </p>
-      {admin && item.state !== "waiting" && (
-        <p className="entry__note">承認できるのは、検査に通った申請だけです。</p>
-      )}
+      {admin && item.state !== "waiting" && <p className="entry__note">{text.onlyChecked}</p>}
 
       {asking === "approve" && (
         <Confirm
-          title="この申請を承認しますか"
-          submit="承認する"
-          busyLabel="承認しています"
+          title={text.approveTitle}
+          submit={text.approve}
+          busyLabel={text.approving}
           onSubmit={() => decide("approve")}
           onClose={close}
         >
           {item.kind === "account" ? (
-            <p>
-              承認すると、申請した人が、アカウントを受け取れるようになります（はじめのパスワードは、申請した人だけに出ます）。承認した人として、あなたの名前が記録に残ります。
-            </p>
+            <p>{text.approveAccount}</p>
           ) : (
             <p>
-              承認すると、この変更が <span className="mono">main</span> に入り、
-              {item.platform ? "基盤" : "払い出し"}
-              のパイプラインが、Azure に適用します。承認した人として、あなたの名前が記録に残ります。
+              {text.approveChange.before}
+              <span className="mono">main</span>
+              {text.approveChange.after(item.platform)}
             </p>
           )}
           {item.kind === "purchase" && (
             <p>
-              <strong>予約を買います。取り消せません。</strong>
-              買う直前に、Azure の見積もりが上限を超えていれば、買わずに止まります。
+              <strong>{text.purchaseStrong}</strong>
+              {text.purchaseRest}
             </p>
           )}
         </Confirm>
       )}
       {asking === "reject" && (
         <Confirm
-          title="この申請を差し戻しますか"
-          submit="差し戻す"
-          busyLabel="差し戻しています"
+          title={text.rejectTitle}
+          submit={text.reject}
+          busyLabel={text.rejecting}
           danger
           ready={note.trim().length >= 5}
           onSubmit={() => decide("reject", { note })}
           onClose={close}
         >
-          <p>差し戻すと、この申請は終わります。申請した人は、直して、出し直せます。</p>
+          <p>{text.rejectNote}</p>
           <label className="dialog__field">
-            差し戻す理由（申請した人に見えます）
+            {text.rejectReason}
             <span className="form__input">
               <textarea rows={3} value={note} onChange={(event) => setNote(event.target.value)} />
             </span>
@@ -591,14 +895,14 @@ function Actions({
       )}
       {asking === "withdraw" && (
         <Confirm
-          title="この申請を取り下げますか"
-          submit="取り下げる"
-          busyLabel="取り下げています"
+          title={text.withdrawTitle}
+          submit={text.withdraw}
+          busyLabel={text.withdrawing}
           danger
           onSubmit={() => decide("withdraw")}
           onClose={close}
         >
-          <p>取り下げると、この申請は終わります。あとから、同じ内容で出し直せます。</p>
+          <p>{text.withdrawNote}</p>
         </Confirm>
       )}
     </>
@@ -608,23 +912,22 @@ function Actions({
 // --- 中身 ------------------------------------------------------------------
 
 function Changes({ item }: { item: RequestItem }) {
+  const text = useText(CONTENT_TEXT);
   return (
     <section className="entry" aria-labelledby="changes-title">
       <h2 className="entry__title" id="changes-title">
-        変わるところ
+        {text.changes}
       </h2>
       <p className="entry__note">
-        {item.kind === "account"
-          ? "作る人（名前は、ポータルの記録にだけ置き、リポジトリには出しません）"
-          : "定義のうち、この申請で変わる項目"}
+        {item.kind === "account" ? text.changesAccount : text.changesNote}
       </p>
       <div className="entry__body">
-        <table className="plain stack" aria-label="変わるところ">
+        <table className="plain stack" aria-label={text.changes}>
           <thead>
             <tr>
-              <th scope="col">項目</th>
-              <th scope="col">いま</th>
-              <th scope="col">申請の内容</th>
+              <th scope="col">{text.item}</th>
+              <th scope="col">{text.now}</th>
+              <th scope="col">{text.requested}</th>
             </tr>
           </thead>
           <tbody>
@@ -633,11 +936,11 @@ function Changes({ item }: { item: RequestItem }) {
                 <th scope="row" className="plain__wrap">
                   {change.label}
                 </th>
-                <td data-label="いま" className="diff diff--before">
-                  {change.before || <span className="diff__none">（なし）</span>}
+                <td data-label={text.now} className="diff diff--before">
+                  {change.before || <span className="diff__none">{text.none}</span>}
                 </td>
-                <td data-label="申請の内容" className="diff diff--after">
-                  {change.after || <span className="diff__none">（外す）</span>}
+                <td data-label={text.requested} className="diff diff--after">
+                  {change.after || <span className="diff__none">{text.removed}</span>}
                 </td>
               </tr>
             ))}
@@ -650,46 +953,39 @@ function Changes({ item }: { item: RequestItem }) {
 
 /** 予約の購入の申請の、受け付けたときの概算。 */
 function Purchase({ item }: { item: RequestItem }) {
+  const text = useText(CONTENT_TEXT);
   return (
     <section className="entry" aria-labelledby="estimate-title">
       <h2 className="entry__title" id="estimate-title">
-        概算
+        {text.estimate}
       </h2>
-      <p className="entry__note">
-        受け付けたときの、小売価格からの概算（期間の全体の総額）。買う直前に、Azure
-        の見積もりで上限と比べ直します。
-      </p>
+      <p className="entry__note">{text.estimateNote}</p>
       <div className="entry__body">
-        {item.estimate ? (
-          <EstimateTable estimate={item.estimate} />
-        ) : (
-          <p>
-            受け付けたときには、概算を出せませんでした。承認の前の検査（plan）が、金額を確かめます。
-          </p>
-        )}
+        {item.estimate ? <EstimateTable estimate={item.estimate} /> : <p>{text.noEstimate}</p>}
       </div>
     </section>
   );
 }
 
 const CHECKS = {
-  running: { label: "実行中", tone: "info", icon: CircleDashed },
-  passed: { label: "合格", tone: "ok", icon: Check },
-  failed: { label: "失敗", tone: "danger", icon: X },
+  running: { tone: "info", icon: CircleDashed },
+  passed: { tone: "ok", icon: Check },
+  failed: { tone: "danger", icon: X },
 } as const;
 
 function Checks({ item }: { item: RequestItem }) {
+  const text = useText(CONTENT_TEXT);
   if (item.checks.length === 0) return null;
   return (
     <section className="entry" aria-labelledby="checks-title">
       <h2 className="entry__title" id="checks-title">
-        検査
+        {text.checksTitle}
       </h2>
       <p className="entry__note">
-        設定の検証と、Azure に何が起きるかの確認（plan）。
+        {text.checksNote}
         {item.url && (
           <a href={item.url} target="_blank" rel="noreferrer">
-            GitHub の PR
+            {text.pullRequest}
             <ArrowUpRight size={13} aria-hidden="true" />
           </a>
         )}
@@ -706,16 +1002,17 @@ function Checks({ item }: { item: RequestItem }) {
 }
 
 function CheckRow({ check }: { check: CheckRun }) {
-  const { label, tone, icon } = CHECKS[check.state];
+  const text = useText(CONTENT_TEXT);
+  const { tone, icon } = CHECKS[check.state];
   return (
     <li>
       <Badge tone={tone} icon={icon}>
-        {label}
+        {text.checks[check.state]}
       </Badge>
       <span className="checks__name">{check.name}</span>
       {check.url && (
         <a href={check.url} target="_blank" rel="noreferrer">
-          ログ
+          {text.log}
           <ArrowUpRight size={13} aria-hidden="true" />
         </a>
       )}
@@ -734,6 +1031,7 @@ function Question({
   admin: boolean;
   onChanged: (item: RequestItem) => void;
 }) {
+  const text = useText(CONTENT_TEXT);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -748,7 +1046,7 @@ function Question({
       const problems = failure instanceof ApiError ? failure.problems : [];
       setError(
         problems.map((problem) => problem.message).join(" / ") ||
-          (failure instanceof Error ? failure.message : "送れませんでした。"),
+          (failure instanceof Error ? failure.message : text.sendFailed),
       );
     }
     setBusy(false);
@@ -758,7 +1056,7 @@ function Question({
     <>
       <section className="entry" aria-labelledby="question-title">
         <h2 className="entry__title" id="question-title">
-          内容
+          {text.question}
         </h2>
         <div className="entry__body">
           <p className="quote">{item.reason}</p>
@@ -766,21 +1064,23 @@ function Question({
       </section>
       <section className="entry" aria-labelledby="answer-title">
         <h2 className="entry__title" id="answer-title">
-          基盤管理者の答え
+          {text.answerTitle}
         </h2>
         <div className="entry__body">
           {item.note ? (
             <>
               <p className="quote">{item.note}</p>
               <p className="entry__note">
-                {item.decided_by} ・ {item.decided_at && when(item.decided_at)}
+                {item.decided_by}
+                {text.separator}
+                {item.decided_at && when(item.decided_at)}
               </p>
             </>
           ) : admin ? (
             <form className="form" onSubmit={answer} noValidate>
               <div className="form__field">
                 <label className="form__label" htmlFor="answer">
-                  答え
+                  {text.answer}
                 </label>
                 <span className="form__input">
                   <textarea
@@ -798,12 +1098,12 @@ function Question({
               </div>
               <p className="steps__actions">
                 <button type="submit" className="button" disabled={busy || note.trim().length < 5}>
-                  {busy ? "送っています" : "答える"}
+                  {busy ? text.sending : text.send}
                 </button>
               </p>
             </form>
           ) : (
-            <p>まだ、答えていません。答えると、ここに出ます。</p>
+            <p>{text.noAnswer}</p>
           )}
         </div>
       </section>

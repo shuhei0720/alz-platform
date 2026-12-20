@@ -5,30 +5,110 @@ import { Callout } from "../components/Callout";
 import { Ranked, Tile } from "../components/Charts";
 import { ErrorState, Loading } from "../components/States";
 import { money, monthName, percent } from "../format";
-import { CostNotReady, Months } from "./SubscriptionCosts";
+import { defineText, useText } from "../i18n";
+import { CostNotReady, FOLDED, Months } from "./SubscriptionCosts";
 
 type Ready = Extract<Allocation, { state: "ready" }>;
 
+const TEXT = defineText(
+  {
+    title: "基盤の費用と配賦",
+    intro:
+      "ハブのネットワーク、ログ、ポリシー、このポータルなど、みんなで使う基盤の費用は、払い出したサブスクリプションの費用に比例して、利用者が負担します。ここでは、基盤の費用の内訳と、負担額の計算を確かめられます。",
+    notDeployedTitle: "基盤がデプロイされていません",
+    notDeployed: "費用の表示は、基盤がある間だけ使えます。",
+    loading: "費用を読み込んでいます",
+    rules: {
+      proportional: "",
+      equal: "この月は、どの払い出しにも費用がないので、等分しています。",
+      none: "払い出したサブスクリプションがないので、配賦していません。",
+    },
+    shares: (month: string) => `${month}の配賦`,
+    provisional:
+      "今月の分は、ここまでの実費で計算した見込みです。月が替わると、前月の分として固まります。",
+    platform: "基盤の費用",
+    platformNote: "基盤用と、常設部分用のサブスクリプションの合計",
+    base: "払い出し全体の費用",
+    baseNote: "割合を出すときの分母",
+    mine: "あなたのサブスクリプションの負担",
+    mineNote: "下の表の負担額の合計",
+    formula: "負担額 ＝ 基盤の費用 × （そのサブスクリプションの費用 ÷ 払い出し全体の費用）",
+    rounding: "通貨の最小の単位に丸め、負担額の合計が、基盤の費用にちょうど合うようにしています。",
+    sharesCaption: "払い出しごとの負担額",
+    subscription: "サブスクリプション",
+    cost: "費用",
+    share: "割合",
+    allocated: "負担額",
+    onlyYours:
+      "表には、あなたが Azure のロールを持っているサブスクリプションの分だけを出しています。",
+    breakdown: "基盤の費用の内訳",
+    bySubscription: "サブスクリプションごと",
+    bySubscriptionCaption: "基盤の費用（サブスクリプションごと）",
+    byService: "サービスごと",
+    byServiceCaption: "基盤の費用（サービスごと）",
+    service: "サービス",
+    noCost: "この月の費用は、ありません。",
+  },
+  {
+    title: "Platform costs and cost allocation",
+    intro:
+      "Users pay for the shared platform (the hub network, logs, policies, this portal, and so on) in proportion to the costs of their vended subscriptions. Here you can check the breakdown of the platform costs and how each share is calculated.",
+    notDeployedTitle: "The platform is not deployed",
+    notDeployed: "Costs can be shown only while the platform exists.",
+    loading: "Loading costs",
+    rules: {
+      proportional: "",
+      equal: "No vended subscription has costs this month, so the costs are split equally. ",
+      none: "There are no vended subscriptions, so nothing is allocated. ",
+    },
+    shares: (month: string) => `Cost allocation for ${month}`,
+    provisional:
+      "This month is an estimate from the actual costs so far. It becomes final when the month ends.",
+    platform: "Platform costs",
+    platformNote: "Total of the platform and always-on part subscriptions",
+    base: "Costs of all vended subscriptions",
+    baseNote: "The denominator of each share",
+    mine: "Allocated to your subscriptions",
+    mineNote: "Total of the allocated amounts in the table below",
+    formula:
+      "Allocated amount = platform costs × (costs of the subscription ÷ costs of all vended subscriptions)",
+    rounding:
+      "Amounts are rounded to the smallest unit of the currency, so that they add up to exactly the platform costs.",
+    sharesCaption: "Allocated amount for each vended subscription",
+    subscription: "Subscription",
+    cost: "Cost",
+    share: "Share",
+    allocated: "Allocated",
+    onlyYours: "The table shows only the subscriptions you have an Azure role on.",
+    breakdown: "Breakdown of the platform costs",
+    bySubscription: "By subscription",
+    bySubscriptionCaption: "Platform costs (by subscription)",
+    byService: "By service",
+    byServiceCaption: "Platform costs (by service)",
+    service: "Service",
+    noCost: "There are no costs for this month.",
+  },
+);
+
 export function AllocationPage({ session }: { session: Session }) {
+  const text = useText(TEXT);
   const [params, setParams] = useSearchParams();
   const { deployed } = session.platform;
   const allocation = useAllocation(params.get("month") ?? "", deployed);
   return (
     <>
       <header className="entry">
-        <h1 className="entry__title">基盤の費用と配賦</h1>
+        <h1 className="entry__title">{text.title}</h1>
         <div className="entry__body">
-          <p>
-            ハブのネットワーク、ログ、ポリシー、このポータルなど、みんなで使う基盤の費用は、払い出したサブスクリプションの費用に比例して、利用者が負担します。ここでは、基盤の費用の内訳と、負担額の計算を確かめられます。
-          </p>
+          <p>{text.intro}</p>
         </div>
       </header>
       {!deployed ? (
-        <Callout tone="warn" title="基盤がデプロイされていません">
-          <p>費用の表示は、基盤がある間だけ使えます。</p>
+        <Callout tone="warn" title={text.notDeployedTitle}>
+          <p>{text.notDeployed}</p>
         </Callout>
       ) : allocation.isPending ? (
-        <Loading label="費用を読み込んでいます" />
+        <Loading label={text.loading} />
       ) : allocation.isError ? (
         <ErrorState error={allocation.error} onRetry={() => allocation.refetch()} />
       ) : allocation.data.state !== "ready" ? (
@@ -49,13 +129,8 @@ export function AllocationPage({ session }: { session: Session }) {
   );
 }
 
-const RULES = {
-  proportional: "",
-  equal: "この月は、どの払い出しにも費用がないので、等分しています。",
-  none: "払い出したサブスクリプションがないので、配賦していません。",
-};
-
 function Shares({ view, admin }: { view: Ready; admin: boolean }) {
+  const text = useText(TEXT);
   const { currency, platform, base, rows } = view;
   const mine = rows.reduce((sum, row) => sum + row.allocated, 0);
   const format = (value: number) => money(value, currency);
@@ -63,49 +138,43 @@ function Shares({ view, admin }: { view: Ready; admin: boolean }) {
     <>
       <section className="entry" aria-labelledby="shares-title">
         <h2 className="entry__title" id="shares-title">
-          {monthName(view.month)}の配賦
+          {text.shares(monthName(view.month))}
         </h2>
-        {view.provisional && (
-          <p className="entry__note">
-            今月の分は、ここまでの実費で計算した見込みです。月が替わると、前月の分として固まります。
-          </p>
-        )}
+        {view.provisional && <p className="entry__note">{text.provisional}</p>}
         <div className="entry__body">
           <ul className="tiles">
             <li>
-              <Tile label="基盤の費用" value={format(platform.total)}>
-                基盤用と、常設部分用のサブスクリプションの合計
+              <Tile label={text.platform} value={format(platform.total)}>
+                {text.platformNote}
               </Tile>
             </li>
             <li>
-              <Tile label="払い出し全体の費用" value={format(base)}>
-                割合を出すときの分母
+              <Tile label={text.base} value={format(base)}>
+                {text.baseNote}
               </Tile>
             </li>
             {!admin && (
               <li>
-                <Tile label="あなたのサブスクリプションの負担" value={format(mine)}>
-                  下の表の負担額の合計
+                <Tile label={text.mine} value={format(mine)}>
+                  {text.mineNote}
                 </Tile>
               </li>
             )}
           </ul>
-          <p className="formula">
-            負担額 ＝ 基盤の費用 × （そのサブスクリプションの費用 ÷ 払い出し全体の費用）
-          </p>
+          <p className="formula">{text.formula}</p>
           <p className="entry__note">
-            {RULES[view.rule]}
-            通貨の最小の単位に丸め、負担額の合計が、基盤の費用にちょうど合うようにしています。
+            {text.rules[view.rule]}
+            {text.rounding}
           </p>
           {rows.length > 0 && (
             <table className="plain stack">
-              <caption className="visually-hidden">払い出しごとの負担額</caption>
+              <caption className="visually-hidden">{text.sharesCaption}</caption>
               <thead>
                 <tr>
-                  <th scope="col">サブスクリプション</th>
-                  <th scope="col">費用</th>
-                  <th scope="col">割合</th>
-                  <th scope="col">負担額</th>
+                  <th scope="col">{text.subscription}</th>
+                  <th scope="col">{text.cost}</th>
+                  <th scope="col">{text.share}</th>
+                  <th scope="col">{text.allocated}</th>
                 </tr>
               </thead>
               <tbody>
@@ -114,34 +183,30 @@ function Shares({ view, admin }: { view: Ready; admin: boolean }) {
                     <th scope="row">
                       <Link to={`/subscriptions/${row.id}`}>{row.name}</Link>
                     </th>
-                    <td data-label="費用">{format(row.cost)}</td>
-                    <td data-label="割合">{percent(row.share, 1)}</td>
-                    <td data-label="負担額">{format(row.allocated)}</td>
+                    <td data-label={text.cost}>{format(row.cost)}</td>
+                    <td data-label={text.share}>{percent(row.share, 1)}</td>
+                    <td data-label={text.allocated}>{format(row.allocated)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           )}
-          {!admin && (
-            <p className="entry__note">
-              表には、あなたが Azure のロールを持っているサブスクリプションの分だけを出しています。
-            </p>
-          )}
+          {!admin && <p className="entry__note">{text.onlyYours}</p>}
         </div>
       </section>
 
       <section className="entry" aria-labelledby="platform-title">
         <h2 className="entry__title" id="platform-title">
-          基盤の費用の内訳
+          {text.breakdown}
         </h2>
         <div className="entry__body">
           <figure className="figure">
             <figcaption className="figure__head">
-              <span className="figure__title">サブスクリプションごと</span>
+              <span className="figure__title">{text.bySubscription}</span>
             </figcaption>
             <Ranked
-              caption="基盤の費用（サブスクリプションごと）"
-              head={["サブスクリプション", "費用"]}
+              caption={text.bySubscriptionCaption}
+              head={[text.subscription, text.cost]}
               bars={platform.subscriptions.map((row) => ({
                 key: row.name,
                 name: row.name,
@@ -152,19 +217,19 @@ function Shares({ view, admin }: { view: Ready; admin: boolean }) {
           </figure>
           <figure className="figure">
             <figcaption className="figure__head">
-              <span className="figure__title">サービスごと</span>
+              <span className="figure__title">{text.byService}</span>
             </figcaption>
             {platform.services.length === 0 ? (
-              <p className="figure__note">この月の費用は、ありません。</p>
+              <p className="figure__note">{text.noCost}</p>
             ) : (
               <Ranked
-                caption="基盤の費用（サービスごと）"
-                head={["サービス", "費用"]}
+                caption={text.byServiceCaption}
+                head={[text.service, text.cost]}
                 bars={platform.services.map((row) => ({
                   key: row.name,
                   name: row.name,
                   value: row.cost,
-                  quiet: row.name.startsWith("その他（"),
+                  quiet: FOLDED.test(row.name),
                 }))}
                 format={format}
               />

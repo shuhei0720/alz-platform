@@ -16,6 +16,7 @@ from dataclasses import dataclass
 import httpx
 
 from alzkit.arm import AccessToken, TokenCredential
+from alzportal.i18n import t
 
 MAIL_SCOPE = "https://communication.azure.com/.default"
 MAIL_API = "2025-09-01"
@@ -80,7 +81,12 @@ class Mail:
         while True:
             if wait > 0:
                 if deadline is not None and self._clock() + wait > deadline:
-                    raise MailError("送れる数の上限に達しました。時間をおいて送ってください。")
+                    raise MailError(
+                        t(
+                            "送れる数の上限に達しました。時間をおいて送ってください。",
+                            "The limit on the number of emails was reached. Send later.",
+                        )
+                    )
                 self._sleep(wait)
             response = self._http.post(
                 "/emails:send",
@@ -108,4 +114,7 @@ def _reason(response: httpx.Response) -> str:
         code = response.json()["error"]["code"]
     except (ValueError, KeyError, TypeError):
         code = ""
-    return f"メールを送れませんでした（{response.status_code} {code}）".replace(" ）", "）")
+    return t(
+        f"メールを送れませんでした（{response.status_code} {code}）".replace(" ）", "）"),
+        f"Could not send the email ({response.status_code} {code})".replace(" )", ")"),
+    )

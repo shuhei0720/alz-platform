@@ -39,7 +39,10 @@ def build_validator(name: str, schemas_dir: Path) -> Draft202012Validator:
 
 
 def validate(instance: Any, name: str, schemas_dir: Path, source: str) -> list[Problem]:
-    """`instance` をスキーマ `name` で検証し、違反を位置の順に返す。"""
+    """`instance` をスキーマ `name` で検証し、違反を位置の順に返す。
+
+    文は、jsonschema の文（英語）をそのまま使う。日本語と英語で同じ。
+    """
     validator = build_validator(name, schemas_dir)
     errors = sorted(validator.iter_errors(instance), key=lambda e: list(map(str, e.absolute_path)))
     return [
@@ -47,6 +50,7 @@ def validate(instance: Any, name: str, schemas_dir: Path, source: str) -> list[P
             source=source,
             location="/" + "/".join(str(part) for part in error.absolute_path),
             message=error.message,
+            english=error.message,
         )
         for error in errors
     ]

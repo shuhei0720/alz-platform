@@ -25,6 +25,7 @@ from alzkit.config import Stack
 from alzportal.auth import Principal
 from alzportal.cache import TtlCache
 from alzportal.github import GitHubApp, GitHubError
+from alzportal.i18n import t
 from alzportal.records import Records, RecordsError
 
 log = logging.getLogger("alzportal")
@@ -208,12 +209,19 @@ class Pipeline:
             self._remembered.clear()
             if self.current():
                 raise Busy(
-                    "基盤のデプロイか削除が、いま動いています。終わってから、試してください。"
+                    t(
+                        "基盤のデプロイか削除が、いま動いています。終わってから、試してください。",
+                        "A deploy or destroy of the platform is running. Try again after it "
+                        "finishes.",
+                    )
                 )
             if action == DESTROY and self._vending():
                 # 払い出しの適用と、基盤の削除が重なると、消したものが作り直されて残る。
                 raise Busy(
-                    "払い出しの適用が、いま動いています。終わってから、削除を始めてください。"
+                    t(
+                        "払い出しの適用が、いま動いています。終わってから、削除を始めてください。",
+                        "Vending is being applied. Start the destroy after it finishes.",
+                    )
                 )
             operation = secrets.token_hex(4)
             # 記録を残せないなら、起動しない。

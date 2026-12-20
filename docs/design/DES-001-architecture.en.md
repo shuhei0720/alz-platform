@@ -106,25 +106,25 @@ without the costly parts. What costs money is written in the item definitions (t
 <!-- generated:toggles:start -->
 | Item | Key | free | production | Description | What costs money |
 |:--|:--|:--|:--|:--|:--|
-| Azure Firewall | `firewall` | off | on | ハブに Azure Firewall を置く。無効のときは、corp のスポークはインターネットへの出口を持たない。 | Azure Firewall の時間料金と、通したデータの量 |
-| Azure Firewall の SKU | `firewall_sku` | Standard | Premium | firewall が有効なときに使う SKU。Premium は、侵入の検知と防止（拒否）も行う。Basic は DNS プロキシがない（スポークの名前解決に使う）ため選べない。 | SKU ごとに、Azure Firewall の時間料金が違う |
-| Azure Bastion | `bastion` | off | on | ハブに Azure Bastion を置く。 | Azure Bastion の時間料金 |
-| Azure Bastion の SKU | `bastion_sku` | Standard | Premium | bastion が有効なときに使う SKU。Developer はピアリング先に届かないため選べない。 | SKU ごとに、Azure Bastion の時間料金が違う |
-| DNS Private Resolver | `dns_private_resolver` | off | on | オンプレミスとの名前解決と、Foundry Agent Service を閉域で使う払い出しに必要。 | エンドポイントごとの月額 |
-| ExpressRoute ゲートウェイ | `expressroute_gateway` | off | on | ハブに ExpressRoute ゲートウェイを置く。 | ゲートウェイの時間料金 |
-| VPN ゲートウェイ | `vpn_gateway` | off | on | ハブに VPN ゲートウェイを置く。 | ゲートウェイの時間料金 |
-| DDoS 保護 | `ddos_protection` | none | network | none: なし / ip: パブリック IP 単位 / network: DDoS ネットワーク保護プラン。 | 保護するパブリック IP ごと、またはプランの月額 |
-| Microsoft Sentinel | `sentinel` | off | on | セキュリティ用サブスクリプションのワークスペースで Sentinel を有効にする。 | ワークスペースに取り込むログの量 |
-| Defender for Cloud の有料プラン | `defender_plans` | resource_manager, key_vault | resource_manager, key_vault, servers_p2, storage, app_service, sql, sql_on_vm, open_source_databases, cosmos_db, containers, cspm, ai | 基盤用のサブスクリプションと、払い出したサブスクリプションで、既定で有効にするプラン。書いたものだけを有効にする。費用は、それぞれのサブスクリプションに掛かる。払い出しごとに変えるときは、払い出しの定義に書く。 | プランごとに、サブスクリプションやリソースの数 |
-| ログのリージョン複製 | `log_replication` | off | off | Log Analytics ワークスペースをもう一方のリージョンに複製する。VM Insights・Container Insights と併用できない。 | 複製するログの量 |
-| 不変ストレージへのログ書き出し | `log_immutable_export` | off | on | 監査のログ（長期保管するテーブル）を、テーブルの長期保持に加えて、だれにも消せないストレージへ書き出す。書き出し先の保持の設定は、有効にしたときにロックする（取り消せない）。 | 書き出すログの量と、ストレージの保管料 |
-| リソースの診断ログをすべて集める | `resource_logs_all` | off | on | 有効: すべての種類の診断ログを、ポリシーで自動的に集める。無効: 監査の種類だけを集める。ログの取り込みに費用がかかる。 | 取り込むログの量 |
-| Azure Monitor Baseline Alerts | `amba` | off | on | Microsoft の推奨アラート（AMBA）を、基盤用と払い出したサブスクリプションのリソースに、ポリシーで自動的に作る。通知は、サービス正常性の通知と同じ宛先に届く（基盤用は基盤の担当、払い出しはその責任者）。 | アラートのルールの月額（メトリックのアラートは監視する時系列ごと、ログ検索のアラートは評価の頻度ごと） |
-| Traffic Analytics | `traffic_analytics` | off | on | VNet フローログを Traffic Analytics で分析する。 | 分析するフローログの量 |
-| VM Insights | `vm_insights` | off | on | 仮想マシンの性能と依存関係のデータを、ポリシーで自動的に集める。ログの取り込みに費用がかかる。 | 取り込むログの量 |
-| 変更履歴とインベントリ | `change_tracking` | off | on | 仮想マシンの構成の変更履歴を、ポリシーで自動的に集める。ログの取り込みに費用がかかる。 | 取り込むログの量 |
-| 仮想マシンの自動バックアップ | `vm_backup` | off | on | バックアップのない仮想マシンに、ポリシーで自動的にバックアップを設定する。バックアップの費用がかかる。 | 保護する仮想マシンの数と、バックアップの保管料 |
-| サービス別のガードレールの強制 | `guardrails_enforced` | on | on | ALZ ライブラリが、違反を記録するだけの設定で割り当てるガードレール（Enforce-GR-*、Enforce-Encrypt-CMK0、Enforce-Subnet-Private）を、違反を拒否する設定にする。無効にすると、ライブラリの既定（記録だけ）のままになる。すでにリソースのある環境に入れるときに、記録だけから始めるための項目。 | none |
+| Azure Firewall | `firewall` | off | on | Places Azure Firewall in the hub. When disabled, corp spokes have no outbound path to the internet. | Hourly charge of Azure Firewall and the amount of data processed |
+| Azure Firewall SKU | `firewall_sku` | Standard | Premium | SKU used when firewall is enabled. Premium also does intrusion detection and prevention (deny). Basic cannot be chosen because it has no DNS proxy (used for name resolution in the spokes). | The hourly charge of Azure Firewall differs by SKU |
+| Azure Bastion | `bastion` | off | on | Places Azure Bastion in the hub. | Hourly charge of Azure Bastion |
+| Azure Bastion SKU | `bastion_sku` | Standard | Premium | SKU used when bastion is enabled. Developer cannot be chosen because it cannot reach peered networks. | The hourly charge of Azure Bastion differs by SKU |
+| DNS Private Resolver | `dns_private_resolver` | off | on | Needed for name resolution with on-premises networks, and for landing zones that use Foundry Agent Service over private networks. | Monthly charge per endpoint |
+| ExpressRoute gateway | `expressroute_gateway` | off | on | Places an ExpressRoute gateway in the hub. | Hourly charge of the gateway |
+| VPN gateway | `vpn_gateway` | off | on | Places a VPN gateway in the hub. | Hourly charge of the gateway |
+| DDoS protection | `ddos_protection` | none | network | none: none / ip: per public IP / network: DDoS Network Protection plan. | Monthly charge per protected public IP, or of the plan |
+| Microsoft Sentinel | `sentinel` | off | on | Enables Sentinel on the workspace in the security subscription. | Amount of logs ingested into the workspace |
+| Paid Defender for Cloud plans | `defender_plans` | resource_manager, key_vault | resource_manager, key_vault, servers_p2, storage, app_service, sql, sql_on_vm, open_source_databases, cosmos_db, containers, cspm, ai | Plans enabled by default in the platform subscriptions and in vended subscriptions. Only the plans written are enabled. The cost is charged to each subscription. To change them for one landing zone, write them in its landing zone definition. | Per plan, the number of subscriptions or resources |
+| Log replication to another region | `log_replication` | off | off | Replicates the Log Analytics workspace to the other region. Cannot be used together with VM Insights or Container Insights. | Amount of logs replicated |
+| Log export to immutable storage | `log_immutable_export` | off | on | Exports audit logs (the tables kept long term) to storage where no one can delete them, in addition to the long-term retention of the tables. The retention setting of the export destination is locked when this is enabled (cannot be undone). | Amount of logs exported, and the storage charge |
+| All resource diagnostic logs | `resource_logs_all` | off | on | Enabled: policies automatically collect diagnostic logs of all categories. Disabled: only the audit categories are collected. Log ingestion costs money. | Amount of logs ingested |
+| Azure Monitor Baseline Alerts | `amba` | off | on | Policies automatically create the alerts that Microsoft recommends (AMBA) for resources in the platform subscriptions and in vended subscriptions. Notifications go to the same recipients as service health notifications (the platform contacts for platform subscriptions, the owner for landing zones). | Monthly charge of the alert rules (per monitored time series for metric alerts, by evaluation frequency for log search alerts) |
+| Traffic Analytics | `traffic_analytics` | off | on | Analyzes VNet flow logs with Traffic Analytics. | Amount of flow logs analyzed |
+| VM Insights | `vm_insights` | off | on | Policies automatically collect performance and dependency data of virtual machines. Log ingestion costs money. | Amount of logs ingested |
+| Change tracking and inventory | `change_tracking` | off | on | Policies automatically collect the configuration change history of virtual machines. Log ingestion costs money. | Amount of logs ingested |
+| Automatic backup of virtual machines | `vm_backup` | off | on | Policies automatically configure backup for virtual machines that have none. Backup costs money. | Number of protected virtual machines, and the backup storage charge |
+| Enforcement of service guardrails | `guardrails_enforced` | on | on | Changes the guardrails that the ALZ library assigns to only record violations (Enforce-GR-*, Enforce-Encrypt-CMK0, Enforce-Subnet-Private) so that they deny violations. When disabled, the library default (record only) is kept. This toggle lets you start with recording only when you bring the platform into an environment that already has resources. | none |
 <!-- generated:toggles:end -->
 
 This resolution is implemented in both Terraform (`modules/config`) and Python (`alzkit.config`).

@@ -10,6 +10,7 @@ import "./styles/base.css";
 import "./styles/layout.css";
 import "./styles/components.css";
 import "./styles/docs.css";
+import "./styles/learn.css";
 import "./styles/requests.css";
 import "./styles/diagram.css";
 import "./styles/insights.css";
@@ -17,6 +18,7 @@ import "./styles/addresses.css";
 import "./styles/agents.css";
 import "./styles/teams.css";
 import "./styles/ledger.css";
+import "./styles/intro.css";
 
 const queryClient = new QueryClient({
   defaultOptions: {

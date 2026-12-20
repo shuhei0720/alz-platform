@@ -28,6 +28,7 @@ from alzkit.config import Platform
 from alzkit.graph import GRAPH_ENDPOINT, GraphClient, GraphError
 from alzportal.auth import Principal
 from alzportal.cache import TtlCache
+from alzportal.i18n import t
 from alzportal.records import Records, newest_first
 
 log = logging.getLogger("alzportal")
@@ -321,8 +322,12 @@ class Teams:
             if error.status_code == 404:
                 # 足したばかりのメンバーは、Graph がまだ見つけられない（1 分ほど）。
                 raise NotReady(
-                    "足したばかりのメンバーは、まだ外せません。"
-                    "1 分ほど待って、もう一度試してください。"
+                    t(
+                        "足したばかりのメンバーは、まだ外せません。"
+                        "1 分ほど待って、もう一度試してください。",
+                        "A member who was just added cannot be removed yet. Wait about a minute "
+                        "and try again.",
+                    )
                 ) from error
             raise _refused(error) from error
         self._wrote(who, name, team.group_id, found, present=False)
@@ -360,8 +365,12 @@ class Teams:
             raise NotAllowed(name)
         if not team.group_id:
             raise NotReady(
-                "このチームのグループは、まだ Entra ID にありません。"
-                "チームを足した申請が適用されるまで、待ってください。"
+                t(
+                    "このチームのグループは、まだ Entra ID にありません。"
+                    "チームを足した申請が適用されるまで、待ってください。",
+                    "The group of this team is not in Entra ID yet. Wait until the request that "
+                    "added the team is applied.",
+                )
             )
         return team
 
@@ -406,8 +415,14 @@ def _person(item: Mapping[str, Any]) -> Person:
 def _credential(item: Mapping[str, Any]) -> str:
     if "github" in item:
         github = item["github"]
-        return f"GitHub Actions: {github['repository']} の環境 {github['environment']}"
-    return f"マネージド ID: {item['managed_identity']}"
+        return t(
+            f"GitHub Actions: {github['repository']} の環境 {github['environment']}",
+            f"GitHub Actions: environment {github['environment']} of {github['repository']}",
+        )
+    return t(
+        f"マネージド ID: {item['managed_identity']}",
+        f"Managed identity: {item['managed_identity']}",
+    )
 
 
 def _already_member(error: GraphError) -> bool:
@@ -419,7 +434,13 @@ def _refused(error: GraphError) -> Exception:
     if error.status_code in (403, 404):
         # 作った直後のグループは、所有者の反映が追いつかず、断られることがある。
         return NotReady(
-            "Entra ID が、ポータルに、このグループを変えさせません。グループを作った直後なら、"
-            "1 分ほど待って、もう一度試してください。続くときは、基盤管理者に知らせてください。"
+            t(
+                "Entra ID が、ポータルに、このグループを変えさせません。グループを作った直後なら、"
+                "1 分ほど待って、もう一度試してください。"
+                "続くときは、基盤管理者に知らせてください。",
+                "Entra ID does not let the portal change this group. If the group was just "
+                "created, wait about a minute and try again. If it continues, tell a platform "
+                "administrator.",
+            )
         )
     return error

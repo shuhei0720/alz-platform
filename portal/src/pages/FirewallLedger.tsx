@@ -14,28 +14,201 @@ import { Callout } from "../components/Callout";
 import { Tile } from "../components/Charts";
 import { Empty, ErrorState, Loading } from "../components/States";
 import { count, csvCell } from "../format";
+import { defineText, textOf, useText } from "../i18n";
 import { closedReason } from "./Requests";
 
-const SCOPES: Record<FirewallRule["scope"], string> = {
-  common: "共通ルール",
-  landing_zone: "払い出しのルール",
+/** 区分の並び。 */
+const SCOPES: FirewallRule["scope"][] = ["common", "landing_zone"];
+
+type Tone = "ok" | "info" | "warn" | "danger" | "neutral";
+
+const STATUSES: Record<FirewallRule["status"], { tone: Tone }> = {
+  active: { tone: "ok" },
+  pending: { tone: "info" },
+  inactive: { tone: "neutral" },
+  removing: { tone: "warn" },
 };
 
-const STATUSES: Record<
-  FirewallRule["status"],
-  { label: string; tone: "ok" | "info" | "warn" | "danger" | "neutral" }
-> = {
-  active: { label: "効いている", tone: "ok" },
-  pending: { label: "反映待ち", tone: "info" },
-  inactive: { label: "効いていない", tone: "neutral" },
-  removing: { label: "削除待ち", tone: "warn" },
-};
+const TEXT = defineText(
+  {
+    scopes: {
+      common: "共通ルール",
+      landing_zone: "払い出しのルール",
+    },
+    statuses: {
+      active: "効いている",
+      pending: "反映待ち",
+      inactive: "効いていない",
+      removing: "削除待ち",
+    },
+    loading: "台帳を読み込んでいます",
+    heading: "ファイアウォールのルール",
+    aboutFirewall:
+      "corp のスポークから外への通信は、ハブの Azure Firewall を通ります。ルールに書いた通信だけを通し、ほかは通しません。",
+    aboutCommon:
+      "共通ルール: どのスポークからも通す通信です（Windows Update や時刻の同期など）。変えられるのは、基盤管理者だけです。",
+    aboutLandingZone:
+      "払い出しのルール: 払い出しごとに、申請で足す通信（穴あけ）です。送信元は、その払い出しの VNet です。外から VNet への通信（inbound）も書けます。",
+    noFirewall: "この基盤には、いま Azure Firewall がありません",
+    noFirewallNote:
+      "free の構成です。ルールは定義に残り、基盤管理者が Azure Firewall を置く構成（production）にすると効きます。それまで、corp のスポークは、インターネットへの出口を持ちません。",
+    requestFor: (name: string) => `${name} のルールを申請する`,
+    changeCommon: "共通ルールを変える",
+    none: "見られるルールがありません",
+    noneNote: "共通ルールは、基盤の設定（config/settings.yaml）に書きます。",
+    shown: (shown: number, all: number) =>
+      `${count(shown)} 件を表示しています（全部で ${count(all)} 件）。`,
+    save: "CSV で保存",
+    noMatch: "当てはまるルールがありません",
+    noMatchNote: "絞り込みを変えてください。",
+    usage: (limit: number) =>
+      `払い出しのルールのまとまり（リージョンごとに ${count(limit)} 件まで）:`,
+    used: (region: string, used: number) => `${region} ${count(used)} 件`,
+    separator: "、",
+    counts: "区分ごとの数",
+    all: "全部",
+    number: (value: number) => `${count(value)} 件`,
+    search: "ルールを探す",
+    searchPlaceholder: "ルールの名前、目的、宛先で探す",
+    scope: "区分",
+    everything: "すべて",
+    landingZone: "払い出し",
+    status: "状態",
+    caption: "ファイアウォールのルールの台帳",
+    rule: "ルール",
+    direction: "向き",
+    destination: "宛先",
+    common: "共通",
+    inbound: "外から",
+    outbound: "外へ",
+    more: (value: number) => `（ほか ${count(value)} 件）`,
+    purpose: "目的",
+    open: "（",
+    close: "）",
+    type: "種類",
+    application: "application（宛先を名前で決め、HTTP と HTTPS を通す）",
+    network: "network（宛先をアドレス、サービスタグ、名前で決める）",
+    source: "送信元",
+    ports: "プロトコルとポート",
+    regions: "リージョン",
+    pendingNote:
+      "定義にはあり、ファイアウォールのポリシーにまだ入っていません。パイプラインが動くと入ります。",
+    removingNote:
+      "払い出しを取り消しました。次に払い出しのパイプラインが動くと、ルールも消えます。",
+    changeLandingZone: "この払い出しのルールを変える",
+    fromOutside: "外から VNet へ",
+    toOutside: "VNet から外へ",
+    allSpokes: (networks: string) => `すべてのスポーク（${networks}）`,
+    thisVnetOf: (networks: string) => `この払い出しの VNet（${networks}）`,
+    thisVnet: "この払い出しの VNet",
+    tag: (tag: string) => `${tag}（タグ）`,
+    csv: [
+      "ルール",
+      "目的",
+      "区分",
+      "払い出し",
+      "種類",
+      "向き",
+      "送信元",
+      "宛先",
+      "プロトコルとポート",
+      "リージョン",
+      "状態",
+    ],
+  },
+  {
+    scopes: {
+      common: "Common rules",
+      landing_zone: "Landing zone rules",
+    },
+    statuses: {
+      active: "In effect",
+      pending: "To be applied",
+      inactive: "Not in effect",
+      removing: "To be removed",
+    },
+    loading: "Loading the ledger",
+    heading: "Firewall rules",
+    aboutFirewall:
+      "Outbound traffic from corp spokes goes through the Azure Firewall in the hub. Only the traffic written in the rules is allowed, and everything else is blocked.",
+    aboutCommon:
+      "Common rules: traffic allowed from every spoke (Windows Update, time sync and so on). Only platform administrators can change them.",
+    aboutLandingZone:
+      "Landing zone rules: traffic added by request for each landing zone. The source is the VNet of that landing zone. Traffic from outside to the VNet (inbound) can be written too.",
+    noFirewall: "This platform has no Azure Firewall right now",
+    noFirewallNote:
+      "This is the free profile. The rules stay in the definitions and take effect when a platform administrator switches to a profile with Azure Firewall (production). Until then, corp spokes have no way out to the internet.",
+    requestFor: (name: string) => `Request rules for ${name}`,
+    changeCommon: "Change the common rules",
+    none: "No rules to show",
+    noneNote: "Common rules are written in the platform settings (config/settings.yaml).",
+    shown: (shown: number, all: number) => `Showing ${count(shown)} of ${count(all)}.`,
+    save: "Save as CSV",
+    noMatch: "No matching rules",
+    noMatchNote: "Change the filters.",
+    usage: (limit: number) =>
+      `Rule collections for landing zones (up to ${count(limit)} per region):`,
+    used: (region: string, used: number) => `${region} ${count(used)}`,
+    separator: ", ",
+    counts: "Count by category",
+    all: "All",
+    number: (value: number) => count(value),
+    search: "Search rules",
+    searchPlaceholder: "Search by rule name, purpose or destination",
+    scope: "Category",
+    everything: "All",
+    landingZone: "Landing zone",
+    status: "State",
+    caption: "Firewall rule ledger",
+    rule: "Rule",
+    direction: "Direction",
+    destination: "Destination",
+    common: "Common",
+    inbound: "Inbound",
+    outbound: "Outbound",
+    more: (value: number) => ` (and ${count(value)} more)`,
+    purpose: "Purpose",
+    open: " (",
+    close: ")",
+    type: "Type",
+    application: "application (destinations by name; allows HTTP and HTTPS)",
+    network: "network (destinations by address, service tag or name)",
+    source: "Source",
+    ports: "Protocols and ports",
+    regions: "Regions",
+    pendingNote:
+      "It is in the definition but not in the firewall policy yet. It is added when the pipeline runs.",
+    removingNote:
+      "The landing zone was cancelled. Its rules are removed the next time the vending pipeline runs.",
+    changeLandingZone: "Change the rules of this landing zone",
+    fromOutside: "From outside to the VNet",
+    toOutside: "From the VNet to outside",
+    allSpokes: (networks: string) => `All spokes (${networks})`,
+    thisVnetOf: (networks: string) => `The VNet of this landing zone (${networks})`,
+    thisVnet: "The VNet of this landing zone",
+    tag: (tag: string) => `${tag} (tag)`,
+    csv: [
+      "Rule",
+      "Purpose",
+      "Category",
+      "Landing zone",
+      "Type",
+      "Direction",
+      "Source",
+      "Destination",
+      "Protocols and ports",
+      "Regions",
+      "State",
+    ],
+  },
+);
 
 const DEFAULT_PORTS: Record<string, string> = { Https: "443", Http: "80" };
 
 type Filter = { text: string; scope: string; landingZone: string; status: string };
 
 export function FirewallLedger({ session }: { session: Session }) {
+  const text = useText(TEXT);
   const ledger = useFirewallLedger();
   const [filter, setFilter] = useState<Filter>({
     text: "",
@@ -48,37 +221,24 @@ export function FirewallLedger({ session }: { session: Session }) {
   const open = closedReason(session.platform) === "";
   const settingsOpen = closedReason(session.platform, true) === "";
 
-  if (ledger.isPending) return <Loading label="台帳を読み込んでいます" />;
+  if (ledger.isPending) return <Loading label={text.loading} />;
   if (ledger.isError) return <ErrorState error={ledger.error} onRetry={() => ledger.refetch()} />;
   const data = ledger.data;
   const requestable = data.landing_zones.filter((item) => item.can_request);
   return (
     <section className="entry" aria-labelledby="firewall-title">
       <h2 className="entry__title" id="firewall-title">
-        ファイアウォールのルール
+        {text.heading}
       </h2>
       <div className="entry__body">
         <ul className="ledger__list">
-          <li>
-            corp のスポークから外への通信は、ハブの Azure Firewall
-            を通ります。ルールに書いた通信だけを通し、ほかは通しません。
-          </li>
-          <li>
-            共通ルール: どのスポークからも通す通信です（Windows Update
-            や時刻の同期など）。変えられるのは、基盤管理者だけです。
-          </li>
-          <li>
-            払い出しのルール: 払い出しごとに、申請で足す通信（穴あけ）です。送信元は、その払い出しの
-            VNet です。外から VNet への通信（inbound）も書けます。
-          </li>
+          <li>{text.aboutFirewall}</li>
+          <li>{text.aboutCommon}</li>
+          <li>{text.aboutLandingZone}</li>
         </ul>
         {!data.firewall && (
-          <Callout title="この基盤には、いま Azure Firewall がありません">
-            <p>
-              free の構成です。ルールは定義に残り、基盤管理者が Azure Firewall
-              を置く構成（production）にすると効きます。それまで、corp
-              のスポークは、インターネットへの出口を持ちません。
-            </p>
+          <Callout title={text.noFirewall}>
+            <p>{text.noFirewallNote}</p>
           </Callout>
         )}
         {session.user.admin && <Usage ledger={data} />}
@@ -91,20 +251,20 @@ export function FirewallLedger({ session }: { session: Session }) {
                   className="button"
                   to={`/requests/new/firewall?landing_zone=${encodeURIComponent(item.landing_zone)}`}
                 >
-                  {item.display_name} のルールを申請する
+                  {text.requestFor(item.display_name)}
                 </Link>
               ))}
             {settingsOpen && session.user.admin && (
               <Link className="button button--ghost" to="/requests/new/firewall_common">
-                共通ルールを変える
+                {text.changeCommon}
               </Link>
             )}
           </p>
         )}
       </div>
       {(rules ?? []).length === 0 ? (
-        <Empty title="見られるルールがありません">
-          <p>共通ルールは、基盤の設定（config/settings.yaml）に書きます。</p>
+        <Empty title={text.none}>
+          <p>{text.noneNote}</p>
         </Empty>
       ) : (
         <>
@@ -112,7 +272,7 @@ export function FirewallLedger({ session }: { session: Session }) {
           <Filters rules={rules ?? []} filter={filter} change={setFilter} />
           <div className="ledger__tools">
             <p className="entry__note" aria-live="polite">
-              {count(rows.length)} 件を表示しています（全部で {count((rules ?? []).length)} 件）。
+              {text.shown(rows.length, (rules ?? []).length)}
             </p>
             <button
               type="button"
@@ -120,12 +280,12 @@ export function FirewallLedger({ session }: { session: Session }) {
               disabled={rows.length === 0}
               onClick={() => save(rows)}
             >
-              <Download size={15} aria-hidden="true" /> CSV で保存
+              <Download size={15} aria-hidden="true" /> {text.save}
             </button>
           </div>
           {rows.length === 0 ? (
-            <Empty title="当てはまるルールがありません">
-              <p>絞り込みを変えてください。</p>
+            <Empty title={text.noMatch}>
+              <p>{text.noMatchNote}</p>
             </Empty>
           ) : (
             <Table rows={rows} open={open} settingsOpen={settingsOpen} />
@@ -138,29 +298,31 @@ export function FirewallLedger({ session }: { session: Session }) {
 
 /** ポリシー 1 つに置ける、払い出しのルールのまとまりの数と、使っている数（基盤管理者だけ）。 */
 function Usage({ ledger }: { ledger: Ledger }) {
+  const text = useText(TEXT);
   const regions = Object.entries(ledger.used);
   if (regions.length === 0) return null;
   return (
     <p className="entry__note">
-      払い出しのルールのまとまり（リージョンごとに {count(ledger.limit)} 件まで）:{" "}
-      {regions.map(([region, used]) => `${region} ${count(used)} 件`).join("、")}
+      {text.usage(ledger.limit)}{" "}
+      {regions.map(([region, used]) => text.used(region, used)).join(text.separator)}
     </p>
   );
 }
 
 function Counts({ rules }: { rules: FirewallRule[] }) {
-  const shown = (Object.keys(SCOPES) as FirewallRule["scope"][]).map((scope) => ({
+  const text = useText(TEXT);
+  const shown = SCOPES.map((scope) => ({
     scope,
     number: rules.filter((rule) => rule.scope === scope).length,
   }));
   return (
-    <ul className="tiles" aria-label="区分ごとの数">
+    <ul className="tiles" aria-label={text.counts}>
       <li>
-        <Tile label="全部" value={`${count(rules.length)} 件`} />
+        <Tile label={text.all} value={text.number(rules.length)} />
       </li>
       {shown.map(({ scope, number }) => (
         <li key={scope}>
-          <Tile label={SCOPES[scope]} value={`${count(number)} 件`} />
+          <Tile label={text.scopes[scope]} value={text.number(number)} />
         </li>
       ))}
     </ul>
@@ -176,6 +338,7 @@ function Filters({
   filter: Filter;
   change: (next: Filter) => void;
 }) {
+  const text = useText(TEXT);
   const owners = [
     ...new Map(
       rules
@@ -188,36 +351,36 @@ function Filters({
     <div className="ledger__filters">
       <label className="field ledger__search">
         <Search className="field__icon" size={15} aria-hidden="true" />
-        <span className="visually-hidden">ルールを探す</span>
+        <span className="visually-hidden">{text.search}</span>
         <input
           type="search"
-          placeholder="ルールの名前、目的、宛先で探す"
+          placeholder={text.searchPlaceholder}
           value={filter.text}
           onChange={(event) => change({ ...filter, text: event.target.value })}
         />
       </label>
       <label className="ledger__choice">
-        区分
+        {text.scope}
         <select
           value={filter.scope}
           onChange={(event) => change({ ...filter, scope: event.target.value })}
         >
-          <option value="">すべて</option>
-          {(Object.keys(SCOPES) as FirewallRule["scope"][]).map((scope) => (
+          <option value="">{text.everything}</option>
+          {SCOPES.map((scope) => (
             <option key={scope} value={scope}>
-              {SCOPES[scope]}
+              {text.scopes[scope]}
             </option>
           ))}
         </select>
       </label>
       {owners.length > 1 && (
         <label className="ledger__choice">
-          払い出し
+          {text.landingZone}
           <select
             value={filter.landingZone}
             onChange={(event) => change({ ...filter, landingZone: event.target.value })}
           >
-            <option value="">すべて</option>
+            <option value="">{text.everything}</option>
             {owners.map(([name, display]) => (
               <option key={name} value={name}>
                 {display}
@@ -227,15 +390,15 @@ function Filters({
         </label>
       )}
       <label className="ledger__choice">
-        状態
+        {text.status}
         <select
           value={filter.status}
           onChange={(event) => change({ ...filter, status: event.target.value })}
         >
-          <option value="">すべて</option>
+          <option value="">{text.everything}</option>
           {statuses.map((status) => (
             <option key={status} value={status}>
-              {STATUSES[status].label}
+              {text.statuses[status]}
             </option>
           ))}
         </select>
@@ -253,6 +416,7 @@ function Table({
   open: boolean;
   settingsOpen: boolean;
 }) {
+  const text = useText(TEXT);
   const [expanded, setExpanded] = useState<string[]>([]);
   const toggle = (key: string) =>
     setExpanded(
@@ -260,14 +424,14 @@ function Table({
     );
   return (
     <table className="plain stack ledger">
-      <caption className="visually-hidden">ファイアウォールのルールの台帳</caption>
+      <caption className="visually-hidden">{text.caption}</caption>
       <thead>
         <tr>
-          <th scope="col">ルール</th>
-          <th scope="col">区分</th>
-          <th scope="col">向き</th>
-          <th scope="col">宛先</th>
-          <th scope="col">状態</th>
+          <th scope="col">{text.rule}</th>
+          <th scope="col">{text.scope}</th>
+          <th scope="col">{text.direction}</th>
+          <th scope="col">{text.destination}</th>
+          <th scope="col">{text.status}</th>
         </tr>
       </thead>
       <tbody>
@@ -295,13 +459,17 @@ function Table({
                   </button>
                   <span className="ledger__line">{rule.description}</span>
                 </th>
-                <td data-label="区分">{rule.scope === "common" ? "共通" : rule.display_name}</td>
-                <td data-label="向き">{rule.direction === "inbound" ? "外から" : "外へ"}</td>
-                <td data-label="宛先" className="plain__wrap">
+                <td data-label={text.scope}>
+                  {rule.scope === "common" ? text.common : rule.display_name}
+                </td>
+                <td data-label={text.direction}>
+                  {rule.direction === "inbound" ? text.inbound : text.outbound}
+                </td>
+                <td data-label={text.destination} className="plain__wrap">
                   <Destinations rule={rule} />
                 </td>
-                <td data-label="状態">
-                  <Badge tone={STATUSES[rule.status].tone}>{STATUSES[rule.status].label}</Badge>
+                <td data-label={text.status}>
+                  <Badge tone={STATUSES[rule.status].tone}>{text.statuses[rule.status]}</Badge>
                 </td>
               </tr>
               {shown && (
@@ -321,65 +489,58 @@ function Table({
 
 /** 宛先の要約。長いときは、はじめの 2 つと、残りの数。 */
 function Destinations({ rule }: { rule: FirewallRule }) {
+  const text = useText(TEXT);
   const all = destinations(rule);
   return (
     <span className="mono">
       {all.slice(0, 2).join(", ")}
-      {all.length > 2 && <span className="muted">（ほか {count(all.length - 2)} 件）</span>}
+      {all.length > 2 && <span className="muted">{text.more(all.length - 2)}</span>}
     </span>
   );
 }
 
 function Details({ rule, open }: { rule: FirewallRule; open: boolean }) {
+  const text = useText(TEXT);
   return (
     <>
       <dl className="kv">
-        <dt>目的</dt>
+        <dt>{text.purpose}</dt>
         <dd>{rule.description}</dd>
         {rule.landing_zone && (
           <>
-            <dt>払い出し</dt>
+            <dt>{text.landingZone}</dt>
             <dd>
-              {rule.display_name}（<span className="mono">{rule.landing_zone}</span>）
+              {rule.display_name}
+              {text.open}
+              <span className="mono">{rule.landing_zone}</span>
+              {text.close}
             </dd>
           </>
         )}
-        <dt>向き</dt>
+        <dt>{text.direction}</dt>
         <dd>{direction(rule)}</dd>
-        <dt>種類</dt>
-        <dd>
-          {rule.type === "application"
-            ? "application（宛先を名前で決め、HTTP と HTTPS を通す）"
-            : "network（宛先をアドレス、サービスタグ、名前で決める）"}
-        </dd>
-        <dt>送信元</dt>
+        <dt>{text.type}</dt>
+        <dd>{rule.type === "application" ? text.application : text.network}</dd>
+        <dt>{text.source}</dt>
         <dd className="mono">{sources(rule).join(", ")}</dd>
-        <dt>宛先</dt>
+        <dt>{text.destination}</dt>
         <dd className="mono">{destinations(rule).join(", ")}</dd>
-        <dt>プロトコルとポート</dt>
+        <dt>{text.ports}</dt>
         <dd className="mono">{ports(rule)}</dd>
-        <dt>リージョン</dt>
-        <dd>{rule.regions.join("、")}</dd>
+        <dt>{text.regions}</dt>
+        <dd>{rule.regions.join(text.separator)}</dd>
       </dl>
-      {rule.status === "pending" && (
-        <p className="muted">
-          定義にはあり、ファイアウォールのポリシーにまだ入っていません。パイプラインが動くと入ります。
-        </p>
-      )}
-      {rule.status === "removing" && (
-        <p className="muted">
-          払い出しを取り消しました。次に払い出しのパイプラインが動くと、ルールも消えます。
-        </p>
-      )}
+      {rule.status === "pending" && <p className="muted">{text.pendingNote}</p>}
+      {rule.status === "removing" && <p className="muted">{text.removingNote}</p>}
       {open && rule.can_request && (
         <p className="entry__foot">
           {rule.scope === "common" ? (
-            <Link to="/requests/new/firewall_common">共通ルールを変える</Link>
+            <Link to="/requests/new/firewall_common">{text.changeCommon}</Link>
           ) : (
             <Link
               to={`/requests/new/firewall?landing_zone=${encodeURIComponent(rule.landing_zone)}`}
             >
-              この払い出しのルールを変える
+              {text.changeLandingZone}
             </Link>
           )}
         </p>
@@ -389,24 +550,25 @@ function Details({ rule, open }: { rule: FirewallRule; open: boolean }) {
 }
 
 function direction(rule: FirewallRule) {
-  return rule.direction === "inbound" ? "外から VNet へ" : "VNet から外へ";
+  const text = textOf(TEXT);
+  return rule.direction === "inbound" ? text.fromOutside : text.toOutside;
 }
 
 /** 送信元。書いていなければ、共通ルールはすべてのスポーク、払い出しのルールはその VNet。 */
 function sources(rule: FirewallRule) {
+  const text = textOf(TEXT);
   if (rule.sources.length > 0) return rule.sources;
-  if (rule.scope === "common") return [`すべてのスポーク（${rule.networks.join(", ")}）`];
-  return rule.networks.length > 0
-    ? [`この払い出しの VNet（${rule.networks.join(", ")}）`]
-    : ["この払い出しの VNet"];
+  if (rule.scope === "common") return [text.allSpokes(rule.networks.join(", "))];
+  return rule.networks.length > 0 ? [text.thisVnetOf(rule.networks.join(", "))] : [text.thisVnet];
 }
 
 /** 宛先。inbound の宛先は、その払い出しの VNet。 */
 function destinations(rule: FirewallRule) {
+  const text = textOf(TEXT);
   if (rule.direction === "inbound") {
-    return rule.networks.length > 0 ? rule.networks : ["この払い出しの VNet"];
+    return rule.networks.length > 0 ? rule.networks : [text.thisVnet];
   }
-  return [...rule.fqdns, ...rule.fqdn_tags.map((tag) => `${tag}（タグ）`), ...rule.addresses];
+  return [...rule.fqdns, ...rule.fqdn_tags.map((tag) => text.tag(tag)), ...rule.addresses];
 }
 
 function ports(rule: FirewallRule) {
@@ -448,23 +610,12 @@ function matches(filter: Filter) {
 
 /** 表示している行を、CSV で保存する。表計算ソフトが日本語を読めるよう、先頭に BOM を付ける。 */
 function save(rows: FirewallRule[]) {
-  const head = [
-    "ルール",
-    "目的",
-    "区分",
-    "払い出し",
-    "種類",
-    "向き",
-    "送信元",
-    "宛先",
-    "プロトコルとポート",
-    "リージョン",
-    "状態",
-  ];
+  const text = textOf(TEXT);
+  const head = text.csv;
   const body = rows.map((rule) => [
     rule.name,
     rule.description,
-    SCOPES[rule.scope],
+    text.scopes[rule.scope],
     rule.landing_zone,
     rule.type,
     direction(rule),
@@ -472,10 +623,10 @@ function save(rows: FirewallRule[]) {
     destinations(rule).join(" / "),
     ports(rule),
     rule.regions.join(" / "),
-    STATUSES[rule.status].label,
+    text.statuses[rule.status],
   ]);
-  const text = [head, ...body].map((line) => line.map(csvCell).join(",")).join("\r\n");
-  const url = URL.createObjectURL(new Blob(["\ufeff", text], { type: "text/csv;charset=utf-8" }));
+  const csv = [head, ...body].map((line) => line.map(csvCell).join(",")).join("\r\n");
+  const url = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" }));
   const link = document.createElement("a");
   link.href = url;
   link.download = `firewall-rules-${new Date().toISOString().slice(0, 10)}.csv`;

@@ -15,6 +15,7 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 from alzkit import config
+from alzkit.problems import Language
 
 SHARED_ZONES_FILE = "private-dns-zones.yaml"
 
@@ -52,30 +53,53 @@ def custom_zone_problem(
     suffixes: Iterable[str],
     shared: Iterable[str],
     taken: Mapping[str, str],
+    language: Language = "ja",
 ) -> str | None:
     """カスタムのゾーンの名前に問題があれば、その説明。なければ None。
 
     `suffixes` は、カスタムのゾーンを作ってよい名前の末尾（config/settings.yaml の
     custom_dns_suffixes）。`shared` は基盤の共有のゾーン。`taken` は、ほかのカスタムのゾーンの
-    名前から、持ち主（払い出しの名前）。
+    名前から、持ち主（払い出しの名前）。`language` は説明の言語（英語は、ポータルの画面に出す。
+    ADR-0048）。
     """
+
+    def text(ja: str, en: str) -> str:
+        return en if language == "en" else ja
+
     labels = name.lower().split(".")
     if any(label in RESERVED_LABELS for label in labels):
-        return "privatelink を含む名前は、Private Link 用です。カスタムのゾーンには使えません"
+        return text(
+            "privatelink を含む名前は、Private Link 用です。カスタムのゾーンには使えません",
+            "Names with privatelink are for Private Link and cannot be used for custom zones",
+        )
     allowed = sorted(suffixes)
     if not any(under(name, suffix) for suffix in allowed):
         if not allowed:
-            return (
+            return text(
                 "カスタムのゾーンを作れる名前の末尾が、基盤の設定（custom_dns_suffixes）に"
-                "ありません"
+                "ありません",
+                "The platform settings have no name suffixes for custom zones "
+                "(custom_dns_suffixes)",
             )
-        return f"名前は、次のどれかの下にしてください: {', '.join(allowed)}"
+        return text(
+            f"名前は、次のどれかの下にしてください: {', '.join(allowed)}",
+            f"Put the name under one of: {', '.join(allowed)}",
+        )
     for zone in shared:
         if overlaps(name, zone):
-            return f"基盤の共有のゾーン {zone} と重なります"
+            return text(
+                f"基盤の共有のゾーン {zone} と重なります",
+                f"Overlaps the shared platform zone {zone}",
+            )
     for zone, owner in sorted(taken.items()):
         if overlaps(name, zone):
             if zone.lower() == name.lower():
-                return f"{owner} に同じ名前のゾーンがあります"
-            return f"{owner} のゾーン {zone} と重なります（一方が他方の下にある名前は作れません）"
+                return text(
+                    f"{owner} に同じ名前のゾーンがあります",
+                    f"{owner} already has a zone with the same name",
+                )
+            return text(
+                f"{owner} のゾーン {zone} と重なります（一方が他方の下にある名前は作れません）",
+                f"Overlaps the zone {zone} of {owner} (one zone name cannot be under the other)",
+            )
     return None

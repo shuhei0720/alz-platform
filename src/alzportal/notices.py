@@ -14,6 +14,9 @@
 
 宛先は、払い出したサブスクリプションでは払い出しの定義の owner、ほかのサブスクリプションでは
 セキュリティ連絡先（config/settings.yaml の contacts.security）。
+
+実行とメールは、基盤の言語（日本語）。お知らせの項目には、言語ごとの名前（`titles`）も置き、
+画面では読む人の言語で出す（ADR-0048）。`titles` のない、前からある項目は、日本語のまま出す。
 """
 
 from __future__ import annotations
@@ -30,8 +33,10 @@ from typing import Any
 
 from alzkit import exemptions
 from alzkit.config import Platform
+from alzportal import i18n
 from alzportal.auth import Principal
 from alzportal.directory import Directory, LandingZones, Subscription
+from alzportal.i18n import t
 from alzportal.mail import Mail, MailError, Message
 from alzportal.posture import Posture
 from alzportal.records import Records
@@ -92,7 +97,9 @@ class Notices:
         前の実行が終わっていなければ、`StillRunning`（同じメールが 2 通届かないように）。
         """
         if any(run["state"] == "running" for run in self.runs(1)):
-            raise StillRunning("前の実行が、まだ終わっていません。")
+            raise StillRunning(
+                t("前の実行が、まだ終わっていません。", "The last run has not finished yet.")
+            )
         self._records.add_event(principal, "notify")
         if self._start is None:
             self.run("manual", principal.name)
@@ -104,6 +111,7 @@ class Notices:
         """リスクの高い項目を集め、お知らせとスコアを書き、設定でオンならメールを送る。
 
         定期ジョブからの実行（`schedule`）は、画面からの頼みが残っていれば、手動として記録する。
+        画面から始めた実行（見本）も、定期ジョブと同じく、基盤の言語（日本語）で動く。
         """
         started = self._clock()
         if trigger == "schedule":
@@ -113,7 +121,8 @@ class Notices:
             RUN, key, {"At": _iso(started), "Trigger": trigger, "Who": who, "State": "running"}
         )
         try:
-            result = self._run(started)
+            with i18n.using(i18n.DEFAULT):
+                result = self._run(started)
         except Exception as error:
             log.exception("定期通知に失敗しました")
             self._records.merge(RUN, key, {"State": "failed", "Error": type(error).__name__})
@@ -224,8 +233,15 @@ class Notices:
     def test_mail(self, principal: Principal, to: str) -> str:
         """設定を確かめるためのメールを 1 通送る。受け付けた番号を返す。"""
         if self.mail is None:
-            raise MailError("メールの送信は、設定でオフになっています。")
+            raise MailError(
+                t("メールの送信は、設定でオフになっています。", "Sending mail is turned off.")
+            )
         self._records.add_event(principal, "test-mail")
+        # 画面で待たせるのは、1 分まで。
+        return self.mail.send(self._test_message(to), deadline=time.monotonic() + 60)
+
+    def _test_message(self, to: str) -> Message:
+        """試しのメール。定期通知のメールと同じく、基盤の言語（日本語）で書く。"""
         name = self._platform.root_display_name
         text = (
             f"{name} のポータルからの、試しのメールです。\n"
@@ -233,9 +249,7 @@ class Notices:
             f"ポータル: {self._portal_url}\n\n"
             "このメールは送信専用です。返信しても届きません。\n"
         )
-        message = Message(to, f"【{name}】試しのメール", text, _html(text))
-        # 画面で待たせるのは、1 分まで。
-        return self.mail.send(message, deadline=time.monotonic() + 60)
+        return Message(to, f"【{name}】試しのメール", text, _html(text))
 
     def _compose(
         self,
@@ -278,7 +292,10 @@ class Notices:
     # --- 読み取り ---------------------------------------------------------------
 
     def for_principal(self, principal: Principal) -> dict[str, Any]:
-        """この人が見られるサブスクリプションのお知らせ。項目のあるものだけ、新しい項目の多い順。"""
+        """この人が見られるサブスクリプションのお知らせ。項目のあるものだけ、新しい項目の多い順。
+
+        項目の名前は、画面の言語。
+        """
         rows = {row["RowKey"]: row for row in self._records.rows(NOTICE)}
         notices = []
         for subscription in self._directory.visible_to(principal):
@@ -291,7 +308,7 @@ class Notices:
                     "display_name": subscription.display_name,
                     "at": row["At"],
                     "new": row["New"],
-                    "items": json.loads(row["Items"]),
+                    "items": [_in_language(item) for item in json.loads(row["Items"])],
                 }
             )
         notices.sort(key=lambda notice: (-notice["new"], -len(notice["items"])))
@@ -336,6 +353,13 @@ class Notices:
             # 設定でオンでも、送信の窓口がまだできていなければ、送れない。
             "sender": self.mail.sender if self.mail else None,
         }
+
+
+def _in_language(item: dict[str, Any]) -> dict[str, Any]:
+    """お知らせの項目を、画面の言語にする。言語ごとの名前のない項目は、置いたときの名前のまま。"""
+    shown = {key: value for key, value in item.items() if key != "titles"}
+    shown["title"] = (item.get("titles") or {}).get(i18n.current()) or item["title"]
+    return shown
 
 
 def _describe(item: dict[str, Any]) -> str:

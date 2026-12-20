@@ -6,7 +6,7 @@ import pytest
 from alzkit import roles
 from alzkit.arm import ArmClient
 from alzkit.config import Platform
-from alzportal import demo
+from alzportal import demo, i18n
 from alzportal.auth import Principal
 from alzportal.directory import Directory
 
@@ -150,3 +150,19 @@ def test_answers_are_remembered(platform: Platform) -> None:
     directory.forget()
     _levels(directory, "sato")
     assert len(handler.paths) == asked * 2
+
+
+def test_remembered_subscriptions_are_named_in_each_language(
+    platform: Platform, arm: ArmClient, hub: demo.DemoGitHub
+) -> None:
+    """覚えておくのは、Azure から読んだものだけ。呼び名は、見る人の言語で付ける。"""
+    directory = Directory(platform, arm, hub.definitions, remember=60)
+    management = platform.subscriptions["management"]
+
+    def name() -> str:
+        return next(item.display_name for item in directory.all() if item.id == management)
+
+    assert name() == "管理用"
+    with i18n.using("en"):
+        assert name() == "Management"
+    assert name() == "管理用"

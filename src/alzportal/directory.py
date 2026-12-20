@@ -6,7 +6,7 @@ Azure でロールを外せば、ポータルでも見えなくなる。
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from typing import Any
@@ -16,6 +16,7 @@ from alzkit.arm import ArmClient
 from alzkit.config import Platform
 from alzportal.auth import Principal
 from alzportal.cache import TtlCache
+from alzportal.i18n import t
 
 ROLE_ASSIGNMENT_API = "2022-04-01"
 
@@ -42,12 +43,29 @@ _RANK = {READER: 1, CONTRIBUTOR: 2, OWNER: 3, ADMIN: 4}
 _LEVEL_BY_ROLE = {roles.OWNER: OWNER, roles.CONTRIBUTOR: CONTRIBUTOR}
 
 
-PLATFORM_LABELS = {
-    "management": "管理用",
-    "connectivity": "接続用",
-    "security": "セキュリティ用",
-    "identity": "ID 用",
-}
+class _PlatformLabels(Mapping[str, str]):
+    """基盤用のサブスクリプションの、役割ごとの呼び名。読むたびに、いまの言語のものを返す。"""
+
+    def _texts(self) -> dict[str, str]:
+        return {
+            "management": t("管理用", "Management"),
+            "connectivity": t("接続用", "Connectivity"),
+            "security": t("セキュリティ用", "Security"),
+            "identity": t("ID 用", "Identity"),
+        }
+
+    def __getitem__(self, role: str) -> str:
+        return self._texts()[role]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._texts())
+
+    def __len__(self) -> int:
+        return len(self._texts())
+
+
+PLATFORM_LABELS: Mapping[str, str] = _PlatformLabels()
+"""基盤用のサブスクリプションの、役割（platform.yaml の subscriptions のキー）から呼び名。"""
 
 LandingZones = Callable[[], Mapping[str, Mapping[str, Any]]]
 """払い出しの定義（config/landing-zones/）を返す関数。キーは払い出しの名前。"""
@@ -125,12 +143,13 @@ class Directory:
     def all(self) -> list[Subscription]:
         """最上位の管理グループの下にある、すべてのサブスクリプション。"""
 
-        def load() -> list[Subscription]:
+        def load() -> tuple[list[dict[str, Any]], Mapping[str, Mapping[str, Any]]]:
             rows = self._arm.graph(SUBSCRIPTIONS_QUERY, management_groups=[self._root])
-            definitions = self._landing_zones()
-            return [self._describe(row, definitions) for row in rows]
+            return rows, self._landing_zones()
 
-        return self._shared.get("subscriptions", load)
+        # 覚えておくのは、読んだものだけ。呼び名（基盤用の役割）は、見る人の言語で付ける。
+        rows, definitions = self._shared.get("subscriptions", load)
+        return [self._describe(row, definitions) for row in rows]
 
     def visible_to(self, principal: Principal) -> list[Subscription]:
         """この人が見られるサブスクリプション。権限の強さを付けて返す。"""

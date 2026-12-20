@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from alzkit import config, dns
 from alzkit.paths import RepoPaths
+
+JAPANESE = re.compile(r"[\u3000-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff00-\uffef]")
 
 
 @pytest.mark.req("FR-NET-17")
@@ -50,6 +54,32 @@ def test_custom_zone_problems_name_the_reason() -> None:
     assert "末尾が、基盤の設定" in (
         dns.custom_zone_problem("shop.internal", suffixes=[], shared=[], taken={}) or ""
     )
+
+
+@pytest.mark.parametrize(
+    ("name", "suffixes", "taken"),
+    [
+        ("privatelink.shop.internal", ["internal"], {}),
+        ("shop.internal", [], {}),
+        ("shop.example.com", ["internal"], {}),
+        ("blob.core.windows.net", ["windows.net"], {}),
+        ("shop.internal", ["internal"], {"shop.internal": "sales"}),
+        ("app.shop.internal", ["internal"], {"shop.internal": "sales"}),
+    ],
+)
+def test_custom_zone_problems_are_also_told_in_english(
+    name: str, suffixes: list[str], taken: dict[str, str]
+) -> None:
+    """ポータルの画面に出す英語（ADR-0048）。言語を選ばなければ、日本語。"""
+    shared = ["privatelink.blob.core.windows.net"]
+
+    japanese = dns.custom_zone_problem(name, suffixes=suffixes, shared=shared, taken=taken)
+    english = dns.custom_zone_problem(
+        name, suffixes=suffixes, shared=shared, taken=taken, language="en"
+    )
+
+    assert japanese is not None and JAPANESE.search(japanese)
+    assert english is not None and not JAPANESE.search(english)
 
 
 @pytest.mark.req("FR-NET-09")

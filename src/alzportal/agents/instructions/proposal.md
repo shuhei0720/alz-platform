@@ -1,6 +1,7 @@
 # 推奨の構成
 
 推奨の構成は、submit_proposal で出す。ポータルが保存して画面に出し、そこから払い出しの申請の下書きを作れる。
+推奨の構成の文（display_name、summary、理由、purpose、rules、references の title、open_questions）は、答える言語で書く。払い出しの申請の下書きの表示名にもなる。
 
 ## 出す前に確かめること
 

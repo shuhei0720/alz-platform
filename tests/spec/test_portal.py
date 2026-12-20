@@ -169,8 +169,15 @@ def test_sign_in_is_required_and_uses_no_secret(
 
     assert auth["platform"]["enabled"] is True
     assert auth["globalValidation"]["unauthenticatedClientAction"] == "RedirectToLoginPage"
-    # サインインなしで開けるのは、紹介ページだけ（FR-PRT-35）。
-    assert auth["globalValidation"]["excludedPaths"] == ["/intro", "/intro/*"]
+    # サインインなしで開けるのは、紹介ページと、それが読むもの（画面のファイル、録画、アイコン）だけ
+    # （FR-PRT-35）。API は除かない。
+    assert auth["globalValidation"]["excludedPaths"] == [
+        "/intro",
+        "/intro/*",
+        "/assets/*",
+        "/media/*",
+        "/favicon.svg",
+    ]
     assert auth["httpSettings"]["requireHttps"] is True
     # このテナントの人だけ。シークレットは持たない。
     assert provider["registration"]["clientId"] == seed["portal_client_id"]

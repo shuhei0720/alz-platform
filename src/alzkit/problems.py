@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 Level = Literal["error", "warning"]
+Language = Literal["ja", "en"]
 
 
 @dataclass(frozen=True)
@@ -20,10 +21,19 @@ class Problem:
 
     message: str
     level: Level = "error"
+    english: str = ""
+    """`message` の英語。ポータルの画面に出る問題にだけ書く（ADR-0048）。
+
+    CLI と CI は、日本語（`message`）を出す。
+    """
 
     def __str__(self) -> str:
         where = f"{self.source}:{self.location}" if self.location else self.source
         return f"[{self.level}] {where}: {self.message}"
+
+    def message_in(self, language: Language) -> str:
+        """`language` の文。英語がなければ、日本語。"""
+        return (self.english or self.message) if language == "en" else self.message
 
 
 def has_errors(problems: list[Problem]) -> bool:

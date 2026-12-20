@@ -20,6 +20,7 @@ const TEXT = defineText(
       requests: "申請",
       consult: "相談",
       docs: "文書",
+      learn: "学習",
       admin: "管理",
     },
     skip: "本文へ移動",
@@ -32,6 +33,7 @@ const TEXT = defineText(
     language: "表示する言語",
     sidebar: "サイドバー",
     source: "このポータルと基盤のソース:",
+    intro: "ポータルの紹介",
     top: "▲ ページの先頭へ",
     profile: "プロフィール",
     admin: "基盤管理者",
@@ -63,7 +65,9 @@ const TEXT = defineText(
       requests: "Requests",
       consult: "Advice",
       docs: "Documents",
-      admin: "Administration",
+      learn: "Course",
+      // 「Administration」は、幅 1280px で 2 行に折り返す。
+      admin: "Admin",
     },
     skip: "Skip to content",
     title: "Self-service portal",
@@ -75,6 +79,7 @@ const TEXT = defineText(
     language: "Language",
     sidebar: "Sidebar",
     source: "Source of this portal and platform:",
+    intro: "About this portal",
     top: "▲ Back to top",
     profile: "Profile",
     admin: "Platform administrator",
@@ -97,7 +102,13 @@ const TEXT = defineText(
   },
 );
 
-const ITEMS: { to: string; item: keyof (typeof TEXT)["ja"]["items"]; end?: boolean }[] = [
+// admin: 基盤管理者にだけ出す項目。
+const ITEMS: {
+  to: string;
+  item: keyof (typeof TEXT)["ja"]["items"];
+  end?: boolean;
+  admin?: boolean;
+}[] = [
   { to: "/", item: "home", end: true },
   { to: "/diagram", item: "diagram" },
   { to: "/ledger", item: "ledger" },
@@ -107,7 +118,8 @@ const ITEMS: { to: string; item: keyof (typeof TEXT)["ja"]["items"]; end?: boole
   { to: "/requests", item: "requests" },
   { to: "/consult", item: "consult" },
   { to: "/docs", item: "docs" },
-  { to: "/admin", item: "admin" },
+  { to: "/learn", item: "learn", admin: true },
+  { to: "/admin", item: "admin", admin: true },
 ];
 
 export function Shell({ session, children }: { session: Session; children: ReactNode }) {
@@ -181,7 +193,7 @@ export function Shell({ session, children }: { session: Session; children: React
 
           <nav id="menu" className="gnav" aria-label={text.menu} data-open={open}>
             <div className="gnav__links">
-              {ITEMS.filter((item) => item.item !== "admin" || session.user.admin).map(
+              {ITEMS.filter((item) => !item.admin || session.user.admin).map(
                 ({ to, item, end }) => (
                   <NavLink key={to} to={to} end={end} className="gnav__link">
                     {text.items[item]}
@@ -232,6 +244,8 @@ export function Shell({ session, children }: { session: Session; children: React
               {session.platform.repository}
             </a>
           </span>
+          {/* 紹介ページ（サインインなしでも開ける）。ほかの人に、ポータルを紹介するときに使う。 */}
+          <Link to="/intro">{text.intro}</Link>
           <button
             type="button"
             className="button button--ghost"

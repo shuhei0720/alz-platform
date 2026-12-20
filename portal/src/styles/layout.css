@@ -510,7 +510,9 @@
     padding-right: 16px;
   }
 
+  /* 16px より小さいと、iOS が選ぶときに画面を拡大してしまう。 */
   .language select {
     min-height: 44px;
+    font-size: 16px;
   }
 }

@@ -33,12 +33,13 @@ import httpx
 from alzkit import config, dns, naming
 from alzkit.arm import ArmError
 from alzkit.graph import GraphError
-from alzportal import forms
+from alzportal import forms, i18n
 from alzportal.accounts import Accounts, conflict, refusal
 from alzportal.auth import Principal
 from alzportal.cache import TtlCache
 from alzportal.forms import ACCOUNT, KINDS, Change, Forms, Invalid, Kind
 from alzportal.github import GitHubApp, GitHubError
+from alzportal.i18n import t
 from alzportal.prices import Estimate, Priced
 from alzportal.records import REQUEST, Records
 from alzportal.teams import Person
@@ -51,7 +52,6 @@ PLATFORM = "landing-zone.yaml"
 """基盤の設定の変更を、適用するパイプライン。"""
 INQUIRY = "inquiry"
 PURCHASE = "purchase"
-_INQUIRY_TITLE = "問い合わせ"
 _KINDS = {kind.key: kind for kind in KINDS}
 
 # 申請の状態。
@@ -129,8 +129,50 @@ class Request:
 Pricing = Callable[[str, list[Mapping[str, Any]]], Estimate]
 """払い出しの名前と、新しく買う予約から、概算を出す関数（prices.py の `estimate`）。"""
 
-_TARGETS = {"landing_zone": "この払い出し", "team": "このチーム", "platform": "基盤の設定"}
-"""申請の対象の呼び名（Kind.target から）。"""
+_CLOSED = "closed"
+_EXISTS = "exists"
+
+
+def _targets() -> dict[str, str]:
+    """申請の対象の呼び名（Kind.target から）。"""
+    return {
+        "landing_zone": t("この払い出し", "this landing zone"),
+        "team": t("このチーム", "this team"),
+        "platform": t("基盤の設定", "the platform settings"),
+    }
+
+
+def _notes() -> dict[str, str]:
+    """ポータルが記録に書く、決まった文（差し戻しの理由など）。
+
+    記録には日本語で書き（`_written`）、見せるときに、見る人の言語にする（`_shown`）。
+    """
+    return {
+        _CLOSED: t(
+            "GitHub の側で、PR が閉じられました。", "The pull request was closed on GitHub."
+        ),
+        _EXISTS: t(
+            "このサインインの名前のアカウントが、もうあります。"
+            "パスワードを受け取れなかったなら、基盤管理者に問い合わせてください"
+            "（Entra 管理センターで、パスワードをリセットする）。",
+            "An account with this sign-in name already exists. If you did not receive the "
+            "password, ask a platform administrator (they reset it in the Microsoft Entra admin "
+            "center).",
+        ),
+    }
+
+
+def _written(key: str) -> str:
+    """記録に書く、決まった文。基盤の言語（日本語）で書く。"""
+    with i18n.using("ja"):
+        return _notes()[key]
+
+
+def _shown(note: str) -> str:
+    """記録の差し戻しの理由か答え。ポータルが書いた決まった文は、見る人の言語にする。"""
+    with i18n.using("ja"):
+        written = {text: key for key, text in _notes().items()}
+    return _notes()[written[note]] if note in written else note
 
 
 class Requests:
@@ -201,7 +243,10 @@ class Requests:
             for region, room in self._room().items():
                 if region in regions:
                     size = regions[region]["properties"]["size"]
-                    size["description"] += f" いま払い出せるのは、{_largest(room)}。"
+                    size["description"] += t(
+                        f" いま払い出せるのは、{_largest(room)}。",
+                        f" Available now: {_largest(room)}.",
+                    )
         if kind.append:
             # 足すだけの申請。いまある項目は、フォームに出さず、見せるだけにする。
             existing = {name: current.get(name, []) for name in kind.fields}
@@ -222,7 +267,8 @@ class Requests:
         except Invalid as invalid:
             problems = invalid.problems
         if not 10 <= len(reason.strip()) <= 2000:
-            problems.append({"location": "/reason", "message": "10〜2000 文字で書いてください"})
+            message = t("10〜2000 文字で書いてください", "Write 10 to 2000 characters")
+            problems.append({"location": "/reason", "message": message})
         if problems:
             raise Invalid(problems)
         if kind.account:
@@ -233,7 +279,11 @@ class Requests:
             current: dict[str, Any] | None = None
             sha = None
             if self._current(kind, name)[0] is not None:
-                message = f"同じ名前の{'チーム' if kind.team else '払い出し'}が、すでにあります"
+                message = t(
+                    f"同じ名前の{'チーム' if kind.team else '払い出し'}が、すでにあります",
+                    f"A {'team' if kind.team else 'landing zone'} with the same name "
+                    "already exists",
+                )
                 raise Invalid([{"location": "/name", "message": message}])
         else:
             # 基盤の設定は、ファイルが 1 つ。対象の名前は、ない。
@@ -243,13 +293,21 @@ class Requests:
             _subject(row) == (kind.target, name) and not row.get("Decision")
             for row in self._records.rows(REQUEST)
         ):
+            target_name = _targets()[kind.target]
             raise Refused(
-                f"{_TARGETS[kind.target]}には、進行中の申請があります。終わってから、出してください。"
+                t(
+                    f"{target_name}には、進行中の申請があります。終わってから、出してください。",
+                    f"There is already a request in progress for {target_name}. "
+                    "Submit after it is finished.",
+                )
             )
 
         definition = self._forms.merged(kind, current or {}, value)
         if definition == current:
-            raise Invalid([{"location": "", "message": "いまの内容と、変わるところがありません"}])
+            message = t(
+                "いまの内容と、変わるところがありません", "Nothing changes from the current content"
+            )
+            raise Invalid([{"location": "", "message": message}])
         # アプリの登録を消す申請は、ほかの検査（払い出しの使う人が、そのアプリを指しているなど）
         # より先に断る。申請では、どう直しても通らないので、その理由だけを知らせる。
         problems = _removed_applications(kind, current, definition) + _fixed_networks(
@@ -289,10 +347,17 @@ class Requests:
         """出す前の、予約の購入の申請の概算。Azure に聞けなければ ArmError か httpx.HTTPError。"""
         value = self._forms.accepted(_KINDS[PURCHASE], value)
         if not value.get("purchases"):
-            message = "買う予約を、1 つ以上、入れてください"
+            message = t(
+                "買う予約を、1 つ以上、入れてください", "Enter at least one reservation to buy"
+            )
             raise Invalid([{"location": "/purchases", "message": message}])
         if self._estimate_of is None:
-            raise Refused("この基盤では、概算を出せません。")
+            raise Refused(
+                t(
+                    "この基盤では、概算を出せません。",
+                    "Estimates are not available on this platform.",
+                )
+            )
         return self._estimate_of(landing_zone, value["purchases"])
 
     def _estimate(
@@ -342,15 +407,20 @@ class Requests:
             free = room[region]
             if region not in before:
                 if free["largest"] is None or network["size"] < free["largest"]:
-                    message = f"空きが足りません。いま払い出せるのは、{_largest(free)}"
+                    message = t(
+                        f"空きが足りません。いま払い出せるのは、{_largest(free)}",
+                        f"Not enough free space. Available now: {_largest(free)}",
+                    )
                     problems.append({"location": f"/networks/{region}/size", "message": message})
                 continue
             old = before[region]["size"]
             extra = 2 ** (32 - network["size"]) - 2 ** (32 - old)
             if free["largest"] is None or old < free["largest"] or free["available"] < extra:
-                message = (
+                message = t(
                     f"広げる分の空きが足りません。足すアドレスは {extra:,} 個で、"
-                    f"/{old} 以上の空きが要ります。いま払い出せるのは、{_largest(free)}"
+                    f"/{old} 以上の空きが要ります。いま払い出せるのは、{_largest(free)}",
+                    f"Not enough free space to expand. {extra:,} more addresses are needed, in "
+                    f"free space of /{old} or larger. Available now: {_largest(free)}",
                 )
                 problems.append({"location": f"/networks/{region}/size", "message": message})
         return problems
@@ -383,9 +453,10 @@ class Requests:
                 continue
             network = ipaddress.ip_network(item["prefix"])
             if not any(network.subnet_of(ipaddress.ip_network(prefix)) for prefix in free[pool]):
-                message = (
+                message = t(
                     "この範囲は、もう使われています。"
-                    "空いている範囲は、「IP アドレス」で確かめられます"
+                    "空いている範囲は、「IP アドレス」で確かめられます",
+                    'This range is already in use. Free ranges are shown in "IP addresses"',
                 )
                 problems.append({"location": f"/reservations/{index}/prefix", "message": message})
         return problems
@@ -400,7 +471,10 @@ class Requests:
         return [
             {
                 "location": f"/admins/{index}",
-                "message": "このサインインの名前の人は、テナントにいません",
+                "message": t(
+                    "このサインインの名前の人は、テナントにいません",
+                    "No one with this sign-in name is in the tenant",
+                ),
             }
             for index, upn in enumerate(definition.get("admins", []))
             if upn in unknown
@@ -450,12 +524,21 @@ class Requests:
                 continue
             owner, asked = taken[clash]
             if asked:
-                message = f"{owner} の進行中の申請のゾーン {clash} と重なります"
+                message = t(
+                    f"{owner} の進行中の申請のゾーン {clash} と重なります",
+                    f"Overlaps the zone {clash} in a request in progress for {owner}",
+                )
             elif clash == zone:
-                message = f"{owner} に同じ名前のゾーンがあります"
+                message = t(
+                    f"{owner} に同じ名前のゾーンがあります",
+                    f"{owner} already has a zone with the same name",
+                )
             else:
-                message = (
-                    f"{owner} のゾーン {clash} と重なります（一方が他方の下にある名前は作れません）"
+                message = t(
+                    f"{owner} のゾーン {clash} と重なります"
+                    "（一方が他方の下にある名前は作れません）",
+                    f"Overlaps the zone {clash} of {owner} (one zone name cannot be under the "
+                    "other)",
                 )
             problems.append(
                 {"location": f"/private_dns_zones/{index - offset}", "message": message}
@@ -479,9 +562,11 @@ class Requests:
         ]
         if not changed or not self._deployed():
             return []
-        message = (
+        message = t(
             "デプロイ済みのリージョンの、短縮名とアドレス空間は、変えられません。"
-            "変えるには、先に、基盤を削除してください"
+            "変えるには、先に、基盤を削除してください",
+            "The short name and address space of a deployed region cannot be changed. "
+            "To change them, destroy the platform first",
         )
         return [{"location": f"/regions/{name}", "message": message} for name in changed]
 
@@ -489,9 +574,11 @@ class Requests:
         """問い合わせ。PR にしない。"""
         problems = []
         if not 3 <= len(subject.strip()) <= 100:
-            problems.append({"location": "/subject", "message": "3〜100 文字で書いてください"})
+            message = t("3〜100 文字で書いてください", "Write 3 to 100 characters")
+            problems.append({"location": "/subject", "message": message})
         if not 10 <= len(body.strip()) <= 2000:
-            problems.append({"location": "/body", "message": "10〜2000 文字で書いてください"})
+            message = t("10〜2000 文字で書いてください", "Write 10 to 2000 characters")
+            problems.append({"location": "/body", "message": message})
         if problems:
             raise Invalid(problems)
         row = self._record(who, INQUIRY, "", body.strip(), None, None, subject=subject.strip())
@@ -505,23 +592,39 @@ class Requests:
         accounts = self._can_create(kind)
         upn = f"{value['name']}@{self._forms.domain}"
         if accounts.taken(upn):
-            message = "このサインインの名前は、もう使われています"
+            message = t(
+                "このサインインの名前は、もう使われています", "This sign-in name is already in use"
+            )
             raise Invalid([{"location": "/name", "message": message}])
         if any(
             _subject(row) == ("account", upn) and _open(row) for row in self._records.rows(REQUEST)
         ):
-            raise Refused("同じ人の申請が、進んでいます。終わってから、出してください。")
+            raise Refused(
+                t(
+                    "同じ人の申請が、進んでいます。終わってから、出してください。",
+                    "A request for the same person is in progress. Submit after it is finished.",
+                )
+            )
         after = {"display_name": value["display_name"], "upn": upn}
         row = self._record(who, kind.key, team, reason, None, after)
         return self._describe(row, detail=True)
 
     def _can_create(self, kind: Kind) -> Accounts:
         if self._accounts is None:
-            raise Refused("この基盤では、アカウントの作成の申請を受け付けていません。")
+            raise Refused(
+                t(
+                    "この基盤では、アカウントの作成の申請を受け付けていません。",
+                    "This platform does not accept account creation requests.",
+                )
+            )
         if not self._forms.domain:
             raise Refused(
-                "アカウントのドメインが決まっていないので、アカウントの作成の申請は出せません。"
-                "基盤管理者が、基盤の設定（config/platform.yaml）に user_domain を書きます。"
+                t(
+                    "アカウントのドメインが決まっていないので、アカウントの作成の申請は出せません。"
+                    "基盤管理者が、基盤の設定（config/platform.yaml）に user_domain を書きます。",
+                    "Account creation requests cannot be submitted because the account domain is "
+                    "not set. A platform administrator writes user_domain in config/platform.yaml.",
+                )
             )
         return self._accounts
 
@@ -557,7 +660,12 @@ class Requests:
             key = f"{now:%y%m%d}-{secrets.token_hex(2)}"
             if self._records.add(REQUEST, key, row):
                 return {**row, "RowKey": key}
-        raise Refused("申請の番号を決められませんでした。もう一度、出してください。")
+        raise Refused(
+            t(
+                "申請の番号を決められませんでした。もう一度、出してください。",
+                "Could not assign a request number. Submit the request again.",
+            )
+        )
 
     def _send(
         self,
@@ -568,7 +676,22 @@ class Requests:
         sha: str | None,
         estimate: Estimate | None,
     ) -> int:
-        """ブランチ、コミット、PR を作る。PR の番号を返す。"""
+        """ブランチ、コミット、PR を作る。PR の番号を返す。
+
+        PR の題と本文、コミットメッセージは、リポジトリの言語（日本語）で書く（ADR-0048）。
+        """
+        with i18n.using("ja"):
+            return self._open_pull(number, kind, name, definition, sha, estimate)
+
+    def _open_pull(
+        self,
+        number: str,
+        kind: Kind,
+        name: str,
+        definition: dict[str, Any],
+        sha: str | None,
+        estimate: Estimate | None,
+    ) -> int:
         branch = _branch(number)
         base = self._github.request("GET", "/git/ref/heads/main")["object"]["sha"]
         self._github.request("POST", "/git/refs", json={"ref": f"refs/heads/{branch}", "sha": base})
@@ -646,7 +769,7 @@ class Requests:
         return Request(
             id=row["RowKey"],
             kind=kind,
-            title=_INQUIRY_TITLE if kind == INQUIRY else _KINDS[kind].title,
+            title=t("問い合わせ", "Question") if kind == INQUIRY else _KINDS[kind].title,
             landing_zone=row["LandingZone"],
             # 基盤の設定には、表示名がない（display_name は、払い出しの定義の項目）。
             display_name=row["Subject"] or (after or {}).get("display_name", ""),
@@ -655,7 +778,7 @@ class Requests:
             who_id=row["WhoId"],
             reason=row["Reason"],
             state=state,
-            note=row.get("Note", ""),
+            note=_shown(row.get("Note", "")),
             decided_by=row.get("DecidedBy", ""),
             decided_at=row.get("DecidedAt", ""),
             url=url,
@@ -711,7 +834,7 @@ class Requests:
             return DONE, [], url
         if pull["state"] == "closed":
             # GitHub の側で、閉じられた。差し戻しとして記録する（次からは、GitHub に聞かない）。
-            fields = {"Decision": REJECTED, "Note": "GitHub の側で、PR が閉じられました。"}
+            fields = {"Decision": REJECTED, "Note": _written(_CLOSED)}
             self._records.merge(REQUEST, number, {**fields, "Url": url})
             row.update(fields)
             return REJECTED, [], url
@@ -732,7 +855,12 @@ class Requests:
         row = self._undecided(number)
         self._remembered.clear()
         if self._progress(row)[0] != WAITING:
-            raise Refused("検査に通った申請だけ、承認できます。")
+            raise Refused(
+                t(
+                    "検査に通った申請だけ、承認できます。",
+                    "Only requests that passed the checks can be approved.",
+                )
+            )
         if _KINDS[row["Kind"]].account:
             # アカウントは、申請した人が受け取るときに作る（パスワードを、その人にだけ見せる）。
             self._decide(who, number, APPROVED)
@@ -748,15 +876,19 @@ class Requests:
                     "merge_method": "squash",
                     "sha": pull["head"]["sha"],
                     "commit_title": f"{pull['title']} (#{row['Pull']})",
-                    "commit_message": f"ポータルの申請 {number}。",
+                    "commit_message": _commit_message(number),
                 },
             )
         except GitHubError as error:
             self._records.merge(REQUEST, number, {"Decision": "", "DecidedBy": "", "DecidedAt": ""})
             if error.status in (405, 409, 422):
                 raise Refused(
-                    "PR をマージできませんでした。ほかの変更と重なっている可能性があります。"
-                    "差し戻して、出し直してもらってください。"
+                    t(
+                        "PR をマージできませんでした。ほかの変更と重なっている可能性があります。"
+                        "差し戻して、出し直してもらってください。",
+                        "Could not merge the pull request. It may conflict with other changes. "
+                        "Reject it and ask for it to be submitted again.",
+                    )
                 ) from None
             raise
         self._tidy(number, close=False)
@@ -769,15 +901,29 @@ class Requests:
         """
         row = self._row(number)
         if row is None or row["Kind"] != ACCOUNT or row["WhoId"] != who.object_id:
-            raise Refused("アカウントを受け取れるのは、アカウントの作成を申請した人だけです。")
+            raise Refused(
+                t(
+                    "アカウントを受け取れるのは、アカウントの作成を申請した人だけです。",
+                    "Only the person who requested the account can receive it.",
+                )
+            )
         if self._progress(row)[0] != READY:
             raise Refused(
-                "承認された申請だけ、アカウントを受け取れます。"
-                "受け取ったあとは、パスワードは、もう出せません。"
+                t(
+                    "承認された申請だけ、アカウントを受け取れます。"
+                    "受け取ったあとは、パスワードは、もう出せません。",
+                    "An account can be received only for an approved request. Once it is "
+                    "received, the password cannot be shown again.",
+                )
             )
         now = self._clock()
         if now - float(row.get("Creating") or 0) < CREATING_FOR:
-            raise Refused("アカウントを作っています。少し待って、読み込み直してください。")
+            raise Refused(
+                t(
+                    "アカウントを作っています。少し待って、読み込み直してください。",
+                    "The account is being created. Wait a moment and reload the page.",
+                )
+            )
         self._records.merge(REQUEST, number, {"Creating": now})
         after = json.loads(row["After"])
         try:
@@ -787,17 +933,19 @@ class Requests:
         except GraphError as error:
             self._records.merge(REQUEST, number, {"Creating": 0})
             if not conflict(error):
-                raise Refused(refusal(error, "アカウントを作成")) from None
+                raise Refused(refusal(error, t("アカウントを作成", "create the account"))) from None
             if (self._row(number) or {}).get("Result") == DONE:
-                raise Refused("このアカウントは、もう受け取っています。") from None
+                raise Refused(
+                    t(
+                        "このアカウントは、もう受け取っています。",
+                        "This account was already received.",
+                    )
+                ) from None
             # 作ったのに、応答を受け取れなかったか、申請のあとに、だれかが同じ名前で作った。
-            note = (
-                "このサインインの名前のアカウントが、もうあります。"
-                "パスワードを受け取れなかったなら、基盤管理者に問い合わせてください"
-                "（Entra 管理センターで、パスワードをリセットする）。"
+            self._records.merge(
+                REQUEST, number, {"Result": APPLY_FAILED, "Note": _written(_EXISTS)}
             )
-            self._records.merge(REQUEST, number, {"Result": APPLY_FAILED, "Note": note})
-            raise Refused(note) from None
+            raise Refused(_notes()[_EXISTS]) from None
         joined = self._enroll(who, row["Team"], person)
         self._records.merge(
             REQUEST,
@@ -809,7 +957,8 @@ class Requests:
     def reject(self, who: Principal, number: str, note: str) -> Request:
         """差し戻す。理由を記録して、PR を閉じる。"""
         if not 5 <= len(note.strip()) <= 1000:
-            raise Invalid([{"location": "/note", "message": "5〜1000 文字で書いてください"}])
+            message = t("5〜1000 文字で書いてください", "Write 5 to 1000 characters")
+            raise Invalid([{"location": "/note", "message": message}])
         self._undecided(number)
         self._decide(who, number, REJECTED, note.strip())
         self._tidy(number)
@@ -819,7 +968,12 @@ class Requests:
         """申請した人が、取り下げる。"""
         row = self._undecided(number)
         if row["WhoId"] != who.object_id:
-            raise Refused("取り下げられるのは、申請した人だけです。")
+            raise Refused(
+                t(
+                    "取り下げられるのは、申請した人だけです。",
+                    "Only the person who submitted the request can withdraw it.",
+                )
+            )
         self._decide(who, number, WITHDRAWN)
         self._tidy(number)
         return self._after(who, number)
@@ -827,10 +981,11 @@ class Requests:
     def answer(self, who: Principal, number: str, note: str) -> Request:
         """問い合わせに答える。"""
         if not 5 <= len(note.strip()) <= 2000:
-            raise Invalid([{"location": "/note", "message": "5〜2000 文字で書いてください"}])
+            message = t("5〜2000 文字で書いてください", "Write 5 to 2000 characters")
+            raise Invalid([{"location": "/note", "message": message}])
         row = self._row(number)
         if row is None or row["Kind"] != INQUIRY:
-            raise Refused("問い合わせが、見つかりません。")
+            raise Refused(t("問い合わせが、見つかりません。", "The question was not found."))
         self._decide(who, number, ANSWERED, note.strip())
         return self._after(who, number)
 
@@ -838,9 +993,14 @@ class Requests:
         """まだ決まっていない申請。"""
         row = self._row(number)
         if row is None or row["Kind"] == INQUIRY:
-            raise Refused("申請が、見つかりません。")
+            raise Refused(t("申請が、見つかりません。", "The request was not found."))
         if row.get("Decision"):
-            raise Refused("この申請は、すでに決まっています。読み込み直してください。")
+            raise Refused(
+                t(
+                    "この申請は、すでに決まっています。読み込み直してください。",
+                    "This request has already been decided. Reload the page.",
+                )
+            )
         return row
 
     def _decide(self, who: Principal, number: str, decision: str, note: str = "") -> None:
@@ -882,7 +1042,13 @@ class Requests:
     def _existing(self, kind: Kind, name: str) -> tuple[dict[str, Any], str]:
         definition, sha = self._current(kind, name)
         if definition is None or sha is None:
-            raise Refused(f"{_TARGETS[kind.target]}の定義が、見つかりません。")
+            target_name = _targets()[kind.target]
+            raise Refused(
+                t(
+                    f"{target_name}の定義が、見つかりません。",
+                    f"The definition of {target_name} was not found.",
+                )
+            )
         return definition, sha
 
     def _current(self, kind: Kind, name: str) -> tuple[dict[str, Any] | None, str | None]:
@@ -904,7 +1070,7 @@ class Requests:
 
 def _kind(key: str) -> Kind:
     if key not in _KINDS:
-        raise Refused("申請の種類が、見つかりません。")
+        raise Refused(t("申請の種類が、見つかりません。", "The request type was not found."))
     return _KINDS[key]
 
 
@@ -943,9 +1109,11 @@ def _removed_applications(
     ]
     if not gone:
         return []
-    message = (
+    message = t(
         f"アプリの登録（{'、'.join(gone)}）は、申請では消せません（名前も変えられません）。"
-        "消すと、アプリケーション ID が戻らないので、基盤管理者に問い合わせてください"
+        "消すと、アプリケーション ID が戻らないので、基盤管理者に問い合わせてください",
+        f"App registrations ({', '.join(gone)}) cannot be deleted or renamed with a request. "
+        "A deleted application ID cannot be restored, so ask a platform administrator",
     )
     return [{"location": "/applications", "message": message}]
 
@@ -968,9 +1136,11 @@ def _fixed_networks(
             problems.append(
                 {
                     "location": f"/networks/{region}/size",
-                    "message": (
+                    "message": t(
                         "払い出した VNet は、狭められません"
-                        f"（いまは /{before[region]['size']}。広げるときは、数を小さくする）"
+                        f"（いまは /{before[region]['size']}。広げるときは、数を小さくする）",
+                        f"A vended VNet cannot be made smaller (it is /{before[region]['size']} "
+                        "now; to make it larger, use a smaller number)",
                     ),
                 }
             )
@@ -978,8 +1148,9 @@ def _fixed_networks(
             problems.append(
                 {
                     "location": f"/networks/{region}/ai",
-                    "message": (
-                        "払い出した VNet を、AI ワークロード用に変えたり、戻したりはできません"
+                    "message": t(
+                        "払い出した VNet を、AI ワークロード用に変えたり、戻したりはできません",
+                        "A vended VNet cannot be changed to or from a VNet for AI workloads",
                     ),
                 }
             )
@@ -990,8 +1161,11 @@ def _largest(room: Mapping[str, Any]) -> str:
     """いちばん大きい空きを、人が読める形にする。"""
     largest = room["largest"]
     if largest is None:
-        return "ありません（空きがない）"
-    return f"/{largest}（アドレス {2 ** (32 - largest):,} 個）まで"
+        return t("ありません（空きがない）", "none (no free space)")
+    return t(
+        f"/{largest}（アドレス {2 ** (32 - largest):,} 個）まで",
+        f"up to /{largest} ({2 ** (32 - largest):,} addresses)",
+    )
 
 
 def _unpriced(estimate: Estimate) -> list[dict[str, str]]:
@@ -1002,13 +1176,22 @@ def _unpriced(estimate: Estimate) -> list[dict[str, str]]:
         if item.amount is None
     ]
     if estimate.over:
-        message = (
+        message = t(
             f"新しく買う分の合計（概算 {estimate.total:,.0f} {estimate.currency}）が、"
             f"1 回の申請の上限（{estimate.limit:,} {estimate.currency}）を超えています。"
-            "分けて申請するか、基盤管理者に上限を上げてもらってください"
+            "分けて申請するか、基盤管理者に上限を上げてもらってください",
+            f"The total of the new purchases (estimated {estimate.total:,.0f} "
+            f"{estimate.currency}) exceeds the limit for one request ({estimate.limit:,} "
+            f"{estimate.currency}). Split the request, or ask a platform administrator to raise "
+            "the limit",
         )
         problems.append({"location": "/purchases", "message": message})
     return problems
+
+
+def _commit_message(number: str) -> str:
+    """申請をマージするコミットの本文。リポジトリの言語（日本語）で書く。"""
+    return f"ポータルの申請 {number}。"
 
 
 def _estimate_lines(estimate: Estimate | None) -> str:

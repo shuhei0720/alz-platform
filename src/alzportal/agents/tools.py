@@ -8,6 +8,10 @@ IP アドレスの割り当て、基盤の設定、費用、セキュリティ�
 頼らない）。どれも読むだけで、推奨の構成を相談の記録に残すほかは、何も変えない。
 
 結果は JSON の文字列で返す。長すぎるものは切り詰める（トークンの使い過ぎを防ぐ）。
+
+関数の説明と、ここで書く結果の文（断る理由、仮の値の指摘など）は、モデルへの文なので、指示文と同じ
+日本語で書く（ADR-0048。答える言語は、質問ごとに伝える）。画面を作る関数が返すもの（文書、状態の
+説明など）は、質問した人の画面の言語になる。
 """
 
 from __future__ import annotations
@@ -25,6 +29,7 @@ from alzkit import config, naming
 from alzkit.arm import ArmClient, ArmError
 from alzkit.config import Platform
 from alzkit.paths import RepoPaths
+from alzportal import i18n
 from alzportal.addresses import Addresses
 from alzportal.auth import Principal
 from alzportal.costs import Costs
@@ -360,7 +365,9 @@ class Tools:
         if name in ADMIN_ONLY and not asker.principal.admin:
             return _error("基盤管理者だけが使えるツールです")
         try:
-            return _dumped(handlers[name](asker, **arguments))
+            # ツールの結果はモデルへの文。画面の言語によらず、指示文と同じ日本語にする（ADR-0048）。
+            with i18n.using("ja"):
+                return _dumped(handlers[name](asker, **arguments))
         except _Refused as refused:
             return _error(str(refused))
         except ArmError:
@@ -373,7 +380,8 @@ class Tools:
     def _platform_overview(self, asker: Asker) -> dict[str, Any]:
         platform = self._platform
         toggles = platform.toggles
-        guide = self._library.get(GUARDRAILS_DOC)
+        # 決まりの要点は、日本語の正本から読む（見出しで節を探すので、画面の言語の版によらない）。
+        guide = self._library.get(GUARDRAILS_DOC, "ja")
         return {
             "name": platform.root_display_name,
             "profile": {"name": platform.profile, "description": self._profile_description},

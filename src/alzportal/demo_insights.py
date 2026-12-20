@@ -1,7 +1,8 @@
 """見本のデータのうち、費用、セキュリティ、準拠、推奨事項。Azure の代わりに答える中身。
 
 金額は、日付から決まる（同じ日に聞けば、同じ答え）。文は、Azure が返すものと同じく英語で、
-説明には HTML が混じる。
+説明には HTML が混じる。推奨事項とポリシーの定義の文は、本物と同じく、頼まれた言語
+（Accept-Language）で返す。訳は日本語だけ。
 """
 
 from __future__ import annotations
@@ -11,6 +12,8 @@ from datetime import date, timedelta
 from typing import Any
 
 from alzkit import naming
+from alzportal import i18n
+from alzportal.i18n import Language, pick
 
 SALES = "aaaaaaaa-0000-4000-8000-000000000001"
 DATA_LAB = "aaaaaaaa-0000-4000-8000-000000000002"
@@ -134,22 +137,28 @@ _BENCHMARK = {
     ],
 }
 
-# 基盤全体の、MCSB の適用除外（policy スタックが、最上位の管理グループに作る）。
-# (名前、区分、理由、ポリシーの定義の名前)。名前の後ろに、版（-v1、-v2）が付く。
-_BENCHMARK_EXEMPTIONS = [
-    (
-        "alz-overlap",
-        "mitigated",
-        "ALZ の割り当てと同じポリシー。違反は、ALZ の割り当ての非準拠として出る。",
-        [SUBNET_NSG],
-    ),
-    (
-        "custom-roles",
-        "waiver",
-        "基盤は、権限を最小にするため、自前のカスタムロール（alz-*）を使う。",
-        [CUSTOM_RBAC],
-    ),
-]
+
+def _platform_exemptions() -> list[tuple[str, str, str, list[str]]]:
+    """基盤全体の、MCSB の適用除外（policy スタックが、最上位の管理グループに作る）。
+
+    (名前、区分、理由、ポリシーの定義の名前)。名前の後ろに、版（-v1、-v2）が付く。
+    理由は、基盤の設定（config/policy.yaml）に書いたもの。データなので、訳さない。
+    """
+    return [
+        (
+            "alz-overlap",
+            "mitigated",
+            "ALZ の割り当てと同じポリシー。違反は、ALZ の割り当ての非準拠として出る。",
+            [SUBNET_NSG],
+        ),
+        (
+            "custom-roles",
+            "waiver",
+            "基盤は、権限を最小にするため、自前のカスタムロール（alz-*）を使う。",
+            [CUSTOM_RBAC],
+        ),
+    ]
+
 
 _ASSESSMENTS = [
     {
@@ -168,17 +177,6 @@ _ASSESSMENTS = [
         ),
         "control": "Manage access and permissions",
         "definition": SHARED_KEY,
-        "ja": (
-            "ストレージ アカウントでは、共有キーによるアクセスを禁止する必要がある",
-            "ストレージ アカウントへの要求を、Azure Active Directory（Azure AD）で"
-            "承認することを監査します。"
-            "<br><br>既定では、Azure AD の資格情報か、アカウントのアクセス キーで承認できます。",
-            '共有キーによるアクセスを禁止するには:<ol type="1">'
-            "<li>ストレージ アカウントを開きます。</li>"
-            "<li><b>設定</b> の <b>構成</b> を選びます。</li>"
-            "<li><b>ストレージ アカウント キーへのアクセスを許可する</b> を"
-            " <b>無効</b> にします。</li></ol>",
-        ),
         "resources": {
             SALES: ["rg-sales-data/providers/microsoft.storage/storageaccounts/stsalesdoc"],
             DATA_LAB: ["rg-lab-store/providers/microsoft.storage/storageaccounts/stlabraw"],
@@ -193,11 +191,6 @@ _ASSESSMENTS = [
         "control": "Remediate vulnerabilities",
         # ポリシーのもとがない推奨事項。適用除外は、申請できない。
         "definition": "",
-        "ja": (
-            "マシンでは、脆弱性の検出結果を解決する必要がある",
-            "マシンの脆弱性評価で見つかった問題を解決します。",
-            '<a href="x">検出結果の一覧</a> を確かめて、直します。',
-        ),
         "resources": {
             DATA_LAB: [
                 "rg-lab-compute/providers/microsoft.compute/virtualmachines/vm-batch-01",
@@ -213,11 +206,6 @@ _ASSESSMENTS = [
         "remediation": "Set <b>Minimum TLS version</b> to 1.3 under <b>TLS/SSL settings</b>.",
         "control": "Encrypt data in transit",
         "definition": LATEST_TLS,
-        "ja": (
-            "App Service アプリでは、最新の TLS バージョンを使う必要がある",
-            "最新の TLS バージョンに上げます。",
-            "<b>TLS/SSL の設定</b> で、<b>最小 TLS バージョン</b> を 1.3 にします。",
-        ),
         "resources": {
             SALES: [
                 "rg-sales-app/providers/microsoft.web/sites/app-sales",
@@ -231,10 +219,9 @@ _ASSESSMENTS = [
         "severity": "low",
         "description": "Audit enabling of diagnostic logs on the app.",
         "remediation": "Enable <b>Diagnostic settings</b> on the app.",
+        # 訳のない推奨事項（_assessment_texts に日本語がない）。日本語でも、英語のまま出る。
         "control": "Enable auditing and logging",
         "definition": APP_LOGS,
-        # 訳のない推奨事項。英語のまま出る。
-        "ja": None,
         "resources": {
             SALES: ["rg-sales-app/providers/microsoft.web/sites/app-sales-stg"],
             RECRUIT: ["rg-recruit-web/providers/microsoft.web/staticsites/stapp-recruit"],
@@ -250,35 +237,127 @@ _CONTROLS = [
     ("Enable auditing and logging", 1.0),
 ]
 
-# ポリシーの定義の名前と説明。本物と同じく、日本語で返す。
-_DEFINITIONS = {
-    "deny-subnet-without-nsg": (
-        "サブネットには、ネットワーク セキュリティ グループが必要",
-        "ネットワーク セキュリティ グループのないサブネットの作成を拒否します。",
-    ),
-    "deny-storage-publicaccess": (
-        "ストレージ アカウントでは、パブリック ネットワーク アクセスを無効にする必要がある",
-        "パブリック ネットワーク アクセスを無効にすると、ストレージ アカウントが"
-        "インターネットに公開されなくなり、セキュリティが高まります。",
-    ),
-    "audit-disks-cmk": (
-        "OS とデータのディスクは、カスタマー マネージド キーで暗号化する必要がある",
-        "マネージド ディスクの保存時の暗号化を、カスタマー マネージド キーで管理します。",
-    ),
-    CUSTOM_RBAC: (
-        "カスタム RBAC ロールの使用状況を監査する",
-        "カスタム RBAC ロールの代わりに、所有者、共同作成者、閲覧者などの"
-        "組み込みロールを使います。",
-    ),
-    SHARED_KEY: (
-        "ストレージ アカウントでは、共有キーによるアクセスを禁止する必要がある",
-        "ストレージ アカウントへの要求を、Azure AD で承認することを監査します。",
-    ),
-    SUBNET_NSG: (
-        "サブネットは、ネットワーク セキュリティ グループに関連付ける必要がある",
-        "ネットワーク セキュリティ グループで、サブネットへのアクセスを制限します。",
-    ),
-}
+
+def _assessment_texts() -> dict[str, tuple[str, str, str]]:
+    """推奨事項の、いまの言語の（名前、説明、対策の手順）。推奨事項の鍵から。
+
+    見本の Azure が、頼まれた言語で答えるのに使う。英語は、もとの文（_ASSESSMENTS）。
+    日本語の訳がないものは、日本語では、ない。
+    """
+    return pick(
+        {
+            "ja": {
+                "1c5de8e1-f68d-6a17-e0d2-ec259c42768c": (
+                    "ストレージ アカウントでは、共有キーによるアクセスを禁止する必要がある",
+                    "ストレージ アカウントへの要求を、Azure Active Directory（Azure AD）で"
+                    "承認することを監査します。"
+                    "<br><br>既定では、Azure AD の資格情報か、アカウントのアクセス キーで"
+                    "承認できます。",
+                    '共有キーによるアクセスを禁止するには:<ol type="1">'
+                    "<li>ストレージ アカウントを開きます。</li>"
+                    "<li><b>設定</b> の <b>構成</b> を選びます。</li>"
+                    "<li><b>ストレージ アカウント キーへのアクセスを許可する</b> を"
+                    " <b>無効</b> にします。</li></ol>",
+                ),
+                "35f45c95-27cf-4e52-891f-8390d1de5828": (
+                    "マシンでは、脆弱性の検出結果を解決する必要がある",
+                    "マシンの脆弱性評価で見つかった問題を解決します。",
+                    '<a href="x">検出結果の一覧</a> を確かめて、直します。',
+                ),
+                "cdc78c07-02b0-4af0-1cb2-cb7c672a8b0a": (
+                    "App Service アプリでは、最新の TLS バージョンを使う必要がある",
+                    "最新の TLS バージョンに上げます。",
+                    "<b>TLS/SSL の設定</b> で、<b>最小 TLS バージョン</b> を 1.3 にします。",
+                ),
+            },
+            "en": {
+                item["key"]: (item["title"], item["description"], item["remediation"])
+                for item in _ASSESSMENTS
+            },
+        }
+    )
+
+
+# コントロール。(名前、満点)。いまの点は、満たしていない推奨事項があれば 0。
+_CONTROLS = [
+    ("Manage access and permissions", 4.0),
+    ("Remediate vulnerabilities", 6.0),
+    ("Encrypt data in transit", 4.0),
+    ("Enable auditing and logging", 1.0),
+]
+
+
+def _definition_texts() -> dict[str, tuple[str, str]]:
+    """ポリシーの定義の、いまの言語の（名前、説明）。定義の名前（小文字）から。
+
+    見本の Azure が、本物と同じく、頼まれた言語で答えるのに使う。
+    """
+    return pick(
+        {
+            "ja": {
+                "deny-subnet-without-nsg": (
+                    "サブネットには、ネットワーク セキュリティ グループが必要",
+                    "ネットワーク セキュリティ グループのないサブネットの作成を拒否します。",
+                ),
+                "deny-storage-publicaccess": (
+                    "ストレージ アカウントでは、パブリック ネットワーク アクセスを無効にする"
+                    "必要がある",
+                    "パブリック ネットワーク アクセスを無効にすると、ストレージ アカウントが"
+                    "インターネットに公開されなくなり、セキュリティが高まります。",
+                ),
+                "audit-disks-cmk": (
+                    "OS とデータのディスクは、カスタマー マネージド キーで暗号化する必要がある",
+                    "マネージド ディスクの保存時の暗号化を、カスタマー マネージド キーで"
+                    "管理します。",
+                ),
+                CUSTOM_RBAC: (
+                    "カスタム RBAC ロールの使用状況を監査する",
+                    "カスタム RBAC ロールの代わりに、所有者、共同作成者、閲覧者などの"
+                    "組み込みロールを使います。",
+                ),
+                SHARED_KEY: (
+                    "ストレージ アカウントでは、共有キーによるアクセスを禁止する必要がある",
+                    "ストレージ アカウントへの要求を、Azure AD で承認することを監査します。",
+                ),
+                SUBNET_NSG: (
+                    "サブネットは、ネットワーク セキュリティ グループに関連付ける必要がある",
+                    "ネットワーク セキュリティ グループで、サブネットへのアクセスを制限します。",
+                ),
+            },
+            "en": {
+                "deny-subnet-without-nsg": (
+                    "Subnets should have a Network Security Group",
+                    "This policy denies the creation of a subnet without a Network Security Group.",
+                ),
+                "deny-storage-publicaccess": (
+                    "Storage accounts should disable public network access",
+                    "Disabling public network access improves security by ensuring that the "
+                    "storage account isn't exposed on the public internet.",
+                ),
+                "audit-disks-cmk": (
+                    "OS and data disks should be encrypted with a customer-managed key",
+                    "Use customer-managed keys to manage the encryption at rest of your "
+                    "managed disks.",
+                ),
+                CUSTOM_RBAC: (
+                    "Audit usage of custom RBAC roles",
+                    "Audit built-in roles such as 'Owner, Contributor, Reader' instead of "
+                    "custom RBAC roles.",
+                ),
+                SHARED_KEY: (
+                    "Storage accounts should prevent shared key access",
+                    "Audit requirement of Azure Active Directory (Azure AD) to authorize "
+                    "requests for your storage account.",
+                ),
+                SUBNET_NSG: (
+                    "Subnets should be associated with a Network Security Group",
+                    "Protect your subnet from potential threats by restricting access to it "
+                    "with a Network Security Group (NSG).",
+                ),
+            },
+        }
+    )
+
 
 # 非準拠。(割り当ての管理グループ、割り当ての名前、定義、参照 ID、効果、
 # サブスクリプションごとのリソース)
@@ -435,8 +514,10 @@ class Insights:
         found = getattr(self, f"_{mark.replace('-', '_')}", None)
         return found(wanted) if found else None
 
-    def definition(self, definition_id: str) -> dict[str, Any] | None:
-        found = _DEFINITIONS.get(definition_id.rsplit("/", 1)[-1].lower())
+    def definition(self, definition_id: str, language: Language) -> dict[str, Any] | None:
+        """ポリシーの定義の名前と説明。本物と同じく、頼まれた言語（`language`）で返す。"""
+        with i18n.using(language):
+            found = _definition_texts().get(definition_id.rsplit("/", 1)[-1].lower())
         if found is None:
             return None
         return {"properties": {"displayName": found[0], "description": found[1]}}
@@ -458,19 +539,20 @@ class Insights:
                 return {"properties": {"policyDefinitions": policies}}
         return None
 
-    def assessment(self, key: str) -> dict[str, Any] | None:
-        """推奨事項の、日本語の名前・説明・対策の手順。訳のないものは、ない。"""
-        for item in _ASSESSMENTS:
-            if item["key"] == key and item["ja"]:
-                title, description, remediation = item["ja"]
-                return {
-                    "properties": {
-                        "displayName": title,
-                        "description": description,
-                        "remediationDescription": remediation,
-                    }
-                }
-        return None
+    def assessment(self, key: str, language: Language) -> dict[str, Any] | None:
+        """推奨事項の名前・説明・対策の手順。頼まれた言語（`language`）の訳のないものは、ない。"""
+        with i18n.using(language):
+            found = _assessment_texts().get(key)
+        if found is None:
+            return None
+        title, description, remediation = found
+        return {
+            "properties": {
+                "displayName": title,
+                "description": description,
+                "remediationDescription": remediation,
+            }
+        }
 
     # --- 費用 -----------------------------------------------------------------
 
@@ -597,7 +679,7 @@ class Insights:
                 "description": reason,
                 "references": references,
             }
-            for name, category, reason, policies in _BENCHMARK_EXEMPTIONS
+            for name, category, reason, policies in _platform_exemptions()
             for version, (assignment, _) in naming.BENCHMARK.items()
             for references in [[ref for guid, ref in _BENCHMARK[version] if guid in policies]]
             if references

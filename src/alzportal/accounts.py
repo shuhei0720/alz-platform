@@ -14,6 +14,7 @@ import logging
 import secrets
 
 from alzkit.graph import GraphClient, GraphError
+from alzportal.i18n import t
 from alzportal.teams import Person
 
 log = logging.getLogger("alzportal")
@@ -73,13 +74,21 @@ def new_password() -> str:
 
 
 def refusal(error: GraphError, doing: str) -> str:
-    """Graph に断られたときに、画面に出す文。"""
+    """Graph に断られたときに、画面に出す文。
+
+    `doing` は、していたこと。いまの言語で書く（「アカウントを作成」、「create the account」）。
+    """
     if error.status_code == 403:
-        return (
+        return t(
             f"Entra ID が、ポータルに{doing}させませんでした（{error.message}）。"
-            "基盤管理者に知らせてください。"
+            "基盤管理者に知らせてください。",
+            f"Entra ID did not let the portal {doing} ({error.message}). "
+            "Tell a platform administrator.",
         )
-    return f"{doing}できませんでした（{error.message}）。少し待って、もう一度試してください。"
+    return t(
+        f"{doing}できませんでした（{error.message}）。少し待って、もう一度試してください。",
+        f"Could not {doing} ({error.message}). Wait a moment and try again.",
+    )
 
 
 def conflict(error: GraphError) -> bool:

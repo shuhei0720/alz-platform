@@ -46,53 +46,118 @@ def check_rules(
     """ルールの一覧を確かめる。`landing_zone` は、払い出しのルールか（共通ルールなら False）。"""
     problems: list[Problem] = []
 
-    def problem(index: int, key: str, message: str) -> None:
-        problems.append(Problem(source, f"{pointer}/{index}" + (f"/{key}" if key else ""), message))
+    def problem(index: int, key: str, message: str, *, english: str) -> None:
+        where = f"{pointer}/{index}" + (f"/{key}" if key else "")
+        problems.append(Problem(source, where, message, english=english))
 
     seen: set[str] = set()
     for index, rule in enumerate(rules):
         if rule["name"] in seen:
-            problem(index, "name", f"ルールの名前 '{rule['name']}' が重なっています")
+            problem(
+                index,
+                "name",
+                f"ルールの名前 '{rule['name']}' が重なっています",
+                english=f"The rule name '{rule['name']}' is used more than once",
+            )
         seen.add(rule["name"])
         inbound = rule.get("direction") == "inbound"
         protocols = set(rule.get("protocols", []))
         if "direction" in rule and not landing_zone:
-            problem(index, "direction", "向きは、払い出しのルールだけに書きます")
+            problem(
+                index,
+                "direction",
+                "向きは、払い出しのルールだけに書きます",
+                english="Write direction only in the rules of a landing zone",
+            )
         if rule["type"] == "application":
             if inbound:
-                problem(index, "direction", "inbound は network のルールだけです")
+                problem(
+                    index,
+                    "direction",
+                    "inbound は network のルールだけです",
+                    english="inbound is only for network rules",
+                )
             if not ({"fqdns", "fqdn_tags"} & rule.keys()):
-                problem(index, "", "application のルールには、fqdns か fqdn_tags を書いてください")
+                problem(
+                    index,
+                    "",
+                    "application のルールには、fqdns か fqdn_tags を書いてください",
+                    english="Write fqdns or fqdn_tags in an application rule",
+                )
             if "addresses" in rule:
-                problem(index, "addresses", "application のルールの宛先は、名前（fqdns）で書きます")
+                problem(
+                    index,
+                    "addresses",
+                    "application のルールの宛先は、名前（fqdns）で書きます",
+                    english="Write the destinations of an application rule as names (fqdns)",
+                )
             if protocols - APPLICATION_PROTOCOLS:
-                problem(index, "protocols", "application のプロトコルは Https か Http です")
+                problem(
+                    index,
+                    "protocols",
+                    "application のプロトコルは Https か Http です",
+                    english="The protocols of an application rule must be Https or Http",
+                )
         else:
             if not protocols:
-                problem(index, "protocols", "network のルールには、プロトコルを書いてください")
+                problem(
+                    index,
+                    "protocols",
+                    "network のルールには、プロトコルを書いてください",
+                    english="Write the protocols in a network rule",
+                )
             elif protocols - NETWORK_PROTOCOLS:
-                problem(index, "protocols", "network のプロトコルは TCP、UDP、ICMP、Any です")
+                problem(
+                    index,
+                    "protocols",
+                    "network のプロトコルは TCP、UDP、ICMP、Any です",
+                    english="The protocols of a network rule must be TCP, UDP, ICMP or Any",
+                )
             if "ports" not in rule:
                 problem(
-                    index, "ports", "network のルールには、ポートを書いてください（すべては *）"
+                    index,
+                    "ports",
+                    "network のルールには、ポートを書いてください（すべては *）",
+                    english="Write the ports in a network rule (* for all)",
                 )
             if "fqdn_tags" in rule:
-                problem(index, "fqdn_tags", "FQDN タグは application のルールだけです")
+                problem(
+                    index,
+                    "fqdn_tags",
+                    "FQDN タグは application のルールだけです",
+                    english="FQDN tags are only for application rules",
+                )
             if inbound:
                 if {"addresses", "fqdns"} & rule.keys():
                     problem(
-                        index, "", "inbound の宛先は、この払い出しの VNet です（宛先は書きません）"
+                        index,
+                        "",
+                        "inbound の宛先は、この払い出しの VNet です（宛先は書きません）",
+                        english="The destination of an inbound rule is the VNet of this landing "
+                        "zone (do not write destinations)",
                     )
             elif not ({"addresses", "fqdns"} & rule.keys()):
-                problem(index, "", "network のルールには、addresses か fqdns を書いてください")
+                problem(
+                    index,
+                    "",
+                    "network のルールには、addresses か fqdns を書いてください",
+                    english="Write addresses or fqdns in a network rule",
+                )
         if landing_zone and "sources" in rule and not inbound:
             problem(
                 index,
                 "sources",
                 "outbound の送信元は、この払い出しの VNet です（送信元は inbound だけに書きます）",
+                english="The source of an outbound rule is the VNet of this landing zone "
+                "(write sources only in inbound rules)",
             )
         if landing_zone and inbound and "sources" not in rule:
-            problem(index, "sources", "inbound のルールには、送信元を書いてください")
+            problem(
+                index,
+                "sources",
+                "inbound のルールには、送信元を書いてください",
+                english="Write the sources in an inbound rule",
+            )
         for key in ("sources", "addresses"):
             for item, value in enumerate(rule.get(key, [])):
                 if _bad_address(value):
@@ -101,6 +166,7 @@ def check_rules(
                             source,
                             f"{pointer}/{index}/{key}/{item}",
                             f"'{value}' は CIDR ではありません",
+                            english=f"'{value}' is not a CIDR",
                         )
                     )
         for item, value in enumerate(rule.get("ports", [])):
@@ -110,6 +176,8 @@ def check_rules(
                         source,
                         f"{pointer}/{index}/ports/{item}",
                         f"'{value}' は 1〜65535 のポート、小さい順の範囲、* のどれかにしてください",
+                        english=f"Make '{value}' a port from 1 to 65535, a range in ascending "
+                        "order, or *",
                     )
                 )
     return problems
@@ -142,4 +210,6 @@ def check_rule_collection_limit(
                 "/firewall_rules",
                 f"{region} のファイアウォールのポリシーに置ける払い出しのルールは "
                 f"{RULE_COLLECTION_GROUP_LIMIT - 1} 件までです（{len(names)} 件あります）",
+                english=f"The firewall policy in {region} can hold the rules of up to "
+                f"{RULE_COLLECTION_GROUP_LIMIT - 1} landing zones (there are {len(names)})",
             )

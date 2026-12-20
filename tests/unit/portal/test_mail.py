@@ -8,7 +8,7 @@ from typing import Any
 import httpx
 import pytest
 
-from alzportal import demo
+from alzportal import demo, i18n
 from alzportal.mail import MAIL_API, MAIL_SCOPE, Mail, MailError, Message
 
 pytestmark = pytest.mark.req("FR-PRT-17")
@@ -133,3 +133,17 @@ def test_failure_names_the_status_and_the_code_but_not_the_recipient() -> None:
     assert str(first.value) == "メールを送れませんでした（403 Forbidden）"
     assert str(second.value) == "メールを送れませんでした（500）"
     assert "sato@example.com" not in str(first.value)
+
+
+def test_failure_is_told_in_the_language_of_the_screen() -> None:
+    clock, sent = Clock(), []
+    refused = httpx.Response(403, json={"error": {"code": "Forbidden"}})
+    mail = _mail([refused, httpx.Response(429, headers={"retry-after": "3600"})], sent, clock)
+
+    with i18n.using("en"):
+        with pytest.raises(MailError) as failed:
+            mail.send(MESSAGE)
+        with pytest.raises(MailError, match="limit"):
+            mail.send(MESSAGE, deadline=clock.now + 60)
+
+    assert str(failed.value) == "Could not send the email (403 Forbidden)"

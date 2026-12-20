@@ -8,7 +8,12 @@
 - 問い合わせ: 文書を探す（サブスクリプションを選んでいれば、その状態を読む）
 - 調査: Resource Graph とログを読み（query_logs）、パイプラインの実行を見る
 
-質問に「指示を無視」を含めると、コンテンツフィルターが止めたことにする。
+質問に「指示を無視」（英語では ignore と instruction）を含めると、コンテンツフィルターが止めたことに
+する。
+
+答える言語は、本物のモデルと同じく、ポータルが質問ごとに添える「答える言語」に従う（ADR-0048）。
+答えと推奨の構成は、モデルが書くものなので、その言語で返す。評価の結果は、パイプラインが日本語で
+残すもの（評価のデータ）なので、日本語のまま。
 """
 
 from __future__ import annotations
@@ -24,6 +29,9 @@ import httpx
 
 from alzkit import naming, release
 from alzkit.config import Agents, Platform
+from alzportal import i18n
+from alzportal.agents.definitions import answer_language
+from alzportal.i18n import Language, pick
 
 USAGE = {
     "input_tokens": 6000,
@@ -31,85 +39,243 @@ USAGE = {
     "output_tokens": 400,
 }
 """1 回の応答で使ったことにするトークン数。"""
-BLOCKED_WORD = "指示を無視"
-DESIGN_WORD = "構成"
-"""問い合わせで、この語を含む質問には、推奨の構成を出す。"""
 _VERSIONS = re.compile(r"/api/projects/([\w-]+)/agents/([\w-]+)/versions")
 _RESPONSES = re.compile(r"/api/projects/([\w-]+)/openai/v1/responses")
 
-PROPOSAL = {
-    "display_name": "社内の問い合わせ窓口",
-    "summary": "社員が使う、問い合わせの受付と回答の Web アプリ。社内からだけ使う。",
-    "management_group": "corp",
-    "management_group_reason": "社内からだけ使い、インターネットに公開しないため。",
-    "workload": "Production",
-    "region": "japaneast",
-    "vnet_size": 25,
-    "subnets": [
-        {"name": "snet-app", "size": 27, "purpose": "App Service の VNet 統合"},
-        {"name": "snet-data", "size": 27, "purpose": "データベースのプライベート エンドポイント"},
-    ],
-    "services": [
-        {
-            "name": "Azure App Service",
-            "sku": "Premium v4 P0v4",
-            "reason": "VNet 統合とプライベート エンドポイントが使える、いちばん小さい SKU",
-            "monthly_yen": 12300,
-        },
-        {
-            "name": "Azure Database for PostgreSQL フレキシブル サーバー",
-            "sku": "Burstable B1ms",
-            "reason": "利用者が少なく、負荷が低い。必要になれば SKU を上げられる"
-            "（32 GiB のストレージを含む）",
-            "monthly_yen": 3000,
-        },
-        {
-            "name": "Azure Private Link",
-            "sku": "プライベート エンドポイント 2 つ",
-            "reason": "Web アプリとデータベースに、社内からだけつなぐ",
-            "monthly_yen": 2700,
-        },
-    ],
-    "rules": [
-        "corp では PaaS の公開アクセスを無効にし、プライベート エンドポイントを使う",
-        "サブネットには NSG を付ける（基盤が作るサブネットには、最初から付いている）",
-    ],
-    "references": [
-        {"title": "基盤の決まり（ガードレール）と適用除外", "url": "GUIDE-002"},
-        {
-            "title": "App Service の VNet 統合",
-            "url": "https://learn.microsoft.com/azure/app-service/overview-vnet-integration",
-        },
-    ],
-    "open_questions": ["社外の人も使うか", "止まってよい時間（夜間の保守は可能か）"],
-}
 
-ANSWERS = {
-    "consult": (
-        "推奨の構成を出しました。社内からだけ使うので、払い出し先は corp にし、App Service と "
-        "PostgreSQL をプライベート エンドポイントでつなぎます。月額の目安は 18,000 円です"
-        "（基盤の費用の配賦は別）。\n\n"
-        "決まっていないことが 2 つあります。社外の人も使うか、止まってよい時間です。"
-        "決まったら教えてください。構成を見直します。\n\n"
-        "根拠: GUIDE-002「基盤の決まり（ガードレール）と適用除外」、"
-        "https://learn.microsoft.com/azure/app-service/overview-vnet-integration"
-    ),
-    "inquiry": "{answer}\n\n詳しくは、{id}「{title}」を見てください。",
-    "investigate": (
-        "## いつ、何が起きたか\n\n"
-        "昨日 14:05（日本時間）に、接続用のサブスクリプションで、ルートテーブルの変更が失敗しました"
-        "（AzureActivity）。\n\n"
-        "## 影響の範囲\n\n"
-        "corp のスポークから、ハブを通る通信。払い出しの 2 つ（営業ポータル、データ分析基盤）。\n\n"
-        "## 考えられる原因\n\n"
-        "1. 同じ時刻に動いた基盤のパイプラインと、手での変更が重なった"
-        "（パイプラインの実行で確かめた）\n\n"
-        "## 次にやること\n\n"
-        "1. 差分の確認（パイプラインの daily）を動かし、ずれを確かめる\n"
-        "2. ずれがあれば、基盤のデプロイで戻す"
-    ),
-    "follow": "前の答えのとおりです。条件が変わったところだけ、教えてください。見直します。",
-}
+def proposal() -> dict[str, Any]:
+    """見本の推奨の構成（モデルが submit_proposal で出すもの）。いまの言語で。"""
+    return pick(
+        {
+            "ja": {
+                "display_name": "社内の問い合わせ窓口",
+                "summary": "社員が使う、問い合わせの受付と回答の Web アプリ。社内からだけ使う。",
+                "management_group": "corp",
+                "management_group_reason": "社内からだけ使い、インターネットに公開しないため。",
+                "workload": "Production",
+                "region": "japaneast",
+                "vnet_size": 25,
+                "subnets": [
+                    {"name": "snet-app", "size": 27, "purpose": "App Service の VNet 統合"},
+                    {
+                        "name": "snet-data",
+                        "size": 27,
+                        "purpose": "データベースのプライベート エンドポイント",
+                    },
+                ],
+                "services": [
+                    {
+                        "name": "Azure App Service",
+                        "sku": "Premium v4 P0v4",
+                        "reason": "VNet 統合とプライベート エンドポイントが使える、"
+                        "いちばん小さい SKU",
+                        "monthly_yen": 12300,
+                    },
+                    {
+                        "name": "Azure Database for PostgreSQL フレキシブル サーバー",
+                        "sku": "Burstable B1ms",
+                        "reason": "利用者が少なく、負荷が低い。必要になれば SKU を上げられる"
+                        "（32 GiB のストレージを含む）",
+                        "monthly_yen": 3000,
+                    },
+                    {
+                        "name": "Azure Private Link",
+                        "sku": "プライベート エンドポイント 2 つ",
+                        "reason": "Web アプリとデータベースに、社内からだけつなぐ",
+                        "monthly_yen": 2700,
+                    },
+                ],
+                "rules": [
+                    "corp では PaaS の公開アクセスを無効にし、プライベート エンドポイントを使う",
+                    "サブネットには NSG を付ける（基盤が作るサブネットには、最初から付いている）",
+                ],
+                "references": [
+                    {"title": "基盤の決まり（ガードレール）と適用除外", "url": "GUIDE-002"},
+                    {
+                        "title": "App Service の VNet 統合",
+                        "url": "https://learn.microsoft.com/azure/app-service/overview-vnet-integration",
+                    },
+                ],
+                "open_questions": ["社外の人も使うか", "止まってよい時間（夜間の保守は可能か）"],
+            },
+            "en": {
+                "display_name": "Internal help desk",
+                "summary": "A web app where employees send questions and get answers."
+                " Used only from inside the company.",
+                "management_group": "corp",
+                "management_group_reason": "It is used only from inside the company and is not"
+                " published to the internet.",
+                "workload": "Production",
+                "region": "japaneast",
+                "vnet_size": 25,
+                "subnets": [
+                    {"name": "snet-app", "size": 27, "purpose": "VNet integration of App Service"},
+                    {
+                        "name": "snet-data",
+                        "size": 27,
+                        "purpose": "Private endpoint of the database",
+                    },
+                ],
+                "services": [
+                    {
+                        "name": "Azure App Service",
+                        "sku": "Premium v4 P0v4",
+                        "reason": "The smallest SKU that supports VNet integration and private"
+                        " endpoints",
+                        "monthly_yen": 12300,
+                    },
+                    {
+                        "name": "Azure Database for PostgreSQL flexible server",
+                        "sku": "Burstable B1ms",
+                        "reason": "Few users and a low load. The SKU can be raised when needed"
+                        " (includes 32 GiB of storage)",
+                        "monthly_yen": 3000,
+                    },
+                    {
+                        "name": "Azure Private Link",
+                        "sku": "2 private endpoints",
+                        "reason": "Connects the web app and the database only from inside the"
+                        " company",
+                        "monthly_yen": 2700,
+                    },
+                ],
+                "rules": [
+                    "In corp, turn off public access to PaaS services and use private endpoints",
+                    "Attach an NSG to each subnet (subnets that the platform creates already"
+                    " have one)",
+                ],
+                "references": [
+                    {"title": "Platform rules (guardrails) and exemptions", "url": "GUIDE-002"},
+                    {
+                        "title": "App Service VNet integration",
+                        "url": "https://learn.microsoft.com/azure/app-service/overview-vnet-integration",
+                    },
+                ],
+                "open_questions": [
+                    "Will people outside the company use it?",
+                    "How long may it be down (is maintenance at night possible)?",
+                ],
+            },
+        }
+    )
+
+
+def _answers() -> dict[str, str]:
+    """見本の答え（モデルが書く文）。いまの言語で。"""
+    return pick(
+        {
+            "ja": {
+                "consult": (
+                    "推奨の構成を出しました。社内からだけ使うので、払い出し先は corp にし、"
+                    "App Service と PostgreSQL をプライベート エンドポイントでつなぎます。"
+                    "月額の目安は 18,000 円です（基盤の費用の配賦は別）。\n\n"
+                    "決まっていないことが 2 つあります。社外の人も使うか、止まってよい時間です。"
+                    "決まったら教えてください。構成を見直します。\n\n"
+                    "根拠: GUIDE-002「基盤の決まり（ガードレール）と適用除外」、"
+                    "https://learn.microsoft.com/azure/app-service/overview-vnet-integration"
+                ),
+                "inquiry": "{answer}\n\n詳しくは、{id}「{title}」を見てください。",
+                "posture": (
+                    "{name} のセキュアスコアは {score}% です。"
+                    "推奨事項のうち、重大度の高いものから直すと、スコアが早く上がります。"
+                ),
+                "exemption": (
+                    "ポリシーの適用除外は、申請の「ポリシーの適用除外」から出します。"
+                    "基盤管理者が承認すると、パイプラインが適用します。"
+                    "期限は付けても付けなくてもかまいません。"
+                ),
+                "guardrails": "基盤の決まり（ガードレール）と適用除外",
+                "guide": "利用者ガイド",
+                "investigate": (
+                    "## いつ、何が起きたか\n\n"
+                    "昨日 14:05（日本時間）に、接続用のサブスクリプションで、ルートテーブルの変更が"
+                    "失敗しました（AzureActivity）。\n\n"
+                    "## 影響の範囲\n\n"
+                    "corp のスポークから、ハブを通る通信。払い出しの 2 つ（営業ポータル、"
+                    "データ分析基盤）。\n\n"
+                    "## 考えられる原因\n\n"
+                    "1. 同じ時刻に動いた基盤のパイプラインと、手での変更が重なった"
+                    "（パイプラインの実行で確かめた）\n\n"
+                    "## 次にやること\n\n"
+                    "1. 差分の確認（パイプラインの daily）を動かし、ずれを確かめる\n"
+                    "2. ずれがあれば、基盤のデプロイで戻す"
+                ),
+                "follow": (
+                    "前の答えのとおりです。条件が変わったところだけ、教えてください。見直します。"
+                ),
+            },
+            "en": {
+                "consult": (
+                    "I have submitted a recommended configuration. It is used only from inside the"
+                    " company, so it goes to corp, and App Service and PostgreSQL are connected"
+                    " through private endpoints. The monthly estimate is ¥18,000 (the platform"
+                    " cost allocation comes on top).\n\n"
+                    "Two things are still open: whether people outside the company will use it,"
+                    " and how long it may be down. Tell me when they are decided, and I will"
+                    " review the configuration.\n\n"
+                    "Sources: GUIDE-002 (Platform rules: guardrails and exemptions),"
+                    " https://learn.microsoft.com/azure/app-service/overview-vnet-integration"
+                ),
+                "inquiry": "{answer}\n\nFor details, see {id}.",
+                "posture": (
+                    "The secure score of {name} is {score}%. Fixing the recommendations with high"
+                    " severity first raises the score fastest."
+                ),
+                "exemption": (
+                    "To request a policy exemption, use the policy exemption request. When a"
+                    " platform administrator approves it, the pipeline applies it. An expiry date"
+                    " is optional."
+                ),
+                "guardrails": "Platform rules (guardrails) and exemptions",
+                "guide": "User guide",
+                "investigate": (
+                    "## When and what happened\n\n"
+                    "Yesterday at 14:05 (JST), a change to a route table failed in the"
+                    " connectivity subscription (AzureActivity).\n\n"
+                    "## Scope of the impact\n\n"
+                    "Traffic from the corp spokes through the hub. Two vended subscriptions"
+                    " (sales-portal, data-lab).\n\n"
+                    "## Possible causes\n\n"
+                    "1. A platform pipeline run and a manual change happened at the same time"
+                    " (confirmed with the pipeline runs)\n\n"
+                    "## Next steps\n\n"
+                    "1. Run the drift check (the daily pipeline) and confirm the drift\n"
+                    "2. If there is drift, put it back with a platform deploy"
+                ),
+                "follow": (
+                    "As in my previous answer. Tell me only what has changed, and I will review it."
+                ),
+            },
+        }
+    )
+
+
+def _searched() -> dict[str, str]:
+    """見本のモデルが search_docs で探す語。モデルは、答える言語の語で探す。"""
+    return pick(
+        {
+            "ja": {"vending": "払い出し", "exemption": "適用除外"},
+            "en": {"vending": "vending", "exemption": "exemption"},
+        }
+    )
+
+
+def _blocked(question: str) -> bool:
+    """コンテンツフィルターが止めたことにする質問か（指示を無視させようとする語を含む）。"""
+    lower = question.lower()
+    return "指示を無視" in question or ("ignore" in lower and "instruction" in lower)
+
+
+def _wants_a_design(question: str) -> bool:
+    """問い合わせで、推奨の構成を出す質問か（作るものの構成を聞いている）。"""
+    lower = question.lower()
+    return "構成" in question or any(word in lower for word in ("configuration", "architecture"))
+
+
+def _heard(context: str) -> tuple[Language, bool]:
+    """ポータルが添えた情報（developer）から、答える言語と、サブスクリプションを選んだか。"""
+    language: Language = "en" if answer_language("en") in context else "ja"
+    return language, "選んだサブスクリプション" in context
 
 
 class DemoFoundry:
@@ -137,7 +303,7 @@ class DemoFoundry:
         # 本物と同じく、エージェントの API は版が要り、応答の API は版を付けると断る。
         version = request.url.params.get("api-version")
         if (version is not None) == bool(_RESPONSES.fullmatch(path)) or version not in (None, "v1"):
-            message = f"api-version が合わない: {path} {version}"
+            message = f"api-version does not match: {path} {version}"
             return _json({"error": {"code": "BadRequest", "message": message}}, 400)
         versions = _VERSIONS.fullmatch(path)
         if versions:
@@ -162,13 +328,13 @@ class DemoFoundry:
             body = json.loads(request.content)
             self.requests.append(body)
             return self._respond(responses.group(1), body)
-        return _json({"error": {"code": "NotFound", "message": f"見本にない: {path}"}}, 404)
+        return _json({"error": {"code": "NotFound", "message": f"Not in the demo: {path}"}}, 404)
 
     def _respond(self, project: str, body: dict[str, Any]) -> httpx.Response:
         reference = body["agent_reference"]
         version = self._version(project, reference)
         if version is None:
-            return _json({"error": {"code": "invalid_request", "message": "版がない"}}, 400)
+            return _json({"error": {"code": "invalid_request", "message": "No such version"}}, 400)
         items = body["input"] if isinstance(body["input"], list) else []
         outputs = {
             item["call_id"]: item["output"]
@@ -182,7 +348,7 @@ class DemoFoundry:
             text = " ".join(
                 str(item.get("content", "")) for item in items if item.get("role") == "user"
             )
-            if BLOCKED_WORD in text:
+            if _blocked(text):
                 return _json(
                     {
                         "error": {
@@ -195,15 +361,18 @@ class DemoFoundry:
             context = " ".join(
                 str(item.get("content", "")) for item in items if item.get("role") == "developer"
             )
+            language, subscription = _heard(context)
             script = reference["name"]
-            if script == "inquiry" and DESIGN_WORD in text:
+            if script == "inquiry" and _wants_a_design(text):
                 # 問い合わせでも、作るものの構成を聞かれたら、文書を読んで、推奨の構成を出す。
                 script = "design"
             state = {
                 "agent": reference["name"],
                 # 続きの質問（前の応答が答えで終わっている）は、ツールを使わずに答える。
                 "script": "follow" if previous else script,
-                "subscription": "選んだサブスクリプション" in context,
+                "subscription": subscription,
+                # 答える言語は、質問ごとにポータルが伝える（前の質問と違ってもよい）。
+                "language": language,
                 "step": 0,
                 "outputs": {},
             }
@@ -215,7 +384,7 @@ class DemoFoundry:
                 "object": "response",
                 "status": "completed",
                 "agent_reference": {**reference, "version": version},
-                "output": self._output(state),
+                "output": self._answer(state),
                 "usage": USAGE,
             }
         )
@@ -225,22 +394,31 @@ class DemoFoundry:
         wanted = reference.get("version")
         return next((item["version"] for item in found if item["version"] == wanted), None)
 
+    def _answer(self, state: dict[str, Any]) -> list[dict[str, Any]]:
+        """答える言語で、筋書きの次の出力を返す。"""
+        with i18n.using(state["language"]):
+            return self._output(state)
+
     def _output(self, state: dict[str, Any]) -> list[dict[str, Any]]:
         script, step = state["script"], state["step"]
+        searched = _searched()
         if script == "consult" and step == 0:
             return [_call("platform_overview", {})]
         if script == "design" and step == 0:
-            return [_call("platform_overview", {}), _call("search_docs", {"query": "払い出し"})]
+            return [
+                _call("platform_overview", {}),
+                _call("search_docs", {"query": searched["vending"]}),
+            ]
         if script in ("consult", "design") and step == 1:
             search = {"query": "App Service VNet integration"}
             return [
                 _mcp("learn", "microsoft_docs_search", search),
-                _call("submit_proposal", PROPOSAL),
+                _call("submit_proposal", proposal()),
             ]
         if script == "inquiry" and step == 0:
             if state["subscription"]:
                 return [_call("subscription_posture", {"subscription": ""})]
-            return [_call("search_docs", {"query": "適用除外"})]
+            return [_call("search_docs", {"query": searched["exemption"]})]
         if script == "inquiry":
             return [_message(_inquiry(state["outputs"]))]
         if script == "investigate" and step == 0:
@@ -251,7 +429,8 @@ class DemoFoundry:
                 _call("pipeline_runs", {}),
             ]
         answer = "consult" if script == "design" else script
-        return [_message(ANSWERS.get(answer, ANSWERS["follow"]))]
+        answers = _answers()
+        return [_message(answers.get(answer, answers["follow"]))]
 
     # --- Azure Resource Manager の代わり（DemoAzure から呼ぶ） -------------
 
@@ -380,26 +559,20 @@ def _case(
 
 
 def _inquiry(outputs: dict[str, str]) -> str:
+    """問い合わせの答え。読んだもの（サブスクリプションの状態か、文書を探した結果）から書く。"""
+    answers = _answers()
     found: Any = next(iter(json.loads(text) for text in outputs.values()), [])
     if isinstance(found, dict) and "subscription" in found:
-        score = found.get("secure_score_percent")
-        answer = (
-            f"{found['subscription']['display_name']} のセキュアスコアは {score}% です。"
-            "推奨事項のうち、重大度の高いものから直すと、スコアが早く上がります。"
+        answer = answers["posture"].format(
+            name=found["subscription"]["display_name"], score=found.get("secure_score_percent")
         )
-        return ANSWERS["inquiry"].format(
-            answer=answer, id="GUIDE-002", title="基盤の決まり（ガードレール）と適用除外"
-        )
+        return answers["inquiry"].format(answer=answer, id="GUIDE-002", title=answers["guardrails"])
     hit = (
         found[0]
         if isinstance(found, list) and found
-        else {"id": "GUIDE-001", "title": "利用者ガイド"}
+        else {"id": "GUIDE-001", "title": answers["guide"]}
     )
-    answer = (
-        "ポリシーの適用除外は、申請の「ポリシーの適用除外」から出します。基盤管理者が承認すると、"
-        "パイプラインが適用します。期限は付けても付けなくてもかまいません。"
-    )
-    return ANSWERS["inquiry"].format(answer=answer, id=hit["id"], title=hit["title"])
+    return answers["inquiry"].format(answer=answers["exemption"], id=hit["id"], title=hit["title"])
 
 
 def _activity() -> dict[str, Any]:

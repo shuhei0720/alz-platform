@@ -9,12 +9,12 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 セルフサービスポータルと、パイプラインの土台（state、CI 用の ID）は常設部分として基盤の外に置き、
 基盤のデプロイと削除はポータルの管理者用の画面から起動する。
 
-ポータルでできることは、[紹介ページ](https://ca-alz-portal.livelypond-470f0714.japaneast.azurecontainerapps.io/intro/)（サインインなしで見られる）に、実際の画面の動きでまとめてある。
+ポータルでできることは、[紹介ページ](https://ca-alz-portal.livelypond-470f0714.japaneast.azurecontainerapps.io/intro)（サインインなしで見られる）に、実際の画面の動きでまとめてある。
 画面は、見本のデータ（架空の人と会社）でポータルを動かして撮ったもの。
 
 <p>
-  <img src="portal/public/intro/consult.gif" width="49%" alt="構成の相談: 作りたいものを伝えると、エージェントが推奨の構成と月額の目安を出す">
-  <img src="portal/public/intro/request.gif" width="49%" alt="申請と承認: 利用者が申請し、基盤管理者が承認すると、パイプラインが Azure に反映する">
+  <img src="portal/public/media/consult.gif" width="49%" alt="構成の相談: 作りたいものを伝えると、エージェントが推奨の構成と月額の目安を出す">
+  <img src="portal/public/media/request.gif" width="49%" alt="申請と承認: 利用者が申請し、基盤管理者が承認すると、パイプラインが Azure に反映する">
 </p>
 
 ## いまの状態

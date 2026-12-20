@@ -21,6 +21,7 @@ from typing import Any
 import httpx
 
 from alzkit.arm import ArmClient, ArmError
+from alzkit.problems import Language
 
 ALIAS_TYPE = "Microsoft.BillingBenefits/reservationOrderAliases"
 CAPACITY_API = "2022-11-01"
@@ -37,7 +38,18 @@ _TERMS = {"P1M": "1 Month", "P1Y": "1 Year", "P3Y": "3 Years"}
 
 
 class Unknown(Exception):
-    """金額を出せない（カタログにない SKU、通貨が違うなど）。"""
+    """金額を出せない（カタログにない SKU、通貨が違うなど）。
+
+    `str()` は日本語（plan の検査が出す）。`english` は、ポータルの画面に出す英語（ADR-0048）。
+    """
+
+    def __init__(self, message: str, *, english: str) -> None:
+        super().__init__(message)
+        self.english = english
+
+    def message_in(self, language: Language) -> str:
+        """`language` の文。"""
+        return self.english if language == "en" else str(self)
 
 
 @dataclass(frozen=True)
@@ -115,7 +127,9 @@ def quote(arm: ArmClient, body: Mapping[str, Any], currency: str) -> Amount:
     if total["currencyCode"] != currency:
         raise Unknown(
             f"Azure の見積もりの通貨（{total['currencyCode']}）が、"
-            f"設定の通貨（{currency}）と違います"
+            f"設定の通貨（{currency}）と違います",
+            english=f"The currency of the Azure quote ({total['currencyCode']}) is not the "
+            f"currency in the settings ({currency})",
         )
     return Amount(float(total["amount"]), currency, estimated=False)
 
@@ -144,12 +158,23 @@ def catalog_entry(arm: ArmClient, body: Mapping[str, Any]) -> dict[str, Any]:
     entry = next((entry for entry in entries if entry["name"].lower() == wanted), None)
     if entry is None:
         place = f"{where}の予約のカタログ（{item['resource_type']}）"
-        raise Unknown(f"{item['sku']} は、{place}にありません")
+        area = f"{item['location']} " if item["location"] else ""
+        raise Unknown(
+            f"{item['sku']} は、{place}にありません",
+            english=f"{item['sku']} is not in the {area}reservation catalog "
+            f"({item['resource_type']})",
+        )
     plans = (entry.get("billingPlans") or {}).get("p" + item["term"][1:])
     if not plans:
-        raise Unknown(f"{item['sku']} は、期間 {item['term']} では買えません")
+        raise Unknown(
+            f"{item['sku']} は、期間 {item['term']} では買えません",
+            english=f"{item['sku']} cannot be bought for the term {item['term']}",
+        )
     if _BILLING_PLANS[item["billing_plan"]] not in plans:
-        raise Unknown(f"{item['sku']} の {item['term']} は、この支払い方法では買えません")
+        raise Unknown(
+            f"{item['sku']} の {item['term']} は、この支払い方法では買えません",
+            english=f"{item['sku']} for {item['term']} cannot be bought with this billing plan",
+        )
     return entry
 
 
@@ -165,7 +190,10 @@ def retail_price(
     properties = {prop["name"]: prop["value"] for prop in entry.get("skuProperties", [])}
     meter = properties.get("MeterId")
     if not meter:
-        raise Unknown(f"{item['sku']} の料金メーターが、カタログにありません")
+        raise Unknown(
+            f"{item['sku']} の料金メーターが、カタログにありません",
+            english=f"The catalog has no price meter for {item['sku']}",
+        )
     with httpx.Client(transport=transport, timeout=30) as http:
         response = http.get(
             RETAIL_PRICES_URL,
@@ -190,7 +218,11 @@ def retail_price(
         found = narrowed or found
     prices = {float(price["unitPrice"]) for price in found}
     if len(prices) != 1:
-        raise Unknown(f"{item['sku']} の {item['term']} の小売価格が、1 つに決まりません")
+        raise Unknown(
+            f"{item['sku']} の {item['term']} の小売価格が、1 つに決まりません",
+            english=f"The retail price of {item['sku']} for {item['term']} cannot be narrowed "
+            "down to one",
+        )
     return prices.pop()
 
 

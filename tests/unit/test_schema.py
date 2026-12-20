@@ -1,9 +1,18 @@
 from __future__ import annotations
 
+import re
+from collections.abc import Iterator
+from typing import Any
+
 import pytest
 
 from alzkit import config, schema
 from alzkit.paths import RepoPaths
+
+# かな、漢字、全角の記号。
+JAPANESE = re.compile(r"[\u3000-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff00-\uffef]")
+# 画面と文書に出す文言。英語の訳は、同じ場所の x-en に、同じキーで置く（ADR-0048）。
+TRANSLATED_KEYS = ("title", "description", "x-cost")
 
 
 def test_all_schemas_load(repo: RepoPaths) -> None:
@@ -16,6 +25,54 @@ def test_every_toggle_has_a_label_for_forms(repo: RepoPaths) -> None:
     for key, item in config.read_toggle_definitions(repo.schemas).items():
         assert item.get("title"), key
         assert item.get("description"), key
+
+
+def _objects(node: Any, location: str = "") -> Iterator[tuple[str, dict[str, Any]]]:
+    """スキーマの中のオブジェクトを、位置（JSON Pointer）と一緒に返す。x-en の中は見ない。"""
+    if isinstance(node, dict):
+        yield location or "/", node
+        for key, value in node.items():
+            if key != "x-en":
+                yield from _objects(value, f"{location}/{key}")
+    elif isinstance(node, list):
+        for index, value in enumerate(node):
+            yield from _objects(value, f"{location}/{index}")
+
+
+def test_every_japanese_text_has_an_english_translation(repo: RepoPaths) -> None:
+    """題名、説明、費用（x-cost）の日本語に、x-en の英語の訳があること（ADR-0048）。"""
+    problems = []
+    translated = 0
+    for name, root in schema.load_schemas(repo.schemas).items():
+        for location, node in _objects(root):
+            japanese = {
+                key
+                for key in TRANSLATED_KEYS
+                if isinstance(node.get(key), str) and JAPANESE.search(node[key])
+            }
+            english = node.get("x-en")
+            if english is None:
+                if japanese:
+                    problems.append(
+                        f"{name}{location}: x-en がない（{', '.join(sorted(japanese))}）"
+                    )
+                continue
+            if not isinstance(english, dict):
+                problems.append(f"{name}{location}: x-en がオブジェクトでない")
+                continue
+            translated += 1
+            if set(english) != japanese:
+                problems.append(
+                    f"{name}{location}: x-en のキー {sorted(english)} が、"
+                    f"日本語のキー {sorted(japanese)} と違う"
+                )
+            for key, value in english.items():
+                if not isinstance(value, str) or not value.strip():
+                    problems.append(f"{name}{location}/x-en/{key}: 文字列でないか、空")
+                elif JAPANESE.search(value):
+                    problems.append(f"{name}{location}/x-en/{key}: 日本語が残っている")
+    assert problems == []
+    assert translated > 0
 
 
 def test_repository_config_matches_schema(repo: RepoPaths) -> None:

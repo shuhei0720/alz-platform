@@ -15,12 +15,12 @@ from pathlib import Path
 from typing import Any
 
 from alzkit.seed import ARM_MCP_CONNECTION, ARM_MCP_URL
+from alzportal.i18n import Language, pick
 
 CONSULT = "consult"
 INQUIRY = "inquiry"
 INVESTIGATE = "investigate"
 KINDS = (CONSULT, INQUIRY, INVESTIGATE)
-TITLES = {CONSULT: "構成の相談", INQUIRY: "問い合わせ", INVESTIGATE: "調査"}
 
 INSTRUCTIONS = Path(__file__).parent / "instructions"
 
@@ -97,6 +97,21 @@ FUNCTIONS = {
 }
 
 
+def title(kind: str) -> str:
+    """エージェントの名前（画面に出す）。知らない種類は、そのまま返す。"""
+    titles = pick(
+        {
+            "ja": {CONSULT: "構成の相談", INQUIRY: "問い合わせ", INVESTIGATE: "調査"},
+            "en": {
+                CONSULT: "Configuration advice",
+                INQUIRY: "Questions",
+                INVESTIGATE: "Investigation",
+            },
+        }
+    )
+    return str(titles.get(kind, kind))
+
+
 @dataclass(frozen=True)
 class Definition:
     kind: str
@@ -142,6 +157,24 @@ def definition(
         json.dumps(body, ensure_ascii=False, sort_keys=True).encode()
     ).hexdigest()
     return Definition(kind, kind, body, digest)
+
+
+def answer_language(language: Language) -> str:
+    """答える言語（ポータルが、質問ごとに、モデルへの情報に添える）。
+
+    指示文は日本語のまま（定義を言語ごとに分けない。版も評価も 1 つ）。答える言語は、質問した人の
+    画面の言語で、質問ごとに伝える。相談の途中で言語を変えても、いまの質問の言語で答えさせる。
+    """
+    if language == "en":
+        return (
+            "- 答える言語: 英語。この質問には、英語で答える（指示文、ツールの結果、文書、"
+            "前の質問と答えが日本語でも）。推奨の構成（submit_proposal）の文も、英語で書く。"
+            "Answer in English."
+        )
+    return (
+        "- 答える言語: 日本語。この質問には、日本語で答える（前の質問と答えが英語でも）。"
+        "推奨の構成（submit_proposal）の文も、日本語で書く"
+    )
 
 
 def instructions(kind: str, *, reads: bool) -> str:

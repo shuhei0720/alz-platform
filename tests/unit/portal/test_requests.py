@@ -12,7 +12,7 @@ import pytest
 
 from alzkit import config
 from alzkit.arm import ArmError
-from alzportal import demo
+from alzportal import demo, i18n
 from alzportal.addresses import Addresses
 from alzportal.demo_insights import CUSTOM_RBAC, SHARED_KEY
 from alzportal.forms import Forms, Invalid
@@ -1010,3 +1010,55 @@ def test_platform_wide_exemption_does_not_repeat_the_designed_ones(requests: Req
             "message": "管理グループ 'sandbox-x' はありません",
         }
     ]
+
+
+# --- 言語（ADR-0048） ----------------------------------------------------------
+
+
+def test_screen_in_english_still_gets_a_japanese_pull_request(
+    requests: Requests, hub: demo.DemoGitHub, later: Any
+) -> None:
+    """画面への答えは英語。PR の題と本文、コミットメッセージは、リポジトリの言語（日本語）。"""
+    with i18n.using("en"):
+        found = requests.submit(SATO, "network", "sales-portal", GROWN, REASON)
+        with pytest.raises(Refused, match="already a request in progress for this landing zone"):
+            requests.submit(SATO, "network", "sales-portal", GROWN, REASON)
+        with pytest.raises(Invalid) as raised:
+            requests.submit(SATO, "budget", "data-lab", {"budget": 1}, "short")
+        later(5)
+        approved = requests.approve(TANAKA, found.id)
+
+    (pull,) = hub.pulls.values()
+    assert pull["title"] == f"申請 {found.id}: VNet の払い出しと拡張（sales-portal）"
+    assert pull["body"].startswith(
+        f"ポータルの申請 `{found.id}` です。\n\n- 種類: VNet の払い出しと拡張"
+    )
+    assert found.title == approved.title == "VNet vending and expansion"
+    (change,) = found.changes
+    # 値の並べ方も、英語の区切り。
+    assert "snet-batch" in change.after and ", " in change.after
+    assert raised.value.problems == [
+        {"location": "/reason", "message": "Write 10 to 2000 characters"}
+    ]
+
+
+def test_notes_written_by_the_portal_are_shown_in_the_language_of_the_screen(
+    requests: Requests, hub: demo.DemoGitHub, table: demo.DemoTable
+) -> None:
+    """記録には日本語で書き、見せるときに、見る人の言語にする。人が書いた理由は、そのまま。"""
+    number = _grow(requests)
+    hub.pulls[101]["state"] = "closed"
+
+    with i18n.using("en"):
+        english = requests.get(SATO, number)
+    japanese = requests.get(SATO, number)
+
+    assert english is not None and japanese is not None
+    assert english.note == "The pull request was closed on GitHub."
+    assert japanese.note == table.rows[-1]["Note"] == "GitHub の側で、PR が閉じられました。"
+
+    other = _grow(requests)
+    requests.reject(TANAKA, other, "理由を書き直してください。")
+    with i18n.using("en"):
+        rejected = requests.get(SATO, other)
+    assert rejected is not None and rejected.note == "理由を書き直してください。"

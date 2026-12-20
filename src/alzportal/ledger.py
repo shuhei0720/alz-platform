@@ -106,13 +106,13 @@ Graph = Callable[[str], list[dict[str, Any]]]
 Allocations = Callable[[], list[dict[str, Any]]]
 """IPAM の、VNet への割り当て（alzportal.addresses の allocations）を返す関数。"""
 History = Callable[[Principal], Mapping[str, list[dict[str, Any]]]]
+"""払い出しごとの、承認された申請を返す関数（alzportal.requests の approved）。"""
 PlatformExemptions = Callable[[], list[dict[str, Any]]]
 """基盤全体の適用除外（alzportal.posture の platform_exemptions）を返す関数。"""
 AccessLedger = Callable[[Principal], dict[str, Any]]
 """権限の台帳（alzportal.access の Access.ledger）を返す関数。"""
 Titles = Callable[[set[str]], dict[str, str]]
 """ポリシーの定義の名前（GUID）から表示名（alzportal.posture の policy_titles）を返す関数。"""
-"""払い出しごとの、承認された申請を返す関数（alzportal.requests の approved）。"""
 
 
 class Ledger:

@@ -28,6 +28,7 @@ from azure.core.exceptions import AzureError
 
 from alzkit.config import Platform
 from alzportal.cache import TtlCache
+from alzportal.i18n import t
 from alzportal.vault import Key, SigningKey, VaultError
 
 log = logging.getLogger("alzportal")
@@ -36,15 +37,36 @@ API_URL = "https://api.github.com"
 WEB_URL = "https://github.com"
 API_VERSION = "2022-11-28"
 
-# App に与える権限と、その使い道。ワークフローのファイルを変える権限（workflows）は与えない。
-# GitHub は、この権限のない App からの .github/workflows/ の変更を拒否する。
-PERMISSIONS = {
-    "actions": ("write", "基盤のデプロイと削除のワークフローを起動する。実行状況を読む"),
-    "checks": ("read", "申請の PR の、検査の結果を読む"),
-    "contents": ("write", "申請を、ブランチとコミットにする。承認された PR をマージする"),
-    "metadata": ("read", "どの App にも付く"),
-    "pull_requests": ("write", "申請を PR にする"),
-}
+
+def permissions() -> dict[str, tuple[str, str]]:
+    """App に与える権限と、その使い道（いまの言語）。
+
+    ワークフローのファイルを変える権限（workflows）は与えない。
+    GitHub は、この権限のない App からの .github/workflows/ の変更を拒否する。
+    """
+    return {
+        "actions": (
+            "write",
+            t(
+                "基盤のデプロイと削除のワークフローを起動する。実行状況を読む",
+                "Start the workflow that deploys and destroys the platform. Read its runs",
+            ),
+        ),
+        "checks": (
+            "read",
+            t("申請の PR の、検査の結果を読む", "Read the check results of request pull requests"),
+        ),
+        "contents": (
+            "write",
+            t(
+                "申請を、ブランチとコミットにする。承認された PR をマージする",
+                "Turn requests into branches and commits. Merge approved pull requests",
+            ),
+        ),
+        "metadata": ("read", t("どの App にも付く", "Given to every app")),
+        "pull_requests": ("write", t("申請を PR にする", "Turn requests into pull requests")),
+    }
+
 
 REQUIRED_CHECK = "Static checks"
 """`main` に入れる前に、合格が要る検査（.github/workflows/ci.yaml のジョブの名前）。"""
@@ -165,7 +187,9 @@ class GitHubApp:
                 # GitHub からの通知は受けない（docs/design/DES-007-portal.md の 7 章）。
                 "hook_attributes": {"url": f"{self._portal_url}/unused", "active": False},
                 "public": False,
-                "default_permissions": {name: access for name, (access, _) in PERMISSIONS.items()},
+                "default_permissions": {
+                    name: access for name, (access, _) in permissions().items()
+                },
                 "default_events": [],
             },
         }

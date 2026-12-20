@@ -3,7 +3,7 @@ id: DES-007
 title: Detailed design (portal)
 status: draft
 updated: 2026-12-20
-source_hash: "33d6b3b6f898"
+source_hash: "982db307e10b"
 ---
 
 # Detailed design (portal)
@@ -103,7 +103,7 @@ There are 3 identities involved in the portal. All are managed identities and ha
 ## 4. Sign-in and permissions
 
 Sign-in is left to the built-in authentication of Container Apps. The app receives the information of the authenticated user in headers.
-Unauthenticated requests are sent to the sign-in screen before they reach the app (except the introduction page `/intro/`; 9.7).
+Unauthenticated requests are sent to the sign-in screen before they reach the app (except the introduction page `/intro` and the screen files and recordings it reads; 9.7).
 
 | What is decided | How it is decided |
 |:--|:--|
@@ -336,7 +336,7 @@ While GitHub cannot be asked, it is treated as if nothing is running, and the ot
 | Documents | The documents of this repository. Table of contents, search, diagrams | FR-PRT-10 |
 | Advice | The configuration advice and questions agents. Advice history, usage limits (9.5) | FR-AGT-01–06, 08–11, 13 |
 | Administration (platform administrators only) | Requests waiting for approval, deploying and destroying the platform, platform settings, recommendations (whole platform; 9.2), the administrator investigation agent (9.5), scheduled notifications (9.4), delivery of Entra ID logs, agent usage (9.5), initial setup | FR-PRT-12, 13, 17, 26, 27, FR-SEC-08, FR-MGT-04, FR-AGT-07, 11, 12 |
-| Introduction (no sign-in) | Introduction to the portal. Shows how the main screens work with GIFs recorded with sample data (9.7) | FR-PRT-35 |
+| Introduction (no sign-in) | Introduction to the portal. Shows how the main screens work with GIFs recorded with sample data. Reached from the footer (9.7) | FR-PRT-35 |
 
 The "Administration" screen shows the initial setup first until it is done, and after that, deploying and destroying the platform first.
 Deploying and destroying the platform shows the current state, two buttons, the progress of the current run (or the last one if none), and the history of the last 10 runs.
@@ -825,31 +825,37 @@ The portal keeps no ledger, and overlays Resource Graph (`authorizationresources
 
 ### 9.7 Introduction page
 
-A page that shows people who have never used the portal what it can do (`/intro/`). Its look is separate from the portal itself (old blog style),
-and it is a clean single page.
+A page that shows people who have never used the portal what it can do (`/intro`). It is one of the portal's screens
+and opens without sign-in. Its look is separate from the portal itself (old blog style), and it is a clean single page.
 
 | Item | How it is decided |
 |:--|:--|
-| Location | Inside the portal (`portal/public/intro/`; when built, it is released together with the screens). No separate hosting |
-| Sign-in | Not needed. Only `/intro` and `/intro/*` are put in `excludedPaths` of the built-in authentication. The page is only HTML, CSS, and images, has no scripts, and calls no API |
-| Screen GIFs | `tests/e2e/record.py intro` starts the portal with sample data, operates it the way users do, and records it (configuration advice, request and approval, architecture diagram, costs and compliance, administrator investigation, smartphone). Only sample people and companies appear. The band that shows sample data is hidden only while recording |
-| Reduced motion setting | For people with `prefers-reduced-motion: reduce`, a PNG of the last frame (the result of the operation) is shown instead of the GIF |
-| Re-recording | When screens change, record again. Each GIF is up to 1.5 MB (`tests/unit/test_intro.py` checks this) |
+| Location | Inside the portal's screens (`portal/src/pages/Intro.tsx` and `portal/src/styles/intro.css`). No separate hosting. The screens show the introduction page before checking sign-in (`portal/src/app.tsx`) |
+| Content | What it solves, what users can do, what platform administrators do, how it works (the flow from a request to Azure, and a diagram of the whole architecture), the three roles, security and governance, costs (monthly estimates of the two profiles), the operations that run by themselves, open source, frequently asked questions, and how to start. As on the other screens, the text is written in the Japanese and English dictionaries (ADR-0048). The language follows the portal's language switch. The title and the description (meta description) also follow the language |
+| Sign-in | Not needed. Only `/intro` and `/intro/*`, the screen files (`/assets/*`), the recordings (`/media/*`), and the icon (`/favicon.svg`) are put in `excludedPaths` of the built-in authentication. The API (`/api`) is not excluded. The only API the page calls is `/api/session`, to check whether the person is signed in, and it does not follow a response that sends to the sign-in screen (`redirect: "manual"`). People who are signed in see "Open the portal"; people who are not see "Sign in" (it reloads the top of the portal and leaves the rest to the built-in authentication). With sample data, the person is always signed in |
+| Entry points | The portal's footer (at the bottom of every screen), and the guidance on the home page for users who have no subscription yet |
+| Links to documents | They point to the files on GitHub (the portal's document screens need sign-in). Japanese screens link to the Japanese documents, English screens to the English documents |
+| Screen recordings | `portal/public/media/<name>.gif` (for English screens, `<name>.en.gif`; if it has not been recorded yet, the one of the Japanese screens is shown). `tests/e2e/record.py` starts the portal with sample data, operates it the way users do, and records it (for users: configuration advice, request and approval, architecture diagram, costs and compliance, smartphone; for platform administrators: approval, deployment, platform settings, recommendations, investigation from a notice). Only sample people and companies appear. The band that shows sample data is hidden only while recording. The width and height of each picture are written, so its place does not change before and after it loads. Below the picture, a caption and a stop / play button are shown |
+| Reduced motion setting | For people with `prefers-reduced-motion: reduce`, a PNG of the last frame (the result of the operation; the `<name>.png` next to it) is shown instead of the GIF. It moves only when "Play" is pressed |
+| Re-recording | When screens change, record again. Each GIF is up to 1.5 MB. `tests/unit/test_intro.py` checks that the recordings the page uses are all there and match the sizes written in the page, and that the linked documents exist in both languages |
 
-### 9.8 Learning pages for platform administrators
+### 9.8 Platform administrator course
 
-Pages for platform administrators to learn to run the portal and the platform (`/learn/`). Chapter by chapter, they explain, with the actual screen behavior and steps,
-the daily work (approving requests), deploying and destroying the platform, changing settings and configuration, recommendations and exemptions, investigation, ledgers, scheduled notifications,
-what to do when a notification comes, and pitfalls found on the real environment. At the end there are review questions (opening one shows the answer).
-They are entered from the top of the administration screen.
+The screen where platform administrators learn, chapter by chapter, how the platform works, its configuration, why it was decided that way, and its code (`/learn`).
+The chapters are documents in the repository (LRN in `docs/learn/`), and the screens (React) read and show them through the same API as the documents screen (`/api/docs`).
+It is entered from the platform administrators' menu and from the top of the administration screen.
 
 | Item | How it is decided |
 |:--|:--|
-| Location | Like the introduction page, HTML, CSS, and images inside the portal (`portal/public/learn/`). No scripts, and no API calls |
+| Chapters | `docs/learn/LRN-xxx-<name>.md`. Japanese is the original, and the English version (`*.en.md`) sits next to it (ADR-0048). The front matter has a one-line summary shown in the list of chapters (`summary`) and the reading time (`minutes`). Like the other documents, `alzkit docs check` checks the front matter, the links, and whether the translation is out of date |
+| Screens | `/learn` shows the list of chapters (in ID order: number, title, one-line summary, reading time, done mark), the progress (the number of chapters done), and where to continue (a link to the first chapter not yet done). `/learn/<ID>` shows the text of the chapter, the list of chapters in the sidebar (folded before the text on smartphones), and at the end the done mark and the previous and next chapters. A chapter opened from the documents screen moves to the course screen |
+| Language | The version in the language of the screen is shown. When there is no English version, or the translation is out of date, the same notice as on the documents screen is shown |
+| Questions to check understanding | `quiz` code blocks in a chapter (lines `? question`, `- choice`, `+ correct choice`, `> explanation`). On the screen they become a question (the legend of a fieldset), choices (radio buttons), and a check button. When checked, whether the answer is correct (a symbol and text) and the explanation are shown and also announced to screen readers (aria-live). Another choice can be made and checked as many times as wanted. `alzkit docs check` checks the format. When the format is wrong, the screen shows the block as plain code |
+| Screen recordings | `portal/public/media/<name>.gif` (for the English screens, `<name>.en.gif`) is embedded in a chapter as an image (`../../portal/public/media/<name>.gif`). The screens serve the files under `portal/public/` from the root of the site (`/media/`). The description (the alternative text) is shown under the picture, and pressing the picture shows it larger. The picture sits in a box with the aspect ratio of the recordings, so the height does not change before and after it loads. For people with a reduced motion setting, the last frame (`<name>.png` next to it) is shown, and it moves only when "Play the motion" is pressed. Each GIF is up to 1.5 MB (`tests/unit/test_learn.py` checks this) |
+| Documents screen | Questions to check understanding and screen recordings are shown the same way in other documents too (the Markdown display is shared) |
+| Progress | Chapters done and questions answered correctly are kept in the browser's localStorage, per chapter ID (`alzportal.learn.<ID>`). Because it is per ID, it stays the same when the language is switched. It is not sent to the server and not shared with other devices |
 | Sign-in | Needed (not put in the exclusions of the built-in authentication). Not limited to platform administrators, because the content is the same as the documents in the public repository |
-| Screen GIFs | `tests/e2e/record.py learn` operates with sample data as a platform administrator (Tanaka) and records it (approval, deployment, configuration changes, recommendations, investigation, ledgers, scheduled notifications). The reduced motion setting and the size limit are the same as the introduction page (`tests/unit/test_learn.py` checks them) |
-| Links to documents | Details are left to the portal's documents (`/docs/<ID>`). `tests/unit/test_learn.py` checks that the linked documents exist |
-| When to update | When the operations procedures ([OPS-003](../operations/OPS-003-operations.en.md)) or the screens change, update these pages too, and record the GIFs again |
+| When to update | When the platform, the operations procedures, or the screens change, update the chapter too and translate the English version again (`uv run alzkit docs translated`). When the screens change, record the recordings again |
 
 ## 10. Requests
 

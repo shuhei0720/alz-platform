@@ -30,6 +30,7 @@ from alzkit.arm import ArmClient
 from alzkit.config import Platform
 from alzportal.auth import Principal
 from alzportal.directory import PLATFORM_LABELS, Directory, LandingZones, Subscription
+from alzportal.i18n import t
 from alzportal.records import Records
 
 log = logging.getLogger("alzportal")
@@ -55,11 +56,6 @@ READY = "ready"
 PENDING = "pending"
 FAILED = "failed"
 
-_CONTROL_PLANE_LABEL = "常設部分用"
-_OTHER = "その他"
-_FOLDED = "（その他のリソース）"
-_NO_GROUP = "（リソースグループに入らないもの）"
-_NO_TAG = "（このタグがないもの）"
 # テーブルの 1 つの欄に入る文字は、32,000 まで。
 _CHUNK = 30_000
 # 小数のない通貨。ほかは、小数 2 桁で丸める。
@@ -133,12 +129,13 @@ class Costs:
         items = [item for item in record["items"] if item[0] == month]
         tags: dict[str, dict[str, str]] = record["tags"]
         by = {
-            "service": _breakdown(items, lambda item: item[2] or _OTHER),
+            "service": _breakdown(items, lambda item: item[2] or _other()),
             "resource_group": _breakdown(items, _resource_group),
-            "resource": _breakdown(items, lambda item: item[1] or _FOLDED),
+            "resource": _breakdown(items, lambda item: item[1] or _folded()),
         }
         if tag:
-            by["tag"] = _breakdown(items, lambda item: tags.get(item[1], {}).get(tag) or _NO_TAG)
+            no_tag = t("（このタグがないもの）", "(without this tag)")
+            by["tag"] = _breakdown(items, lambda item: tags.get(item[1], {}).get(tag) or no_tag)
         return {
             "state": READY,
             "as_of": _iso(record["at"]),
@@ -217,7 +214,7 @@ class Costs:
         for subscription_id in platform.values():
             for item in ready[subscription_id]["items"]:
                 if item[0] == month:
-                    services[item[2] or _OTHER] += item[3]
+                    services[item[2] or _other()] += item[3]
         total = sum(row["cost"] for row in by_subscription)
         costs = {s.id: _total(ready[s.id], month) for s in landing}
         base = sum(max(cost, 0.0) for cost in costs.values())
@@ -253,7 +250,7 @@ class Costs:
         }
         # 常設部分を、基盤用のどれかと同じサブスクリプションに置いているなら、二重に数えない。
         if platform.control_plane_subscription_id not in found.values():
-            found[_CONTROL_PLANE_LABEL] = platform.control_plane_subscription_id
+            found[t("常設部分用", "Always-on part")] = platform.control_plane_subscription_id
         return found
 
     def _landing(self) -> list[Subscription]:
@@ -442,15 +439,35 @@ def _top(totals: Mapping[str, float]) -> list[dict[str, Any]]:
     rows = [{"name": name, "cost": cost} for name, cost in ranked[:SHOWN]]
     rest = sum(cost for _, cost in ranked[SHOWN:])
     if len(ranked) > SHOWN:
-        rows.append({"name": f"{_OTHER}（{len(ranked) - SHOWN} 件）", "cost": rest})
+        # 画面は、この行の名前（「その他（」「Other (」で始まる）で、まとめた行と見分ける。
+        folded = len(ranked) - SHOWN
+        name = t(
+            f"{_other()}（{folded} 件）",
+            f"{_other()} ({folded} {'item' if folded == 1 else 'items'})",
+        )
+        rows.append({"name": name, "cost": rest})
     return rows
+
+
+def _other() -> str:
+    """名前のないもの（サービスの名前がない費用）と、まとめた残りの呼び名。"""
+    return t("その他", "Other")
+
+
+def _folded() -> str:
+    """リソースの単位で覚えておかなかった費用（`KEPT` より後）。"""
+    return t("（その他のリソース）", "(other resources)")
 
 
 def _resource_group(item: list[Any]) -> str:
     if not item[1]:
-        return _FOLDED
+        return _folded()
     found = _GROUP.search(item[1])
-    return found.group(1) if found else _NO_GROUP
+    return (
+        found.group(1)
+        if found
+        else t("（リソースグループに入らないもの）", "(not in a resource group)")
+    )
 
 
 def _total(record: Mapping[str, Any], month: str, until: int = 31) -> float:
