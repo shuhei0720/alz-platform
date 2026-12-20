@@ -44,6 +44,7 @@ def test_admin_sees_landing_zone_and_platform_exemptions(client: TestClient) -> 
         ("sales-portal", "custom-roles"),
         ("sales-portal", "disks-without-customer-key"),
         ("sales-portal", "gateway-subnet-without-nsg"),
+        ("recruit-site", "campaign-site-without-cmk"),
     ]
     by_name = {row["name"]: row for row in mine}
     # 割り当ての中の、一部のポリシーだけ。期限は半年先。
@@ -82,9 +83,12 @@ def test_people_see_their_landing_zones_and_the_platform(client: TestClient) -> 
     }
     assert all(row["can_request"] for row in sato if row["kind"] == "landing_zone")
 
-    # 営業ポータルに権限のない人には、営業ポータルの適用除外は出ない。基盤全体のものは出る。
+    # 営業ポータルに権限のない人には、営業ポータルの適用除外は出ない。自分の払い出しのものと、
+    # 基盤全体のものは出る。
     suzuki = _rows(client, "suzuki")
-    assert [row for row in suzuki if row["kind"] == "landing_zone"] == []
+    assert {row["landing_zone"] for row in suzuki if row["kind"] == "landing_zone"} == {
+        "recruit-site"
+    }
     assert any(row["kind"] == "platform" for row in suzuki)
 
 

@@ -198,6 +198,16 @@ LANDING_ZONES: dict[str, dict[str, Any]] = {
         ],
         # online のスポークは、ハブにつながない。
         "networks": {"japaneast": {"size": 26, "subnets": [{"name": "snet-web", "size": 27}]}},
+        # 期限の近いもの（お知らせに出る）。期限は、いつ動かしても 20 日先。
+        "exemptions": [
+            {
+                "name": "campaign-site-without-cmk",
+                "assignment": "landingzones/Enforce-Encrypt-CMK0",
+                "category": "waiver",
+                "reason": "採用キャンペーンの間だけ置く、静的なサイト。期限で終える。",
+                "expires": (exemptions.today() + timedelta(days=20)).isoformat(),
+            }
+        ],
     },
 }
 _ROLES = {"owner": roles.OWNER, "contributor": roles.CONTRIBUTOR, "reader": roles.READER}
