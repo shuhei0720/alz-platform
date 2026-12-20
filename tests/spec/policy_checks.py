@@ -215,6 +215,48 @@ class PolicySpec:
             assert item.parameter("subnetUdr") == routes, group
             assert item.parameter("vnetModifyDdos") == ddos, group
 
+    @pytest.mark.req("FR-GOV-10", "FR-IAM-04")
+    def test_ddos_assignments_can_join_the_plan(
+        self,
+        arm: ArmClient,
+        platform: Platform,
+        assigned: dict[tuple[str, str], Assigned],
+        eventually: Callable[..., Any],
+    ) -> None:
+        """VNet を DDoS 保護プランに関連付ける割り当ての修復用の ID が、プランに参加できること。
+
+        ライブラリはプランへのロールを出さないので、基盤が、プランだけを範囲にして与える
+        （modules/policy の ddos_join_role_assignments）。
+        プランがない構成と、検証用の階層では与えない。
+        """
+        plan = naming.platform_resources(platform)["ddos_protection_plan_id"].lower()
+        joins = [
+            item
+            for (_, name), item in assigned.items()
+            if name.lower() in {"enable-ddos-vnet", "enforce-gr-network0"} and item.principal_id
+        ]
+        assert joins
+        wanted = self.hierarchy_key == "root" and platform.toggles["ddos_protection"] == "network"
+        expected = {(item.principal_id.lower(), NETWORK_CONTRIBUTOR) for item in joins}
+
+        def check() -> None:
+            principals = ", ".join(f"'{item.principal_id}'" for item in joins)
+            rows = arm.graph(
+                "authorizationresources"
+                " | where type =~ 'microsoft.authorization/roleassignments'"
+                f" | where properties.principalId in~ ({principals})"
+                f" | where tolower(tostring(properties.scope)) == '{plan}'"
+                " | project principal = tostring(properties.principalId),"
+                " role = tostring(properties.roleDefinitionId)",
+                management_groups=[platform.tenant_id],
+            )
+            held = {
+                (row["principal"].lower(), row["role"].rsplit("/", 1)[-1].lower()) for row in rows
+            }
+            assert held == (expected if wanted else set())
+
+        eventually(check)
+
     @pytest.mark.req("NFR-CST-01")
     def test_costly_assignments_follow_the_profile(
         self, platform: Platform, assigned: dict[tuple[str, str], Assigned]
