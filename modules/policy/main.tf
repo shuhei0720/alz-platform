@@ -106,8 +106,20 @@ locals {
     }
   })
 
+  # VNet を DDoS 保護プランに関連付ける割り当ての ID に、プランへの参加を許す（settings.tf の ddos_join_assignment_names）。
+  # ネットワークの共同作成者を、プランだけを範囲にして与える（ハブの VNet へのリンクと同じ。hub-links.tf）。
+  ddos_join_role_assignments = {
+    for key, item in local.assignments :
+    "${key}/${local.hub_link_roles.network}@${local.resources.ddos_protection_plan_id}" => {
+      assignment_key = key
+      role_id        = local.hub_link_roles.network
+      scope          = local.resources.ddos_protection_plan_id
+    }
+    if local.ddos_plan_exists && contains(local.ddos_join_assignment_names, lower(item.name))
+  }
+
   # 修復（DeployIfNotExists、Modify）に必要なロール。割り当てのマネージド ID に与える。
-  role_assignments = merge(local.hub_link_role_assignments, {
+  role_assignments = merge(local.hub_link_role_assignments, local.ddos_join_role_assignments, {
     for item in data.alz_architecture.this.policy_role_assignments :
     "${item.management_group_id}/${item.policy_assignment_name}/${basename(item.role_definition_id)}@${item.scope}" => {
       assignment_key = "${item.management_group_id}/${item.policy_assignment_name}"

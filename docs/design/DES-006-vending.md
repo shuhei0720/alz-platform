@@ -441,9 +441,11 @@ purchases:
   動かす前と後の管理グループの両方に `Microsoft.Management/managementGroups/write`（管理グループの作成と変更を含む）を求める。
   カスタムロールにしても外せるのは削除だけで、守りはほとんど変わらない。
 
-`alz-vending-network` の操作は、次の 28 個。はじめの 6 個は、AI ワークロード用の VNet を転送ルールセットにリンクするためのもの（7.2）。
-次の 13 個は、ファイアウォールがある構成のためのもの（7.1）。残りの 9 個のうち、はじめの 8 個で、作成、変更、削除が通ることを、
-実環境で確かめた。最後の 1 つは、カスタムの Private DNS ゾーンを、ハブの VNet にリンクするためのもの。
+`alz-vending-network` の操作は、次の 29 個。はじめの 6 個は、AI ワークロード用の VNet を転送ルールセットにリンクするためのもの（7.2）。
+次の 13 個は、ファイアウォールがある構成のためのもの（7.1）。その次の 9 個のうち、はじめの 8 個で、作成、変更、削除が通ることを、
+実環境で確かめた。9 個目は、カスタムの Private DNS ゾーンを、ハブの VNet にリンクするためのもの。
+最後の 1 つは、DDoS 保護プランがある構成のためのもの。ポリシー（Modify）が、作る VNet にプランを付け、
+Azure は、付いたプランへの参加を、VNet を作る ID の権限で確かめる。
 
 ```text
 Microsoft.Network/dnsForwardingRulesets/read
@@ -474,6 +476,7 @@ Microsoft.Network/privateDnsZones/virtualNetworkLinks/read
 Microsoft.Network/privateDnsZones/virtualNetworkLinks/write
 Microsoft.Network/privateDnsZones/virtualNetworkLinks/delete
 Microsoft.Network/virtualNetworks/join/action
+Microsoft.Network/ddosProtectionPlans/join/action
 ```
 
 - 所有者が要るのは、サブスクリプションを管理グループの間で動かすのに、条件のないロール割り当ての権限が要るため
