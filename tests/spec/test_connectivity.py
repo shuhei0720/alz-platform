@@ -243,9 +243,12 @@ def test_corp_spokes_send_their_default_route_to_the_firewall(
 
 @pytest.mark.req("FR-SEC-02")
 def test_defender_plans_and_contacts_follow_the_config(arm: ArmClient, platform: Platform) -> None:
-    """接続用サブスクリプションで、有効なプランと通知先が、設定どおりであること。"""
+    """接続用サブスクリプションで、有効なプランと通知先が、設定どおりであること。
+
+    自動で割り当てられた MCSB は、policy のスタックが消すので、そちらの検査で確かめる。
+    """
     subscription_id = platform.subscriptions["connectivity"]
-    assert defender_checks.problems(arm, platform, subscription_id) == []
+    assert defender_checks.problems(arm, platform, subscription_id, benchmark=False) == []
 
 
 @pytest.mark.req("FR-MGT-03", "FR-MGT-06")

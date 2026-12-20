@@ -136,8 +136,12 @@ def test_data_collection_rules_follow_the_profile(
 def test_defender_plans_and_contacts_follow_the_config(
     name: str, arm: ArmClient, platform: Platform
 ) -> None:
-    """管理用とセキュリティ用のサブスクリプションで、有効なプランと通知先が、設定どおりであること。"""
-    assert defender_checks.problems(arm, platform, platform.subscriptions[name]) == []
+    """管理用とセキュリティ用のサブスクリプションで、有効なプランと通知先が、設定どおりであること。
+
+    自動で割り当てられた MCSB は、policy のスタックが消すので、そちらの検査で確かめる。
+    """
+    subscription_id = platform.subscriptions[name]
+    assert defender_checks.problems(arm, platform, subscription_id, benchmark=False) == []
 
 
 @pytest.mark.req("FR-MGT-03", "FR-MGT-06")

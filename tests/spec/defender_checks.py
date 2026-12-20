@@ -49,12 +49,16 @@ def problems(
     definition: Mapping[str, Any] | None = None,
     *,
     only_these_plans: bool = True,
+    benchmark: bool = True,
 ) -> list[str]:
     """プランと通知先のうち、設定どおりでないところ。なければ空。
 
     `definition` は払い出しの定義。基盤用サブスクリプションでは渡さない。
     `only_these_plans` が偽なら、設定にないプランが有効でも問題にしない
     （払い出したサブスクリプションでは、利用者が自分で足したプランに基盤は触らない）。
+    `benchmark` が偽なら、自動で割り当てられた MCSB を確かめない。基盤用サブスクリプションでは、
+    policy のスタックが消すので、それより前に動くスタックの検査では確かめない
+    （削除の後のデプロイし直しでは、まだ残っている）。
     """
     expected = naming.defender_plans(platform, definition)
     live = paid_plans(arm, subscription_id)
@@ -81,7 +85,7 @@ def problems(
         found.append("通知先が設定と違う")
     # MCSB は、最上位の管理グループの割り当てだけ。サブスクリプションに残っていると、
     # 二重に評価され、基盤全体の適用除外も効かない。
-    if arm.get_or_none(
+    if benchmark and arm.get_or_none(
         f"/subscriptions/{subscription_id}/providers/Microsoft.Authorization/policyAssignments/"
         f"{DEFAULT_BENCHMARK}",
         ASSIGNMENT_API,
