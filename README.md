@@ -51,12 +51,13 @@ tenant and verified. The environment normally runs on `free`.**
 | 3 | Log platform, security (Defender for Cloud) | Done (`free` and `production` verified live) |
 | 4 | Network | Done (`free` and `production` verified live) |
 | 5 | Subscription vending | Done (vending to existing subscriptions verified live: create, change, decommission, cancel. Creating new subscriptions not verified because of an account limit) |
-| 6 | Self-service portal, user guides, introduction page, learning pages for platform administrators | Done |
+| 6 | Self-service portal, user guides, introduction page, course for platform administrators | Done (the GitHub App was created and installed from the portal's setup page. Starting work from the portal's buttons through the GitHub App (deploying and destroying the landing zone, request PRs) has not been pressed live yet. The pipelines after the start were verified with the same start the portal sends. [Section 13 of the portal detailed design](docs/design/DES-007-portal.en.md)) |
 | 7 | End-to-end check with mock users and a sample app, overall review | Done |
 
 - Switching configurations: `free` → `production` → `free` was verified live on 2026-12-20
   ([ADR-0047](docs/adr/ADR-0047-detach-before-removal.en.md)).
-- Destroying the whole landing zone: verified live from the `free` configuration on 2026-12-18.
+- Destroying and rebuilding the whole landing zone: on the `free` configuration, a destroy in one run, then a deploy
+  in one run 40 minutes later, was verified live on 2026-12-20 (both with the same start the portal sends).
   Destroying while on `production` was not verified because of its cost (switch back to `free` first,
   and only verified steps remain).
 
