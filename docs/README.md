@@ -52,15 +52,16 @@
 | ADR-0042 | [監査のログの不変の書き出し先は、基盤を削除しても残すスタックが持つ。保持の設定のロックは、書き出しを有効にしたときだけ](adr/ADR-0042-log-archive.md) | 作成中 | 2026-12-19 |
 | ADR-0043 | [基盤の PaaS は、Network Security Perimeter で囲まない](adr/ADR-0043-no-network-security-perimeter.md) | 作成中 | 2026-12-19 |
 | ADR-0044 | [AMBA のアラートは、ライブラリのポリシーで作り、通知の宛先と片付けは Terraform が持つ](adr/ADR-0044-amba.md) | 作成中 | 2026-12-19 |
+| ADR-0045 | [AI ワークロード用の VNet は、DNS を Azure の既定に残し、ゾーンとルールセットに直接リンクする](adr/ADR-0045-ai-workload-network.md) | 作成中 | 2026-12-20 |
 | DES-001 | [基本設計書（全体方式）](design/DES-001-architecture.md) | 作成中 | 2026-12-19 |
-| DES-002 | [詳細設計書（常設部分の土台）](design/DES-002-control-plane.md) | 作成中 | 2026-12-19 |
+| DES-002 | [詳細設計書（常設部分の土台）](design/DES-002-control-plane.md) | 作成中 | 2026-12-20 |
 | DES-003 | [詳細設計書（管理グループとポリシー）](design/DES-003-governance.md) | 作成中 | 2026-12-19 |
 | DES-004 | [詳細設計書（ログ基盤、通知、予算）](design/DES-004-management.md) | 作成中 | 2026-12-20 |
 | DES-005 | [詳細設計書（ネットワーク）](design/DES-005-network.md) | 作成中 | 2026-12-20 |
 | DES-006 | [詳細設計書（払い出し）](design/DES-006-vending.md) | 作成中 | 2026-12-20 |
 | DES-007 | [詳細設計書（ポータル）](design/DES-007-portal.md) | 作成中 | 2026-12-20 |
 | DES-008 | [詳細設計書（チームとアプリの登録）](design/DES-008-teams.md) | 作成中 | 2026-12-19 |
-| GUIDE-001 | [ポータルの使い方](guide/GUIDE-001-portal.md) | 作成中 | 2026-12-19 |
+| GUIDE-001 | [ポータルの使い方](guide/GUIDE-001-portal.md) | 作成中 | 2026-12-20 |
 | GUIDE-002 | [基盤の決まり（ガードレール）と適用除外](guide/GUIDE-002-guardrails.md) | 作成中 | 2026-12-20 |
 | OPS-001 | [初期構築の手順（種まき）](operations/OPS-001-initial-setup.md) | 作成中 | 2026-12-19 |
 | OPS-002 | [基盤のデプロイと削除の手順](operations/OPS-002-landing-zone-lifecycle.md) | 作成中 | 2026-12-19 |

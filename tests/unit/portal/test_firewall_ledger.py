@@ -165,6 +165,28 @@ class TestProduction:
         assert status[("data-lab", "pypi")] == "pending"
         assert found["used"] == {"japaneast": 1, "japanwest": 1}
 
+    @pytest.mark.req("FR-PRT-34", "FR-VND-06")
+    def test_ai_networks_carry_the_rules_the_platform_adds(
+        self, client: TestClient, hub: demo.DemoGitHub
+    ) -> None:
+        lab = {
+            **demo.LANDING_ZONES["data-lab"],
+            "networks": {"japanwest": {"size": 21, "ai": True}},
+        }
+        _put(hub, "data-lab", lab)
+
+        found = _ledger(client, "tanaka")
+
+        rules = _rules(found)
+        identity = rules[("data-lab", "ai-identity")]
+        assert "japanwest.login.microsoft.com" in identity["fqdns"]
+        assert identity["regions"] == ["japanwest"]
+        # 基盤が足すルールは、申請では変えられない。
+        assert not identity["can_request"]
+        assert not rules[("data-lab", "ai-entra-id")]["can_request"]
+        # データ分析基盤は、ルールを書いていないが、基盤のルールでまとまりを 1 つ使う。
+        assert found["used"] == {"japaneast": 1, "japanwest": 1}
+
     @pytest.mark.req("FR-PRT-34")
     def test_rules_wait_while_the_hub_is_not_there(
         self, client: TestClient, azure: demo.DemoAzure

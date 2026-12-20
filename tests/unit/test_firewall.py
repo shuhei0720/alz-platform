@@ -122,8 +122,12 @@ def test_one_policy_holds_a_limited_number_of_landing_zone_rules() -> None:
     zones["west"] = zone(networks={"japanwest": {"size": 24}})
     sources = {name: f"config/landing-zones/{name}.yaml" for name in [*zones, "over"]}
 
+    # AI ワークロード用の VNet は、ルールを書かなくても、基盤のルールでまとまりを使う。
+    zones["agents"] = zone(firewall_rules=[], networks={"japanwest": {"size": 21, "ai": True}})
+    sources["agents"] = "config/landing-zones/agents.yaml"
+
     assert list(firewall.check_rule_collection_limit(zones, sources)) == []
-    assert firewall.rule_collection_groups(zones)["japanwest"] == ["west"]
+    assert firewall.rule_collection_groups(zones)["japanwest"] == ["west", "agents"]
 
     zones["over"] = zone()
     problems = list(firewall.check_rule_collection_limit(zones, sources))

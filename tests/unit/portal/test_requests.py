@@ -366,7 +366,12 @@ def test_request_must_change_something_and_pass_the_checks(
 ) -> None:
     table.rows.clear()
     same = {"networks": demo.LANDING_ZONES["sales-portal"]["networks"]}
-    too_small = {"networks": {"japaneast": {"size": 28, "subnets": [{"name": "a1", "size": 26}]}}}
+    sales = demo.LANDING_ZONES["sales-portal"]["networks"]["japaneast"]
+    too_small = {
+        "networks": {
+            "japaneast": {**sales, "subnets": [*sales["subnets"], {"name": "snet-big", "size": 24}]}
+        }
+    }
 
     for value, reason, location in (
         (same, REASON, ""),
@@ -384,6 +389,35 @@ def test_request_must_change_something_and_pass_the_checks(
     # 直すところがある申請は、記録にも GitHub にも残らない。
     assert table.rows == []
     assert hub.pulls == {}
+
+
+@pytest.mark.req("FR-VND-04", "FR-VND-06")
+def test_networks_given_out_keep_their_size_and_kind(
+    requests: Requests, hub: demo.DemoGitHub
+) -> None:
+    """払い出した VNet の大きさと、AI ワークロード用かは、申請では変えられない。"""
+    sales = demo.LANDING_ZONES["sales-portal"]["networks"]["japaneast"]
+    for change, location in (
+        ({"size": 23}, "/networks/japaneast/size"),
+        ({"size": 21, "ai": True}, "/networks/japaneast/size"),
+        ({"ai": True}, "/networks/japaneast/ai"),
+    ):
+        value = {"networks": {"japaneast": {**sales, **change}}}
+        with pytest.raises(Invalid) as raised:
+            requests.submit(SATO, "network", "sales-portal", value, REASON)
+        assert raised.value.problems[0]["location"] == location
+    # 新しいリージョンなら、AI ワークロード用にできる。
+    found = requests.submit(
+        SATO,
+        "network",
+        "sales-portal",
+        {"networks": {"japaneast": sales, "japanwest": {"size": 21, "ai": True}}},
+        REASON,
+    )
+    (pull,) = hub.pulls.values()
+    written = config.parse_yaml(pull["changed"]["config/landing-zones/sales-portal.yaml"])
+    assert written["networks"]["japanwest"] == {"size": 21, "ai": True}
+    assert found.landing_zone == "sales-portal"
 
 
 @pytest.mark.req("FR-PRT-02")

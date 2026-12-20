@@ -252,7 +252,9 @@ class Requests:
             raise Invalid([{"location": "", "message": "いまの内容と、変わるところがありません"}])
         # アプリの登録を消す申請は、ほかの検査（払い出しの使う人が、そのアプリを指しているなど）
         # より先に断る。申請では、どう直しても通らないので、その理由だけを知らせる。
-        problems = _removed_applications(kind, current, definition)
+        problems = _removed_applications(kind, current, definition) + _fixed_networks(
+            current, definition
+        )
         if not problems:
             problems = self._forms.problems(kind, name, definition, current)
         if not problems:
@@ -932,6 +934,31 @@ def _removed_applications(
         "消すと、アプリケーション ID が戻らないので、基盤管理者に問い合わせてください"
     )
     return [{"location": "/applications", "message": message}]
+
+
+def _fixed_networks(
+    current: Mapping[str, Any] | None, definition: Mapping[str, Any]
+) -> list[dict[str, str]]:
+    """払い出した VNet の、大きさと AI ワークロード用かを変える申請。
+
+    VNet の範囲は、作ったときに IPAM から割り当てたもので、あとから広げも縮めもできない。
+    AI ワークロード用のサブネットは、利用者のサブネットより前に並ぶので、あとから足すと重なる。
+    """
+    before = (current or {}).get("networks", {})
+    return [
+        {
+            "location": f"/networks/{region}/{key}",
+            "message": (
+                "払い出した VNet の大きさは、変えられません"
+                if key == "size"
+                else "払い出した VNet を、AI ワークロード用に変えたり、戻したりはできません"
+            ),
+        }
+        for region, network in definition.get("networks", {}).items()
+        if region in before
+        for key in ("size", "ai")
+        if network.get(key, False) != before[region].get(key, False)
+    ]
 
 
 def _largest(room: Mapping[str, Any]) -> str:
