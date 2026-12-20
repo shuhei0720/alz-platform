@@ -7,6 +7,7 @@
 # - 割り当ての代わりに、MCSB のポリシー（mcsb。Defender for Cloud の推奨事項のもと）を書いたものは、
 #   MCSB の割り当て（最上位の v1 と v2）に、まとめて掛ける。Azure の名前は <名前>-<版>
 # - 廃止した払い出しには作らない（廃止用の管理グループには、元の割り当てが掛からない）
+# - 基盤を削除しているあいだ（var.platform_deployed が false）は作らない。対象の割り当てがないので、読めない
 #
 # 作れるのは、払い出し用の ID だけ。サブスクリプションの所有者（利用者）は、管理グループの割り当てを
 # 適用除外の対象に指定できないので、自分では作れない（docs/adr/ADR-0033-users-own-their-subscription.md）。
@@ -18,7 +19,7 @@ locals {
   # 効いているもの。期限のないものは、遠い先の日付と比べる（いつも効く）。
   active = [
     for item in try(local.definition.exemptions, []) : item
-    if !try(local.definition.decommissioned, false) && timecmp(plantimestamp(), try("${item.expires}T23:59:59Z", "9999-12-31T23:59:59Z")) < 0
+    if var.platform_deployed && !try(local.definition.decommissioned, false) && timecmp(plantimestamp(), try("${item.expires}T23:59:59Z", "9999-12-31T23:59:59Z")) < 0
   ]
 
   # どれにも共通する中身。定義に書いた名前 => 範囲、区分、理由、期限。

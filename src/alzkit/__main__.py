@@ -90,14 +90,10 @@ def _ci(paths: RepoPaths, args: argparse.Namespace) -> int:
     if args.ci_command == "vending-mode":
 
         def platform_deployed() -> bool:
-            """基盤がデプロイ済みか。払い出しの直前にデプロイするスタックで見る。
-
-            基盤のデプロイの途中と、削除でポリシーを消した後は、デプロイ済みと見ない。
-            """
             from alzkit.credential import default_credential
 
-            last = ci.platform_marker(config.load_stacks(paths.config))
-            return ci.deployed(platform, default_credential(platform.tenant_id), last)
+            credential = default_credential(platform.tenant_id)
+            return ci.platform_deployed(platform, credential, config.load_stacks(paths.config))
 
         mode = ci.vending_mode(event=args.event, ref=args.ref, deployed=platform_deployed)
         print(f"mode={mode}")
@@ -118,6 +114,10 @@ def _ci(paths: RepoPaths, args: argparse.Namespace) -> int:
     if args.ci_command == "state-exists":
         exists = ci.state_exists(platform, credential, args.stack, args.instance or None)
         print("true" if exists else "false")
+        return 0
+    if args.ci_command == "platform-deployed":
+        deployed = ci.platform_deployed(platform, credential, config.load_stacks(paths.config))
+        print("true" if deployed else "false")
         return 0
     if args.ci_command == "release":
         from alzkit import release
@@ -436,6 +436,9 @@ def main(argv: list[str] | None = None) -> int:
     ci_state = ci_commands.add_parser("state-exists", help="state があれば true、なければ false")
     ci_state.add_argument("stack", help="スタックの名前")
     ci_state.add_argument("--instance", help="払い出しの名前（払い出しのスタックだけ）")
+    ci_commands.add_parser(
+        "platform-deployed", help="基盤（払い出しの直前のスタックまで）がデプロイ済みなら true"
+    )
     ci_release = ci_commands.add_parser("release", help="ポータルの配布物")
     release_commands = ci_release.add_subparsers(dest="release_command", required=True)
     release_build = release_commands.add_parser("build", help="配布物を作る")

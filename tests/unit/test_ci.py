@@ -394,6 +394,62 @@ def test_deployed_means_the_state_holds_resources(
     )
 
 
+@pytest.mark.req("FR-CICD-03")
+def test_platform_is_deployed_when_the_marker_stack_holds_resources(
+    platform: config.Platform, repo: RepoPaths
+) -> None:
+    """基盤がデプロイ済みかは、払い出しの直前のスタック（policy）の state で見る。"""
+
+    class Credential:
+        def get_token(self, *scopes: str):
+            return type("Token", (), {"token": "t", "expires_on": 2**62})()
+
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.path)
+        return httpx.Response(200, json={"resources": []})
+
+    stacks = config.load_stacks(repo.config)
+    transport = httpx.MockTransport(handler)
+    assert ci.platform_deployed(platform, Credential(), stacks, transport=transport) is False
+    assert seen == ["/tfstate-policy/terraform.tfstate"]
+
+
+@pytest.mark.req("FR-CICD-03", "FR-VND-07")
+def test_landing_zones_are_planned_without_the_platform_but_not_applied(repo: RepoPaths) -> None:
+    """基盤を削除しているあいだも、払い出しのスタックの plan は通ること。
+
+    plan の前に基盤があるかを読み、なければ基盤を読む部分を飛ばす（TF_VAR_platform_deployed）。
+    その plan を適用すると適用除外とルールを消すので、apply のジョブは、
+    払い出しの削除のほかは止める。
+    """
+    jobs = _workflow(repo, "terraform.yaml")["jobs"]
+    for job in ("plan", "apply"):
+        steps = jobs[job]["steps"]
+        names = [step.get("name") for step in steps]
+        step = steps[names.index("Platform deployed")]
+        assert names.index("Init") < names.index("Platform deployed") < names.index("Plan"), job
+        assert step["if"] == "inputs.stack == 'landing-zones'", job
+        assert "TF_VAR_platform_deployed=" in step["run"], job
+
+    # 読むのは plan のジョブだけ。apply のジョブの ID は、ほかのスタックの state を読めない。
+    plan = {step.get("name"): step for step in jobs["plan"]["steps"]}
+    assert 'deployed="$(uv run alzkit ci platform-deployed)"' in plan["Platform deployed"]["run"]
+    output = "${{ steps.platform.outputs.deployed }}"
+    assert plan["Platform deployed"]["id"] == "platform"
+    assert jobs["plan"]["outputs"]["platform_deployed"] == output
+    apply = {step.get("name"): step for step in jobs["apply"]["steps"]}
+    refusal = apply["Platform deployed"]
+    assert "alzkit ci platform-deployed" not in refusal["run"]
+    assert refusal["env"]["PLATFORM_DEPLOYED"] == "${{ needs.plan.outputs.platform_deployed }}"
+    assert 'if [ "$PLATFORM_DEPLOYED" = false ] && [ "$MODE" != destroy ]; then' in refusal["run"]
+    assert "exit 1" in refusal["run"]
+
+    variables = repo.root / "stacks" / "landing-zones" / "variables.tf"
+    assert 'variable "platform_deployed"' in variables.read_text(encoding="utf-8")
+
+
 @pytest.mark.req("FR-CICD-06", "FR-IAM-05")
 @pytest.mark.parametrize(
     ("ref", "action", "confirm"),
