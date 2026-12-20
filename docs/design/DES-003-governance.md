@@ -205,6 +205,7 @@ ALZ のライブラリにあるが、この基盤では割り当てないもの�
 |:--|:--|
 | `Deploy-MDFC-Config-H224` | Defender for Cloud のプラン、通知先、ログの保存先への書き出しを、サブスクリプションに自動で設定する |
 | `Deploy-MDEndpoints`、`Deploy-MDEndpointsAMA`、`Deploy-MDFC-DefSQL-AMA`、`Deploy-MDFC-OssDb`、`Deploy-MDFC-SqlAtp`、`Deploy-SQL-Threat` | Defender for Cloud の保護やエージェントを、リソースに自動で設定する。プランを有効にしていないサブスクリプションにも掛かる |
+| `Deploy-AzActivity-Log`、`Deploy-SvcHealth-BuiltIn` | アクティビティログの送信と、サービス正常性の通知を、サブスクリプションに自動で設定する。どちらも Terraform が置く（[ADR-0029](../adr/ADR-0029-subscription-settings-by-terraform.md)） |
 | `Deploy-AMBA-Notification` | AMBA のアラートの通知先を、基盤全体で 1 つの宛先で作る。通知先は Terraform が、サブスクリプションごとに置く（[DES-004](DES-004-management.md) の 6 章） |
 | `Deploy-AMBA-Res-SvcHlth` | サービス正常性のアラートを作る。Terraform が置くサービス正常性の通知と重なる |
 
@@ -433,7 +434,7 @@ flowchart LR
     C1[management-groups-canary] --> C2[policy-canary]
   end
   subgraph 本番
-    P1[management-groups] --> P2[management] --> P3[connectivity] --> P4[policy] --> P5[landing-zones<br>すべての払い出し]
+    P1[management-groups] --> P2[log-archive] --> P3[management] --> P4[connectivity] --> P5[policy] --> P6[entra] --> P7[landing-zones<br>すべての払い出し] --> P8[purchases]
   end
   C2 -->|実環境テストに合格| P1
 ```
@@ -443,7 +444,7 @@ flowchart LR
 - 検証用の階層で先に確かめるのは、管理グループを対象にするもの（階層、ポリシー）。サブスクリプションの中に
   作るもの（ログ基盤、ネットワーク、払い出し）は、検証用の写しを持たない。plan の検査と、スタックごとの
   実環境テストで守る。
-- 削除は逆順。本番を消してから、検証用の階層を消す。常設部分は残す。
+- 削除は逆順。本番を消してから、検証用の階層を消す。常設部分と、削除しないスタック（`log-archive`、`entra`、`purchases`）は残す。
 - 利用者の申請（払い出しの定義の変更）は、このパイプラインを起動しない。払い出しのパイプラインが、その 1 件だけ適用する
   （[ADR-0028](../adr/ADR-0028-pipelines-by-who-changes.md)）。
 

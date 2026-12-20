@@ -21,7 +21,8 @@ updated: 2026-12-18
 - apply 用の ID を、ガバナンス、管理・セキュリティ、接続、払い出しの境界ごとに分ける。
   ガバナンスのうち、管理グループの階層は bootstrap の ID が、ポリシーは governance の ID が扱う
   （[ADR-0021](ADR-0021-hierarchy-is-built-by-bootstrap.md) で改めた）。
-- apply 用の ID は、承認者を設定した GitHub の環境からしか使えないようにする。
+- apply 用の ID は、`main` の内容で動く apply のジョブからしか使えないようにする
+  （[ADR-0034](ADR-0034-apply-identities-trust-only-main.md) で改めた。GitHub の環境の承認者は、設定してもしなくてもよい）。
 - スタック間で state を読まない。値は命名規則から組み立てるか、実環境から読む。
 
 ## 理由

@@ -83,6 +83,7 @@
 | `ADR` | 設計判断の記録 | `docs/adr/` | 基盤管理者 |
 | `OPS` | 運用手順書 | `docs/operations/` | 基盤管理者 |
 | `GUIDE` | 利用者ガイド | `docs/guide/` | 利用者 |
+| `LRN` | 学習資料 | `docs/learn/` | 基盤管理者 |
 
 ## 管理の決まり
 

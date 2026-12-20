@@ -3,7 +3,7 @@ id: DES-002
 title: Detailed design (base of the always-on part)
 status: draft
 updated: 2026-12-20
-source_hash: "3ebf54f79835"
+source_hash: "7549c86f4c05"
 ---
 
 # Detailed design (base of the always-on part)
@@ -284,7 +284,7 @@ The list of stacks is in `config/stacks.yaml`. Stacks are deployed from the top 
 |:--|:--|
 | `terraform.yaml` | Plan, apply and live specs of one stack. Called from other workflows |
 | `landing-zone.yaml` | The platform pipeline. In the order: always-on part, canary hierarchy, production platform, all vendings. Plan on pull requests. On merge to `main`, apply to the always-on part, and also to the platform if it is deployed. Manual deploy and destroy of the whole (chapter 4 of [DES-003](DES-003-governance.en.md)). The always-on part is not destroyed |
-| `vending.yaml` | The vending pipeline. Applies a user's request (a change to a landing zone definition), that one only (chapter 3 of [DES-006](DES-006-vending.en.md)) |
+| `vending.yaml` | The vending pipeline. Applies a user's request (a change to a landing zone definition or a team definition), that one only (chapter 3 of [DES-006](DES-006-vending.en.md)) |
 
 The flow of one stack:
 

@@ -3,7 +3,7 @@ id: ADR-0017
 title: The portal builds the cost and compliance dashboards and the scheduled notifications by reading Azure
 status: draft
 updated: 2026-12-19
-source_hash: "fb53f6aa8cdf"
+source_hash: "5f5f79fc2d0e"
 ---
 
 # ADR-0017: The portal builds the cost and compliance dashboards and the scheduled notifications by reading Azure
@@ -65,7 +65,10 @@ Users who do not come to look are not told about high-risk states.
 - Reader is wider than what the cost and compliance views need (it can read resource settings and also search logs). The portal uses neither.
   It can only read, not change. When the role without log search ([ADR-0011](ADR-0011-agent-read-scope.en.md)) is made,
   the portal's identity will also be switched to that role.
-- Azure's descriptions and steps are shown in English as they are.
+- Azure's descriptions and steps (Defender for Cloud recommendations, policies) are read and shown in the language of
+  the screen. Text that Azure does not have in that language (such as Japanese for Advisor recommendations) is shown in
+  English as it is ([DES-007](../design/DES-007-portal.en.md) 9.2,
+  [ADR-0048](ADR-0048-bilingual-documents-and-portal.en.md)).
 - The secure score trend can only be shown from the day the scheduled notifications started (Azure does not return past scores).
 - Email from an Azure managed domain cannot change its sender (`DoNotReply@<…>.azurecomm.net`), and may be judged as spam.
 - Microsoft has announced that Communication Services will end on September 30, 2028 (announced in September 2026). Before then,

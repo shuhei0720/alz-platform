@@ -3,7 +3,7 @@ id: ADR-0023
 title: Each stack declares and registers its resource providers
 status: draft
 updated: 2026-12-20
-source_hash: "c65b8172a72b"
+source_hash: "b02ea83b7430"
 ---
 
 # ADR-0023: Each stack declares and registers its resource providers
@@ -60,6 +60,7 @@ The `azapi` provider does not register resource providers automatically.
   If someone unregisters a provider later, drift detection does not notice. It shows up the next time a resource
   of that provider is created, as a `MissingSubscriptionRegistration` failure.
 - A registration can take from tens of seconds to a few minutes to take effect. Retries absorb this.
-- Registration in vended subscriptions is done from the landing zone definition
-  ([requirement FR-VND-03](../requirements/REQ-001-requirements.en.md)).
-  What is decided here is only the registration that the platform stacks do for themselves.
+- In vended subscriptions, the vending stack registers in the same way (`resource_providers` of `landing-zones` in
+  `config/stacks.yaml`; not written in the landing zone definition;
+  [requirement FR-VND-03](../requirements/REQ-001-requirements.en.md)).
+  Users register other resource providers themselves ([DES-006](../design/DES-006-vending.en.md), chapter 5).

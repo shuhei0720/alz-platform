@@ -3,7 +3,7 @@ id: DES-005
 title: Detailed design (network)
 status: draft
 updated: 2026-12-20
-source_hash: "5f2f9b098d16"
+source_hash: "33c3359db223"
 ---
 
 # Detailed design (network)
@@ -61,7 +61,7 @@ flowchart TB
 | Gateways | `vgw-<root_id>-er-<short name>`, `vgw-<root_id>-vpn-<short name>`, route table of GatewaySubnet `rt-<root_id>-gateway-<short name>` | Resource group of each region (`production`) |
 | Bastion | `bas-<root_id>-<short name>` | Same as above |
 | DNS Private Resolver | `dnspr-<root_id>-<short name>`, forwarding ruleset `dnsfrs-<root_id>-<short name>` | Same as above |
-| DDoS protection plan | `ddos-<root_id>` (when `ddos_protection` is `network`) | Resource group of the primary region |
+| DDoS protection plan | `ddos-<root_id>-<short name of the primary region>` (when `ddos_protection` is `network`) | Resource group of the primary region |
 
 Names and IDs follow from the naming rules. The vending and policy stacks build IDs with the same rules and use them.
 
@@ -362,9 +362,9 @@ Subnets for parts that are not placed are not created.
 - The guardrail that denies subnets without an NSG (`Deny-Subnet-Without-NSG` of `Enforce-GR-Network0`) excludes only `GatewaySubnet`,
   the two firewall subnets, and `RouteServerSubnet`. No NSG is attached to those
   (if an NSG is attached to `GatewaySubnet`, the guardrail denies it, and Azure does not accept one for the firewall).
-- `AzureBastionSubnet` gets an NSG (`nsg-alz-bas-<region>`) with the rules Bastion needs (as in the Microsoft documentation: it accepts only HTTPS from outside, and goes out to virtual machines
+- `AzureBastionSubnet` gets an NSG (`nsg-<root_id>-bas-<short name>`) with the rules Bastion needs (as in the Microsoft documentation: it accepts only HTTPS from outside, and goes out to virtual machines
   only with SSH and RDP). The two subnets of DNS Private Resolver get an NSG with only the default rules
-  (`nsg-alz-dns-<region>`). At first they were not attached, and they were denied in the live verification of production
+  (`nsg-<root_id>-dns-<short name>`). At first they were not attached, and they were denied in the live verification of production
   (2026-12-20). After the fix, this was confirmed with policy pre-evaluation.
 
 ### 8.2 Azure Firewall
@@ -461,7 +461,7 @@ Toggle `ddos_protection`.
 
 | Value | Content |
 |:--|:--|
-| `off` | None |
+| `none` | None |
 | `ip` | DDoS IP Protection. Enabled per public IP of the hub |
 | `network` | Creates one DDoS Network Protection plan. Association with VNets is done by policies (`Enable-DDoS-VNET` and `Enforce-GR-Network0`) |
 

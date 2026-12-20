@@ -83,6 +83,7 @@ The same content can also be read in the self-service portal (phase 6).
 | `ADR` | Architecture decision records | `docs/adr/` | Platform administrators |
 | `OPS` | Operations procedures | `docs/operations/` | Platform administrators |
 | `GUIDE` | User guides | `docs/guide/` | Users |
+| `LRN` | Learning chapters | `docs/learn/` | Platform administrators |
 
 ## Rules for managing documents
 

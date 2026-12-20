@@ -3,7 +3,7 @@ id: ADR-0048
 title: Provide the documents and the portal in two languages, Japanese and English
 status: draft
 updated: 2026-12-20
-source_hash: "6d6dcdf34788"
+source_hash: "eb9a9a521788"
 ---
 
 # ADR-0048: Provide the documents and the portal in two languages, Japanese and English
@@ -46,7 +46,8 @@ and nobody knows which one is right (what [ADR-0013](ADR-0013-documentation.en.m
 
 ### Portal
 
-- The screen text is kept in a dictionary per language (`portal/src/i18n/`). The type check (`tsc`) does not pass
+- The screen text is kept in a dictionary per language (placed per screen with `defineText`; the mechanism is in
+  `portal/src/i18n.tsx`). The type check (`tsc`) does not pass
   unless the English dictionary has the same shape as the Japanese dictionary, so missing translations are found at
   build time.
 - The user chooses the language on the screen (the browser remembers it). If none is chosen, Japanese is used when

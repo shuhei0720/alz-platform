@@ -3,7 +3,7 @@ id: DES-001
 title: Architecture (overall design)
 status: draft
 updated: 2026-12-20
-source_hash: "91c82d510d8a"
+source_hash: "4cb4d77ef314"
 ---
 
 # Architecture (overall design)
@@ -258,7 +258,7 @@ After creation, the user may change what is inside the VNet.
 - Reservation (reserved instance) purchases are also written in the definition. The `purchases` stack buys them after approval. What was bought cannot be changed,
   and the total of new purchases has a limit ([ADR-0037](../adr/ADR-0037-reservation-purchases.en.md)).
 - Firewall rules (IP groups and the rule collection per vending), VNets for AI workloads, and projects for agents
-  (an identity with only Reader on the subscription) are also created from the same definition ([DES-006](DES-006-vending.en.md) 7.1, 7.2).
+  (an identity with only Reader on the subscription) are also created from the same definition ([DES-006](DES-006-vending.en.md) 7.1, 7.2, chapter 5).
 - The people who use it are written as teams or Entra ID object IDs. Teams are created as security groups by the `entra` stack from the definitions in `config/teams/`,
   and their members are changed by the team administrators. Team app registrations are also created from the same definitions
   ([ADR-0038](../adr/ADR-0038-teams-in-entra.en.md), [DES-008](DES-008-teams.en.md)).
@@ -472,8 +472,8 @@ Pipelines are split into two by whose change it is ([ADR-0028](../adr/ADR-0028-p
 | | Platform pipeline (`landing-zone.yaml`) | Vending pipeline (`vending.yaml`) |
 |:--|:--|:--|
 | Whose change | Platform administrators | User requests |
-| What starts it | Changes other than landing zone definitions, daily, manual (deploy, destroy) | Changes to landing zone definitions (`config/landing-zones/`) |
-| What it runs | Always-on part → canary hierarchy → production platform → all vendings → reservation purchases | Only the vendings whose definitions changed (followed by reservation purchases, if any) |
+| What starts it | Changes other than landing zone and team definitions, daily, manual (deploy, destroy) | Changes to landing zone definitions (`config/landing-zones/`) and team definitions (`config/teams/`) |
+| What it runs | Always-on part → canary hierarchy → production platform → all vendings → reservation purchases | Only the vendings whose definitions changed (preceded by the team stack if team definitions changed, and followed by reservation purchases, if any) |
 | State | Per stack | Per vending |
 
 A request does not start the platform pipeline. The vending pipeline waits for neither the platform pipeline nor other requests.

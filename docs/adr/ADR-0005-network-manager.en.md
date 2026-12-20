@@ -3,7 +3,7 @@ id: ADR-0005
 title: Manage the network with Azure Virtual Network Manager
 status: approved
 updated: 2026-12-19
-source_hash: "e404957451cf"
+source_hash: "a1ebbf64ebd3"
 ---
 
 # ADR-0005: Manage the network with Azure Virtual Network Manager
@@ -49,7 +49,7 @@ The routing configuration is used only when a firewall is deployed. In `free`, o
 - Applying a configuration (deployment) is a separate operation from defining it. The apply goes as far as deploying it, and it is removed before deletion.
 - To use a management group as the scope, the resource provider must be registered on that management group. Seeding does this.
 - The routing configuration uses the route table attached to the subnet (`UseExisting`). Vending attaches the route table
-  (subnets without a route table are denied by the `production` guardrails). AVNM adds its own routes to it.
+  (subnets without a route table are denied by the guardrails, in `free` as well). AVNM adds its own routes to it.
   If a user writes a route for the same destination (`0.0.0.0/0`), AVNM does not put its route into that route table. The guide tells users not to write one,
   and a live spec confirms that the default route of the spokes points to the firewall.
 - `Routing` is included in the scope access in both profiles (it costs nothing, and the AVNM itself does not have to be changed at every switch).

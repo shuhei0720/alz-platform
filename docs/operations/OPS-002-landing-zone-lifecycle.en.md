@@ -3,7 +3,7 @@ id: OPS-002
 title: Deploying and destroying the platform
 status: draft
 updated: 2026-12-19
-source_hash: "4392eeb8bce8"
+source_hash: "e30935a178f2"
 ---
 
 # Deploying and destroying the platform
@@ -149,7 +149,7 @@ uv run pytest --live tests/spec/test_management_groups_canary.py tests/spec/test
 After destroy:
 
 ```bash
-uv run pytest --live --after-destroy tests/spec/test_destroyed.py tests/spec/test_bootstrap.py
+uv run pytest --live --after-destroy tests/spec/test_tenant.py tests/spec/test_destroyed.py tests/spec/test_bootstrap.py
 ```
 
 ## See only the diff

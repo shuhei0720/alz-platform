@@ -3,7 +3,7 @@ id: ADR-0014
 title: Keep the always-on part outside the platform, so that the platform can be created and destroyed
 status: draft
 updated: 2026-12-17
-source_hash: "93160c992070"
+source_hash: "ef5869fd6201"
 ---
 
 # ADR-0014: Keep the always-on part outside the platform, so that the platform can be created and destroyed
@@ -28,8 +28,9 @@ If the portal, the state and the identities for CI are inside the platform, the 
 - The administrator pages of the portal start this workflow and show the progress of each stack.
   The portal has no permission to change Azure (as in [ADR-0009](ADR-0009-portal-requests-become-pull-requests.en.md)).
   If approvers are set on the GitHub environment, apply and destroy stop for approval.
-- Destroy deletes the stacks in reverse order of their dependencies. Vended subscriptions are not deleted.
-  Only what the platform created (connections, roles, budgets and so on) is removed, and the subscriptions are moved back outside the hierarchy. Users' workloads are not touched.
+- Destroy deletes the stacks in reverse order of their dependencies. Neither vended subscriptions nor platform subscriptions are deleted.
+  Only what the platform created (connections, roles, budgets and so on) is removed, and the subscriptions are moved back directly under the top-level management group (they do not leave the hierarchy).
+  Users' workloads are not touched.
 - For what gets stuck on rebuilding (soft delete, reserved names), the handling is decided per stack,
   and confirmed by repeating destroy and redeploy in the live environment.
 

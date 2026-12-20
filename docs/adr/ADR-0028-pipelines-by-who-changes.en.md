@@ -3,7 +3,7 @@ id: ADR-0028
 title: Split the pipeline in two by who makes the change
 status: draft
 updated: 2026-12-18
-source_hash: "be12dd9872f5"
+source_hash: "82ede69f6eb9"
 ---
 
 # ADR-0028: Split the pipeline in two by who makes the change
@@ -31,15 +31,15 @@ Split the pipeline in two by who makes the change.
 | Workflow | `landing-zone.yaml` | `vending.yaml` |
 | Whose change | Platform administrator | User requests (the portal turns them into pull requests) |
 | Frequency | Low | High |
-| Started by | Changes other than landing zone definitions, daily, manually (deploy, destroy) | Changes to landing zone definitions (`config/landing-zones/`) |
-| What it runs | Always-on part → canary hierarchy → production platform → all vendings | Only the vendings whose definitions changed |
-| State used | Per stack | Per vending |
-| Apply identity | One identity per stack | vending only |
+| Started by | Changes other than landing zone and team definitions, daily, manually (deploy, destroy) | Changes to landing zone definitions (`config/landing-zones/`) and team definitions (`config/teams/`) |
+| What it runs | Always-on part → canary hierarchy → production platform → all vendings | Teams → only the vendings whose definitions changed → their purchases |
+| State used | Per stack | Per vending (one for teams) |
+| Apply identity | One identity per stack | Only vending (vendings), directory (teams) and purchasing (purchases) |
 
 ### Starting
 
-- The split is by the changed files. Only files under `config/landing-zones/` go to the vending pipeline; everything
-  else goes to the platform pipeline.
+- The split is by the changed files. Only files under `config/landing-zones/` and `config/teams/` (team definitions,
+  [ADR-0038](ADR-0038-teams-in-entra.en.md)) go to the vending pipeline; everything else goes to the platform pipeline.
   A request does not start the platform pipeline.
 - Static checks and unit tests (`ci.yaml`) run for every change. Definitions are validated there.
 - In both pipelines, the vending stack runs with the latest content of the branch (for a pull request, the pull
@@ -84,8 +84,9 @@ Split the pipeline in two by who makes the change.
 ## Reasons
 
 - The boundary of the split is the same as the boundaries of state and identity. A request run reads and writes only
-  the state of that vending.
-  The only identity it uses is vending, so there is no path for a request to change other stacks.
+  the state of that vending (and the state of teams and purchases).
+  The only identities it uses are those of the vending, team and purchase stacks, so there is no path for a request to
+  change the platform's stacks.
 - The time a request takes does not depend on the number of platform stacks or on the number of other vendings.
 - Platform changes become a single sequence that goes through the canary hierarchy
   ([ADR-0027](ADR-0027-canary-first.en.md)).

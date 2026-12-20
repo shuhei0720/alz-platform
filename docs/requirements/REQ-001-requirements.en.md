@@ -3,7 +3,7 @@ id: REQ-001
 title: Requirements
 status: draft
 updated: 2026-12-20
-source_hash: "19830f80fc7b"
+source_hash: "fe86e7abf4e2"
 ---
 
 # Requirements
@@ -236,7 +236,7 @@ Users submit requests in the portal, and can check and improve the cost, securit
 | NFR-SEC-02 | Do not pass Azure credentials to pull requests from forks |
 | NFR-SEC-03 | Do not use self-hosted runners |
 | NFR-SEC-04 | Terraform state is read and written with Entra ID authentication only. Storage access keys and anonymous access are disabled |
-| NFR-SEC-05 | Even if the portal is taken over, the only changes that can enter `main` through the portal's path are landing zone definitions (`config/landing-zones/`) and the settings changed in operation (`config/settings.yaml`). Code, workflows, permission definitions, the tenant and subscriptions, and the trusted repository cannot be changed |
+| NFR-SEC-05 | Even if the portal is taken over, the only changes that can enter `main` through the portal's path are landing zone definitions (`config/landing-zones/`), team definitions (`config/teams/`), and the settings changed in operation (`config/settings.yaml`). Code, workflows, permission definitions, the tenant and subscriptions, and the trusted repository cannot be changed |
 | NFR-SEC-06 | CI identities that change Azure can be used only from jobs that run the content of `main`. They cannot be used from code or workflows placed on a branch |
 | NFR-SEC-07 | Detect and stop prompt attacks (direct and indirect) in input to agents and in content returned by tools. Content returned by tools is not treated as instructions |
 
