@@ -3,7 +3,7 @@ id: ADR-0003
 title: Separate stacks, state and identities by trust boundary
 status: approved
 updated: 2026-12-18
-source_hash: "b4faafb09ac1"
+source_hash: "7349ed4a0807"
 ---
 
 # ADR-0003: Separate stacks, state and identities by trust boundary
@@ -22,7 +22,8 @@ If the whole platform is handled with one state and one identity, the following 
 - Apply identities are separated per boundary: governance, management and security, connectivity, and vending.
   Within governance, the management group hierarchy is handled by the bootstrap identity, and policies by the governance identity
   (revised in [ADR-0021](ADR-0021-hierarchy-is-built-by-bootstrap.en.md)).
-- Apply identities can be used only from GitHub environments that have approvers configured.
+- Apply identities can be used only from apply jobs that run the content of `main`
+  (revised in [ADR-0034](ADR-0034-apply-identities-trust-only-main.en.md); approvers on the GitHub environments are optional).
 - Stacks do not read each other's state. Values are built from the naming rules or read from the live environment.
 
 ## Reasons

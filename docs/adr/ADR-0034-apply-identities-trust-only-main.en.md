@@ -3,7 +3,7 @@ id: ADR-0034
 title: Identities that make changes trust only apply jobs that run the content of main
 status: draft
 updated: 2026-12-18
-source_hash: "b6200c3d0fcc"
+source_hash: "fa7ad2217928"
 ---
 
 # ADR-0034: Identities that make changes trust only apply jobs that run the content of main
@@ -37,7 +37,9 @@ The identities that make changes have permissions that reach across the whole te
 - The expressions do not use wildcards (`matches` with `*` or `?`). With `*`, the condition can be bypassed with a branch
   named like `x@refs/heads/main`.
 - The read-only identity (`plan`) trusts only the environment, as before. It is used for the plan of a PR.
-- The only job that uses an identity that makes changes is the apply job of `terraform.yaml` (checked by `tests/unit/test_ci.py`).
+- The only jobs that use an identity that makes changes are the apply job of `terraform.yaml` and the jobs in which
+  the side that uses a part lets go (`detach-policy` with governance, `detach-landing-zones` with vending;
+  [ADR-0047](ADR-0047-detach-before-removal.en.md)) (checked by `tests/unit/test_ci.py`).
 - However, the portal identity (`portal`) alone also trusts the evaluation job (`evaluate`) of `agents.yaml` on `main`.
   A second credential (`github-agents`) has the same conditions, except that `job_workflow_ref` is `<owner>/<repository>/.github/workflows/agents.yaml@refs/heads/main`.
   This is to evaluate the agents with the real models before release and once a week

@@ -3,7 +3,7 @@ id: ADR-0010
 title: Authenticate with managed identities and OIDC, and keep no secrets
 status: approved
 updated: 2026-12-17
-source_hash: "1e770ff9ffa6"
+source_hash: "511648aed4e5"
 ---
 
 # ADR-0010: Authenticate with managed identities and OIDC, and keep no secrets
@@ -23,11 +23,12 @@ Secrets and certificates leak, expire, and need rotation. In a public repository
 
 The initial setup uses the same methods. The only thing people do is "seeding".
 
-1. Create the first managed identity (bootstrap).
-2. Add to that identity a federation for the GitHub environments of this repository.
-3. Assign to that identity the roles that the initial setup needs.
+1. Create the first managed identities (`plan`, `bootstrap`, `directory`).
+2. Add to those identities a federation for the GitHub environments of this repository.
+3. Assign to those identities the roles that the initial setup needs.
 
-Everything after that (storage for the state, the other identities, role assignments, the portal's app registration) is applied by the pipeline as the `bootstrap` stack.
+The storage for the state and the portal's app registration are also created by seeding.
+Everything after that (the place for each stack's state, the other identities, role assignments) is applied by the pipeline as the `bootstrap` stack.
 
 ## Reasons
 
@@ -42,5 +43,5 @@ Everything after that (storage for the state, the other identities, role assignm
   a billing role to create new subscriptions, and a Microsoft Graph permission to create app registrations.
   Both are separate from Azure role assignments, and each is granted by its own administrator.
 - User sign-in needs an app registration. A managed identity cannot replace it.
-- There is one exception: the key of the GitHub App that the portal uses to signal GitHub ([ADR-0009](ADR-0009-portal-requests-become-pull-requests.en.md)).
+- There is one exception: the key of the GitHub App that the portal uses to turn requests into pull requests ([ADR-0009](ADR-0009-portal-requests-become-pull-requests.en.md)).
 - The GitHub settings (environments, approvers, branch protection) are made by a repository administrator. A workflow token cannot set them.

@@ -3,7 +3,7 @@ id: ADR-0009
 title: The portal turns requests into PRs and does not change Azure directly
 status: approved
 updated: 2026-12-18
-source_hash: "0cde14cb2b23"
+source_hash: "068b00d09c41"
 ---
 
 # ADR-0009: The portal turns requests into PRs and does not change Azure directly
@@ -20,8 +20,8 @@ There would also be two paths for changes, through the portal and through the re
 - A request becomes a PR as a change to configuration files. Checks, approval by a platform administrator, and apply go through the same path as a PR made by hand.
 - The portal creates the PR. As a GitHub App, it creates branches, commits, and PRs.
 - A platform administrator approves in the portal. On approval, the portal merges the PR. On rejection, it closes the PR.
-- For changes the portal was involved in (it created the PR, pushed, or started the checks), CI fails if the change touches anything other than the landing zone definitions (`config/landing-zones/`) and
-  the settings changed in operation (`config/settings.yaml`). This check is written directly in the workflow file.
+- For changes the portal was involved in (it created the PR, pushed, or started the checks), CI fails if the change touches anything other than the landing zone definitions (`config/landing-zones/`),
+  the team definitions (`config/teams/`), and the settings changed in operation (`config/settings.yaml`). This check is written directly in the workflow file.
   The GitHub App is not given permission to change workflow files.
 - The key is kept in Key Vault in a form that cannot be exported, and the portal asks for signatures with its managed identity.
 - The requester's name, reasons, and the text of questions are kept in the portal's database. A PR shows only the request number and the technical diff.

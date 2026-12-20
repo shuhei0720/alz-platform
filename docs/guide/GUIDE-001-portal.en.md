@@ -3,7 +3,7 @@ id: GUIDE-001
 title: Using the portal
 status: draft
 updated: 2026-12-20
-source_hash: "c7685faa48b5"
+source_hash: "8692c9c20a7d"
 ---
 
 # Using the portal
@@ -184,7 +184,7 @@ When a platform administrator approves a request, it is applied to Azure automat
 | App registration | You want to add or change a team's app registrations (Entra ID) | The administrators of that team |
 | Create an account | You want to create a tenant account for a person joining the team ("Use teams" below) | The administrators of that team |
 | Reserve and release addresses | You want to keep a range used outside Azure (such as at an office) from being assigned to VNets. You want to remove a reservation | Anyone |
-| Platform settings | You want to change regions and address spaces, budgets, notification recipients, scheduled notifications, or common tags | Platform administrators |
+| Platform settings | You want to change regions and address spaces, budgets, notification recipients, scheduled notifications, AI models, or common tags | Platform administrators |
 | Common firewall rules | You want to change the traffic allowed from every system, and the DNS forwarding rules | Platform administrators |
 | Question | A request that is not listed here. Something you do not understand | Anyone |
 
@@ -542,12 +542,13 @@ While the platform is being deployed or destroyed, the home screen shows "Deploy
 
 When you sign in as a platform administrator, the home screen lists all subscriptions, including the platform ones.
 Whether you are a platform administrator is decided by the role "admin" of the portal's app registration.
-The steps to assign it are in [OPS-001](../operations/OPS-001-initial-setup.en.md).
+The first platform administrator is the person who ran the seeding. To add or remove one, assign the role of the
+portal's app in "Enterprise applications" in Entra ID ([DES-007](../design/DES-007-portal.en.md), chapter 4).
 
 "Administration" appears in the menu. From here, you can start deploying and destroying the platform, and check the progress of each stack and the recent history.
 The steps are in [OPS-002](../operations/OPS-002-landing-zone-lifecycle.en.md).
 
-From "Platform settings" in "Administration", you can change regions and address spaces, budgets, notification recipients, scheduled notifications, and common tags. A change becomes a request
+From "Platform settings" in "Administration", you can change regions and address spaces, budgets, notification recipients, scheduled notifications, AI models, and common tags. A change becomes a request
 (checks, approval, and apply are the same as for other requests. You can submit it yourself and approve it yourself).
 
 - To add a region, write an Azure region name (such as `japanwest`) in "Name of the region to add", press "Add", and

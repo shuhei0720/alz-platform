@@ -36,7 +36,9 @@ GitHub の環境は、どのブランチのワークフローからも名乗れ�
 - 式には、任意の文字（`matches` と `*`、`?`）を使わない。`*` を使うと、`x@refs/heads/main` のような名前の
   ブランチで、条件をすり抜けられる。
 - 読み取りだけの ID（`plan`）は、これまでどおり、環境だけを信頼する。PR の plan で使うため。
-- 変更用の ID を使うジョブは、`terraform.yaml` の apply のジョブだけにする（`tests/unit/test_ci.py` が確かめる）。
+- 変更用の ID を使うジョブは、`terraform.yaml` の apply のジョブと、使っている側が手放すジョブ（`detach-policy` は
+  governance、`detach-landing-zones` は vending。[ADR-0047](ADR-0047-detach-before-removal.md)）だけにする
+  （`tests/unit/test_ci.py` が確かめる）。
 - ただし、ポータルの ID（`portal`）だけは、`main` の `agents.yaml` の評価のジョブ（`evaluate`）も信頼する。
   2 つ目の資格情報（`github-agents`）で、`job_workflow_ref` が `<所有者>/<リポジトリ>/.github/workflows/agents.yaml@refs/heads/main`
   であることのほかは、同じ条件にする。配る前と週 1 回、エージェントを本物のモデルで評価するため

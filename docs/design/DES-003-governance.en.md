@@ -3,7 +3,7 @@ id: DES-003
 title: Detailed design (management groups and policies)
 status: draft
 updated: 2026-12-20
-source_hash: "8996d72cec80"
+source_hash: "e8d0d04f80d8"
 ---
 
 # Detailed design (management groups and policies)
@@ -233,6 +233,7 @@ They are not assigned, regardless of the profile.
 |:--|:--|
 | `Deploy-MDFC-Config-H224` | It automatically sets the Defender for Cloud plans, contacts and export to the log destination on subscriptions |
 | `Deploy-MDEndpoints`, `Deploy-MDEndpointsAMA`, `Deploy-MDFC-DefSQL-AMA`, `Deploy-MDFC-OssDb`, `Deploy-MDFC-SqlAtp`, `Deploy-SQL-Threat` | They automatically set Defender for Cloud protection and agents on resources. They also apply to subscriptions where the plans are not turned on |
+| `Deploy-AzActivity-Log`, `Deploy-SvcHealth-BuiltIn` | They automatically set up sending the activity log and service health notifications on subscriptions. Terraform puts both in place ([ADR-0029](../adr/ADR-0029-subscription-settings-by-terraform.en.md)) |
 | `Deploy-AMBA-Notification` | It creates the notification target for AMBA alerts as a single destination for the whole platform. Terraform puts notification targets in place per subscription ([DES-004](DES-004-management.en.md), chapter 6) |
 | `Deploy-AMBA-Res-SvcHlth` | It creates service health alerts. These overlap with the service health notifications that Terraform puts in place |
 
@@ -497,7 +498,7 @@ flowchart LR
     C1[management-groups-canary] --> C2[policy-canary]
   end
   subgraph Production
-    P1[management-groups] --> P2[management] --> P3[connectivity] --> P4[policy] --> P5[landing-zones<br>all vendings]
+    P1[management-groups] --> P2[log-archive] --> P3[management] --> P4[connectivity] --> P5[policy] --> P6[entra] --> P7[landing-zones<br>all vendings] --> P8[purchases]
   end
   C2 -->|passed live specs| P1
 ```
@@ -508,7 +509,7 @@ flowchart LR
 - What is confirmed first in the canary hierarchy is what targets management groups (the hierarchy, policies). What
   is created inside subscriptions (the log platform, the network, vending) has no canary copy. It is protected by
   the plan checks and by each stack's live specs.
-- Destroy runs in reverse order. Production is destroyed, then the canary hierarchy. The always-on part remains.
+- Destroy runs in reverse order. Production is destroyed, then the canary hierarchy. The always-on part and the stacks that are never destroyed (`log-archive`, `entra`, `purchases`) remain.
 - User requests (changes to landing zone definitions) do not start this pipeline. The vending pipeline applies only
   that one ([ADR-0028](../adr/ADR-0028-pipelines-by-who-changes.en.md)).
 

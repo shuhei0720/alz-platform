@@ -64,6 +64,7 @@ display_name: 営業ポータル
 owner: owner@example.com # 責任者。予算の通知を受け取る
 management_group: corp # corp、online、sandbox
 subscription_id: 00000000-0000-0000-0000-000000000000 # 既存のものを使うときだけ。省略すると新しく作る
+workload: Production # 新しく作るときだけ。Production か DevTest（開発とテスト用の料金）
 budget: 3000 # 1 か月の予算（請求の通貨）
 defender_plans: [resource_manager, key_vault, storage] # 省略できる。省略すると、全体の既定と同じ
 access:
@@ -83,6 +84,7 @@ networks: # 省略できる
   japanwest:
     size: 21 # AI ワークロード用は /21 以上
     ai: true # 省略すると false。corp だけ。AI ワークロード用の VNet（7.2）
+private_dns_zones: [sales-portal.internal] # 省略できる。社内だけで使う名前のゾーン（7 章）。sandbox には作れない
 firewall_rules: # 省略できる。corp だけ。ファイアウォールの穴あけ（7.1）
   - name: payment-api
     description: 決済の API を呼ぶ
@@ -107,6 +109,15 @@ exemptions: # 省略できる。ポリシーの適用除外
     mcsb: [8c6a50c6-9ffd-4ae7-986f-5fa6111f9a54] # assignment の代わり。ベンチマークのポリシーの定義の名前。v1 と v2 の両方に作る
     category: waiver
     reason: 移行前の古いツールが、共有キーで接続する。
+purchases: # 省略できる。予約の購入（9 章）
+  - name: web-vm
+    resource_type: VirtualMachines
+    sku: Standard_D2s_v5
+    location: japaneast
+    quantity: 2
+    term: P1Y
+    billing: monthly
+    reason: Web の VM を 1 年は動かし続けるため。
 ```
 
 | 項目 | 必須 | 作った後に変えると |
@@ -125,6 +136,7 @@ exemptions: # 省略できる。ポリシーの適用除外
 | `firewall_rules` | | ファイアウォールのポリシーの、この払い出しのルールのまとまりを書き直す（7.1）。ファイアウォールのない構成では、書いておくだけで効かない |
 | `private_dns_zones` | | 足したゾーンを、接続用サブスクリプションに作り、リンクと使う人のロールを付ける（7 章）。外すのは基盤管理者だけ（`config/destroy-allowlist.yaml` が要る） |
 | `exemptions` | | 適用除外を足し引きする。期限を書いたものは、期限を過ぎると次の実行で消える（[DES-003](DES-003-governance.md) の 3.8） |
+| `purchases` | | 足した項目を買う（9 章）。書いた項目は、変えることも消すこともできない（plan の検査が断る） |
 | `decommissioned` | | `true` で、廃止用の管理グループへ移す（6 章）。適用除外は消す |
 | `removed` | | `true` で、この払い出しのために作ったものを消す（8 章） |
 
@@ -160,7 +172,7 @@ exemptions: # 省略できる。ポリシーの適用除外
 
 | | 払い出しのパイプライン（`vending.yaml`） | 基盤のパイプライン（`landing-zone.yaml`）の最後 |
 |:--|:--|:--|
-| 起動するもの | 定義（`config/landing-zones/`）の変更。利用者の申請は、これ | 基盤管理者の変更、毎日、基盤全体のデプロイ |
+| 起動するもの | 払い出しの定義（`config/landing-zones/`）とチームの定義（`config/teams/`）の変更。利用者の申請は、これ | 基盤管理者の変更、毎日、基盤全体のデプロイ |
 | 対象 | 定義が変わった払い出しだけ | すべての払い出し |
 | 目的 | 申請を、その 1 件だけ、すぐに適用する | 払い出しの仕組みや共通の設定の変更を全件に反映する。手で変えられたものを戻す |
 
@@ -222,6 +234,10 @@ exemptions: # 省略できる。ポリシーの適用除外
 - **ホストでの暗号化**: 機能 `Microsoft.Compute/EncryptionAtHost` を登録し、`Microsoft.Compute` を登録し直して
   行き渡らせる。強制しているガードレール（`Enforce-GR-Compute0` の `Deny-VmAndVmss-Encryption-Host`）が、
   仮想マシンにホストでの暗号化を求めるので、ないと仮想マシンを 1 台も作れない（2026-12-20、実環境のサンプルで確認）。
+- **エージェントのプロジェクト**: 構成の相談と問い合わせのエージェントが、このサブスクリプションを読むためのプロジェクト
+  （`lz-<払い出しの名前>`）を、エージェントの置き場所（種まきが作る Foundry のリソース）に作る。プロジェクトの
+  マネージド ID には、このサブスクリプションの閲覧者だけを付ける（[ADR-0036](../adr/ADR-0036-agents-on-foundry-projects.md)）。
+  廃止すると、プロジェクトを消す（利用者が相談に使わないため）。
 - **Defender for Cloud**: 脅威を検知する有料のプランと、通知先を設定する
   （[ADR-0016](../adr/ADR-0016-defender-for-cloud.md)）。
   - 有効にするプランは、定義の `defender_plans`。書かなければ、全体の既定（プロファイルの `defender_plans`。
@@ -253,6 +269,7 @@ exemptions: # 省略できる。ポリシーの適用除外
 - `corp` から `online` へ変えると、ネットワークグループの所属を付け替え、DNS のリンクを外す。
   ハブとのピアリングは、AVNM が外す。
 - **廃止**は、`decommissioned: true` を書く。廃止用の管理グループへ移すだけで、リソースは消さない（FR-VND-08）。
+  エージェントのプロジェクト（5 章）は消す。
   廃止用の管理グループには、リソースの作成を拒否するポリシーが掛かっている（ALZ の標準）。
   ネットワークグループの所属などは、定義どおりに残る。
 
@@ -371,7 +388,7 @@ Microsoft Foundry の Agent Service を、利用者の VNet に入れて使う�
 
 | 消えるもの | 残るもの |
 |:--|:--|
-| ロール割り当て、予算、Defender for Cloud の通知先、アクティビティログを送る設定、サービス正常性の通知 | サブスクリプションそのもの（最上位の管理グループの直下に戻る） |
+| ロール割り当て、予算、Defender for Cloud の通知先、アクティビティログを送る設定、サービス正常性の通知、エージェントのプロジェクト | サブスクリプションそのもの（最上位の管理グループの直下に戻る） |
 | ネットワークのリソースグループ（VNet、サブネット、NSG） | 利用者が作ったリソース |
 | ネットワークグループの所属、DNS のリンク | リソースプロバイダーの登録 |
 | 基盤が有効にした Defender for Cloud のプラン（無料の段階に戻る） | 利用者が自分で有効にした Defender for Cloud のプラン |

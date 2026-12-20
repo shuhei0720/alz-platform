@@ -3,7 +3,7 @@ id: GUIDE-002
 title: Platform rules (guardrails) and exemptions
 status: draft
 updated: 2026-12-20
-source_hash: "5bee99185894"
+source_hash: "5becd18a4f20"
 ---
 
 # Platform rules (guardrails) and exemptions
@@ -129,7 +129,9 @@ The request becomes a pull request (PR) that changes the definition.
 
 This applies only to exemptions with an expiry date. Those without one are in effect until you request their removal.
 
-- From 30 days before the expiry date, platform administrators are notified (email to the person responsible is in preparation).
+- From 30 days before the expiry date, platform administrators are notified. For the person responsible (`owner`), it appears in
+  "Notices" on the portal's home screen. If the platform settings send scheduled notifications by email as well
+  (`notifications.email`), it also arrives by email.
 - To keep it, submit a request that changes `expires`. It needs approval again.
 - After the expiry date, the exemption is removed and the rule applies again.
   Existing resources are not deleted, but changes to them are denied, and they are shown as resources that do not follow the rules.

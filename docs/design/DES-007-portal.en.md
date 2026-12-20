@@ -200,7 +200,8 @@ The portal works with GitHub as a GitHub App. The App is given only the followin
   The only things the portal's identity can do with the key are three: import it, read its public part and tags, and sign.
 - The App is not given the permission to change workflow files. GitHub refuses changes to
   `.github/workflows/` from an App without this permission.
-- If a change the App was involved in changes anything other than the landing zone definitions (`config/landing-zones/`), CI fails (10.5).
+- If a change the App was involved in changes anything other than the landing zone and team definitions
+  (`config/landing-zones/`, `config/teams/`) and `config/settings.yaml`, CI fails (10.5).
   This check is written directly in the workflow file (so that it is in a place the App cannot change).
 - Notifications from GitHub (webhooks) are not received. Only while a screen is open does the portal ask GitHub for the state.
   This means one less secret, and the container does not wake up while nobody is looking.
@@ -909,18 +910,21 @@ The kind of a request is decided by which items of a configuration file it chang
 | Registering an app | `applications` of the team definition (add, change; cannot be removed) | Same as above |
 | Creating an account | (Not made into a PR. After approval, the portal creates it in Entra ID) | Same as above |
 | Reserving and releasing addresses | `reservations` in the platform settings | Signed-in people |
-| Platform settings | `regions`, `custom_dns_suffixes`, `budgets`, `contacts`, `notifications`, `agents`, `purchases`, `tags` in the platform settings | Platform administrators |
+| Platform settings | `regions`, `custom_dns_suffixes`, `budgets`, `contacts`, `notifications`, `agents`, `purchases`, `ai_models`, `tags` in the platform settings | Platform administrators |
+| Platform configuration | `profile`, `toggles` in the platform settings | Platform administrators |
+| Platform-wide exemptions | `benchmark_exemptions` in the platform settings | Platform administrators |
 | Firewall common rules | `firewall_rules`, `dns_forwarding_rules` in the platform settings | Platform administrators |
 | Questions | (Not made into a PR) | Signed-in people |
 
 - The 3 team kinds change the team definition ([DES-008](DES-008-teams.en.md) 10.5). Creating an account does not change a definition.
-  After approval, the portal creates it when the requester receives it (`POST /api/requests/{number}/account`; [DES-008](DES-008-teams.en.md) 10.6). "Reserving and releasing addresses" and
-  "Platform settings" change the platform settings. The others change items of the landing zone definition.
+  After approval, the portal creates it when the requester receives it (`POST /api/requests/{number}/account`; [DES-008](DES-008-teams.en.md) 10.6). The 5 kinds from "Reserving and releasing addresses"
+  to "Firewall common rules" change the platform settings. The others change items of the landing zone definition.
 - Platform administrators can submit for every landing zone.
 - Who can submit is decided the same way as Home (chapter 4), by reading Azure roles. The portal has no ledger of permissions.
 - One landing zone (team) can have only one request in progress. If two proceed at the same time, the one merged later stops on the overlapping PR.
   A landing zone and a team with the same name are counted as different targets.
-  The platform settings are also one file, so only one request can be in progress (counting both kinds together).
+  The platform settings are also one file, so only one request can be in progress (counting the 5 kinds that change the platform settings together).
+  What is counted is requests waiting to be approved or rejected.
 - Of the kinds in the requirements (FR-PRT-02), the following cannot be submitted yet, because the landing zone definition has no place to write them.
   In the meantime, ask through a question.
 
@@ -1025,7 +1029,7 @@ The input for the whole platform is split into 2 files (FR-PRT-27).
 | File | Content | How to change it |
 |:--|:--|:--|
 | `config/platform.yaml` | What is decided at seeding. Top-level management group, tenant, platform subscriptions and the always-on part's subscription, repository, billing scope | Change it with a PR and seed again ([OPS-001](../operations/OPS-001-initial-setup.en.md)). It cannot be changed from the portal |
-| `config/settings.yaml` | What is changed in operations. Regions and address spaces, address reservations, budgets, notification recipients, scheduled notifications, common tags, the platform configuration (the profile, and toggles changed from it), platform-wide exemptions, firewall common rules and DNS forwarding rules | Portal requests (the 5 kinds below). It can also be changed with a PR |
+| `config/settings.yaml` | What is changed in operations. Regions and address spaces, address reservations, budgets, notification recipients, scheduled notifications, AI models, common tags, the platform configuration (the profile, and toggles changed from it), platform-wide exemptions, firewall common rules and DNS forwarding rules | Portal requests (the 5 kinds below). It can also be changed with a PR |
 
 They are split so that what the portal can change is decided per file (10.5). If it were decided per item, CI would have to
 read the content of a change to decide, and the protection would get complicated.
@@ -1033,7 +1037,7 @@ read the content of a change to decide, and the protection would get complicated
 | Kind | Who can submit | Items changed |
 |:--|:--|:--|
 | Reserving and releasing addresses | Signed-in people | `reservations` (ranges used outside Azure; name, range, use) |
-| Platform settings | Platform administrators | `regions`, `custom_dns_suffixes`, `budgets`, `contacts`, `notifications`, `agents`, `purchases`, `tags` |
+| Platform settings | Platform administrators | `regions`, `custom_dns_suffixes`, `budgets`, `contacts`, `notifications`, `agents`, `purchases`, `ai_models`, `tags` |
 | Platform configuration | Platform administrators | `profile` (`free` / `production`) and `toggles` (toggles changed from the profile; [ADR-0035](../adr/ADR-0035-toggles-can-be-changed-one-by-one.en.md)) |
 | Platform-wide exemptions | Platform administrators | `benchmark_exemptions` (policies of Microsoft Cloud Security Benchmark excluded in all subscriptions of the platform; [DES-003](DES-003-governance.en.md) section 3.9) |
 | Firewall common rules | Platform administrators | `firewall_rules` (traffic allowed from every spoke) and `dns_forwarding_rules` (the forwarding rules of DNS Private Resolver). 10.9 |

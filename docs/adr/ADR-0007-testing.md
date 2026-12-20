@@ -14,19 +14,24 @@ Terraform のモックを使ったテストは、「コードが意図した pla
 
 ## 決定
 
-テストを 4 種類に分け、Terraform のモックテスト以外は pytest で書く。
+テストを 5 種類に分け、すべて pytest で書く。
 
 | 種類 | 場所 | 確かめること | Azure への接続 |
 |:--|:--|:--|:--|
 | 単体テスト | `tests/unit` | 設定の検証、切り替え項目の解決、ツールの動作 | 不要 |
-| Terraform のモックテスト | 各モジュールとスタックの `tests/` | 入力から意図したリソース定義ができること | 不要 |
 | plan の検査 | `tests/plan` | plan に、止めるべき変更が含まれていないこと | plan の作成に必要 |
 | 実環境テスト | `tests/spec` | デプロイ後の Azure が仕様を満たすこと | 必要（読み取り） |
+| 画面を通したテスト | `tests/e2e` | ポータルを、利用者と同じように画面から使えること | 見本のデータでは不要。デプロイしたポータルを確かめるときは必要（読み取り） |
+| エージェントの評価 | `tests/agents` | エージェントの答えが、質問ごとの基準を満たすこと（[ADR-0036](ADR-0036-agents-on-foundry-projects.md)） | 必要（本物のモデル） |
 
 - 各フェーズで、実環境テストを先に書く。それが実環境で通ることを、フェーズの完了の条件にする。
 - 実環境テストは Terraform の state や出力を使わず、Azure Resource Manager を直接読む。
 - ポリシーによる拒否は、違反するデプロイが実際に拒否されることで確かめる。
 - テストには、対応する要件の ID を `@pytest.mark.req` で付ける。
+- Terraform のモックテスト（`terraform test`）は置かない（はじめは置いていたが、やめた）。スタックは、静的検査
+  （`uv run alzkit terraform check`。書式、`validate`、TFLint）と plan の検査で確かめる。設定を読むモジュール
+  （`modules/config`）が Python と同じ値を出すことは、単体テスト（`tests/unit/test_terraform_parity.py`）が
+  Terraform を動かして確かめる。
 
 ## 理由
 

@@ -37,8 +37,8 @@ updated: 2026-12-20
 
 ### ポータル
 
-- 画面の文言は、言語ごとの辞書（`portal/src/i18n/`）に置く。英語の辞書は日本語の辞書と同じ形でなければ
-  型の検査（`tsc`）が通らないので、訳し漏れはビルドで分かる。
+- 画面の文言は、言語ごとの辞書に置く（画面ごとに `defineText` で置く。仕組みは `portal/src/i18n.tsx`）。
+  英語の辞書は日本語の辞書と同じ形でなければ型の検査（`tsc`）が通らないので、訳し漏れはビルドで分かる。
 - 言語は、利用者が画面で選ぶ（ブラウザーに覚えておく）。選んでいなければ、ブラウザーの言語が日本語なら日本語、
   それ以外は英語。
 - API が返す文言（エラー、状態の説明、お知らせ）は、画面が送る `Accept-Language` で選ぶ。日本語と英語で
@@ -99,6 +99,10 @@ updated: 2026-12-20
 | 予約 / 節約プラン | reservation / savings plan |
 | 見出し情報 / 自動生成ブロック | front matter / generated block |
 | 作成中 / 承認済み / 廃止 | Draft / Approved / Superseded |
+| 学習資料 / 確かめの問題 | course / quiz |
+| 予約のカタログ / 料金メーター / 支払い方法 | reservation catalog / price meter / billing plan |
+| 基盤用のプール / 払い出し用のプール | platform pool / landing zone pool |
+| 週の枠 / 短い枠（AI の利用の上限） | weekly limit / limit for the short window |
 
 ### 変えないもの
 

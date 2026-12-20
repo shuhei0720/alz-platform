@@ -3,7 +3,7 @@ id: DES-006
 title: Detailed design (vending)
 status: draft
 updated: 2026-12-20
-source_hash: "b56e3905d6ad"
+source_hash: "a2148f99e495"
 ---
 
 # Detailed design (vending)
@@ -70,6 +70,7 @@ display_name: 営業ポータル
 owner: owner@example.com # Person responsible. Receives budget notifications
 management_group: corp # corp, online, sandbox
 subscription_id: 00000000-0000-0000-0000-000000000000 # Only when using an existing one. If omitted, a new one is created
+workload: Production # Only when creating a new one. Production or DevTest (dev/test pricing)
 budget: 3000 # Monthly budget (billing currency)
 defender_plans: [resource_manager, key_vault, storage] # Optional. If omitted, the same as the overall default
 access:
@@ -89,6 +90,7 @@ networks: # Optional
   japanwest:
     size: 21 # /21 or larger for AI workloads
     ai: true # false if omitted. corp only. A VNet for AI workloads (7.2)
+private_dns_zones: [sales-portal.internal] # Optional. A zone for names used only inside the organization (chapter 7). Not for sandbox
 firewall_rules: # Optional. corp only. Firewall openings (7.1)
   - name: payment-api
     description: Calls the payment API
@@ -113,6 +115,15 @@ exemptions: # Optional. Policy exemptions
     mcsb: [8c6a50c6-9ffd-4ae7-986f-5fa6111f9a54] # Instead of assignment. Names of benchmark policy definitions. Created for both v1 and v2
     category: waiver
     reason: An old tool that has not been migrated yet connects with a shared key.
+purchases: # Optional. Reservation purchases (chapter 9)
+  - name: web-vm
+    resource_type: VirtualMachines
+    sku: Standard_D2s_v5
+    location: japaneast
+    quantity: 2
+    term: P1Y
+    billing: monthly
+    reason: To keep the web VMs running for at least a year.
 ```
 
 | Field | Required | If changed after creation |
@@ -131,6 +142,7 @@ exemptions: # Optional. Policy exemptions
 | `firewall_rules` | | The rule collection of this vending in the firewall policy is rewritten (7.1). In a configuration without a firewall, they are only written down and have no effect |
 | `private_dns_zones` | | Added zones are created in the connectivity subscription, with links and roles for the people who use them (chapter 7). Only platform administrators can remove them (`config/destroy-allowlist.yaml` is needed) |
 | `exemptions` | | Exemptions are added or removed. Those with an expiry are removed on the next run after the expiry ([DES-003](DES-003-governance.en.md), 3.8) |
+| `purchases` | | Added items are bought (chapter 9). Items once written cannot be changed or removed (the plan checks refuse it) |
 | `decommissioned` | | `true` moves the subscription to the management group for decommissioned subscriptions (chapter 6). Exemptions are removed |
 | `removed` | | `true` removes what was created for this vending (chapter 8) |
 
@@ -172,7 +184,7 @@ There are two pipelines that run it ([ADR-0028](../adr/ADR-0028-pipelines-by-who
 
 | | Vending pipeline (`vending.yaml`) | End of the platform pipeline (`landing-zone.yaml`) |
 |:--|:--|:--|
-| Started by | Changes to definitions (`config/landing-zones/`). User requests are these | Platform administrators' changes, daily, deployment of the whole platform |
+| Started by | Changes to landing zone definitions (`config/landing-zones/`) and team definitions (`config/teams/`). User requests are these | Platform administrators' changes, daily, deployment of the whole platform |
 | Targets | Only the vendings whose definitions changed | All vendings |
 | Purpose | Apply a request right away, only that one | Apply changes to the vending mechanism or common settings to all of them. Revert what was changed by hand |
 
@@ -254,6 +266,10 @@ creation through change, decommissioning and cancellation.
   to propagate it. An enforced guardrail (`Deny-VmAndVmss-Encryption-Host` in `Enforce-GR-Compute0`) requires
   encryption at host for virtual machines, so without it not a single virtual machine can be created (confirmed with
   the live sample on 2026-12-20).
+- **Agent project**: A project (`lz-<vending name>`) through which the configuration advice and questions agents read
+  this subscription is created in the place for agents (the Foundry resource that seeding creates). The project's
+  managed identity gets only Reader on this subscription ([ADR-0036](../adr/ADR-0036-agents-on-foundry-projects.en.md)).
+  When the vending is decommissioned, the project is deleted (users no longer use it for advice).
 - **Defender for Cloud**: The paid plans that detect threats, and the contacts, are set
   ([ADR-0016](../adr/ADR-0016-defender-for-cloud.en.md)).
   - The plans that are turned on are `defender_plans` in the definition. If not written, they are the same as the
@@ -297,6 +313,7 @@ Users are Owners and can change them, but what they change returns to the config
   AVNM removes the peering with the hub.
 - To **decommission**, write `decommissioned: true`. It only moves the subscription to the management group for
   decommissioned subscriptions and does not delete resources (FR-VND-08).
+  The agent project (chapter 5) is deleted.
   The management group for decommissioned subscriptions has a policy that denies creating resources (ALZ standard).
   Network group membership and the like remain as in the definition.
 
@@ -454,7 +471,7 @@ one.
 
 | Removed | Remains |
 |:--|:--|
-| Role assignments, budget, Defender for Cloud contacts, the setting that sends the activity log, service health notifications | The subscription itself (it goes back directly under the top-level management group) |
+| Role assignments, budget, Defender for Cloud contacts, the setting that sends the activity log, service health notifications, the agent project | The subscription itself (it goes back directly under the top-level management group) |
 | The network resource group (VNet, subnets, NSG) | Resources that users created |
 | Network group membership, DNS links | Resource provider registrations |
 | Defender for Cloud plans that the platform turned on (they go back to the free tier) | Defender for Cloud plans that users turned on themselves |

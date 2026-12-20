@@ -3,7 +3,7 @@ id: OPS-003
 title: Operations design
 status: draft
 updated: 2026-12-20
-source_hash: "57042ce27359"
+source_hash: "8719ead313c1"
 ---
 
 # Operations design
@@ -81,6 +81,7 @@ guides you through recreating it (step 6 of [OPS-001](OPS-001-initial-setup.en.m
 | Weekly (Monday 09:00) | Dependency updates (GitHub Actions, Python packages, Terraform providers) | Update pull requests (Dependabot) | Running |
 | Weekly (Monday 09:17) | Update checks (Azure APIs, ALZ and AMBA libraries, Terraform, uv, TFLint) | An issue if there is a difference | Running |
 | Weekly (same run) | Checks of the agents' models (new versions, successor models, models with less than 90 days until retirement, differences between unit prices and retail prices) | An issue if any | Running |
+| Weekly (same run) | Checks of the English documents (documents without an English version, and documents whose Japanese version changed after translation) | An issue if any | Running |
 | Weekly (Monday 10:41), and when a change to the agents is merged to main (before release) | Evaluation of the agents (the questions in `tests/agents` are asked to the real models, and checked by machine judgment and a grading model; a few tens of yen per run) | "Last evaluation" on the administration pages. An issue on failure (if it is the evaluation before release, the portal is not released) | Running |
 | During the month | Budget overrun and forecast overrun | Email (`contacts.platform_alerts`) | Running |
 | At any time | Azure Service Health | Email (for the platform subscriptions, same as above; for vended subscriptions, the person responsible for each) | Running |
@@ -102,6 +103,7 @@ Issue notifications are received through GitHub's notification settings (Watch o
 | `updates` | There is a new version |
 | `agent-models` | An agent's model has a new version or a successor, is close to retirement, or has a unit price different from the retail price |
 | `agent-evaluation` | An agent failed its evaluation (closed when it passes) |
+| `translations` | There are documents without an English version, or documents whose Japanese version changed after translation. Fix the `.en.md` and run `uv run alzkit docs translated <file>` ([ADR-0048](../adr/ADR-0048-bilingual-documents-and-portal.en.md)) |
 | `exemptions` | There are policy exemptions within 30 days of expiry or past expiry. To continue, open a pull request that extends the expiry; to stop, open a pull request that deletes the entry ([OPS-004](OPS-004-vending.en.md)) |
 
 ### What the version checks cover

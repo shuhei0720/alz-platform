@@ -66,6 +66,15 @@ The same content can also be read in the self-service portal (phase 6).
 | DES-008 | [Detailed design (teams and app registrations)](design/DES-008-teams.en.md) | Draft | 2026-12-19 |
 | GUIDE-001 | [Using the portal](guide/GUIDE-001-portal.en.md) | Draft | 2026-12-20 |
 | GUIDE-002 | [Platform rules (guardrails) and exemptions](guide/GUIDE-002-guardrails.en.md) | Draft | 2026-12-20 |
+| LRN-001 | [Overview and philosophy](learn/LRN-001-overview.en.md) | Draft | 2026-12-20 |
+| LRN-002 | [Management groups and policy](learn/LRN-002-management-groups-and-policy.en.md) | Draft | 2026-12-20 |
+| LRN-003 | [Logs and security](learn/LRN-003-logs-and-security.en.md) | Draft | 2026-12-20 |
+| LRN-004 | [Network](learn/LRN-004-network.en.md) | Draft | 2026-12-20 |
+| LRN-005 | [Vending and teams](learn/LRN-005-vending-and-teams.en.md) | Draft | 2026-12-20 |
+| LRN-006 | [Pipelines and identities](learn/LRN-006-pipelines-and-identities.en.md) | Draft | 2026-12-20 |
+| LRN-007 | [Finding your way around the code](learn/LRN-007-code-walkthrough.en.md) | Draft | 2026-12-20 |
+| LRN-008 | [Operations](learn/LRN-008-operations.en.md) | Draft | 2026-12-20 |
+| LRN-009 | [Using the portal](learn/LRN-009-portal-operations.en.md) | Draft | 2026-12-20 |
 | OPS-001 | [Initial setup procedure (seeding)](operations/OPS-001-initial-setup.en.md) | Draft | 2026-12-19 |
 | OPS-002 | [Deploying and destroying the platform](operations/OPS-002-landing-zone-lifecycle.en.md) | Draft | 2026-12-19 |
 | OPS-003 | [Operations design](operations/OPS-003-operations.en.md) | Draft | 2026-12-20 |
@@ -83,6 +92,7 @@ The same content can also be read in the self-service portal (phase 6).
 | `ADR` | Architecture decision records | `docs/adr/` | Platform administrators |
 | `OPS` | Operations procedures | `docs/operations/` | Platform administrators |
 | `GUIDE` | User guides | `docs/guide/` | Users |
+| `LRN` | Learning chapters | `docs/learn/` | Platform administrators |
 
 ## Rules for managing documents
 

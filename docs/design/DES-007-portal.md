@@ -199,7 +199,8 @@ API の決まり。
   ポータルの ID が鍵についてできるのは、取り込み、公開の部分と札の読み取り、署名の 3 つだけ。
 - App には、ワークフローのファイルを変える権限を与えない。GitHub は、この権限のない App からの
   `.github/workflows/` の変更を拒否する。
-- App が関わった変更は、払い出しの定義（`config/landing-zones/`）以外を変えていると CI が失敗する（10.5）。
+- App が関わった変更は、払い出しとチームの定義（`config/landing-zones/`、`config/teams/`）と `config/settings.yaml` の
+  ほかを変えていると CI が失敗する（10.5）。
   この検査は、ワークフローのファイルの中に直接書く（App が変えられない場所に置くため）。
 - GitHub からの通知（Webhook）は受けない。画面を開いている間だけ、ポータルが GitHub に状態を聞く。
   秘密が 1 つ減り、だれも見ていない間はコンテナーが起きない。
@@ -908,18 +909,21 @@ sequenceDiagram
 | アプリの登録 | チームの定義の `applications`（足す、変える。消せない） | 同上 |
 | アカウントの作成 | （PR にしない。承認の後、ポータルが Entra ID に作る） | 同上 |
 | アドレスの予約と解放 | 基盤の設定の `reservations` | サインインした人 |
-| 基盤の設定 | 基盤の設定の `regions`、`custom_dns_suffixes`、`budgets`、`contacts`、`notifications`、`agents`、`purchases`、`tags` | 基盤管理者 |
+| 基盤の設定 | 基盤の設定の `regions`、`custom_dns_suffixes`、`budgets`、`contacts`、`notifications`、`agents`、`purchases`、`ai_models`、`tags` | 基盤管理者 |
+| 基盤の構成 | 基盤の設定の `profile`、`toggles` | 基盤管理者 |
+| 基盤全体の適用除外 | 基盤の設定の `benchmark_exemptions` | 基盤管理者 |
 | ファイアウォールの共通ルール | 基盤の設定の `firewall_rules`、`dns_forwarding_rules` | 基盤管理者 |
 | 問い合わせ | （PR にしない） | サインインした人 |
 
 - チームの 3 種類は、チームの定義を変える（[DES-008](DES-008-teams.md) の 10.5）。アカウントの作成は、定義を変えない。
-  承認の後、申請した人が受け取るときに、ポータルが作る（`POST /api/requests/{番号}/account`。[DES-008](DES-008-teams.md) の 10.6）。「アドレスの予約と解放」と
-  「基盤の設定」は、基盤の設定を変える。ほかは、払い出しの定義の項目を変える。
+  承認の後、申請した人が受け取るときに、ポータルが作る（`POST /api/requests/{番号}/account`。[DES-008](DES-008-teams.md) の 10.6）。「アドレスの予約と解放」から
+  「ファイアウォールの共通ルール」までの 5 種類は、基盤の設定を変える。ほかは、払い出しの定義の項目を変える。
 - 基盤管理者は、すべての払い出しについて出せる。
 - 出せる人の判定は、ホームと同じ（4 章）。Azure のロールを読む。ポータルに、権限の台帳はない。
 - 1 つの払い出し（チーム）に、進行中の申請は 1 つだけ。2 つを同時に進めると、後からマージするほうが、PR の重なりで止まる。
   同じ名前の払い出しとチームは、別の対象として数える。
-  基盤の設定も、ファイルが 1 つなので、進行中の申請は 1 つだけ（2 つの種類を合わせて）。
+  基盤の設定も、ファイルが 1 つなので、進行中の申請は 1 つだけ（基盤の設定を変える 5 種類を合わせて）。
+  数えるのは、承認か差し戻しを待っている申請。
 - 要件（FR-PRT-02）にある種類のうち、次のものは、まだ出せない。払い出しの定義に、書く場所がないため。
   その間は、問い合わせで頼む。
 
@@ -1024,7 +1028,7 @@ sequenceDiagram
 | ファイル | 中身 | 変え方 |
 |:--|:--|:--|
 | `config/platform.yaml` | 種まきで決めるもの。最上位の管理グループ、テナント、基盤用と常設部分用のサブスクリプション、リポジトリ、請求先 | PR で変えて、種まきをやり直す（[OPS-001](../operations/OPS-001-initial-setup.md)）。ポータルからは変えられない |
-| `config/settings.yaml` | 運用で変えるもの。リージョンとアドレス空間、アドレスの予約、予算、通知先、定期通知、共通タグ、基盤の構成（プロファイルと、そこから変える切り替え項目）、基盤全体の適用除外、ファイアウォールの共通ルールと DNS の転送ルール | ポータルの申請（下の 5 種類）。PR でも変えられる |
+| `config/settings.yaml` | 運用で変えるもの。リージョンとアドレス空間、アドレスの予約、予算、通知先、定期通知、AI のモデル、共通タグ、基盤の構成（プロファイルと、そこから変える切り替え項目）、基盤全体の適用除外、ファイアウォールの共通ルールと DNS の転送ルール | ポータルの申請（下の 5 種類）。PR でも変えられる |
 
 分けたのは、ポータルが変えられる範囲を、ファイルの単位で決めるため（10.5）。項目の単位で決めると、CI が、
 変更の中身を読んで判定することになり、守りが込み入る。
@@ -1032,7 +1036,7 @@ sequenceDiagram
 | 種類 | 出せる人 | 変える項目 |
 |:--|:--|:--|
 | アドレスの予約と解放 | サインインした人 | `reservations`（Azure の外で使っている範囲。名前、範囲、使いみち） |
-| 基盤の設定 | 基盤管理者 | `regions`、`custom_dns_suffixes`、`budgets`、`contacts`、`notifications`、`agents`、`purchases`、`tags` |
+| 基盤の設定 | 基盤管理者 | `regions`、`custom_dns_suffixes`、`budgets`、`contacts`、`notifications`、`agents`、`purchases`、`ai_models`、`tags` |
 | 基盤の構成 | 基盤管理者 | `profile`（`free` / `production`）と `toggles`（プロファイルから変える切り替え項目。[ADR-0035](../adr/ADR-0035-toggles-can-be-changed-one-by-one.md)） |
 | 基盤全体の適用除外 | 基盤管理者 | `benchmark_exemptions`（Microsoft Cloud Security Benchmark から、基盤のすべてのサブスクリプションで除外するポリシー。[DES-003](DES-003-governance.md) 3.9 節） |
 | ファイアウォールの共通ルール | 基盤管理者 | `firewall_rules`（どのスポークからも通す通信）と `dns_forwarding_rules`（DNS Private Resolver の転送ルール）。10.9 |

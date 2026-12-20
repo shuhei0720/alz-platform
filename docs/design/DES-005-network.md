@@ -60,7 +60,7 @@ flowchart TB
 | ゲートウェイ | `vgw-<root_id>-er-<短縮名>`、`vgw-<root_id>-vpn-<短縮名>`、GatewaySubnet の経路表 `rt-<root_id>-gateway-<短縮名>` | リージョンごとのリソースグループ（`production`） |
 | Bastion | `bas-<root_id>-<短縮名>` | 同上 |
 | DNS Private Resolver | `dnspr-<root_id>-<短縮名>`、転送ルールセット `dnsfrs-<root_id>-<短縮名>` | 同上 |
-| DDoS 保護プラン | `ddos-<root_id>`（`ddos_protection` が `network` のとき） | 主リージョンのリソースグループ |
+| DDoS 保護プラン | `ddos-<root_id>-<主リージョンの短縮名>`（`ddos_protection` が `network` のとき） | 主リージョンのリソースグループ |
 
 名前と ID は命名規則から決まる。払い出しとポリシーのスタックは、同じ規則で ID を組み立てて使う。
 
@@ -362,8 +362,8 @@ flowchart LR
   ファイアウォールの 2 つのサブネット、`RouteServerSubnet` だけを対象から外す。そこには NSG を付けない
   （`GatewaySubnet` は NSG を付けるとガードレールが拒否し、ファイアウォールは Azure が受け付けない）。
 - `AzureBastionSubnet` には、Bastion に要る規則（Microsoft の文書のとおり。外からは HTTPS だけを受け、仮想マシンへは
-  SSH と RDP だけで出る）の NSG（`nsg-alz-bas-<リージョン>`）を付ける。DNS Private Resolver の 2 つのサブネットには、
-  既定の規則だけの NSG（`nsg-alz-dns-<リージョン>`）を付ける。はじめは付けておらず、production の実機検証で拒否された
+  SSH と RDP だけで出る）の NSG（`nsg-<root_id>-bas-<短縮名>`）を付ける。DNS Private Resolver の 2 つのサブネットには、
+  既定の規則だけの NSG（`nsg-<root_id>-dns-<短縮名>`）を付ける。はじめは付けておらず、production の実機検証で拒否された
   （2026-12-20）。直した後は、ポリシーの事前判定で確かめた。
 
 ### 8.2 Azure Firewall
@@ -460,7 +460,7 @@ flowchart LR
 
 | 値 | 内容 |
 |:--|:--|
-| `off` | なし |
+| `none` | なし |
 | `ip` | DDoS IP 保護。ハブのパブリック IP ごとに有効にする |
 | `network` | DDoS ネットワーク保護プランを 1 つ作る。VNet への関連付けは、ポリシー（`Enable-DDoS-VNET` と `Enforce-GR-Network0`）が行う |
 

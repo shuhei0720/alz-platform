@@ -3,7 +3,7 @@ id: ADR-0048
 title: Provide the documents and the portal in two languages, Japanese and English
 status: draft
 updated: 2026-12-20
-source_hash: "6d6dcdf34788"
+source_hash: "e6c92f408bc3"
 ---
 
 # ADR-0048: Provide the documents and the portal in two languages, Japanese and English
@@ -46,7 +46,8 @@ and nobody knows which one is right (what [ADR-0013](ADR-0013-documentation.en.m
 
 ### Portal
 
-- The screen text is kept in a dictionary per language (`portal/src/i18n/`). The type check (`tsc`) does not pass
+- The screen text is kept in a dictionary per language (placed per screen with `defineText`; the mechanism is in
+  `portal/src/i18n.tsx`). The type check (`tsc`) does not pass
   unless the English dictionary has the same shape as the Japanese dictionary, so missing translations are found at
   build time.
 - The user chooses the language on the screen (the browser remembers it). If none is chosen, Japanese is used when
@@ -111,6 +112,10 @@ here.
 | 予約 / 節約プラン | reservation / savings plan |
 | 見出し情報 / 自動生成ブロック | front matter / generated block |
 | 作成中 / 承認済み / 廃止 | Draft / Approved / Superseded |
+| 学習資料 / 確かめの問題 | course / quiz |
+| 予約のカタログ / 料金メーター / 支払い方法 | reservation catalog / price meter / billing plan |
+| 基盤用のプール / 払い出し用のプール | platform pool / landing zone pool |
+| 週の枠 / 短い枠（AI の利用の上限） | weekly limit / limit for the short window |
 
 ### What does not change
 

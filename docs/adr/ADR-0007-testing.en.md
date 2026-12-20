@@ -3,7 +3,7 @@ id: ADR-0007
 title: Tests are written with pytest, and live specs are written first
 status: approved
 updated: 2026-12-17
-source_hash: "0a0146c7de50"
+source_hash: "d1a72f9fe371"
 ---
 
 # ADR-0007: Tests are written with pytest, and live specs are written first
@@ -15,19 +15,24 @@ Whether a policy actually takes effect, whether a route is actually added, and w
 
 ## Decision
 
-Tests are divided into four kinds, and all except the Terraform mock tests are written with pytest.
+Tests are divided into five kinds, and all are written with pytest.
 
 | Kind | Location | What it checks | Connection to Azure |
 |:--|:--|:--|:--|
 | Unit tests | `tests/unit` | Validation of the settings, resolution of toggles, behavior of the tools | Not needed |
-| Terraform mock tests | `tests/` of each module and stack | The intended resource definitions are produced from the input | Not needed |
 | Plan checks | `tests/plan` | The plan does not contain changes that must be stopped | Needed to create the plan |
 | Live specs | `tests/spec` | Azure after deployment meets the specification | Needed (read) |
+| Browser end-to-end tests | `tests/e2e` | The portal can be used through its screens, as a user would | Not needed with the sample data. Needed (read) when checking the deployed portal |
+| Evaluation of the agents | `tests/agents` | The agents' answers meet the criteria of each question ([ADR-0036](ADR-0036-agents-on-foundry-projects.en.md)) | Needed (the real models) |
 
 - In each phase, the live specs are written first. Passing them in the live environment is a condition for completing the phase.
 - Live specs do not use Terraform state or outputs; they read Azure Resource Manager directly.
 - A deny by policy is checked by an actual deny of a deployment that violates it.
 - Each test is marked with the ID of the requirement it covers, with `@pytest.mark.req`.
+- There are no Terraform mock tests (`terraform test`; there were at first, but they were dropped). Stacks are
+  checked by the static checks (`uv run alzkit terraform check`: formatting, `validate`, TFLint) and the plan checks.
+  That the module that reads the settings (`modules/config`) produces the same values as Python is checked by a
+  unit test (`tests/unit/test_terraform_parity.py`) that runs Terraform.
 
 ## Reasons
 

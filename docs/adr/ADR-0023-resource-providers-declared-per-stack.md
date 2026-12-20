@@ -55,5 +55,6 @@ Azure のリソースは、そのリソースプロバイダーをサブスク�
   あとで人が登録を取り消しても、差分検知は気づかない。次にそのリソースプロバイダーのリソースを作るときに、
   `MissingSubscriptionRegistration` で失敗して分かる。
 - 登録が反映されるまで、数十秒から数分かかることがある。再試行で吸収する。
-- 払い出したサブスクリプションの登録は、払い出しの定義から行う（[要件 FR-VND-03](../requirements/REQ-001-requirements.md)）。
-  ここで決めたのは、基盤のスタックが自分のために行う登録だけ。
+- 払い出したサブスクリプションにも、払い出しのスタックが同じ方法で登録する（`config/stacks.yaml` の `landing-zones` の
+  `resource_providers`。払い出しの定義には書かない。[要件 FR-VND-03](../requirements/REQ-001-requirements.md)）。
+  ほかのリソースプロバイダーは、利用者が自分で登録する（[DES-006](../design/DES-006-vending.md) の 5 章）。

@@ -3,7 +3,7 @@ id: ADR-0030
 title: Enforce the service guardrails in both profiles
 status: draft
 updated: 2026-12-19
-source_hash: "a29048c2426a"
+source_hash: "5be1cd9a44b7"
 ---
 
 # ADR-0030: Enforce the service guardrails in both profiles
@@ -49,10 +49,12 @@ endpoints did not fit the policy of `free`, which is to keep costs down.
   resources, it can start from the library defaults (record only). Add a profile file and set it to `false`.
 - When it is on, every assignment that the library sets to DoNotEnforce is enforced. No list of names is kept.
   Assignments added by a library update show up in the plan.
-- "Attach a route table to subnets" (one policy in `Enforce-GR-Network0`) is turned on only when there is a
-  firewall, regardless of `guardrails_enforced`. Without one, there is nowhere to route traffic to.
-  "Associate VNets with a DDoS protection plan" is also turned on only when there is a plan.
-  Both depend on whether the costly part exists.
+- "Associate VNets with a DDoS protection plan" (one policy in `Enforce-GR-Network0`) is turned on only when there is
+  a plan, regardless of `guardrails_enforced`. It depends on whether the costly part exists.
+- "Attach a route table to subnets" (another policy in the same assignment) is turned on even without a firewall.
+  At first it was turned on only when there was a firewall, because without one there is nowhere to route traffic to.
+  Vending creates a route table and attaches it to subnets even without a firewall, so `free` can meet it too.
+  This was revised for that reason (2026-12-20).
 
 ## Reasons
 
@@ -76,7 +78,7 @@ endpoints did not fit the policy of `free`, which is to keep costs down.
 - When enforced, the automatic remediations among the 28 (about 60 policies) also act on resources that are created
   or changed.
   The settings of users' resources can be rewritten when they are created (for example, public access disabled).
-- In a configuration with a firewall, subnets of vended VNets need a route table (vending attaches it).
+- Subnets of vended VNets need a route table, even in a configuration without a firewall (vending attaches it).
   Enforcement in a configuration with the `production` parts (firewall, DDoS protection plan) was verified live on
   2026-12-20 ([DES-003](../design/DES-003-governance.en.md), 3.6).
 - If the library starts shipping assignments other than the guardrails as DoNotEnforce, they are enforced too.
