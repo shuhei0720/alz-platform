@@ -150,8 +150,6 @@ resource "azapi_update_resource" "network" {
   # 同じ VNet への変更は、同時に 1 つだけ。
   locks = [azapi_resource.network[each.key].id]
   retry = { error_message_regex = ["AnotherOperationInProgress"] }
-
-  depends_on = [azapi_resource.subnet]
 }
 
 moved {
@@ -224,6 +222,10 @@ resource "azapi_resource" "subnet" {
   lifecycle {
     ignore_changes = [body]
   }
+
+  # VNet を広げてから作る。広げた分に入るサブネットを先に作ると、IPAM が空きがないとして拒否する
+  # （CannotCompletePrefixAssignmentForSubnet。実環境で確認）。
+  depends_on = [azapi_update_resource.network]
 }
 
 # --- 経路表 -----------------------------------------------------------------------
