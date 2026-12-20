@@ -3008,3 +3008,42 @@ def test_phone_reads_the_access_ledger_as_cards(page: Page, sign_in: Any) -> Non
     expect(table.get_by_text("ID の元のリソース")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth - window.innerWidth") <= 0
     _assert_room_for_fingers(page)
+
+
+@pytest.mark.req("FR-PRT-35")
+def test_intro_shows_the_real_screens_and_leads_to_the_portal(page: Page) -> None:
+    page.goto("/intro/")
+
+    expect(page).to_have_title(re.compile("セルフサービスポータルの紹介"))
+    expect(page.get_by_role("heading", level=1)).to_have_text(
+        "Azure を使い始めるまでを、ポータルだけで。"
+    )
+    pictures = page.get_by_role("img")
+    expect(pictures).to_have_count(6)
+    for index in range(6):
+        picture = pictures.nth(index)
+        picture.scroll_into_view_if_needed()
+        expect(picture).to_have_js_property("complete", True)
+        assert picture.evaluate("image => image.naturalWidth") > 0
+    page.get_by_role("link", name="ポータルを開く（サインイン）").click()
+    expect(page.get_by_role("heading", level=1)).to_contain_text("こんにちは")
+
+
+@pytest.mark.req("FR-PRT-35")
+@pytest.mark.browser_context_args(**PHONE)
+def test_phone_reads_the_intro_without_scrolling_sideways(page: Page) -> None:
+    page.goto("/intro/")
+
+    expect(page.get_by_role("heading", level=1)).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+@pytest.mark.req("FR-PRT-35")
+@pytest.mark.browser_context_args(reduced_motion="reduce")
+def test_intro_holds_still_for_people_who_reduce_motion(page: Page) -> None:
+    page.goto("/intro/")
+
+    first = page.get_by_role("img").first
+    first.scroll_into_view_if_needed()
+    expect(first).to_have_js_property("complete", True)
+    assert first.evaluate("image => image.currentSrc").endswith("/intro/consult.png")

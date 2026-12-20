@@ -792,14 +792,23 @@ def _subscription(item: Subscription) -> dict[str, Any]:
 
 
 def _serve_screens(app: FastAPI, static_dir: Path) -> None:
-    """ビルド済みの画面を返す。画面の中の URL（/docs/… など）は、すべて同じ index.html を返す。"""
+    """ビルド済みの画面を返す。画面の中の URL（/docs/… など）は、すべて同じ index.html を返す。
+
+    ファイルがあれば、そのファイルを返す。
+    ディレクトリに index.html があれば、それを返す（紹介ページ）。
+    """
     index = static_dir / "index.html"
     app.mount("/assets", StaticFiles(directory=static_dir / "assets"), name="assets")
 
     @app.get("/{path:path}", include_in_schema=False)
     def screen(path: str) -> FileResponse:
         candidate = (static_dir / path).resolve()
-        if path and candidate.is_file() and candidate.is_relative_to(static_dir.resolve()):
-            return FileResponse(candidate)
+        if path and candidate.is_relative_to(static_dir.resolve()):
+            # 紹介ページ（/intro/）は、画面の外の、ただの HTML。サインインなしで開ける
+            # （組み込み認証が、このパスを除いている。stacks/portal）。
+            if candidate.is_dir() and (candidate / "index.html").is_file():
+                return FileResponse(candidate / "index.html")
+            if candidate.is_file():
+                return FileResponse(candidate)
         # 画面の本体は、覚えさせない。新しい版を配ったら、次の表示から新しいファイルを読ませる。
         return FileResponse(index, headers={"Cache-Control": "no-cache"})
