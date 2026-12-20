@@ -3,7 +3,7 @@ id: REQ-001
 title: Requirements
 status: draft
 updated: 2026-12-20
-source_hash: "d7a5435165b6"
+source_hash: "ed0a087cae08"
 ---
 
 # Requirements
