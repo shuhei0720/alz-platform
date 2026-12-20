@@ -3,6 +3,8 @@
 # - plan:  読み取り専用の ID（環境 plan）で差分を作り、plan の検査を通す
 # - apply: スタック用の ID（環境 = ID の名前）で plan を作り直し、同じ検査を通してから適用する
 # - spec:  読み取り専用の ID で、デプロイ後の Azure を直接読んで仕様を確かめる
+# - detach: 管理と接続のスタックだけ。部品や切り替え項目を外すとき、apply の前に、使っている側（ポリシーと払い出し）
+#           が手放す（docs/adr/ADR-0047-detach-before-removal.md）。変更用の ID は、このワークフローだけを信頼する
 #
 # 払い出しのスタックだけは、PR のほかでは、ブランチの最新の内容で実行する（下の CHECKOUT_REF）。
 #
@@ -76,6 +78,11 @@ jobs:
       changes: ${{ steps.plan.outputs.changes }}
       deployed: ${{ steps.state.outputs.deployed }}
       client_id: ${{ steps.identity.outputs.client_id }}
+      detach_policy: ${{ steps.detach-policy.outputs.needed }}
+      detach_landing_zones: ${{ steps.detach-landing-zones.outputs.needed }}
+      amba_cleanup: ${{ steps.amba-cleanup.outputs.needed }}
+      governance_client_id: ${{ steps.detach-identities.outputs.governance }}
+      vending_client_id: ${{ steps.detach-identities.outputs.vending }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -150,13 +157,104 @@ jobs:
           if [ "$MODE" = destroy ]; then args+=(--destroy); fi
           uv run pytest tests/plan "${args[@]}"
 
+      # 管理と接続のスタックだけ。部品や切り替え項目を外すとき、使っている側が先に手放すものを表示する。
+      # ポリシーは、外す割り当て（AMBA など）が作り直さないよう、management のスタックの前に止める。
+      # 何もなければ、下の detach のジョブは動かない。
+      - name: What the policies detach
+        id: detach-policy
+        if: (inputs.stack == 'management' || inputs.stack == 'connectivity') && inputs.mode != 'destroy'
+        run: uv run alzkit detach policy --dry-run --github-output
+
+      - name: What the landing zones detach
+        id: detach-landing-zones
+        if: inputs.stack == 'connectivity' && inputs.mode != 'destroy'
+        run: uv run alzkit detach landing-zones --dry-run --github-output
+
+      # 管理のスタックだけ。AMBA を無効にしたとき、ポリシーが作ったアラートのルールが残っていれば表示する。
+      # あれば、差分がなくても apply のジョブが動き、消す（ADR-0044）。
+      - name: What AMBA left behind
+        id: amba-cleanup
+        if: inputs.stack == 'management' && inputs.mode != 'destroy'
+        run: uv run alzkit amba cleanup --dry-run --github-output
+
+      - name: Find the identities for detach
+        id: detach-identities
+        if: steps.detach-policy.outputs.needed == 'true' || steps.detach-landing-zones.outputs.needed == 'true'
+        run: |
+          echo "governance=$(uv run alzkit ci client-id governance)" >> "$GITHUB_OUTPUT"
+          echo "vending=$(uv run alzkit ci client-id vending)" >> "$GITHUB_OUTPUT"
+
+  # 管理と接続のスタックだけ。部品を外す前に、それを使うものを、作った ID で手放す（docs/adr/ADR-0047）。
+  # ポリシーの効果を止めてから（governance。ポリシーのスタックと同じ ID）、払い出しが手放す（vending）。
+  detach-policy:
+    name: Detach (policy)
+    needs: plan
+    if: inputs.mode == 'apply' && needs.plan.outputs.detach_policy == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: governance
+    permissions:
+      contents: read # リポジトリを読む
+      id-token: write # Azure へ OIDC でサインインする
+    env:
+      CLIENT_ID: ${{ needs.plan.outputs.governance_client_id }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ env.CHECKOUT_REF }}
+
+      - name: Set up tools
+        uses: $/.github/actions/setup
+
+      - name: Sign-in settings
+        run: uv run alzkit ci env --client-id "$CLIENT_ID" >> "$GITHUB_ENV"
+
+      - name: Detach
+        run: uv run alzkit detach policy
+
+  detach-landing-zones:
+    name: Detach (landing-zones)
+    needs: [plan, detach-policy]
+    if: >-
+      !cancelled() && !failure() &&
+      inputs.mode == 'apply' && needs.plan.outputs.detach_landing_zones == 'true'
+    runs-on: ubuntu-24.04
+    # ポリシーの変更が行き渡るまで、VNet を DDoS 保護プランから外しても付け直される。最大 30 分待つ。
+    timeout-minutes: 60
+    environment: vending
+    permissions:
+      contents: read # リポジトリを読む
+      id-token: write # Azure へ OIDC でサインインする
+    env:
+      CLIENT_ID: ${{ needs.plan.outputs.vending_client_id }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ env.CHECKOUT_REF }}
+
+      - name: Set up tools
+        uses: $/.github/actions/setup
+
+      - name: Sign-in settings
+        run: uv run alzkit ci env --client-id "$CLIENT_ID" >> "$GITHUB_ENV"
+
+      - name: Detach
+        run: uv run alzkit detach landing-zones
+
   apply:
     name: Apply
-    needs: plan
+    needs: [plan, detach-policy, detach-landing-zones]
     # 定期実行では、差分がなくても修復のために動かす（空の plan の apply は何もしない）。
+    # detach のジョブは、ふだんは動かない（飛ばされても進む。失敗したら止まる）。
     if: >-
+      !cancelled() && !failure() &&
       inputs.mode != 'plan' &&
-      (needs.plan.outputs.changes == 'true' || (inputs.remediate && github.event_name == 'schedule'))
+      (needs.plan.outputs.changes == 'true' || needs.plan.outputs.amba_cleanup == 'true' ||
+      (inputs.remediate && github.event_name == 'schedule'))
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     environment: ${{ inputs.identity }}
@@ -217,12 +315,24 @@ jobs:
         if: inputs.release != ''
         run: uv run alzkit ci release upload "$TF_VAR_release" "$RUNNER_TEMP/release/release.tar.gz"
 
-      # 基盤の削除では、management スタックを消す前に、AMBA のポリシーが作ったアラートのルールを消す。
-      # 利用者のリソースグループに置かれたものは、スタックを消しても残るため（ADR-0044）。
-      # ふだん（amba を無効にしたとき）は、management スタックの Terraform が消す。
+      # AMBA のポリシーが作ったアラートのルールを消す。利用者のリソースグループに置かれたものは、
+      # 割り当てを外しても、スタックを消しても残るため（ADR-0044）。amba を無効にしたときは残りを、
+      # 基盤の削除では、management スタックを消す前に、すべて。amba が有効なら、何もしない。
       - name: Clean up AMBA alert rules
-        if: inputs.stack == 'management' && inputs.mode == 'destroy'
-        run: uv run alzkit amba cleanup
+        if: inputs.stack == 'management'
+        run: |
+          args=()
+          if [ "$MODE" = destroy ]; then args+=(--destroy); fi
+          uv run alzkit amba cleanup "${args[@]}"
+
+      # DDoS 保護プランは、関連付いた VNet があると消せない。プランを外すときと基盤の削除では、
+      # 先にハブの VNet を外す（払い出しの VNet は、上の detach のジョブが外す）。ほかのときは何もしない。
+      - name: Detach hub networks
+        if: inputs.stack == 'connectivity'
+        run: |
+          args=()
+          if [ "$MODE" = destroy ]; then args+=(--destroy); fi
+          uv run alzkit detach connectivity "${args[@]}"
 
       - name: Apply
         working-directory: stacks/${{ inputs.stack }}

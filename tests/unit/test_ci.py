@@ -603,10 +603,13 @@ def test_portal_workflow_deploys_what_the_screen_tests_checked(repo: RepoPaths) 
     assert "sha" in deploy["with"]["release"]
     steps = [step.get("name") for step in jobs["screens"]["steps"]]
     assert steps.index("Screen tests") < steps.index("Build the release")
-    # デプロイしたポータルを、読み取り専用の ID で確かめる。
+    # デプロイしたポータルを、読み取り専用の ID で確かめる。main でデプロイしたときは、いつも。
+    # 既定の条件は、飛ばした評価（agents）につられて飛ぶので、条件を明示する。
     assert set(_needs(jobs["deployed"])) == {"bootstrap", "portal"}
     assert jobs["deployed"]["environment"] == "plan"
-    assert "if" not in jobs["deployed"]
+    assert jobs["deployed"]["if"] == (
+        "!cancelled() && needs.bootstrap.result == 'success' && needs.portal.result == 'success'"
+    )
 
 
 @pytest.mark.req("FR-CICD-10", "FR-CICD-11")
@@ -640,6 +643,71 @@ def test_release_is_put_in_storage_before_apply(repo: RepoPaths) -> None:
     )
     for name in ("Download the release", "Put the release in storage"):
         assert steps[names.index(name)]["if"] == "inputs.release != ''"
+
+
+@pytest.mark.req("NFR-OPS-01")
+def test_users_of_a_part_detach_it_before_the_connectivity_apply(repo: RepoPaths) -> None:
+    """接続のスタックの apply の前に、使っている側が手放すこと（ADR-0047）。
+
+    ポリシーの効果を止めてから払い出しが手放し、apply の直前にハブの VNet を外す。
+    手放すジョブは、そのリソースを作ったスタックと同じ ID で動く。失敗したら apply しない。
+    """
+    stacks = {stack.name: stack.identity for stack in config.load_stacks(repo.config)}
+    jobs = _workflow(repo, "terraform.yaml")["jobs"]
+
+    assert jobs["detach-policy"]["environment"] == stacks["policy"]
+    assert jobs["detach-landing-zones"]["environment"] == stacks["landing-zones"]
+    assert _needs(jobs["detach-landing-zones"]) == ["plan", "detach-policy"]
+    assert _needs(jobs["apply"]) == ["plan", "detach-policy", "detach-landing-zones"]
+    for name in ("detach-landing-zones", "apply"):
+        assert jobs[name]["if"].startswith("!cancelled() && !failure() &&"), name
+    commands = {
+        name: [step.get("run", "") for step in jobs[name]["steps"]]
+        for name in ("plan", "detach-policy", "detach-landing-zones")
+    }
+    assert "uv run alzkit detach policy --dry-run --github-output" in commands["plan"]
+    assert "uv run alzkit detach landing-zones --dry-run --github-output" in commands["plan"]
+    assert "uv run alzkit detach policy" in commands["detach-policy"]
+    assert "uv run alzkit detach landing-zones" in commands["detach-landing-zones"]
+
+    steps = jobs["apply"]["steps"]
+    names = [step.get("name") for step in steps]
+    assert names.index("Plan checks") < names.index("Detach hub networks") < names.index("Apply")
+    hub = steps[names.index("Detach hub networks")]
+    assert hub["if"] == "inputs.stack == 'connectivity'"
+    assert "uv run alzkit detach connectivity" in hub["run"]
+
+    # ポリシーは、外す割り当てが作り直さないよう、management のスタックの前にも止める。
+    # 払い出しが手放すのは、接続のスタックの前だけ。
+    plan = {step.get("id"): step for step in jobs["plan"]["steps"]}
+    assert plan["detach-policy"]["if"].startswith(
+        "(inputs.stack == 'management' || inputs.stack == 'connectivity')"
+    )
+    assert plan["detach-landing-zones"]["if"].startswith("inputs.stack == 'connectivity'")
+
+
+@pytest.mark.req("FR-MGT-03")
+def test_amba_leftovers_are_cleaned_by_the_management_apply_job(repo: RepoPaths) -> None:
+    """AMBA を無効にしたとき、残ったルールを、management の apply のジョブが毎回探して消すこと。
+
+    plan のジョブが見つけたら、Terraform の差分がなくても、apply のジョブを動かす（ADR-0044）。
+    基盤の削除では、すべて消す。
+    """
+    jobs = _workflow(repo, "terraform.yaml")["jobs"]
+    plan = {step.get("id"): step for step in jobs["plan"]["steps"]}
+    found = plan["amba-cleanup"]
+    assert found["if"] == "inputs.stack == 'management' && inputs.mode != 'destroy'"
+    assert found["run"] == "uv run alzkit amba cleanup --dry-run --github-output"
+    assert jobs["plan"]["outputs"]["amba_cleanup"] == "${{ steps.amba-cleanup.outputs.needed }}"
+    assert "needs.plan.outputs.amba_cleanup == 'true'" in jobs["apply"]["if"]
+
+    steps = jobs["apply"]["steps"]
+    names = [step.get("name") for step in steps]
+    cleanup = steps[names.index("Clean up AMBA alert rules")]
+    assert cleanup["if"] == "inputs.stack == 'management'"
+    assert "args+=(--destroy)" in cleanup["run"]
+    assert 'uv run alzkit amba cleanup "${args[@]}"' in cleanup["run"]
+    assert names.index("Plan checks") < names.index("Clean up AMBA alert rules")
 
 
 def test_client_id_is_empty_until_bootstrap_creates_the_identity(
@@ -838,7 +906,10 @@ def test_identities_that_change_azure_are_used_only_by_the_apply_job(repo: RepoP
     ポータルの ID だけは、エージェントの評価のワークフローも信頼する（ADR-0034）。
     サンプルのワークフローは、基盤の ID ではなく、チームのアプリ（払い出しの使う人）で動く
     （ADR-0019）。
+    apply のワークフローの中では、apply のジョブのほか、接続のスタックの前に使っている側が
+    手放すジョブ（ADR-0047）が、ポリシーと払い出しの ID を使う。
     """
+    detach = {"detach-policy": "governance", "detach-landing-zones": "vending"}
     for path in sorted((repo.root / ".github" / "workflows").glob("*.yaml")):
         for name, job in yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"].items():
             environment = job.get("environment")
@@ -851,8 +922,39 @@ def test_identities_that_change_azure_are_used_only_by_the_apply_job(repo: RepoP
                 assert environment == f"sample-{name}", name
                 continue
             assert path.name == naming.APPLY_WORKFLOW, f"{path.name}: {name}"
+            if name in detach:
+                assert environment == detach[name]
+                continue
             assert environment == "${{ inputs.identity }}"
             assert name == "apply"
+
+
+@pytest.mark.req("FR-CICD-12")
+def test_jobs_after_a_job_that_may_be_skipped_state_their_condition(repo: RepoPaths) -> None:
+    """依存の先（その先も含む）に、飛ばされうるジョブがあるジョブは、実行する条件を明示すること。
+
+    既定の条件（success()）は、依存の先の先まで見る。途中のジョブが飛ばされると、後ろも飛ぶ。
+    デプロイ後の画面のテストが、エージェントの評価を飛ばした実行で、ずっと飛ばされていた。
+    """
+    for path in sorted((repo.root / ".github" / "workflows").glob("*.yaml")):
+        jobs = yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"]
+
+        def ancestors(name: str, jobs: dict = jobs) -> set[str]:
+            found: set[str] = set()
+            pending = _needs(jobs[name])
+            while pending:
+                current = pending.pop()
+                if current not in found:
+                    found.add(current)
+                    pending.extend(_needs(jobs[current]))
+            return found
+
+        unstated = [
+            name
+            for name, job in jobs.items()
+            if "if" not in job and any("if" in jobs[other] for other in ancestors(name))
+        ]
+        assert unstated == [], path.name
 
 
 @pytest.mark.req("NFR-TST-08", "NFR-CST-08")

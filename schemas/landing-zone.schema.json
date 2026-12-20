@@ -209,20 +209,20 @@
       "properties": {
         "size": {
           "title": "VNet の大きさ",
-          "description": "プレフィックス長（/20〜/28）。24 なら、アドレス 256 個。払い出した後は変えられない。",
+          "description": "プレフィックス長（/20〜/28）。24 なら、アドレス 256 個。払い出した後は、広げられる（数を小さくする）が、狭められない。",
           "type": "integer",
           "minimum": 20,
           "maximum": 28
         },
         "ai": {
           "title": "AI ワークロード用",
-          "description": "Foundry Agent Service のエージェントと MCP サーバーを、この VNet の中で動かす。/21 以上の corp の VNet だけ。基盤が、利用者のサブネットより前に、エージェント用（snet-agents、/24）と MCP サーバー用（snet-mcp、/26）のサブネットを Microsoft.App/environments に委任して作り、プライベートエンドポイント用（snet-pe、/26）も作る。DNS は Azure の既定のまま、基盤の Private DNS ゾーンに直接リンクする（DNS Private Resolver があれば、転送ルールセットにもリンクする）。払い出した後は変えられない。",
+          "description": "Foundry Agent Service のエージェントと MCP サーバーを、この VNet の中で動かす。/21 以上の corp の VNet だけ。基盤が、エージェント用（snet-agents、/24）と MCP サーバー用（snet-mcp、/26）のサブネットを Microsoft.App/environments に委任して作り、プライベートエンドポイント用（snet-pe、/26）も作る。DNS は Azure の既定のまま、基盤の Private DNS ゾーンに直接リンクする（DNS Private Resolver があれば、転送ルールセットにもリンクする）。払い出した後は変えられない。",
           "type": "boolean",
           "default": false
         },
         "subnets": {
           "title": "サブネット",
-          "description": "基盤が作るサブネット。上から順に、VNet の範囲の前から割り当てる。足すときは、最後に足す。省略すると、サブネットは利用者が作る。",
+          "description": "基盤が作るサブネット。範囲は、Azure が VNet の中の空きから選ぶ（IPAM の割り当て。順番は関係ない）。省略すると、サブネットは利用者が作る。",
           "type": "array",
           "minItems": 1,
           "items": {

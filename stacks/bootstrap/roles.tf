@@ -80,6 +80,9 @@ locals {
         "Microsoft.Network/privateDnsZones/virtualNetworkLinks/read",
         "Microsoft.Network/privateDnsZones/virtualNetworkLinks/write",
         "Microsoft.Network/virtualNetworks/join/action",
+        # DDoS 保護プランがある構成。ポリシー（Modify）が、作る VNet にプランを付ける。付いたプランへの参加は、
+        # VNet を作る ID の権限で確かめられる（ないと、VNet の作成が断られる）。
+        "Microsoft.Network/ddosProtectionPlans/join/action",
       ]
     }
     # 払い出しの定義に書いたカスタムの Private DNS ゾーン（private_dns_zones）を、接続用サブスクリプションの

@@ -46,7 +46,7 @@ ai_models:
   - Microsoft
 tags:
   deployed_by: terraform
-profile: production
+profile: free
 firewall_rules:
 - name: azure-monitor
   description: Azure Monitor エージェントが、ログと性能のデータを送る

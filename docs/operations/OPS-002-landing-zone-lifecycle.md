@@ -86,7 +86,7 @@ gh workflow run landing-zone.yaml --ref main -f action=destroy -f confirm=<root_
 | AMBA のアラート（`amba` が有効なとき）。置き場所（`rg-<root_id>-amba-<リージョン>`）と、ポリシーが作ったルール | |
 
 AMBA のポリシーが作ったルールは、割り当てを外しても消えず、利用者のリソースグループにもできる。
-パイプラインが、`management` スタックを消す前に、最上位の管理グループの下から探して消す（`alzkit amba cleanup`、
+パイプラインが、`management` スタックを消す前に、最上位の管理グループの下から探して消す（`alzkit amba cleanup --destroy`、
 [ADR-0044](../adr/ADR-0044-amba.md)）。
 
 基盤用サブスクリプションに、基盤が置いたものは、ログの書き出し先のほかは残らない。残っていないこと（と、書き出し先が

@@ -31,11 +31,15 @@ from alzportal.pipeline import DEPLOYING, DESTROYING, DRIFTED, FAILED, Activity,
 NETWORK_QUERY = """// alzportal:network
 resources
 | where type in~ ('microsoft.network/virtualnetworks', 'microsoft.network/networkmanagers',
-                  'microsoft.operationalinsights/workspaces')
+                  'microsoft.operationalinsights/workspaces', 'microsoft.network/azurefirewalls',
+                  'microsoft.network/virtualnetworkgateways', 'microsoft.network/bastionhosts',
+                  'microsoft.network/dnsresolvers', 'microsoft.network/ddosprotectionplans')
 | project id = tolower(id), name, location, state = tostring(properties.provisioningState),
           prefixes = properties.addressSpace.addressPrefixes,
           peerings = properties.virtualNetworkPeerings,
-          subnets = array_length(properties.subnets)"""
+          subnets = array_length(properties.subnets),
+          sku = coalesce(tostring(properties.sku.tier), tostring(sku.name)),
+          address = tostring(properties.ipConfigurations[0].properties.privateIPAddress)"""
 
 DNS_QUERY = """// alzportal:dns
 resources
@@ -72,6 +76,11 @@ WORKSPACE = "workspace"
 POLICY = "policy"
 REGION = "region"
 SHARED = "shared"
+FIREWALL = "firewall"
+GATEWAY = "gateway"
+BASTION = "bastion"
+RESOLVER = "resolver"
+DDOS = "ddos"
 STACK = "stack"
 LANDING_ZONE = "landing-zone"
 
@@ -90,6 +99,7 @@ _LEVELS = {
     "admin": "基盤管理者",
 }
 _NOT_PLACED = "まだ、この管理グループに置かれていません。"
+_ON_PREMISES = "オンプレミスとの接続。接続そのもの（回線や機器との接続）は、基盤管理者が作る"
 _IDLE_REFRESH = 60.0
 """動きがない間に、画面が読み直す間隔（秒）。"""
 
@@ -386,6 +396,15 @@ class _Build:
         for element in (manager, dns):
             view.add(element, shared)
             hierarchy.add(element, connectivity)
+        if self._platform.toggles.get("ddos_protection") == "network":
+            ddos = self._resource(
+                names["ddos_protection_plan_id"],
+                DDOS,
+                "DDoS 保護",
+                "connectivity",
+                facts=[("役割", "ハブと払い出しの VNet にある、パブリック IP を守る")],
+            )
+            view.add(ddos, shared)
 
         hubs: dict[str, Element] = {}
         for name, region in self._platform.regions.items():
@@ -401,6 +420,8 @@ class _Build:
             hubs[name] = self._resource(hub_id, HUB, hub_id.rsplit("/", 1)[-1], "connectivity")
             view.add(hubs[name], area)
             hierarchy.add(hubs[name], connectivity)
+            for part in self._hub_parts(name):
+                view.add(part, hubs[name])
 
         for name, definition in sorted(self._definitions.items()):
             subscription = self._subscription_of(name)
@@ -434,6 +455,56 @@ class _Build:
         )
         hierarchy.add(workspace, self._at(_subscription_id(subscriptions["management"])))
 
+    def _hub_parts(self, region: str) -> list[Element]:
+        """ハブに置く部品のうち、切り替え項目で有効なもの（production だけの部品）。"""
+        toggles = self._platform.toggles
+        root = self._platform.root_id
+        short = self._platform.regions[region].short_name
+        found = self._names["network_regions"][region]
+        group = f"{found['resource_group_id']}/providers/Microsoft.Network"
+        parts = [
+            (
+                "firewall",
+                found["firewall_id"],
+                FIREWALL,
+                "ファイアウォール",
+                "スポーク同士、オンプレミス、インターネットとの通信を検査する",
+            ),
+            (
+                "vpn_gateway",
+                f"{group}/virtualNetworkGateways/vgw-{root}-vpn-{short}",
+                GATEWAY,
+                "VPN ゲートウェイ",
+                _ON_PREMISES,
+            ),
+            (
+                "expressroute_gateway",
+                f"{group}/virtualNetworkGateways/vgw-{root}-er-{short}",
+                GATEWAY,
+                "ExpressRoute ゲートウェイ",
+                _ON_PREMISES,
+            ),
+            (
+                "bastion",
+                f"{group}/bastionHosts/bas-{root}-{short}",
+                BASTION,
+                "Bastion",
+                "仮想マシンに、パブリック IP なしで、ブラウザーから入る",
+            ),
+            (
+                "dns_private_resolver",
+                f"{group}/dnsResolvers/dnspr-{root}-{short}",
+                RESOLVER,
+                "DNS Private Resolver",
+                "オンプレミスとの名前の解決（受け口と、転送のルール）",
+            ),
+        ]
+        return [
+            self._resource(resource_id, kind, name, "connectivity", facts=[("役割", role)])
+            for toggle, resource_id, kind, name, role in parts
+            if toggles.get(toggle)
+        ]
+
     def _resource(
         self,
         resource_id: str,
@@ -453,6 +524,11 @@ class _Build:
         detail = "" if name == azure_name else azure_name
         if found:
             facts.append(("リージョン", found["location"]))
+        if found and found.get("sku"):
+            facts.append(("SKU", found["sku"]))
+        if found and kind == FIREWALL and found.get("address"):
+            detail = found["address"]
+            facts.append(("プライベート IP", found["address"]))
         if found and kind in (HUB, SPOKE):
             prefixes = "、".join(found.get("prefixes") or [])
             detail = prefixes or detail

@@ -79,6 +79,8 @@ def graph_type(url: str) -> str:
 
 # リソースを作らずに、操作（POST）だけを行うリソース。
 ACTION_RESOURCE = "azapi_resource_action"
+# Terraform の state の中だけで値を持つリソース。Azure にも Graph にも何も作らない。
+INTERNAL_RESOURCES = frozenset({"terraform_data"})
 # state から外れても、Azure や Entra の側では何も消えないリソース（操作と、既存のものの更新）。
 STATE_ONLY_RESOURCES = frozenset(
     {
@@ -235,7 +237,8 @@ def outside_declared_types(
     declared: frozenset[str] | set[str] | tuple[str, ...],
     resource_providers: frozenset[str] | set[str] | tuple[str, ...] = (),
 ) -> list[Change]:
-    """スタックが宣言していない種類のリソースへの変更。azapi 以外のリソースも含める。
+    """スタックが宣言していない種類のリソースへの変更。azapi 以外のリソースも含める
+    （Terraform の中だけの値を持つ terraform_data は、何も作らないので除く）。
 
     操作だけを行うリソース（azapi_resource_action）は、宣言したリソースプロバイダーの登録と、
     宣言した種類のリソースへの操作（構成の反映など）だけを通す。サブスクリプションへの操作は、登録だけ。
@@ -244,6 +247,8 @@ def outside_declared_types(
     providers = {value.lower() for value in resource_providers}
 
     def is_declared(change: Change) -> bool:
+        if change.terraform_type in INTERNAL_RESOURCES:
+            return True
         if change.arm_type == SUBSCRIPTION_TYPE and change.terraform_type == ACTION_RESOURCE:
             return (change.registers_provider or "").lower() in providers
         return (change.arm_type or "").lower() in types

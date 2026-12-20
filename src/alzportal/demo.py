@@ -426,7 +426,11 @@ class DemoAzure:
                 prefix = str(next(pool.subnets(new_prefix=22)))
                 hub = found["hub_virtual_network_id"]
                 rows.append(_vnet(hub, region, prefix, spokes[region], 0))
+                rows += _hub_parts(self._platform, region, found)
             rows.append(_resource(names["network_manager_id"], self._platform.primary_region.name))
+            if self._platform.toggles.get("ddos_protection") == "network":
+                primary = self._platform.primary_region.name
+                rows.append(_resource(names["ddos_protection_plan_id"], primary))
         if self._has("management"):
             rows.append(
                 _resource(names["log_analytics_workspace_id"], self._platform.primary_region.name)
@@ -734,7 +738,35 @@ def _resource(resource_id: str, location: str) -> dict[str, Any]:
         "prefixes": None,
         "peerings": None,
         "subnets": None,
+        "sku": None,
+        "address": None,
     }
+
+
+def _hub_parts(platform: Platform, region: str, found: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """ハブの部品（production だけ）。切り替え項目で有効なもの。名前は接続のスタックと同じ。"""
+    toggles = platform.toggles
+    root, short = platform.root_id, platform.regions[region].short_name
+    group = f"{found['resource_group_id']}/providers/Microsoft.Network"
+    # ファイアウォールのプライベート IP は、AzureFirewallSubnet（ハブの先頭）の 5 番目のアドレス。
+    hub = ipaddress.ip_network(found["ipam_pools"]["platform"]["address_prefix"])
+    parts = [
+        ("firewall", found["firewall_id"], toggles.get("firewall_sku"), str(hub[4])),
+        ("vpn_gateway", f"{group}/virtualNetworkGateways/vgw-{root}-vpn-{short}", "VpnGw2AZ", None),
+        (
+            "expressroute_gateway",
+            f"{group}/virtualNetworkGateways/vgw-{root}-er-{short}",
+            "ErGw1AZ",
+            None,
+        ),
+        ("bastion", f"{group}/bastionHosts/bas-{root}-{short}", toggles.get("bastion_sku"), None),
+        ("dns_private_resolver", f"{group}/dnsResolvers/dnspr-{root}-{short}", None, None),
+    ]
+    return [
+        _resource(resource_id, region) | {"sku": sku, "address": address}
+        for toggle, resource_id, sku, address in parts
+        if toggles.get(toggle)
+    ]
 
 
 def _vnet(

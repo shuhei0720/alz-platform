@@ -196,6 +196,10 @@ jobs:
   deployed:
     name: Deployed screens
     needs: [bootstrap, portal]
+    # 条件は明示する。既定（success()）は、依存の先の先まで見るので、エージェントの評価（agents）を
+    # 飛ばした実行（エージェントが変わっていない、ふだんの実行）で、このジョブも飛んでしまう。
+    if: >-
+      !cancelled() && needs.bootstrap.result == 'success' && needs.portal.result == 'success'
     runs-on: ubuntu-24.04
     # ロールが効くのを待つテストがある（費用は最長 25 分、アドレスは最長 15 分）。ふだんは数分で終わる。
     timeout-minutes: 60
