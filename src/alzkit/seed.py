@@ -899,6 +899,12 @@ def role_assignments(platform: Platform) -> list[RoleAssignment]:
             roles.RBAC_ADMINISTRATOR,
             service_principals_only,
         ),
+        # bootstrap: 常設部分のサブスクリプションの予算を作る（基盤を削除しても残す）。
+        RoleAssignment(
+            "bootstrap",
+            f"/subscriptions/{control.subscription_id}",
+            roles.COST_MANAGEMENT_CONTRIBUTOR,
+        ),
     ]
 
 

@@ -153,6 +153,8 @@ class Platform:
     dns_forwarding_rules: Sequence[Mapping[str, Any]] = ()
     """DNS Private Resolver の転送ルール。`name`、`domain`、`servers`。"""
     ai_models: AiModels = AiModels()
+    control_plane_budget: int | None = None
+    """常設部分のサブスクリプションの、1 か月の予算（請求の通貨）。なければ None（作らない）。"""
 
     @property
     def primary_region(self) -> Region:
@@ -184,7 +186,9 @@ def resolve(platform: Mapping[str, Any], profile: Mapping[str, Any]) -> Platform
         regions=regions,
         toggles=effective_toggles(profile, platform),
         reservations=[dict(item) for item in platform.get("reservations", [])],
-        budgets=dict(platform["budgets"]),
+        budgets={
+            name: amount for name, amount in platform["budgets"].items() if name != "control_plane"
+        },
         billing_scope=platform.get("billing", {}).get("scope"),
         user_domain=platform.get("user_domain"),
         contacts={name: list(emails) for name, emails in platform["contacts"].items()},
@@ -203,6 +207,7 @@ def resolve(platform: Mapping[str, Any], profile: Mapping[str, Any]) -> Platform
             publishers=list(platform.get("ai_models", {}).get("publishers", [])),
             assets=list(platform.get("ai_models", {}).get("assets", [])),
         ),
+        control_plane_budget=platform["budgets"].get("control_plane"),
     )
 
 

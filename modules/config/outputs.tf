@@ -222,9 +222,25 @@ output "toggles" {
   value       = local.toggles
 }
 
+output "budget_notifications" {
+  description = "予算の通知の条件。基盤用と常設部分のサブスクリプションの予算で同じものを使う。"
+  value = {
+    # 月末の見込みが予算を超える。
+    forecast-100 = { type = "Forecasted", threshold = 100 }
+    # 実際の費用が予算の 80%、100% を超えた。
+    actual-80  = { type = "Actual", threshold = 80 }
+    actual-100 = { type = "Actual", threshold = 100 }
+  }
+}
+
+output "control_plane_budget" {
+  description = "常設部分のサブスクリプションの、1 か月の予算（請求の通貨）。書いていなければ null（作らない）。"
+  value       = try(local.platform.budgets.control_plane, null)
+}
+
 output "budgets" {
-  description = "基盤用サブスクリプションごとの、1 か月の予算（請求の通貨）。"
-  value       = local.platform.budgets
+  description = "基盤用サブスクリプションごとの、1 か月の予算（請求の通貨）。常設部分のものは control_plane_budget。"
+  value       = { for name, amount in local.platform.budgets : name => amount if name != "control_plane" }
 }
 
 output "logging" {

@@ -138,3 +138,43 @@ data "azapi_resource" "seed_identity" {
 
   response_export_values = ["properties.principalId"]
 }
+
+# --- 常設部分のサブスクリプションの予算 ---------------------------------------
+#
+# 金額は config/settings.yaml の budgets.control_plane（請求の通貨）。書いていなければ作らない。
+# 基盤用サブスクリプションの予算（management スタック）と同じ通知で、基盤を削除しても残す。
+
+resource "azapi_resource" "control_plane_budget" {
+  count = module.config.control_plane_budget == null ? 0 : 1
+
+  type      = "Microsoft.Consumption/budgets@2026-06-01"
+  parent_id = "/subscriptions/${local.control.subscription_id}"
+  name      = "budget-${module.config.root_id}-control-plane"
+
+  body = {
+    properties = {
+      category  = "Cost"
+      amount    = module.config.control_plane_budget
+      timeGrain = "Monthly"
+      timePeriod = {
+        # 作るときは、その月の初日でなければならない（過去の月は Azure が拒否する）。
+        # 作ったあとは変えない（下の ignore_changes）。
+        startDate = formatdate("YYYY-MM-01'T'00:00:00Z", plantimestamp())
+      }
+      notifications = {
+        for name, notification in module.config.budget_notifications : name => {
+          enabled       = true
+          operator      = "GreaterThan"
+          threshold     = notification.threshold
+          thresholdType = notification.type
+          contactEmails = module.config.contacts.platform_alerts
+          locale        = "ja-jp"
+        }
+      }
+    }
+  }
+
+  lifecycle {
+    ignore_changes = [body.properties.timePeriod]
+  }
+}

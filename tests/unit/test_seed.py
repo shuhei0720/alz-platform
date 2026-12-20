@@ -245,6 +245,7 @@ def test_bootstrap_identity_holds_only_the_documented_roles(
         (root, roles.USER_ACCESS_ADMINISTRATOR),
         (canary, roles.RBAC_ADMINISTRATOR),
         (f"/subscriptions/{control.subscription_id}", roles.RBAC_ADMINISTRATOR),
+        (f"/subscriptions/{control.subscription_id}", roles.COST_MANAGEMENT_CONTRIBUTOR),
     }
     for assignment in assignments:
         if assignment["roleDefinitionId"].endswith(roles.RBAC_ADMINISTRATOR):
