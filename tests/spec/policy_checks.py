@@ -227,9 +227,9 @@ class PolicySpec:
         """VNet を DDoS 保護プランに関連付ける割り当ての修復用の ID が、プランに参加できること。
 
         ライブラリはプランへのロールを出さないので、基盤が、プランだけを範囲にして与える
-        （modules/policy の ddos_join_role_assignments）。VNet の本体は IPAM のプールを指しているので、
-        書き戻すには、プールを使う権限（IPAM Pool User。ネットワークの管理を範囲にする）も
-        要る。
+        （modules/policy の ddos_join_role_assignments）。
+        VNet の本体は IPAM のプールを指しているので、書き戻すには、プールを使う権限
+        （IPAM Pool User。ネットワークの管理を範囲にする）も要る。
         プランがない構成と、検証用の階層では与えない。
         """
         resources = naming.platform_resources(platform)
