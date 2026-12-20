@@ -11,6 +11,7 @@ uv run alzkit models check          エージェントのモデルの新しい�
 uv run alzkit policy remediate      自動修復型のポリシーに非準拠のリソースを、修復タスクで直す
 uv run alzkit policy exemptions     期限が近いか、過ぎた適用除外を表示する
 uv run alzkit amba cleanup          AMBA のポリシーが作ったアラートを消す（基盤の削除のとき）
+uv run alzkit detach <対象>         費用のかかる部品を外す前に、使っている側から手放す
 uv run alzkit seed plan             種まきで何が変わるかを表示する（読み取りだけ）
 uv run alzkit seed apply            種まきを実行する
 uv run alzkit ci env                パイプライン用: Azure へのサインインに使う環境変数
@@ -26,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -214,6 +216,35 @@ def _amba_cleanup(paths: RepoPaths) -> int:
     return 0
 
 
+def _detach(paths: RepoPaths, args: argparse.Namespace) -> int:
+    from alzkit import detach
+    from alzkit.arm import ArmClient, ArmWriter
+    from alzkit.credential import default_credential
+
+    platform = config.load(paths.config)
+    client = ArmClient if args.dry_run else ArmWriter
+    others: list[str] = []
+    with client(default_credential(platform.tenant_id)) as arm:
+        if args.target == "policy":
+            steps = detach.policy_steps(arm, platform)
+        elif args.target == "landing-zones":
+            steps = detach.landing_zone_steps(arm, platform)
+        else:
+            steps, others = detach.connectivity_steps(arm, platform, destroy=args.destroy)
+        for step in steps:
+            print(f"- {step.description}")
+            if not args.dry_run:
+                step.run()
+    for network_id in others:
+        print(f"::warning::DDoS 保護プランに、まだ関連付いている VNet があります: {network_id}")
+    verb = "手放すもの" if args.dry_run else "手放したもの"
+    print(f"{verb}: {len(steps)} 件" if steps else "手放すものは、ありません")
+    if args.github_output:
+        with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
+            output.write(f"needed={'true' if steps else 'false'}\n")
+    return 0
+
+
 def _exemptions(paths: RepoPaths) -> int:
     found = exemptions.due(config.read_landing_zones(paths.config), exemptions.today())
     for item in found:
@@ -338,6 +369,26 @@ def main(argv: list[str] | None = None) -> int:
         "cleanup", help="AMBA のポリシーが作ったアラートのルールを消す（基盤の削除のとき）"
     )
 
+    detach_parser = commands.add_parser(
+        "detach", help="費用のかかる部品を外す前に、使っている側から手放す（ADR-0047）"
+    )
+    detach_parser.add_argument(
+        "target",
+        choices=["policy", "landing-zones", "connectivity"],
+        help="手放す側（policy は governance、landing-zones は vending、connectivity は同名の ID）",
+    )
+    detach_parser.add_argument(
+        "--destroy", action="store_true", help="基盤ごと消すとき（connectivity だけ）"
+    )
+    detach_parser.add_argument(
+        "--dry-run", action="store_true", help="手放すものを表示するだけ（読み取りの ID で）"
+    )
+    detach_parser.add_argument(
+        "--github-output",
+        action="store_true",
+        help="手放すものがあるかを、GitHub Actions の出力 needed に書く",
+    )
+
     ci_parser = commands.add_parser("ci", help="パイプラインが使う道具")
     ci_commands = ci_parser.add_subparsers(dest="ci_command", required=True)
     ci_env = ci_commands.add_parser("env", help="サインインに使う環境変数を KEY=VALUE で出す")
@@ -425,6 +476,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "amba":
         return _amba_cleanup(paths)
+
+    if args.command == "detach":
+        return _detach(paths, args)
 
     if args.command == "ci":
         return _ci(paths, args)
