@@ -96,6 +96,9 @@ resource "azapi_resource" "network" {
     }
   }
 
+  # 使うのは、下の更新の結果（広げた後の範囲）。この設定を外すと、VNet 本体の更新（PUT）になるので残す。
+  response_export_values = ["properties.addressSpace.addressPrefixes"]
+
   retry = { error_message_regex = local.retry_not_ready }
 
   # 作ったあとは、利用者が変えてよい（サブネットなど）。大きさと DNS サーバーは、下の更新が持つ。
