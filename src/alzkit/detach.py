@@ -11,6 +11,7 @@
   払い出しが作ったリンク（AI ワークロード用の VNet）を消す（landing-zones）
 - ファイアウォール: ポリシーの下の、払い出しごとのルールのまとまり（rcg-lz-*）を消す
   （landing-zones）
+- ゲートウェイ: スポークのピアリングが、ハブのゲートウェイを使わないようにする（connectivity）
 
 それぞれ、そのリソースを作った ID で実行する。
 何を手放すかは、切り替え項目と Azure の実際の状態で決まる。
@@ -46,6 +47,8 @@ LANDING_ZONE_RULES = "rcg-lz-"
 RETRY_INTERVAL = 60.0
 RETRY_TIMEOUT = 1800.0
 BUSY_CODES = {"AnotherOperationInProgress", "RetryableError", "Conflict"}
+# 接続構成の反映が終わったかを読む間隔。
+DEPLOYMENT_POLL = 30.0
 
 
 @dataclass(frozen=True)
@@ -216,18 +219,25 @@ def connectivity_steps(
     sleep: Callable[[float], None] = time.sleep,
     timeout: float = RETRY_TIMEOUT,
 ) -> tuple[list[Step], list[str]]:
-    """ハブの VNet を、DDoS 保護プランから外す。
+    """ハブの部品を消す前に、ハブ（接続のスタック）が持つ使い方を外す。
 
-    返すのは、手放す操作と、ほかにまだ関連付いている VNet（あれば、プランの削除が断られる）。
+    - ゲートウェイを外すとき: スポークにハブのゲートウェイを使わせない接続を、先に反映する
+    - DDoS 保護プランを外すとき: ハブの VNet をプランから外す
+
+    返すのは、手放す操作と、ほかにまだプランに関連付いている VNet
+    （あれば、プランの削除が断られる）。
     """
+    steps: list[Step] = []
+    if not destroy:
+        steps += _gateway_steps(arm, platform, sleep=sleep, timeout=timeout)
     if not ddos_removed(platform, destroy=destroy):
-        return [], []
+        return steps, []
     plan = arm.get_or_none(plan_id(platform), NETWORK_API)
     if plan is None:
-        return [], []
+        return steps, []
     connectivity = f"/subscriptions/{platform.subscriptions['connectivity']}/".lower()
     networks = [item["id"] for item in plan["properties"].get("virtualNetworks") or []]
-    steps = [
+    steps += [
         _detach_network(arm, network_id, sleep=sleep, timeout=timeout)
         for network_id in networks
         if network_id.lower().startswith(connectivity)
@@ -236,6 +246,124 @@ def connectivity_steps(
         network_id for network_id in networks if not network_id.lower().startswith(connectivity)
     ]
     return steps, others
+
+
+def hub_and_spoke_ids(platform: Platform) -> list[str]:
+    """リージョンごとの接続構成（stacks/connectivity/network-manager.tf の hub_and_spoke）。"""
+    manager = naming.platform_resources(platform)["network_manager_id"]
+    return [
+        f"{manager}/connectivityConfigurations/cc-{platform.root_id}-hub-and-spoke-{region.short_name}"
+        for _, region in sorted(platform.regions.items())
+    ]
+
+
+def _gateway_steps(
+    arm: ArmClient,
+    platform: Platform,
+    *,
+    sleep: Callable[[float], None],
+    timeout: float,
+) -> list[Step]:
+    """ゲートウェイを外すとき、スポークのピアリングに、ハブのゲートウェイを使わせなくする。
+
+    ピアリングが「リモートゲートウェイを使う」ままだと、ゲートウェイを消せないことがある。
+    Terraform では、接続構成の反映のやり直しと、ゲートウェイの削除の順が決まらない。
+    そこで、接続のスタックが後で書くのと同じ内容（useHubGateway を False）を、先に反映する。
+    """
+    if platform.toggles["expressroute_gateway"] or platform.toggles["vpn_gateway"]:
+        return []
+    found = {
+        config_id: arm.get_or_none(config_id, NETWORK_API)
+        for config_id in hub_and_spoke_ids(platform)
+    }
+    using = [
+        config_id
+        for config_id, config in found.items()
+        if config is not None
+        and any(
+            str(group.get("useHubGateway", "")).lower() == "true"
+            for group in config["properties"].get("appliesToGroups") or []
+        )
+    ]
+    if not using:
+        return []
+    existing = [config_id for config_id, config in found.items() if config is not None]
+
+    def run() -> None:
+        writer = _writer(arm)
+        for config_id in using:
+            config = found[config_id] or {}
+            properties = {
+                key: value
+                for key, value in config["properties"].items()
+                if key not in ("provisioningState", "resourceGuid")
+            }
+            properties["appliesToGroups"] = [
+                {**group, "useHubGateway": "False"} for group in properties["appliesToGroups"]
+            ]
+            writer.put(config_id, NETWORK_API, {"properties": properties})
+        manager = naming.platform_resources(platform)["network_manager_id"]
+        regions = sorted(platform.regions)
+        before = _deployments(writer, manager, regions)
+        writer.post(
+            f"{manager}/commit",
+            NETWORK_API,
+            {
+                "commitType": "Connectivity",
+                "configurationIds": existing,
+                "targetLocations": regions,
+            },
+        )
+        _wait_until_deployed(writer, manager, regions, before, sleep=sleep, timeout=timeout)
+
+    return [
+        Step(
+            "スポークに、ハブのゲートウェイを使わせない接続を反映する: "
+            + ", ".join(config_id.rsplit("/", 1)[-1] for config_id in using),
+            run,
+        )
+    ]
+
+
+def _deployments(arm: ArmClient, manager: str, regions: list[str]) -> dict[str, dict[str, Any]]:
+    """リージョンごとの、接続構成の最後の反映（状態と、反映した時刻）。"""
+    return {
+        item["region"]: item
+        for item in arm.query(
+            f"{manager}/listDeploymentStatus",
+            NETWORK_API,
+            {"regions": regions, "deploymentTypes": ["Connectivity"]},
+        )
+    }
+
+
+def _wait_until_deployed(
+    arm: ArmWriter,
+    manager: str,
+    regions: list[str],
+    before: dict[str, dict[str, Any]],
+    *,
+    sleep: Callable[[float], None],
+    timeout: float,
+) -> None:
+    """どのリージョンでも、新しい反映（反映した時刻が変わったもの）が終わるまで待つ。"""
+    waited = 0.0
+    while True:
+        found = _deployments(arm, manager, regions)
+        fresh = {
+            region: item
+            for region, item in found.items()
+            if item.get("commitTime") != before.get(region, {}).get("commitTime")
+        }
+        failed = [region for region, item in fresh.items() if item["deploymentStatus"] == "Failed"]
+        if failed:
+            raise RuntimeError(f"接続構成の反映が失敗しました: {', '.join(failed)}")
+        if all(fresh.get(region, {}).get("deploymentStatus") == "Deployed" for region in regions):
+            return
+        if waited >= timeout:
+            raise TimeoutError(f"接続構成の反映が終わりませんでした: {sorted(fresh)}")
+        sleep(DEPLOYMENT_POLL)
+        waited += DEPLOYMENT_POLL
 
 
 # --- 共通 ---------------------------------------------------------------------

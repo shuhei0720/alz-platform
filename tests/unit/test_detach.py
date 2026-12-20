@@ -131,6 +131,8 @@ def _production(platform: Platform) -> Platform:
         "ddos_protection": "network",
         "firewall": True,
         "dns_private_resolver": True,
+        "expressroute_gateway": True,
+        "vpn_gateway": True,
     }
     return dataclasses.replace(platform, toggles=toggles)
 
@@ -380,3 +382,112 @@ def test_api_versions_and_names_match_the_stacks(repo: RepoPaths) -> None:
     policy_text = "\n".join(path.read_text(encoding="utf-8") for path in policy)
     assert f"Microsoft.Authorization/policyAssignments@{detach.ASSIGNMENT_API}" in policy_text
     assert f"Microsoft.Authorization/roleAssignments@{detach.ROLE_ASSIGNMENT_API}" in policy_text
+
+
+class FakeManager(FakeNetwork):
+    """接続構成と、その反映（commit と、反映の状態）も持つ。"""
+
+    def __init__(self, platform: Platform) -> None:
+        super().__init__(platform)
+        self.commits: list[dict[str, Any]] = []
+        self.status_reads = 0
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if request.method == "POST" and path.endswith("/commit"):
+            self.commits.append(json.loads(request.content))
+            return httpx.Response(200, json={})
+        if request.method == "POST" and path.endswith("/listDeploymentStatus"):
+            self.status_reads += 1
+            # 1 回目は反映の前（古い時刻）。2 回目は反映中、3 回目で終わる。
+            time, state = {1: ("t0", "Deployed"), 2: ("t1", "Deploying")}.get(
+                self.status_reads, ("t1", "Deployed")
+            )
+            regions = json.loads(request.content)["regions"]
+            return httpx.Response(
+                200,
+                json={
+                    "value": [
+                        {"region": region, "deploymentStatus": state, "commitTime": time}
+                        for region in regions
+                    ]
+                },
+            )
+        return super().handler(request)
+
+
+@pytest.mark.req("NFR-OPS-01")
+def test_spokes_stop_using_the_hub_gateway_before_the_gateway_goes(repo: RepoPaths) -> None:
+    """ゲートウェイを外すとき、ハブのゲートウェイを使わない接続を、先に反映して終わるまで待つ。
+
+    接続のスタックが後で書く値（useHubGateway を False）と、反映の中身（全リージョンの構成）は同じ。
+    """
+    platform = _production(config.load(repo.config))
+    toggles = {**platform.toggles, "expressroute_gateway": False, "vpn_gateway": False}
+    platform = dataclasses.replace(platform, toggles=toggles)
+    fake = FakeManager(platform)
+    configs = detach.hub_and_spoke_ids(platform)
+    for config_id in configs:
+        fake.add(
+            config_id,
+            {
+                "name": config_id.rsplit("/", 1)[-1],
+                "properties": {
+                    "connectivityTopology": "HubAndSpoke",
+                    "provisioningState": "Succeeded",
+                    "appliesToGroups": [{"networkGroupId": "ng", "useHubGateway": "True"}],
+                },
+            },
+        )
+    waits: list[float] = []
+
+    with _writer(fake) as arm:
+        steps, _ = detach.connectivity_steps(arm, platform, sleep=waits.append)
+        assert len(steps) == 1
+        steps[0].run()
+
+    assert [path for path, _ in fake.puts] == configs
+    for _, body in fake.puts:
+        assert body["properties"]["appliesToGroups"] == [
+            {"networkGroupId": "ng", "useHubGateway": "False"}
+        ]
+        assert "provisioningState" not in body["properties"]
+    assert fake.commits == [
+        {
+            "commitType": "Connectivity",
+            "configurationIds": configs,
+            "targetLocations": sorted(platform.regions),
+        }
+    ]
+    assert waits == [detach.DEPLOYMENT_POLL]
+
+    text = (repo.root / "stacks" / "connectivity" / "network-manager.tf").read_text(
+        encoding="utf-8"
+    )
+    assert (
+        '"cc-${local.root_id}-hub-and-spoke-${module.config.regions[each.key].short_name}"' in text
+    )
+    assert (
+        "use_hub_gateway = local.toggles.expressroute_gateway || local.toggles.vpn_gateway" in text
+    )
+    assert (
+        "ids = [for name in sort(keys(local.regions)) : azapi_resource.hub_and_spoke[name].id]"
+        in text
+    )
+
+
+def test_spokes_keep_the_hub_gateway_while_a_gateway_stays(repo: RepoPaths) -> None:
+    """どちらかのゲートウェイが残るときと、もう使っていないときは、反映し直さない。"""
+    platform = _production(config.load(repo.config))
+    fake = FakeManager(platform)
+    for config_id in detach.hub_and_spoke_ids(platform):
+        fake.add(config_id, {"properties": {"appliesToGroups": [{"useHubGateway": "True"}]}})
+
+    with _writer(fake) as arm:
+        assert detach.connectivity_steps(arm, platform) == ([], [])
+        toggles = {**platform.toggles, "expressroute_gateway": False, "vpn_gateway": False}
+        for config_id in detach.hub_and_spoke_ids(platform):
+            fake.add(config_id, {"properties": {"appliesToGroups": [{"useHubGateway": "False"}]}})
+        released = dataclasses.replace(platform, toggles=toggles)
+        assert detach.connectivity_steps(arm, released) == ([], [])
+    assert fake.commits == []
