@@ -43,7 +43,7 @@ exemptions:
 # 広げるときは、size の数を小さくする（狭められない）。
 networks:
   japaneast:
-    size: 24
+    size: 23
     # 基盤が作るサブネット（省略できる）。範囲は、Azure が VNet の中の空きから選ぶ。
     # 追加や変更は、利用者が自分で行える。
     subnets:
@@ -51,6 +51,8 @@ networks:
         size: 26
       - name: snet-data
         size: 27
+      - name: snet-batch
+        size: 24
 
 # カスタムの Private DNS ゾーン。基盤が接続用サブスクリプションに作り、すべてのハブと、この VNet にリンクする。
 # 使う人（所有者と共同作成者）は、レコードを自由に登録できる。名前は、基盤の設定の custom_dns_suffixes の下。

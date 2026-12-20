@@ -1,7 +1,7 @@
 # 払い出しの VNet を、ハブのファイアウォールに通すための部品（ファイアウォールがあるとき。docs/design/DES-006 7 章）。
 #
-# - 経路表: 払い出しのサブネットに付ける（どの払い出しでも）。ファイアウォールがある構成では、ガードレールが、
-#   経路表のないサブネットの作成を拒否する。経路は、AVNM のルーティング構成が書き足す（corp だけ）
+# - 経路表は、プロファイルによらず作る（network.tf）。ファイアウォールがある構成では、AVNM のルーティング構成が、
+#   既定の経路（0.0.0.0/0 → ファイアウォール）を書き足す（corp だけ）
 # - DNS: corp の VNet の DNS を、そのリージョンのファイアウォールの DNS プロキシに向ける。ファイアウォールがないときと、
 #   AI ワークロード用の VNet は、Azure の既定に戻す（DNS は基盤が持つ。利用者は変えない。docs/adr/ADR-0045）
 # - GatewaySubnet の経路: ゲートウェイがあるとき、オンプレミスから corp の VNet への通信を、ファイアウォールに通す
@@ -16,7 +16,6 @@ locals {
   corp    = try(local.definition.management_group, null) == "corp"
   gateway = local.toggles.expressroute_gateway || local.toggles.vpn_gateway
 
-  routed_networks   = local.toggles.firewall ? local.networks : {}
   firewall_networks = local.toggles.firewall && local.corp ? local.networks : {}
 
   firewall_rules = try(local.definition.firewall_rules, [])
@@ -80,31 +79,6 @@ data "azapi_resource" "hub" {
   type                   = "Microsoft.Network/virtualNetworks@2026-03-01"
   resource_id            = local.resources.network_regions[each.key].hub_virtual_network_id
   response_export_values = ["properties.addressSpace.addressPrefixes"]
-}
-
-# --- 経路表 -----------------------------------------------------------------------
-
-resource "azapi_resource" "route_table" {
-  for_each = local.routed_networks
-
-  type      = "Microsoft.Network/routeTables@2026-03-01"
-  parent_id = azapi_resource.network_group[each.key].id
-  name      = "rt-${var.name}-${each.value.short}"
-  location  = each.key
-  tags      = local.tags
-
-  body = {
-    properties = {
-      # ゲートウェイが学んだ経路は伝えない。オンプレミスへの通信も、ファイアウォールを通す。
-      disableBgpRoutePropagation = true
-    }
-  }
-
-  # 経路は、AVNM が書き足す。利用者が足してもよい（宛先が 0.0.0.0/0 の経路は書かない。DES-006）。
-  # ここで本体を書き直すと、経路が消える。
-  lifecycle {
-    ignore_changes = [body, tags]
-  }
 }
 
 # --- GatewaySubnet の経路 ---------------------------------------------------------

@@ -752,7 +752,9 @@ def test_corp_networks_go_through_the_firewall_when_there_is_one(
     """corp の VNet の DNS は、ファイアウォールがあればその DNS プロキシ、なければ Azure の既定。
 
     DNS と大きさを書いたあとも、範囲は IPAM の割り当てのままであること（書き戻しで範囲を失わない）。
-    ファイアウォールがあれば、払い出しのサブネットに経路表が付き、既定の経路がファイアウォールを向くこと
+    払い出しのサブネットには、プロファイルによらず、基盤の経路表が付くこと
+    （AVNM が作る経路表ではない）。
+    ファイアウォールがあれば、その経路表の既定の経路がファイアウォールを向くこと
     （経路は AVNM のルーティング構成が足す）。
     """
     if definition["management_group"] != "corp" or not zone["networks"]:
@@ -769,6 +771,11 @@ def test_corp_networks_go_through_the_firewall_when_there_is_one(
         ]
         assert space["addressPrefixes"], region
         assert set(space["addressPrefixes"]) <= set(allocated), region
+        vended = {subnet["name"] for subnet in _platform_subnets(definition["networks"][region])}
+        for subnet in live.get("subnets", []):
+            if subnet["name"] in vended:
+                table = (subnet["properties"].get("routeTable") or {}).get("id", "")
+                assert table.lower() == network["route_table_id"].lower(), subnet["name"]
         if not platform.toggles["firewall"]:
             assert servers == [], region
             continue
@@ -777,11 +784,6 @@ def test_corp_networks_go_through_the_firewall_when_there_is_one(
         # AI ワークロード用の VNet は、DNS を Azure の既定のままにする（FR-VND-06）。
         ai = definition["networks"][region].get("ai", False)
         assert servers == ([] if ai else [address]), region
-        vended = {subnet["name"] for subnet in _platform_subnets(definition["networks"][region])}
-        for subnet in live.get("subnets", []):
-            if subnet["name"] in vended:
-                table = subnet["properties"]["routeTable"]["id"]
-                assert table.lower() == network["route_table_id"].lower(), subnet["name"]
 
         if platform.toggles["expressroute_gateway"] or platform.toggles["vpn_gateway"]:
             # オンプレミスからの通信も、ファイアウォールを通る。広げて範囲が増えた VNet でも、
