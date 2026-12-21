@@ -2,8 +2,8 @@
 id: ADR-0036
 title: Agents use Foundry projects as the unit of read scope, and their definitions and models are decided in the repository
 status: approved
-updated: 2026-12-19
-source_hash: "933f64bd7fb4"
+updated: 2026-12-21
+source_hash: "27306c21f086"
 ---
 
 # ADR-0036: Agents use Foundry projects as the unit of read scope, and their definitions and models are decided in the repository
@@ -103,7 +103,8 @@ Foundry is placed in the same always-on part as the portal (the portal's resourc
   gpt-6.1-sol (USD 0.10 / 0.50, 1.00 / 5.00 and 2.00 / 10.00 per million input / output tokens; retail prices, December 2026).
 - For each agent, the cheapest of the candidates that passed the evaluation (below) is used. The result is written in `config/agents.yaml`.
   In the December 2026 evaluation, gpt-6-luna passed for all three (for configuration advice, after it was made to give the monthly cost per service and the portal
-  to calculate the total). Only the models in use (and gpt-6.1-sol for grading) are deployed. Other candidates are tried with evaluation deployments when switching.
+  to calculate the total). Only the models in use (and the grading model) are deployed. Other candidates are tried with evaluation deployments when switching.
+- The grading model is gpt-6.2-sol. On 21 December 2026 it replaced gpt-6.1-sol, its predecessor (the unit prices are the same).
 - Versions are pinned, and the only automatic update is on the retirement date (the date the version can no longer be used) (`OnceCurrentVersionExpired`).
   Nothing stops because of a retirement.
 - Once a week, the list of models (Global Standard in Japan East) is read to check for new versions, successor models (a larger number in the same family,

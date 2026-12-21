@@ -43,7 +43,7 @@ The same content can also be read in the self-service portal (phase 6).
 | ADR-0033 | [Users are given Owner of the subscription, and what users create is not put in the state](adr/ADR-0033-users-own-their-subscription.en.md) | Draft | 2026-12-18 |
 | ADR-0034 | [Identities that make changes trust only apply jobs that run the content of main](adr/ADR-0034-apply-identities-trust-only-main.en.md) | Draft | 2026-12-18 |
 | ADR-0035 | [Let toggles be changed one by one in the portal](adr/ADR-0035-toggles-can-be-changed-one-by-one.en.md) | Draft | 2026-12-19 |
-| ADR-0036 | [Agents use Foundry projects as the unit of read scope, and their definitions and models are decided in the repository](adr/ADR-0036-agents-on-foundry-projects.en.md) | Approved | 2026-12-19 |
+| ADR-0036 | [Agents use Foundry projects as the unit of read scope, and their definitions and models are decided in the repository](adr/ADR-0036-agents-on-foundry-projects.en.md) | Approved | 2026-12-21 |
 | ADR-0037 | [Reservation purchases are written in the landing zone definition and bought by a dedicated stack after approval](adr/ADR-0037-reservation-purchases.en.md) | Draft | 2026-12-19 |
 | ADR-0038 | [Teams and app registrations are created from definitions with the msgraph provider, and team administrators change the members in the portal](adr/ADR-0038-teams-in-entra.en.md) | Draft | 2026-12-19 |
 | ADR-0039 | [Users' subscriptions hold only the Private DNS zones that services create; the platform creates other zones in the connectivity subscription](adr/ADR-0039-private-dns-zones-in-landing-zones.en.md) | Draft | 2026-12-19 |
