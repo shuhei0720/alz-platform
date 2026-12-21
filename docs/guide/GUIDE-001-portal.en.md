@@ -2,8 +2,8 @@
 id: GUIDE-001
 title: Using the portal
 status: approved
-updated: 2026-12-20
-source_hash: "8692c9c20a7d"
+updated: 2026-12-21
+source_hash: "2658730b2a2a"
 ---
 
 # Using the portal
@@ -202,6 +202,8 @@ For a request that is not listed here, tell us through "Question".
 
 - In VNet vending, the "VNet size" field shows the sizes that can be vended now. If it is larger than the free space, you are told before submitting
   (you can check the free space in "IP addresses" in the menu).
+- "For AI workloads" on a vended VNet cannot be changed later, so it cannot be pressed. When you need a VNet for AI workloads,
+  add one in a region without a VNet, or request a new landing zone (subscription vending).
 - The requester's name and reason are kept only inside the portal. GitHub (where the configuration is managed) shows only the request number and
   the configuration diff.
 - One subscription (team) can have only one request at a time. Submit the next one after the previous request is finished.

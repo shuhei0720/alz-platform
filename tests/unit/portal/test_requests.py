@@ -32,6 +32,7 @@ from alzportal.requests import (
     WITHDRAWN,
     Refused,
     Requests,
+    _fixed_networks,
 )
 
 from .conftest import PORTAL_URL
@@ -598,6 +599,46 @@ def test_inquiry_is_kept_in_the_portal_and_answered_by_an_administrator(
     seen = requests.get(SATO, asked.id)
     assert seen is not None
     assert seen.note == answered.note
+
+
+@pytest.mark.req("FR-VND-06", "FR-PRT-03")
+def test_network_form_does_not_let_the_kind_of_a_given_vnet_change(requests: Requests) -> None:
+    """払い出した VNet の「AI ワークロード用」は、フォームで押せない。まだのリージョンは選べる。"""
+    regions = requests.form("network", "sales-portal")["schema"]["properties"]["networks"]
+
+    east = regions["properties"]["japaneast"]["properties"]["ai"]
+    assert east["readOnly"] is True
+    assert east["description"].endswith(
+        "この VNet は、普通の VNet として払い出してあるので、ここでは変えられない。"
+    )
+    assert "readOnly" not in regions["properties"]["japanwest"]["properties"]["ai"]
+    # 新しく払い出すフォームでは、どのリージョンも選べる。
+    fresh = requests.form("subscription")["schema"]["properties"]["networks"]["properties"]
+    assert all("readOnly" not in region["properties"]["ai"] for region in fresh.values())
+
+
+@pytest.mark.req("FR-VND-06")
+def test_changing_the_kind_of_a_given_vnet_tells_what_to_do_instead() -> None:
+    """種別を変えようとしたら、チェックをどうするかと、AI 用の VNet の当てを伝える。"""
+    plain = {"size": 23}
+    ai = {"size": 21, "ai": True}
+
+    (alone,) = _fixed_networks({"networks": {"japaneast": plain}}, {"networks": {"japaneast": ai}})
+    assert alone == {
+        "location": "/networks/japaneast/ai",
+        "message": "japaneast の VNet は、普通の VNet として払い出してあり、"
+        "AI ワークロード用には変えられません。「AI ワークロード用」のチェックを外してください。"
+        "AI ワークロード用の VNet が要るときは、まだ VNet のないリージョンに足すか、"
+        "新しい払い出しを申請してください",
+    }
+    # ほかのリージョンに AI ワークロード用の VNet があれば、そちらを案内する。
+    both = {"networks": {"japaneast": plain, "japanwest": ai}}
+    (other,) = _fixed_networks(both, {"networks": {"japaneast": ai, "japanwest": ai}})
+    assert "この払い出しでは、japanwest の VNet が AI ワークロード用です。" in other["message"]
+    # AI ワークロード用から戻すときは、チェックを入れたままにしてもらう。
+    (back,) = _fixed_networks(both, {"networks": {"japaneast": plain, "japanwest": {"size": 21}}})
+    assert back["location"] == "/networks/japanwest/ai"
+    assert back["message"].endswith("「AI ワークロード用」のチェックを入れたままにしてください")
 
 
 # --- アドレスの空き ---------------------------------------------------------

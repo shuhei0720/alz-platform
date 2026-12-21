@@ -109,6 +109,12 @@
   accent-color: var(--accent);
 }
 
+/* 変えられない項目（払い出した VNet の種別など）。値は見せたまま、押せないことを分かるようにする。 */
+.form__check:has(input:disabled) {
+  color: var(--ink-3);
+  cursor: not-allowed;
+}
+
 .form__input {
   display: block;
 }

@@ -210,6 +210,8 @@ export type Schema = {
   maximum?: number;
   maxLength?: number;
   pattern?: string;
+  /** 画面では変えられない（払い出した VNet の種別など）。値は見せる。 */
+  readOnly?: boolean;
   /** 有効にしたときに、何に費用がかかるか（切り替え項目）。 */
   "x-cost"?: string;
   /** 選んだ値ごとの、ほかの項目の値（プロファイルを選ぶと、切り替え項目の値が決まる）。 */

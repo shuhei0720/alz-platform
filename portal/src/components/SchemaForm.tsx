@@ -356,6 +356,7 @@ function Switch({ schema, value, onChange, path, problems }: FieldProps) {
           id={id}
           type="checkbox"
           checked={value === true}
+          disabled={schema.readOnly === true}
           aria-describedby={schema.description ? `${id}-help` : undefined}
           onChange={(event) => onChange(event.target.checked ? true : undefined)}
         />
