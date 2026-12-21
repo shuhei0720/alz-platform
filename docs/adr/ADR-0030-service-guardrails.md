@@ -1,7 +1,7 @@
 ---
 id: ADR-0030
 title: サービス別のガードレールは、どちらのプロファイルでも強制する
-status: draft
+status: approved
 updated: 2026-12-19
 ---
 

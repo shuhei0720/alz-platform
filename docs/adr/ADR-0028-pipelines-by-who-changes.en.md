@@ -1,7 +1,7 @@
 ---
 id: ADR-0028
 title: Split the pipeline in two by who makes the change
-status: draft
+status: approved
 updated: 2026-12-18
 source_hash: "82ede69f6eb9"
 ---

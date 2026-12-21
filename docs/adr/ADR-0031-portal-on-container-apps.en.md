@@ -1,7 +1,7 @@
 ---
 id: ADR-0031
 title: The portal puts a Python API and React screens in one container, on Container Apps
-status: draft
+status: approved
 updated: 2026-12-18
 source_hash: "c32326bc1314"
 ---

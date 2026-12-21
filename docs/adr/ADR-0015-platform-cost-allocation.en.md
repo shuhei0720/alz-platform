@@ -1,7 +1,7 @@
 ---
 id: ADR-0015
 title: Allocate the platform cost in proportion to each user's cost
-status: draft
+status: approved
 updated: 2026-12-18
 source_hash: "585d26cbaf21"
 ---

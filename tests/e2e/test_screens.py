@@ -381,6 +381,66 @@ def test_closing_the_question_starts_nothing(page: Page, sign_in: Any) -> None:
     expect(page.get_by_role("button", name="基盤を削除する")).to_be_enabled()
 
 
+# サインインの画面（別のサイト）。期限が切れると、組み込み認証は、API とページへの要求を、
+# ここへ転送する。
+SIGN_IN = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize"
+
+
+def _expire_sign_in(page: Page, pattern: str = "**/api/**") -> None:
+    """サインインの期限が切れた後の、組み込み認証の答えをまねる（302 でサインインの画面へ）。"""
+    page.route(
+        f"{SIGN_IN}*",
+        lambda route: route.fulfill(content_type="text/html", body="<title>Sign in</title>"),
+    )
+    page.route(pattern, lambda route: route.fulfill(status=302, headers={"Location": SIGN_IN}))
+
+
+@pytest.mark.req("FR-PRT-01", "FR-PRT-12")
+def test_pressing_after_the_sign_in_expired_says_so(page: Page, sign_in: Any) -> None:
+    """期限が切れた後に押しても、ブラウザーの英語の失敗（Failed to fetch）ではなく、
+    何が起きたかが分かる。
+    """
+    sign_in("tanaka")
+    page.goto("/admin")
+    main = page.get_by_role("main")
+    expect(main.get_by_text("デプロイ済み")).to_be_visible()
+
+    _expire_sign_in(page, "**/api/platform/deploy")
+    page.get_by_role("button", name="基盤をデプロイする").click()
+    dialog = page.get_by_role("dialog", name="基盤をデプロイしますか")
+    dialog.get_by_role("button", name="デプロイを始める").click()
+
+    expect(dialog.get_by_role("alert")).to_contain_text("サインインの期限が切れています")
+    expect(dialog.get_by_role("alert")).to_contain_text("まだ実行していません")
+    expect(dialog).not_to_contain_text("Failed to fetch")
+    # 押した操作のために、画面を読み込み直さない（何を押したかが分からなくなる）。
+    expect(page).not_to_have_url(re.compile("login.microsoftonline.com"))
+    dialog.get_by_role("button", name="やめる").click()
+    expect(main.get_by_text("デプロイ済み")).to_be_visible()
+
+
+@pytest.mark.req("FR-PRT-01")
+def test_reading_after_the_sign_in_expired_goes_to_sign_in(page: Page, sign_in: Any) -> None:
+    """期限が切れた後に読みに行くと、サインインの画面へ移る。古い内容のまま、止まらない。"""
+    sign_in("tanaka")
+    page.goto("/")
+    expect(page.get_by_role("heading", level=1)).to_be_visible()
+
+    _expire_sign_in(page)
+    # ページの読み込みも、組み込み認証が、サインインの画面へ転送する。
+    page.route(
+        re.compile(r"^http://[^/]+/[^.]*$"),
+        lambda route: (
+            route.fulfill(status=302, headers={"Location": SIGN_IN})
+            if route.request.resource_type == "document"
+            else route.fallback()
+        ),
+    )
+    page.get_by_role("link", name="台帳", exact=True).click()
+
+    expect(page).to_have_url(re.compile(r"^https://login\.microsoftonline\.com/"))
+
+
 @pytest.mark.req("FR-PRT-12", "FR-PRT-26")
 def test_platform_waits_for_the_setup(page: Page, sign_in: Any, platform_state: Any) -> None:
     sign_in("tanaka")

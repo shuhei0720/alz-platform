@@ -1,7 +1,7 @@
 ---
 id: ADR-0044
 title: AMBA のアラートは、ライブラリのポリシーで作り、通知の宛先と片付けは Terraform が持つ
-status: draft
+status: approved
 updated: 2026-12-20
 ---
 

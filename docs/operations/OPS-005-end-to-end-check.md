@@ -1,7 +1,7 @@
 ---
 id: OPS-005
 title: 通しの確認（模擬利用者とサンプルアプリ）
-status: draft
+status: approved
 updated: 2026-12-20
 ---
 

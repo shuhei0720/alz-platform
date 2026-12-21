@@ -1,7 +1,7 @@
 ---
 id: OPS-004
 title: Vending procedures
-status: draft
+status: approved
 updated: 2026-12-19
 source_hash: "150935198295"
 ---

@@ -1,7 +1,7 @@
 ---
 id: DES-005
 title: 詳細設計書（ネットワーク）
-status: draft
+status: approved
 updated: 2026-12-20
 ---
 

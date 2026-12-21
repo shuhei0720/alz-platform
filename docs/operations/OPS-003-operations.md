@@ -1,7 +1,7 @@
 ---
 id: OPS-003
 title: 運用設計
-status: draft
+status: approved
 updated: 2026-12-20
 ---
 

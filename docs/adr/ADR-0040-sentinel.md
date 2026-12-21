@@ -1,7 +1,7 @@
 ---
 id: ADR-0040
 title: Microsoft Sentinel は、セキュリティ用サブスクリプションの専用のワークスペースで有効にし、費用の掛からないログと Entra ID のログだけを入れる
-status: draft
+status: approved
 updated: 2026-12-19
 ---
 

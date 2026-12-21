@@ -1,7 +1,7 @@
 ---
 id: ADR-0045
 title: VNets for AI workloads keep the Azure default DNS and link directly to the zones and the ruleset
-status: draft
+status: approved
 updated: 2026-12-20
 source_hash: "ab4c0128faab"
 ---

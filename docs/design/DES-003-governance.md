@@ -1,7 +1,7 @@
 ---
 id: DES-003
 title: 詳細設計書（管理グループとポリシー）
-status: draft
+status: approved
 updated: 2026-12-20
 ---
 

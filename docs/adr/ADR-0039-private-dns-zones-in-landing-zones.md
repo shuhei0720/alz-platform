@@ -1,7 +1,7 @@
 ---
 id: ADR-0039
 title: 利用者のサブスクリプションには、サービスが作る Private DNS ゾーンだけを置き、ほかのゾーンは基盤が接続用サブスクリプションに作る
-status: draft
+status: approved
 updated: 2026-12-19
 ---
 

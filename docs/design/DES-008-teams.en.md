@@ -1,7 +1,7 @@
 ---
 id: DES-008
 title: Detailed design (teams and app registrations)
-status: draft
+status: approved
 updated: 2026-12-19
 source_hash: "9aca1a0c8934"
 ---

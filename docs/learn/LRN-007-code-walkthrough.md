@@ -1,7 +1,7 @@
 ---
 id: LRN-007
 title: コードの歩き方
-status: draft
+status: approved
 updated: 2026-12-20
 summary: リポジトリの地図、設定からデプロイまでのつながり、テストの層、変更の例
 minutes: 40

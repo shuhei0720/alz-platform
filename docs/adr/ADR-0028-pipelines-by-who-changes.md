@@ -1,7 +1,7 @@
 ---
 id: ADR-0028
 title: パイプラインは、だれの変更かで 2 本に分ける
-status: draft
+status: approved
 updated: 2026-12-18
 ---
 
