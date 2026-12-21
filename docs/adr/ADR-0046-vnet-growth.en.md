@@ -3,7 +3,7 @@ id: ADR-0046
 title: Let IPAM choose subnet ranges, and let vended VNets be enlarged through a request
 status: approved
 updated: 2026-12-21
-source_hash: "a6cc00993036"
+source_hash: "1adbebf62acf"
 ---
 
 # ADR-0046: Let IPAM choose subnet ranges, and let vended VNets be enlarged through a request
@@ -45,7 +45,9 @@ What was checked in the live environment (a test AVNM and pool were created in t
   AVNM does not sync hub-and-spoke peerings (it syncs automatically only for mesh; the AVNM FAQ on Microsoft Learn). Without the sync,
   the hub-side peering keeps the range before enlarging (`LocalNotInSync`), and the hub (firewall, gateway, on-premises) cannot reach
   the added part. Only `corp` VNets enlarged since vending are synced. AVNM decides the name of the peering, so it is found among the
-  peerings of the hub VNet as the one whose remote is that VNet. It is recreated and synced again each time the VNet is enlarged
+  peerings of the hub VNet as the one whose remote is that VNet. It is recreated and synced again each time the VNet is enlarged.
+  When there is no peering yet (right after moving an enlarged `online` VNet to `corp`, for example), it is skipped instead of
+  stopping the apply. The peering AVNM creates later is created with the enlarged range
 
 ### Why routes are split into blocks
 
@@ -78,7 +80,7 @@ Traffic from on-premises also goes through the firewall to the enlarged ranges. 
 - The vending identity can read and write the peerings of the connectivity subscription (needed for the sync; `vending_network` in bootstrap).
   This permission could also change the settings of other hub peerings. The vending identity only syncs the peerings of enlarged VNets,
   and writes the settings back as it read them
-- If a VNet is enlarged right after vending, AVNM may not have created the peering yet. Then a precondition stops the apply. Wait a few minutes and run it again
+- If a VNet is enlarged right after vending, AVNM may not have created the peering yet. Then the sync is skipped and done in the next run (the peering AVNM creates later is created with the enlarged range). The live spec confirms the peering is in sync
 - The first apply that brings an existing VNet under this mechanism does not enlarge it. The first apply remembers the size at the time of vending
   (`terraform_data.network_unit`) as the size in the definition at that point. If it is enlarged in the same apply, the enlarged size is remembered,
   and when Azure adds a separate range, the route blocks do not match. For sales-portal, a pull request that changed only a comment in the definition was used to remember the size first, and then it was enlarged

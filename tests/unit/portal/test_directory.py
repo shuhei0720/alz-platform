@@ -133,6 +133,33 @@ def test_strongest_role_wins_and_inherited_roles_count(platform: Platform) -> No
     assert _levels(_directory(platform, handler), "sato") == {SALES: "contributor"}
 
 
+def test_a_renamed_subscription_is_still_found_by_its_tag(platform: Platform) -> None:
+    """新しく作ったサブスクリプションの名前を所有者が変えても、払い出しのスタックが付けたタグで見分ける。"""
+    handler = _Counting(
+        {
+            "subscriptions": [
+                {
+                    "id": DATA_LAB,
+                    "name": "分析チームの環境",
+                    "state": "Enabled",
+                    "groups": [],
+                    "landing_zone": "data-lab",
+                }
+            ],
+            "assignments": [],
+        }
+    )
+    arm = ArmClient(demo.DemoCredential(), transport=httpx.MockTransport(handler))
+    directory = Directory(platform, arm, lambda: {"data-lab": {"display_name": "データ分析基盤"}})
+
+    (found,) = directory.all()
+    assert (found.kind, found.landing_zone, found.display_name) == (
+        "landing-zone",
+        "data-lab",
+        "データ分析基盤",
+    )
+
+
 def test_answers_are_remembered(platform: Platform) -> None:
     handler = _Counting(
         {

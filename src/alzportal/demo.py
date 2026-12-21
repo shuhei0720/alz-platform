@@ -405,11 +405,22 @@ class DemoAzure:
         platform = self._has("management-groups")
         vended = platform and self._has("landing-zones")
         # Azure での名前は、Azure にある値なので、訳さない。
-        # 払い出したサブスクリプション。(ID, Azure での名前, 管理グループ)
+        # 払い出したサブスクリプション。(ID, Azure での名前, 管理グループ, 払い出しの名前)
+        # 払い出しの名前は、払い出しのスタックが付けるタグ（landing_zone）。
         landing_zones = [
-            ("aaaaaaaa-0000-4000-8000-000000000001", "サブスクリプション 3", "corp"),
-            ("aaaaaaaa-0000-4000-8000-000000000002", "{root}-data-lab", "corp"),
-            ("aaaaaaaa-0000-4000-8000-000000000003", "{root}-recruit-site", "online"),
+            (
+                "aaaaaaaa-0000-4000-8000-000000000001",
+                "サブスクリプション 3",
+                "corp",
+                "sales-portal",
+            ),
+            ("aaaaaaaa-0000-4000-8000-000000000002", "{root}-data-lab", "corp", "data-lab"),
+            (
+                "aaaaaaaa-0000-4000-8000-000000000003",
+                "{root}-recruit-site",
+                "online",
+                "recruit-site",
+            ),
         ]
         rows = [
             {
@@ -426,8 +437,9 @@ class DemoAzure:
                 "name": name.format(root=root),
                 "state": "Enabled",
                 "groups": self._chain(group if vended else ""),
+                "landing_zone": landing_zone if vended else "",
             }
-            for subscription_id, name, group in landing_zones
+            for subscription_id, name, group, landing_zone in landing_zones
         ]
         rows += [
             {
@@ -435,6 +447,7 @@ class DemoAzure:
                 "name": f"{root}-{name}",
                 "state": "Enabled",
                 "groups": self._chain(definition["management_group"] if vended else ""),
+                "landing_zone": name if vended else "",
             }
             for name, definition in self.applied.items()
             if name not in LANDING_ZONES

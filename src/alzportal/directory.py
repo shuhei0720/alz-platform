@@ -25,7 +25,8 @@ SUBSCRIPTIONS_QUERY = """// alzportal:subscriptions
 resourcecontainers
 | where type == 'microsoft.resources/subscriptions'
 | project id = subscriptionId, name, state = tostring(properties.state),
-          groups = properties.managementGroupAncestorsChain
+          groups = properties.managementGroupAncestorsChain,
+          landing_zone = tostring(tags.landing_zone)
 | order by name asc"""
 
 GROUPS_QUERY = """// alzportal:management-groups
@@ -191,9 +192,15 @@ class Directory:
             if subscription_id == row["id"]:
                 kind, display_name = "platform", PLATFORM_LABELS.get(role, role)
         for name, definition in definitions.items():
-            # 既存のサブスクリプションを使う払い出しは ID で、新しく作ったものは名前で見分ける。
+            # 既存のサブスクリプションを使う払い出しは ID で見分ける。新しく作ったものは、
+            # 払い出しのスタックが付けるタグ（landing_zone）で見分ける（名前は、所有者が
+            # 変えられる）。タグを付ける前のものは、作った時の名前で見分ける。
             created_name = naming.landing_zone_subscription_name(platform, name)
-            if definition.get("subscription_id", "") == row["id"] or row["name"] == created_name:
+            if (
+                definition.get("subscription_id", "") == row["id"]
+                or row.get("landing_zone") == name
+                or row["name"] == created_name
+            ):
                 kind, display_name, landing_zone = "landing-zone", definition["display_name"], name
         return Subscription(
             id=row["id"],

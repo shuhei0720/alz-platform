@@ -9,6 +9,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
+import role_designs
 
 from alzkit import naming, roles, seed
 from alzkit.arm import ArmClient
@@ -27,62 +28,12 @@ def _identity(arm: ArmClient, platform: Platform, name: str) -> dict[str, Any]:
     return arm.get(naming.cicd_identity_id(platform, name), IDENTITY_API)
 
 
-def _log_destination_role(arm: ArmClient, platform: Platform) -> dict[str, Any]:
-    """診断設定の送り先に、運用ログのワークスペースを指定するためのロール。ログは読めないこと。"""
-    root = naming.management_group_resource_id(naming.management_group_ids(platform)["root"])
-    (role,) = arm.list(
-        f"{root}/providers/Microsoft.Authorization/roleDefinitions",
-        ROLE_DEFINITION_API,
-        **{"$filter": f"roleName eq '{platform.root_id}-log-destination'"},
-    )
-    assert role["properties"]["assignableScopes"] == [root]
-    assert role["properties"]["permissions"] == [
-        {
-            "actions": [
-                "Microsoft.OperationalInsights/workspaces/read",
-                "Microsoft.OperationalInsights/workspaces/sharedKeys/action",
-            ],
-            "notActions": [],
-            "dataActions": [],
-            "notDataActions": [],
-        }
-    ]
-    return role
+def _designed(platform: Platform, stacks: list[Stack]) -> dict[str, set[tuple[str, str]]]:
+    """bootstrap スタックが ID ごとに与えるロール割り当て。
 
-
-def _flow_log_destination_role(arm: ArmClient, platform: Platform) -> dict[str, Any]:
-    """VNet のフローログの書き込み先に、ストレージを指定するためのロール（ADR-0041）。
-
-    Traffic Analytics が有効なときだけ、データ収集ルールとエンドポイントを作れる。
-    ストレージのデータには触れない（データの操作がなく、ストレージは共有キーを禁止している）。
+    設計は role_designs.py にあり、plan の検査も同じものを使う。
     """
-    root = naming.management_group_resource_id(naming.management_group_ids(platform)["root"])
-    (role,) = arm.list(
-        f"{root}/providers/Microsoft.Authorization/roleDefinitions",
-        ROLE_DEFINITION_API,
-        **{"$filter": f"roleName eq '{platform.root_id}-flow-log-destination'"},
-    )
-    analytics = [
-        f"Microsoft.Insights/{kind}/{operation}"
-        for kind in ("dataCollectionEndpoints", "dataCollectionRules")
-        for operation in ("delete", "read", "write")
-    ]
-    assert role["properties"]["assignableScopes"] == [root]
-    assert role["properties"]["permissions"] == [
-        {
-            "actions": [
-                "Microsoft.Storage/storageAccounts/listAccountSas/action",
-                "Microsoft.Storage/storageAccounts/listKeys/action",
-                "Microsoft.Storage/storageAccounts/listServiceSas/action",
-                "Microsoft.Storage/storageAccounts/read",
-                *(analytics if platform.toggles["traffic_analytics"] else []),
-            ],
-            "notActions": [],
-            "dataActions": [],
-            "notDataActions": [],
-        }
-    ]
-    return role
+    return role_designs.bootstrap_assignments(platform, stacks)
 
 
 def _identity_names(stacks: list[Stack]) -> list[str]:
@@ -249,6 +200,7 @@ def _created_group_ownership(hierarchies: dict[str, dict[str, Any]]) -> set[tupl
 def test_seeded_identities_have_exactly_the_designed_roles(
     arm: ArmClient,
     platform: Platform,
+    stacks: list[Stack],
     hierarchies: dict[str, dict[str, Any]],
     granted: Callable[[str], list[Any]],
     eventually: Callable[..., Any],
@@ -264,7 +216,7 @@ def test_seeded_identities_have_exactly_the_designed_roles(
         # directory は、bootstrap スタックが与えるもの（下の test_directory_identity_...）だけ。
         tolerated = {
             "bootstrap": _created_group_ownership(hierarchies),
-            "directory": _directory_roles(platform),
+            "directory": _designed(platform, stacks)["directory"],
         }.get(name, set())
 
         def check(
@@ -277,34 +229,23 @@ def test_seeded_identities_have_exactly_the_designed_roles(
         eventually(check)
 
 
-def _directory_roles(platform: Platform) -> set[tuple[str, str]]:
-    """directory（チームとアプリの登録）が Azure で持つロール。
-
-    読むのは、グループの所有者にする 2 つの ID と、自分の state だけ。
-    """
-    control = naming.control_plane(platform)
-    return {
-        (naming.cicd_identity_id(platform, "directory").lower(), roles.READER),
-        (naming.portal(platform).identity_id.lower(), roles.READER),
-        (
-            f"{control.state_storage_account_id}/blobServices/default/containers/"
-            f"{naming.state_container('entra')}".lower(),
-            roles.STORAGE_BLOB_DATA_CONTRIBUTOR,
-        ),
-    }
-
-
 @pytest.mark.req("FR-IAM-03", "FR-IAM-09")
 def test_directory_identity_has_exactly_the_designed_roles(
     arm: ArmClient,
     platform: Platform,
+    stacks: list[Stack],
     granted: Callable[[str], list[Any]],
     eventually: Callable[..., Any],
 ) -> None:
+    """directory（チームとアプリの登録）が Azure で持つロール。
+
+    読むのは、グループの所有者にする 2 つの ID と、自分の state だけ。
+    """
     principal_id = _identity(arm, platform, "directory")["properties"]["principalId"]
+    expected = _designed(platform, stacks)["directory"]
 
     def check() -> None:
-        assert {item.key for item in granted(principal_id)} == _directory_roles(platform)
+        assert {item.key for item in granted(principal_id)} == expected
 
     eventually(check)
 
@@ -329,25 +270,12 @@ def test_governance_identity_has_exactly_the_designed_roles(
     granted: Callable[[str], list[Any]],
     eventually: Callable[..., Any],
 ) -> None:
-    control = naming.control_plane(platform)
+    """ポリシーの定義と割り当て、その修復用の ID へのロール割り当て（条件つき）だけ。
+
+    管理グループを作る権限と、サブスクリプションを動かす権限は持たない。
+    """
     principal_id = _identity(arm, platform, "governance")["properties"]["principalId"]
-    anchors = [
-        naming.management_group_resource_id(group_id)
-        for group_id in naming.management_group_ids(platform).values()
-    ]
-    containers = [
-        f"{control.state_storage_account_id}/blobServices/default/containers/"
-        f"{naming.state_container(stack.name)}"
-        for stack in stacks
-        if stack.identity == "governance"
-    ]
-    # ポリシーの定義と割り当て、その修復用の ID へのロール割り当て（条件つき）だけ。
-    # 管理グループを作る権限と、サブスクリプションを動かす権限は持たない。
-    expected = {
-        *((scope.lower(), roles.RESOURCE_POLICY_CONTRIBUTOR) for scope in anchors),
-        *((scope.lower(), roles.RBAC_ADMINISTRATOR) for scope in anchors),
-        *((scope.lower(), roles.STORAGE_BLOB_DATA_CONTRIBUTOR) for scope in containers),
-    }
+    expected = _designed(platform, stacks)["governance"]
 
     def check() -> None:
         assert {item.key for item in granted(principal_id)} == expected
@@ -363,32 +291,13 @@ def test_management_identity_has_exactly_the_designed_roles(
     granted: Callable[[str], list[Any]],
     eventually: Callable[..., Any],
 ) -> None:
-    control = naming.control_plane(platform)
+    """管理用とセキュリティ用のサブスクリプションにリソースを作る。ロールの割り当てはできない。
+
+    残りの基盤用サブスクリプションでは、予算だけを扱える。本番の階層では、監視の設定
+    （管理グループの操作ログを送る診断設定）だけを扱える。
+    """
     principal_id = _identity(arm, platform, "management")["properties"]["principalId"]
-    containers = [
-        f"{control.state_storage_account_id}/blobServices/default/containers/"
-        f"{naming.state_container(stack.name)}"
-        for stack in stacks
-        if stack.identity == "management"
-    ]
-    # 管理用とセキュリティ用のサブスクリプションにリソースを作る。ロールの割り当てはできない。
-    # 残りの基盤用サブスクリプションでは、予算だけを扱える。
-    # 本番の階層では、監視の設定（管理グループの操作ログを送る診断設定）だけを扱える。
-    resource_subscriptions = ("management", "security")
-    top = naming.management_group_resource_id(naming.management_group_ids(platform)["root"])
-    expected = {
-        (top.lower(), roles.MONITORING_CONTRIBUTOR),
-        *(
-            (
-                f"/subscriptions/{subscription_id}".lower(),
-                roles.CONTRIBUTOR
-                if name in resource_subscriptions
-                else roles.COST_MANAGEMENT_CONTRIBUTOR,
-            )
-            for name, subscription_id in platform.subscriptions.items()
-        ),
-        *((scope.lower(), roles.STORAGE_BLOB_DATA_CONTRIBUTOR) for scope in containers),
-    }
+    expected = _designed(platform, stacks)["management"]
 
     def check() -> None:
         assert {item.key for item in granted(principal_id)} == expected
@@ -404,52 +313,15 @@ def test_connectivity_identity_has_exactly_the_designed_roles(
     granted: Callable[[str], list[Any]],
     eventually: Callable[..., Any],
 ) -> None:
-    control = naming.control_plane(platform)
+    """接続用サブスクリプションにリソースを作る。
+
+    ロールの割り当ては、カスタムの Private DNS ゾーンの置き場所で、vending に権限を渡すときだけ
+    （条件は test_role_delegation_is_limited_by_condition）。管理用とセキュリティ用の
+    サブスクリプションでは、ワークスペース（運用ログと Sentinel）をログの送り先に指定できるだけ。
+    管理用では、ハブのフローログの書き込み先も指定できる。
+    """
     principal_id = _identity(arm, platform, "connectivity")["properties"]["principalId"]
-    containers = [
-        f"{control.state_storage_account_id}/blobServices/default/containers/"
-        f"{naming.state_container(stack.name)}"
-        for stack in stacks
-        if stack.identity == "connectivity"
-    ]
-    root = naming.management_group_resource_id(naming.management_group_ids(platform)["root"])
-    (scope_role,) = arm.list(
-        f"{root}/providers/Microsoft.Authorization/roleDefinitions",
-        ROLE_DEFINITION_API,
-        **{"$filter": f"roleName eq '{platform.root_id}-network-manager-scope'"},
-    )
-    # ネットワークの管理（AVNM）の範囲に管理グループを指定するための、操作が 1 つだけのロール。
-    assert scope_role["properties"]["assignableScopes"] == [root]
-    assert scope_role["properties"]["permissions"] == [
-        {
-            "actions": ["Microsoft.Network/virtualNetworks/write"],
-            "notActions": [],
-            "dataActions": [],
-            "notDataActions": [],
-        }
-    ]
-    log_role = _log_destination_role(arm, platform)
-    flow_log_role = _flow_log_destination_role(arm, platform)
-    management = f"/subscriptions/{platform.subscriptions['management']}".lower()
-    connectivity = f"/subscriptions/{platform.subscriptions['connectivity']}".lower()
-    # 接続用サブスクリプションにリソースを作る。ロールの割り当ては、カスタムの Private DNS
-    # ゾーンの置き場所で、vending に権限を渡すときだけ
-    # （条件は test_role_delegation_is_limited_by_condition）。
-    # vending のオブジェクト ID を読む。
-    # 管理用とセキュリティ用のサブスクリプションでは、ワークスペース（運用ログと Sentinel）を
-    # ログの送り先に指定できるだけ。管理用では、ハブのフローログの書き込み先も指定できる。
-    expected = {
-        (connectivity, roles.CONTRIBUTOR),
-        (connectivity, roles.RBAC_ADMINISTRATOR),
-        (naming.cicd_identity_id(platform, "vending").lower(), roles.READER),
-        (root.lower(), scope_role["name"].lower()),
-        *(
-            (f"/subscriptions/{platform.subscriptions[name]}".lower(), log_role["name"].lower())
-            for name in ("management", "security")
-        ),
-        (management, flow_log_role["name"].lower()),
-        *((scope.lower(), roles.STORAGE_BLOB_DATA_CONTRIBUTOR) for scope in containers),
-    }
+    expected = _designed(platform, stacks)["connectivity"]
 
     def check() -> None:
         assert {item.key for item in granted(principal_id)} == expected
@@ -457,8 +329,26 @@ def test_connectivity_identity_has_exactly_the_designed_roles(
     eventually(check)
 
 
-def _purchasing(stacks: list[Stack]) -> str:
-    return next(stack.identity for stack in stacks if stack.name == "purchases")
+@pytest.mark.req("FR-IAM-03", "FR-IAM-04")
+def test_custom_roles_have_exactly_the_designed_actions(arm: ArmClient, platform: Platform) -> None:
+    """bootstrap スタックが作るロールは、本番の階層の最上位の管理グループにあり、操作が設計どおり。
+
+    設計（role_designs.py）は、bootstrap の plan の検査も使う。
+    """
+    root = naming.management_group_resource_id(naming.management_group_ids(platform)["root"])
+    for key, role_id in naming.custom_role_ids(platform).items():
+        role = arm.get(
+            f"{root}/providers/Microsoft.Authorization/roleDefinitions/{role_id}",
+            ROLE_DEFINITION_API,
+        )["properties"]
+        assert role["roleName"] == f"{platform.root_id}-{key.replace('_', '-')}"
+        assert role["assignableScopes"] == [root]
+        (permissions,) = role["permissions"]
+        assert permissions["notActions"] == permissions["dataActions"] == []
+        assert permissions["notDataActions"] == []
+        assert (
+            role_designs.custom_role_problems(key, permissions["actions"], platform.toggles) == []
+        )
 
 
 @pytest.mark.req("FR-IAM-03", "FR-VND-02", "FR-GOV-04", "FR-VND-09")
@@ -469,135 +359,20 @@ def test_vending_identity_has_exactly_the_designed_roles(
     granted: Callable[[str], list[Any]],
     eventually: Callable[..., Any],
 ) -> None:
-    control = naming.control_plane(platform)
-    portal = naming.portal(platform)
+    """サブスクリプションを本番の階層の管理グループに置き、共有のリソースに結び付ける。
+
+    共有のリソースには、払い出した VNet を結び付けるロールと、ワークスペースをログの送り先に、
+    ストレージをフローログの書き込み先に指定するロールだけ。ほかに持つのは、カスタムの
+    Private DNS ゾーンの置き場所で接続のスタックが渡すものと、払い出したサブスクリプションの
+    所有者だけ。
+    """
     principal_id = _identity(arm, platform, "vending")["properties"]["principalId"]
-    containers = [
-        f"{control.state_storage_account_id}/blobServices/default/containers/"
-        f"{naming.state_container(stack.name)}"
-        for stack in stacks
-        if stack.identity == "vending"
-    ]
-    root = naming.management_group_resource_id(naming.management_group_ids(platform)["root"])
-    (network_role,) = arm.list(
-        f"{root}/providers/Microsoft.Authorization/roleDefinitions",
-        ROLE_DEFINITION_API,
-        **{"$filter": f"roleName eq '{platform.root_id}-vending-network'"},
-    )
-    # 払い出した VNet を、共有のリソースに結び付ける操作だけのロール。
-    # アドレスのプール、ネットワークグループ、Private DNS ゾーンと DNS の転送ルールセットのリンク、
-    # ファイアウォールの払い出しごとのルール（ルールのまとまりと IP グループ）、GatewaySubnet の
-    # 経路表の経路のほかには、何も触れない。
-    # ファイアウォール、そのポリシー、経路表、転送ルールセットそのものは、読むだけ。
-    # DDoS 保護プランは、ポリシーが VNet に付けるので、参加するだけ。
-    # ハブの VNet のピアリングは、広げた VNet のアドレス空間を同期するために、読み書きする。
-    (permissions,) = network_role["properties"]["permissions"]
-    assert network_role["properties"]["assignableScopes"] == [root]
-    assert permissions["notActions"] == permissions["dataActions"] == []
-    assert permissions["actions"]
-    for action in permissions["actions"]:
-        assert "*" not in action
-        assert action.startswith(
-            (
-                "Microsoft.Network/networkManagers/ipamPools/",
-                "Microsoft.Network/networkManagers/networkGroups/",
-                "Microsoft.Network/privateDnsZones/virtualNetworkLinks/",
-                "Microsoft.Network/dnsForwardingRulesets/virtualNetworkLinks/",
-                "Microsoft.Network/firewallPolicies/ruleCollectionGroups/",
-                "Microsoft.Network/ipGroups/",
-                "Microsoft.Network/routeTables/routes/",
-            )
-        ) or action in {
-            "Microsoft.Network/virtualNetworks/read",
-            "Microsoft.Network/firewallPolicies/read",
-            "Microsoft.Network/routeTables/read",
-            "Microsoft.Network/virtualNetworks/join/action",
-            "Microsoft.Network/virtualNetworks/virtualNetworkPeerings/read",
-            "Microsoft.Network/virtualNetworks/virtualNetworkPeerings/write",
-            "Microsoft.Network/ddosProtectionPlans/join/action",
-            "Microsoft.Network/dnsForwardingRulesets/read",
-            "Microsoft.Network/locations/dnsResolverOperationResults/read",
-            "Microsoft.Network/locations/dnsResolverOperationStatuses/read",
-        }, action
     custom_roles = naming.custom_role_ids(platform)
-    # カスタムの Private DNS ゾーンを作るロール（置き場所のリソースグループだけで持つ）と、
-    # 使う人に渡す、レコードの登録だけのロール。どちらも Private DNS のほかには触れない。
-    dns_role = arm.get(
-        f"{root}/providers/Microsoft.Authorization/roleDefinitions/{custom_roles['vending_dns']}",
-        ROLE_DEFINITION_API,
-    )
-    records_role = arm.get(
-        f"{root}/providers/Microsoft.Authorization/roleDefinitions/{custom_roles['dns_records']}",
-        ROLE_DEFINITION_API,
-    )
-    for role in (dns_role, records_role):
-        (permissions,) = role["properties"]["permissions"]
-        assert role["properties"]["assignableScopes"] == [root]
-        assert permissions["notActions"] == permissions["dataActions"] == []
-        for action in permissions["actions"]:
-            assert "*" not in action
-            assert action.startswith(
-                (
-                    "Microsoft.Network/privateDns",
-                    "Microsoft.Resources/subscriptions/resourceGroups/",
-                )
-            ), action
-    (records,) = records_role["properties"]["permissions"]
-    # レコードだけ。ゾーン、SOA、リンクは変えられない。
-    assert [
-        action
-        for action in records["actions"]
-        if action.endswith(("/write", "/delete"))
-        and action.split("/")[2] not in {"A", "AAAA", "CNAME", "MX", "PTR", "SRV", "TXT"}
-    ] == []
-    log_role = _log_destination_role(arm, platform)
-    flow_log_role = _flow_log_destination_role(arm, platform)
-    custom_dns = naming.platform_resources(platform)["custom_dns_resource_group_id"].lower()
-    # ポリシーの割り当てを、適用除外の対象に指定するロール。割り当てそのものは変えられない。
-    (exemption_role,) = arm.list(
-        f"{root}/providers/Microsoft.Authorization/roleDefinitions",
-        ROLE_DEFINITION_API,
-        **{"$filter": f"roleName eq '{platform.root_id}-policy-exemption'"},
-    )
-    assert exemption_role["properties"]["assignableScopes"] == [root]
-    assert exemption_role["properties"]["permissions"] == [
-        {
-            "actions": [
-                "Microsoft.Authorization/policyAssignments/exempt/action",
-                "Microsoft.Authorization/policyAssignments/read",
-                "Microsoft.Authorization/policySetDefinitions/read",
-            ],
-            "notActions": [],
-            "dataActions": [],
-            "notDataActions": [],
-        }
-    ]
-    # サブスクリプションを本番の階層の管理グループに置く。共有のリソースには、上のロールと、
-    # ワークスペースをログの送り先に、ストレージをフローログの書き込み先に指定するロールだけ。
-    expected = {
-        (root.lower(), roles.MANAGEMENT_GROUP_CONTRIBUTOR),
-        (root.lower(), exemption_role["name"].lower()),
-        (
-            f"/subscriptions/{platform.subscriptions['connectivity']}".lower(),
-            network_role["name"].lower(),
-        ),
-        *(
-            (f"/subscriptions/{platform.subscriptions[name]}".lower(), log_role["name"].lower())
-            for name in ("management", "security")
-        ),
-        (
-            f"/subscriptions/{platform.subscriptions['management']}".lower(),
-            flow_log_role["name"].lower(),
-        ),
-        # 払い出しごとのエージェントのプロジェクトを作る。モデルは呼べない。
-        (portal.foundry_id.lower(), portal.agent_projects_role_id.rsplit("/", 1)[-1]),
-        # 予約を買う ID を読む（購入のあるサブスクリプションに、予約の購入者のロールを付けるため）。
-        (naming.cicd_identity_id(platform, _purchasing(stacks)).lower(), roles.READER),
-        *((scope.lower(), roles.STORAGE_BLOB_DATA_CONTRIBUTOR) for scope in containers),
-    }
+    expected = _designed(platform, stacks)["vending"]
     # カスタムの Private DNS ゾーンの置き場所で、ゾーンを作り、使う人にレコードの登録を渡す。
     # 与えるのは接続のスタックで、このテストの後に動くので、あってもなくてもよい
     # （あることは、接続のスタックの仕様 test_connectivity.py が確かめる）。
+    custom_dns = naming.platform_resources(platform)["custom_dns_resource_group_id"].lower()
     delegated = {
         (custom_dns, custom_roles["vending_dns"]),
         (custom_dns, roles.RBAC_ADMINISTRATOR),
@@ -628,71 +403,19 @@ def test_vending_identity_has_exactly_the_designed_roles(
 def test_portal_identities_have_exactly_the_designed_roles(
     arm: ArmClient,
     platform: Platform,
+    stacks: list[Stack],
     granted: Callable[[str], list[Any]],
     eventually: Callable[..., Any],
 ) -> None:
     """ポータルをデプロイする ID と、ポータルが Azure を読むのに使う ID。"""
-    control = naming.control_plane(platform)
     portal = naming.portal(platform)
-    root = naming.management_group_resource_id(naming.management_group_ids(platform)["root"])
-    state = (
-        f"{control.state_storage_account_id}/blobServices/default/containers/"
-        f"{naming.state_container('portal')}"
-    )
+    designed = _designed(platform, stacks)
     deploy = _identity(arm, platform, "portal")["properties"]["principalId"]
     app = arm.get(portal.identity_id, IDENTITY_API)["properties"]["principalId"]
-    # デプロイする ID: アプリと定期通知のジョブと送信の窓口を作り直し、配布物を置き、
-    # アプリとジョブにポータルの ID を持たせる。エージェントのモデルを置き、配る前に評価する。
-    expected_deploy = {
-        (portal.resource_group_id.lower(), roles.CONTAINER_APPS_CONTRIBUTOR),
-        (portal.resource_group_id.lower(), roles.CONTAINER_APPS_JOBS_CONTRIBUTOR),
-        (portal.resource_group_id.lower(), roles.COMMUNICATION_OWNER),
-        (portal.identity_id.lower(), roles.MANAGED_IDENTITY_OPERATOR),
-        (portal.releases_container_id.lower(), roles.STORAGE_BLOB_DATA_CONTRIBUTOR),
-        (state.lower(), roles.STORAGE_BLOB_DATA_CONTRIBUTOR),
-        (portal.foundry_id.lower(), portal.agent_models_role_id.rsplit("/", 1)[-1]),
-        (portal.foundry_id.lower(), roles.FOUNDRY_USER),
-    }
-    # アドレスのプールの使用量を読むロール。操作は 2 つで、どちらも読むだけ。
-    (addresses_role,) = arm.list(
-        f"{root}/providers/Microsoft.Authorization/roleDefinitions",
-        ROLE_DEFINITION_API,
-        **{"$filter": f"roleName eq '{platform.root_id}-portal-addresses'"},
-    )
-    assert addresses_role["properties"]["assignableScopes"] == [root]
-    assert addresses_role["properties"]["permissions"] == [
-        {
-            "actions": [
-                "Microsoft.Network/networkManagers/ipamPools/getPoolUsage/action",
-                "Microsoft.Network/networkManagers/ipamPools/listAssociatedResources/action",
-            ],
-            "notActions": [],
-            "dataActions": [],
-            "notDataActions": [],
-        }
-    ]
-    # ポータルの ID: Azure のリソースを変更するロールを持たない。基盤を読み、自分の配布物を読み、
-    # 自分の記録を読み書きし、GitHub App の秘密鍵を取り込んで署名する。定期通知のジョブを起動し、
-    # そのメールを送る。エージェントを呼び出す。
-    # 常設部分用のサブスクリプションは階層の外にあるので、そこは費用だけを読む。
-    expected_app = {
-        (root.lower(), roles.READER),
-        (
-            f"/subscriptions/{platform.subscriptions['connectivity']}".lower(),
-            addresses_role["name"].lower(),
-        ),
-        (f"/subscriptions/{control.subscription_id}".lower(), roles.COST_MANAGEMENT_READER),
-        (portal.releases_container_id.lower(), roles.STORAGE_BLOB_DATA_READER),
-        (portal.records_table_id.lower(), roles.STORAGE_TABLE_DATA_CONTRIBUTOR),
-        (portal.vault_id.lower(), portal.signing_role_id.rsplit("/", 1)[-1]),
-        (portal.resource_group_id.lower(), roles.CONTAINER_APPS_JOBS_OPERATOR),
-        (portal.resource_group_id.lower(), portal.mail_role_id.rsplit("/", 1)[-1]),
-        (portal.foundry_id.lower(), roles.FOUNDRY_USER),
-    }
 
     def check() -> None:
-        assert {item.key for item in granted(deploy)} == expected_deploy
-        assert {item.key for item in granted(app)} == expected_app
+        assert {item.key for item in granted(deploy)} == designed["portal"]
+        assert {item.key for item in granted(app)} == designed["portal-app"]
 
     eventually(check)
     # ポータルの ID は、GitHub Actions からは使えない。

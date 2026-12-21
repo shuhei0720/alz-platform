@@ -2,8 +2,8 @@
 id: DES-002
 title: Detailed design (base of the always-on part)
 status: approved
-updated: 2026-12-20
-source_hash: "7549c86f4c05"
+updated: 2026-12-21
+source_hash: "70168e97603c"
 ---
 
 # Detailed design (base of the always-on part)
@@ -323,6 +323,7 @@ flowchart LR
 | CI identities are not given roles equivalent to Owner | `bootstrap` |
 | Permissions to assign roles are always granted with conditions | `bootstrap` |
 | Roles it creates list their operations one by one (no wildcards and no permission management. The only permission management operations allowed are reading policy assignments and specifying the target of an exemption) | `bootstrap` |
+| The operations of the roles it creates and the role assignments of each identity follow the same design as the live specs (`tests/spec/role_designs.py`) | `bootstrap` |
 | Policy exemptions it creates have an expiry date | All |
 | Roles assigned to the managed identities of policies are in `config/policy-roles.yaml` | `policy-canary`, `policy` |
 | Role assignments state the type of the assignee | `policy-canary`, `policy` |
@@ -331,13 +332,19 @@ flowchart LR
 What the live specs (`tests/spec/test_bootstrap.py`) check, and how it maps to the requirements, is in
 [chapter 9 of the requirements document](../requirements/REQ-001-requirements.en.md) (generated).
 
+The role design (the operations of the roles it creates, and the role assignments of each identity) is written in one place,
+`tests/spec/role_designs.py`, and both the live specs and the `bootstrap` plan check (`tests/plan/test_bootstrap_roles.py`)
+use it. The live specs run only after apply, so changing only `stacks/bootstrap/roles.tf` and forgetting the design would fail
+after the merge and stop every later stage (this happened on 2026-12-21). The plan check uses the same design, so it fails
+in the pull request.
+
 ## 7. Adding a stack
 
 1. Add it to `config/stacks.yaml` (name, apply identity, category, kinds of resources it may handle, resource providers to register).
    The position is decided by the order of dependencies. A stack that creates resources that policies refer to is placed above the policies
    ([ADR-0024](../adr/ADR-0024-policy-after-platform-resources.en.md)).
 2. If it uses a new identity, write the permissions of that identity in `stacks/bootstrap/roles.tf`, and
-   write the roles the identity should have in `tests/spec/test_bootstrap.py`.
+   write the roles the identity should have in `tests/spec/role_designs.py` (the plan check and the live specs use it).
 3. Create `stacks/<name>/`. Declare the backend `azurerm` as empty (the pipeline passes the location).
    Register the resource providers written in `config/stacks.yaml` with `azapi_resource_action`.
 4. Write the specification after deployment in `tests/spec/test_<name>.py` (replace `-` in the name with `_`).

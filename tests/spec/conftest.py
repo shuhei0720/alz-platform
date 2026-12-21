@@ -163,7 +163,8 @@ def descendants(arm: ArmClient) -> Callable[[str], list[dict[str, Any]]]:
 def landing_zone_subscriptions(arm: ArmClient, platform: config.Platform) -> dict[str, str]:
     """払い出しの名前から、サブスクリプション ID。
 
-    既存のものを使う払い出しは、定義にある。新しく作ったものは、名前で探す（まだなければ、入らない）。
+    既存のものを使う払い出しは、定義にある。新しく作ったものは、払い出しのスタックが付けるタグ（landing_zone）で探す。
+    タグを付ける前に取り消したものは、作った時の名前で探す（まだなければ、入らない）。
     """
     found: dict[str, str] = {}
     live: list[dict[str, Any]] | None = None
@@ -178,7 +179,11 @@ def landing_zone_subscriptions(arm: ArmClient, platform: config.Platform) -> dic
         ids = [
             item["subscriptionId"]
             for item in live
-            if item["displayName"] == wanted and item["state"] == "Enabled"
+            if item["state"] == "Enabled"
+            and (
+                (item.get("tags") or {}).get("landing_zone") == name
+                or item["displayName"] == wanted
+            )
         ]
         assert len(ids) <= 1, f"名前が {wanted} のサブスクリプションが {len(ids)} 個あります"
         if ids:
