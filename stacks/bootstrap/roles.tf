@@ -47,7 +47,7 @@ locals {
     # はじめの 8 個で、作成、変更、削除が通ることを、実環境で確かめた。
     # 最後の 1 つは、カスタムの Private DNS ゾーンを、ハブの VNet にリンクするためのもの。
     vending_network = {
-      description = "払い出した VNet を、アドレスのプール、ネットワークグループ、Private DNS ゾーン、DNS の転送ルールセットに結び付け、ハブの VNet を Private DNS ゾーンにリンクし、ファイアウォールに払い出しごとの経路とルールを足す操作だけを持つ。"
+      description = "払い出した VNet を、アドレスのプール、ネットワークグループ、Private DNS ゾーン、DNS の転送ルールセットに結び付け、ハブの VNet を Private DNS ゾーンにリンクし、ファイアウォールに払い出しごとの経路とルールを足し、広げた VNet とハブのピアリングを同期する操作だけを持つ。"
       actions = [
         # AI ワークロード用の VNet を、DNS Private Resolver の転送ルールセットにリンクする（stacks/landing-zones/network.tf）。
         "Microsoft.Network/dnsForwardingRulesets/read",
@@ -80,6 +80,10 @@ locals {
         "Microsoft.Network/privateDnsZones/virtualNetworkLinks/read",
         "Microsoft.Network/privateDnsZones/virtualNetworkLinks/write",
         "Microsoft.Network/virtualNetworks/join/action",
+        # 広げた VNet の、ハブ側のピアリング（AVNM が作る）を同期する（stacks/landing-zones/network.tf）。
+        # 同期は、ピアリングを読んで、そのまま書き戻す（PUT）。
+        "Microsoft.Network/virtualNetworks/virtualNetworkPeerings/read",
+        "Microsoft.Network/virtualNetworks/virtualNetworkPeerings/write",
         # DDoS 保護プランがある構成。ポリシー（Modify）が、作る VNet にプランを付ける。付いたプランへの参加は、
         # VNet を作る ID の権限で確かめられる（ないと、VNet の作成が断られる）。
         "Microsoft.Network/ddosProtectionPlans/join/action",

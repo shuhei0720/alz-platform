@@ -2,10 +2,10 @@
 id: LRN-004
 title: Network
 status: approved
-updated: 2026-12-20
+updated: 2026-12-21
 summary: AVNM and IPAM, hub and spoke, DNS, production parts, VNet growth, and detaching before removing parts
 minutes: 40
-source_hash: "73996bc3434b"
+source_hash: "16561db0cca1"
 ---
 
 # Network
@@ -276,6 +276,7 @@ A vended VNet can be grown with a request (make the `size` number in the definit
 | How it grows | `azapi_update_resource.network` rewrites the number of addresses in the allocation. Azure grows the range in place or adds a separate range (so there can be two or more ranges) |
 | What uses the ranges | IP groups (firewall rules) and the GatewaySubnet routes use all ranges after growth |
 | Order | Grow the VNet first, then create subnets (IPAM denies a subnet that falls in the added space if it is created first) |
+| Peering with the hub | After growing, sync the hub-side peering (`azapi_update_resource.hub_peering_sync`). AVNM does not sync hub-and-spoke peerings (it syncs automatically only for mesh), so without the sync, the hub cannot reach the added space |
 
 The GatewaySubnet routes split the ranges into blocks of "the size at vending" and write one route per block. `terraform_data.network_unit` remembers the size at vending.
 The keys of `for_each` must be known at plan time. If you split by blocks, the count depends only on the size in the definition (4 when vended at /24 and grown to /22).

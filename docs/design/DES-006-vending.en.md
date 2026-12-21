@@ -2,8 +2,8 @@
 id: DES-006
 title: Detailed design (vending)
 status: approved
-updated: 2026-12-20
-source_hash: "a2148f99e495"
+updated: 2026-12-21
+source_hash: "0200fa084deb"
 ---
 
 # Detailed design (vending)
@@ -370,6 +370,8 @@ VNets can be widened by request (make the `size` number smaller, [ADR-0046](../a
   part first is refused by IPAM as having no free space
   (`CannotCompletePrefixAssignmentForSubnet`, verified live).
 - What uses the ranges (IP groups, GatewaySubnet routes) uses all the ranges after widening, in the same apply (7.1).
+- For a widened `corp` VNet, the hub-side peering is synced after widening (`azapi_update_resource.hub_peering_sync`).
+  AVNM does not sync hub-and-spoke peerings, so without the sync, the hub cannot reach the added part (verified in the live environment).
 - The portal's request stops requests that narrow and requests without enough free space before the pull request
   (when the total free space is less than the number of addresses to add, or
   there is not a single free block of the original size).
@@ -614,6 +616,8 @@ Microsoft.Network/privateDnsZones/virtualNetworkLinks/read
 Microsoft.Network/privateDnsZones/virtualNetworkLinks/write
 Microsoft.Network/privateDnsZones/virtualNetworkLinks/delete
 Microsoft.Network/virtualNetworks/join/action
+Microsoft.Network/virtualNetworks/virtualNetworkPeerings/read
+Microsoft.Network/virtualNetworks/virtualNetworkPeerings/write
 Microsoft.Network/ddosProtectionPlans/join/action
 ```
 
