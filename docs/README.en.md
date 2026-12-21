@@ -57,7 +57,7 @@ The same content can also be read in the self-service portal (phase 6).
 | ADR-0047 | [Before removing costly parts, the side that uses them lets go first](adr/ADR-0047-detach-before-removal.en.md) | Approved | 2026-12-20 |
 | ADR-0048 | [Provide the documents and the portal in two languages, Japanese and English](adr/ADR-0048-bilingual-documents-and-portal.en.md) | Approved | 2026-12-20 |
 | DES-001 | [Architecture (overall design)](design/DES-001-architecture.en.md) | Approved | 2026-12-20 |
-| DES-002 | [Detailed design (base of the always-on part)](design/DES-002-control-plane.en.md) | Approved | 2026-12-20 |
+| DES-002 | [Detailed design (base of the always-on part)](design/DES-002-control-plane.en.md) | Approved | 2026-12-21 |
 | DES-003 | [Detailed design (management groups and policies)](design/DES-003-governance.en.md) | Approved | 2026-12-20 |
 | DES-004 | [Detailed design (log platform, notifications, budgets)](design/DES-004-management.en.md) | Approved | 2026-12-20 |
 | DES-005 | [Detailed design (network)](design/DES-005-network.en.md) | Approved | 2026-12-21 |

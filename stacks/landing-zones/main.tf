@@ -136,6 +136,22 @@ resource "azapi_resource" "placement" {
   retry = { error_message_regex = concat(local.retry_not_ready, ["AuthorizationFailed"]) }
 }
 
+# 払い出しの名前のタグ（landing_zone）。予約の購入のスタックとポータルが、新しく作ったサブスクリプションを、
+# このタグで見分ける（表示名は、所有者が変えられる）。今あるタグに重ねて書くので、利用者のタグは残る。
+# 利用者が消しても、次の実行で戻す。取り消しても、タグは残す（何もしない）。
+resource "azapi_update_resource" "subscription_tag" {
+  count = local.defined ? 1 : 0
+
+  type        = "Microsoft.Resources/tags@2024-03-01"
+  resource_id = "${local.subscription}/providers/Microsoft.Resources/tags/default"
+
+  body = {
+    properties = { tags = { landing_zone = var.name } }
+  }
+
+  retry = { error_message_regex = concat(local.retry_not_ready, ["AuthorizationFailed"]) }
+}
+
 # --- リソースプロバイダー -------------------------------------------------------
 #
 # 基盤のポリシーと、ここで作るリソースに要るものを登録する。

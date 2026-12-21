@@ -2,7 +2,7 @@
 id: DES-002
 title: 詳細設計書（常設部分の土台）
 status: approved
-updated: 2026-12-20
+updated: 2026-12-21
 ---
 
 # 詳細設計書（常設部分の土台）
@@ -322,6 +322,7 @@ flowchart LR
 | CI 用の ID に、所有者に相当するロールを与えない | `bootstrap` |
 | ロールを割り当てる権限は、必ず条件つきで与える | `bootstrap` |
 | 作るロールは、操作を 1 つずつ列挙する（ワイルドカードと権限の管理を含まない。権限の管理で入れてよいのは、ポリシーの割り当ての読み取りと、適用除外の対象への指定だけ） | `bootstrap` |
+| 作るロールの操作と、ID ごとのロール割り当てが、実環境テストと同じ設計（`tests/spec/role_designs.py`）どおり | `bootstrap` |
 | 作るポリシーの適用除外に、期限がある | すべて |
 | ポリシーのマネージド ID に割り当てるロールが、`config/policy-roles.yaml` にある | `policy-canary`、`policy` |
 | ロール割り当てに、割り当て先の種類を書いている | `policy-canary`、`policy` |
@@ -330,13 +331,18 @@ flowchart LR
 実環境テスト（`tests/spec/test_bootstrap.py`）が確かめることと、要件との対応は、
 [要件定義書の 9 章](../requirements/REQ-001-requirements.md)（自動生成）にある。
 
+ロールの設計（作るロールの操作と、ID ごとのロール割り当て）は、`tests/spec/role_designs.py` の 1 か所に書き、
+実環境テストと、`bootstrap` の plan の検査（`tests/plan/test_bootstrap_roles.py`）の両方が使う。実環境テストは
+apply の後にしか動かないので、`stacks/bootstrap/roles.tf` だけを直して設計を直し忘れると、マージの後で落ち、
+後ろの段がすべて止まる（2026-12-21 に起きた）。plan の検査が同じ設計で確かめるので、PR の段階で落ちる。
+
 ## 7. スタックを足すとき
 
 1. `config/stacks.yaml` に足す（名前、apply 用の ID、区分、扱ってよいリソースの種類、登録するリソースプロバイダー）。
    位置は、依存の順で決める。ポリシーが参照するリソースを作るスタックは、ポリシーより上に置く
    （[ADR-0024](../adr/ADR-0024-policy-after-platform-resources.md)）。
 2. 新しい ID を使うなら、`stacks/bootstrap/roles.tf` にその ID の権限を書き、
-   `tests/spec/test_bootstrap.py` に、その ID が持つはずのロールを書く。
+   `tests/spec/role_designs.py` に、その ID が持つはずのロールを書く（plan の検査と実環境テストが使う）。
 3. `stacks/<名前>/` を作る。backend は `azurerm` を空で宣言する（置き場所はパイプラインが渡す）。
    リソースプロバイダーは、`config/stacks.yaml` に書いたものを `azapi_resource_action` で登録する。
 4. `tests/spec/test_<名前>.py` に、デプロイ後の仕様を書く（名前の `-` は `_` にする）。

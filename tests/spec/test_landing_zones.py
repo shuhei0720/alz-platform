@@ -36,6 +36,7 @@ DEPLOYMENT_API = "2024-11-01"
 ROLE_ASSIGNMENT_API = "2022-04-01"
 PROVIDERS_API = "2021-04-01"
 FEATURES_API = "2021-07-01"
+TAGS_API = "2024-03-01"
 
 ROLES = {"owner": roles.OWNER, "contributor": roles.CONTRIBUTOR, "reader": roles.READER}
 DEFINITIONS = config.read_landing_zones(PATHS.config)
@@ -305,17 +306,22 @@ def test_every_network_keeps_flow_logs(
 def test_networks_take_their_address_from_the_landing_zone_pool(
     arm: ArmClient, definition: dict, zone: dict[str, Any]
 ) -> None:
-    """VNet のアドレスは、払い出し用のプールから、指定した大きさで割り当てられていること。"""
+    """VNet のアドレスは、払い出し用のプールから、指定した大きさで割り当てられていること。
+
+    広げると、Azure は同じ場所で広げるか、離れた範囲を足す（docs/adr/ADR-0046）。範囲が
+    2 つ以上でも、合わせた大きさが定義の大きさで、どれもプールの中にあればよい。
+    """
     for region, network in zone["networks"].items():
         live = arm.get(network["virtual_network_id"], NETWORK_API)
         space = live["properties"]["addressSpace"]
+        ranges = [ipaddress.ip_network(prefix) for prefix in space["addressPrefixes"]]
+        pool = ipaddress.ip_network(network["pool"]["address_prefix"])
 
         assert live["location"] == region
-        (prefix,) = space["addressPrefixes"]
-        assert ipaddress.ip_network(prefix).prefixlen == definition["networks"][region]["size"]
-        assert ipaddress.ip_network(prefix).subnet_of(
-            ipaddress.ip_network(network["pool"]["address_prefix"])
-        )
+        assert ranges, region
+        size = definition["networks"][region]["size"]
+        assert sum(item.num_addresses for item in ranges) == 2 ** (32 - size), ranges
+        assert all(item.subnet_of(pool) for item in ranges), ranges
         assert [item["pool"]["id"].lower() for item in space["ipamPoolPrefixAllocations"]] == [
             network["pool"]["id"].lower()
         ]
@@ -553,11 +559,14 @@ def test_platform_made_subnets_are_private_and_filtered(
         for subnet in wanted:
             properties = subnets[subnet["name"]]
             found = properties.get("addressPrefixes") or [properties["addressPrefix"]]
-            (prefix,) = (ipaddress.ip_network(item) for item in found)
-            made.append(prefix)
+            # 基盤が作るのは、範囲 1 つ。作った後は利用者に任せるので、範囲を足していてもよい。
+            prefixes = [ipaddress.ip_network(item) for item in found]
+            made.extend(prefixes)
 
-            assert prefix.prefixlen == subnet["size"], subnet["name"]
-            assert any(prefix.subnet_of(item) for item in ranges), subnet["name"]
+            assert any(prefix.prefixlen == subnet["size"] for prefix in prefixes), subnet["name"]
+            assert all(any(prefix.subnet_of(item) for item in ranges) for prefix in prefixes), (
+                subnet["name"]
+            )
             assert properties["defaultOutboundAccess"] is False
             delegations = [
                 item["properties"]["serviceName"] for item in properties.get("delegations", [])
@@ -706,6 +715,45 @@ def test_only_corp_networks_are_connected_to_the_hub(
                 assert peers == {}
 
         eventually(check, timeout=900, interval=30)
+
+
+@pytest.mark.req("FR-NET-10")
+def test_networks_outside_corp_use_the_azure_dns(
+    arm: ArmClient, definition: dict, zone: dict[str, Any]
+) -> None:
+    """online と sandbox の VNet の DNS サーバーは、Azure の既定（空）であること。
+
+    ハブにつながらないので、ファイアウォールの DNS プロキシには届かない。corp から移した VNet も、
+    払い出しのスタックが既定に戻す（network.tf の azapi_update_resource.network）。
+    """
+    if definition["management_group"] == "corp":
+        pytest.skip("corp の DNS は、test_corp_networks_go_through_the_firewall_when_there_is_one")
+    for region, network in zone["networks"].items():
+        live = arm.get(network["virtual_network_id"], NETWORK_API)["properties"]
+        assert (live.get("dhcpOptions") or {}).get("dnsServers", []) == [], region
+
+
+@pytest.mark.req("FR-GOV-06", "FR-VND-04")
+def test_platform_made_network_resources_carry_the_platform_tags(
+    arm: ArmClient, platform: Platform, name: str, subscription_id: str, zone: dict[str, Any]
+) -> None:
+    """VNet、NSG、経路表に、基盤のタグ（設定の tags）があること。
+
+    NSG は、サブネットがなくても VNet ごとにある。
+
+    本体は作った後は利用者に任せるので、タグだけを、タグの API で書き続ける（network.tf の tags）。
+    サブスクリプションには、払い出しの名前のタグ（landing_zone）があること。予約の購入とポータルが、
+    新しく作ったサブスクリプションを、このタグで見分ける。
+    """
+    for network in zone["networks"].values():
+        for key in ("virtual_network_id", "security_group_id", "route_table_id"):
+            tags = arm.get(network[key], NETWORK_API).get("tags") or {}
+            assert platform.tags.items() <= tags.items(), key
+    subscription = arm.get(
+        f"/subscriptions/{subscription_id}/providers/Microsoft.Resources/tags/default",
+        TAGS_API,
+    )
+    assert subscription["properties"].get("tags", {}).get("landing_zone") == name
 
 
 @pytest.mark.req("FR-NET-09", "FR-NET-10")
