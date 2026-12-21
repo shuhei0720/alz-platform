@@ -53,7 +53,7 @@
 | ADR-0043 | [基盤の PaaS は、Network Security Perimeter で囲まない](adr/ADR-0043-no-network-security-perimeter.md) | 承認済み | 2026-12-19 |
 | ADR-0044 | [AMBA のアラートは、ライブラリのポリシーで作り、通知の宛先と片付けは Terraform が持つ](adr/ADR-0044-amba.md) | 承認済み | 2026-12-20 |
 | ADR-0045 | [AI ワークロード用の VNet は、DNS を Azure の既定に残し、ゾーンとルールセットに直接リンクする](adr/ADR-0045-ai-workload-network.md) | 承認済み | 2026-12-20 |
-| ADR-0046 | [サブネットの範囲を IPAM に選ばせ、払い出した VNet を申請で広げられるようにする](adr/ADR-0046-vnet-growth.md) | 承認済み | 2026-12-20 |
+| ADR-0046 | [サブネットの範囲を IPAM に選ばせ、払い出した VNet を申請で広げられるようにする](adr/ADR-0046-vnet-growth.md) | 承認済み | 2026-12-21 |
 | ADR-0047 | [費用のかかる部品を外す前に、使っている側から手放す](adr/ADR-0047-detach-before-removal.md) | 承認済み | 2026-12-20 |
 | ADR-0048 | [文書とポータルを、日本語と英語の 2 つの言語で提供する](adr/ADR-0048-bilingual-documents-and-portal.md) | 承認済み | 2026-12-20 |
 | DES-001 | [基本設計書（全体方式）](design/DES-001-architecture.md) | 承認済み | 2026-12-20 |
@@ -61,7 +61,7 @@
 | DES-003 | [詳細設計書（管理グループとポリシー）](design/DES-003-governance.md) | 承認済み | 2026-12-20 |
 | DES-004 | [詳細設計書（ログ基盤、通知、予算）](design/DES-004-management.md) | 承認済み | 2026-12-20 |
 | DES-005 | [詳細設計書（ネットワーク）](design/DES-005-network.md) | 承認済み | 2026-12-20 |
-| DES-006 | [詳細設計書（払い出し）](design/DES-006-vending.md) | 承認済み | 2026-12-20 |
+| DES-006 | [詳細設計書（払い出し）](design/DES-006-vending.md) | 承認済み | 2026-12-21 |
 | DES-007 | [詳細設計書（ポータル）](design/DES-007-portal.md) | 承認済み | 2026-12-21 |
 | DES-008 | [詳細設計書（チームとアプリの登録）](design/DES-008-teams.md) | 承認済み | 2026-12-19 |
 | GUIDE-001 | [ポータルの使い方](guide/GUIDE-001-portal.md) | 承認済み | 2026-12-21 |
@@ -69,7 +69,7 @@
 | LRN-001 | [全体像と思想](learn/LRN-001-overview.md) | 承認済み | 2026-12-20 |
 | LRN-002 | [管理グループとポリシー](learn/LRN-002-management-groups-and-policy.md) | 承認済み | 2026-12-20 |
 | LRN-003 | [ログとセキュリティ](learn/LRN-003-logs-and-security.md) | 承認済み | 2026-12-20 |
-| LRN-004 | [ネットワーク](learn/LRN-004-network.md) | 承認済み | 2026-12-20 |
+| LRN-004 | [ネットワーク](learn/LRN-004-network.md) | 承認済み | 2026-12-21 |
 | LRN-005 | [払い出しとチーム](learn/LRN-005-vending-and-teams.md) | 承認済み | 2026-12-20 |
 | LRN-006 | [パイプラインと ID](learn/LRN-006-pipelines-and-identities.md) | 承認済み | 2026-12-20 |
 | LRN-007 | [コードの歩き方](learn/LRN-007-code-walkthrough.md) | 承認済み | 2026-12-20 |

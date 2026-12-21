@@ -2,7 +2,7 @@
 id: DES-006
 title: 詳細設計書（払い出し）
 status: approved
-updated: 2026-12-20
+updated: 2026-12-21
 ---
 
 # 詳細設計書（払い出し）
@@ -311,6 +311,8 @@ VNet は、申請で広げられる（`size` の数を小さくする。[ADR-004
 - 基盤のサブネットは、VNet を広げた後に作る。広げた分に入るサブネットを先に作ろうとすると、IPAM が空きがないとして拒否する
   （`CannotCompletePrefixAssignmentForSubnet`。実環境で確かめた）。
 - 範囲を使うもの（IP グループ、GatewaySubnet の経路）は、同じ apply の中で、広げた後のすべての範囲を使う（7.1）。
+- 広げた `corp` の VNet は、広げた後に、ハブ側のピアリングを同期する（`azapi_update_resource.hub_peering_sync`）。
+  AVNM はハブ＆スポークのピアリングを同期しないので、同期しないと、ハブから広げた分に届かない（実環境で確かめた）。
 - ポータルの申請は、狭める申請と、空きが足りない申請を、PR の前に止める（足すアドレスの数より空きの合計が少ないか、
   元の大きさの空きが 1 つもないとき）。
 
@@ -514,6 +516,8 @@ Microsoft.Network/privateDnsZones/virtualNetworkLinks/read
 Microsoft.Network/privateDnsZones/virtualNetworkLinks/write
 Microsoft.Network/privateDnsZones/virtualNetworkLinks/delete
 Microsoft.Network/virtualNetworks/join/action
+Microsoft.Network/virtualNetworks/virtualNetworkPeerings/read
+Microsoft.Network/virtualNetworks/virtualNetworkPeerings/write
 Microsoft.Network/ddosProtectionPlans/join/action
 ```
 

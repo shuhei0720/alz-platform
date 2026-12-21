@@ -53,7 +53,7 @@ The same content can also be read in the self-service portal (phase 6).
 | ADR-0043 | [Do not put the platform's PaaS inside a Network Security Perimeter](adr/ADR-0043-no-network-security-perimeter.en.md) | Approved | 2026-12-19 |
 | ADR-0044 | [AMBA alerts are created by the library's policies; Terraform owns the notification recipients and the cleanup](adr/ADR-0044-amba.en.md) | Approved | 2026-12-20 |
 | ADR-0045 | [VNets for AI workloads keep the Azure default DNS and link directly to the zones and the ruleset](adr/ADR-0045-ai-workload-network.en.md) | Approved | 2026-12-20 |
-| ADR-0046 | [Let IPAM choose subnet ranges, and let vended VNets be enlarged through a request](adr/ADR-0046-vnet-growth.en.md) | Approved | 2026-12-20 |
+| ADR-0046 | [Let IPAM choose subnet ranges, and let vended VNets be enlarged through a request](adr/ADR-0046-vnet-growth.en.md) | Approved | 2026-12-21 |
 | ADR-0047 | [Before removing costly parts, the side that uses them lets go first](adr/ADR-0047-detach-before-removal.en.md) | Approved | 2026-12-20 |
 | ADR-0048 | [Provide the documents and the portal in two languages, Japanese and English](adr/ADR-0048-bilingual-documents-and-portal.en.md) | Approved | 2026-12-20 |
 | DES-001 | [Architecture (overall design)](design/DES-001-architecture.en.md) | Approved | 2026-12-20 |
@@ -61,7 +61,7 @@ The same content can also be read in the self-service portal (phase 6).
 | DES-003 | [Detailed design (management groups and policies)](design/DES-003-governance.en.md) | Approved | 2026-12-20 |
 | DES-004 | [Detailed design (log platform, notifications, budgets)](design/DES-004-management.en.md) | Approved | 2026-12-20 |
 | DES-005 | [Detailed design (network)](design/DES-005-network.en.md) | Approved | 2026-12-20 |
-| DES-006 | [Detailed design (vending)](design/DES-006-vending.en.md) | Approved | 2026-12-20 |
+| DES-006 | [Detailed design (vending)](design/DES-006-vending.en.md) | Approved | 2026-12-21 |
 | DES-007 | [Detailed design (portal)](design/DES-007-portal.en.md) | Approved | 2026-12-21 |
 | DES-008 | [Detailed design (teams and app registrations)](design/DES-008-teams.en.md) | Approved | 2026-12-19 |
 | GUIDE-001 | [Using the portal](guide/GUIDE-001-portal.en.md) | Approved | 2026-12-21 |
@@ -69,7 +69,7 @@ The same content can also be read in the self-service portal (phase 6).
 | LRN-001 | [Overview and philosophy](learn/LRN-001-overview.en.md) | Approved | 2026-12-20 |
 | LRN-002 | [Management groups and policy](learn/LRN-002-management-groups-and-policy.en.md) | Approved | 2026-12-20 |
 | LRN-003 | [Logs and security](learn/LRN-003-logs-and-security.en.md) | Approved | 2026-12-20 |
-| LRN-004 | [Network](learn/LRN-004-network.en.md) | Approved | 2026-12-20 |
+| LRN-004 | [Network](learn/LRN-004-network.en.md) | Approved | 2026-12-21 |
 | LRN-005 | [Vending and teams](learn/LRN-005-vending-and-teams.en.md) | Approved | 2026-12-20 |
 | LRN-006 | [Pipelines and identities](learn/LRN-006-pipelines-and-identities.en.md) | Approved | 2026-12-20 |
 | LRN-007 | [Finding your way around the code](learn/LRN-007-code-walkthrough.en.md) | Approved | 2026-12-20 |

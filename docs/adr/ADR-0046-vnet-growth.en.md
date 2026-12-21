@@ -2,8 +2,8 @@
 id: ADR-0046
 title: Let IPAM choose subnet ranges, and let vended VNets be enlarged through a request
 status: approved
-updated: 2026-12-20
-source_hash: "263a6e0a6ea2"
+updated: 2026-12-21
+source_hash: "a6cc00993036"
 ---
 
 # ADR-0046: Let IPAM choose subnet ranges, and let vended VNets be enlarged through a request
@@ -41,6 +41,11 @@ What was checked in the live environment (a test AVNM and pool were created in t
     The size at the time of vending is remembered by `terraform_data.network_unit` (it changes only when recreated)
 - The ranges after enlarging are read from the result of the update. Routes and IP groups get the enlarged ranges in the same apply
 - In the apply, the VNet is enlarged first, and then the subnets are created (if a subnet that goes into the added part is created first, IPAM denies it; verified in the live environment)
+- After enlarging, the hub-side peering is synced (`azapi_update_resource.hub_peering_sync`, written back with `syncRemoteAddressSpace=true`).
+  AVNM does not sync hub-and-spoke peerings (it syncs automatically only for mesh; the AVNM FAQ on Microsoft Learn). Without the sync,
+  the hub-side peering keeps the range before enlarging (`LocalNotInSync`), and the hub (firewall, gateway, on-premises) cannot reach
+  the added part. Only `corp` VNets enlarged since vending are synced. AVNM decides the name of the peering, so it is found among the
+  peerings of the hub VNet as the one whose remote is that VNet. It is recreated and synced again each time the VNet is enlarged
 
 ### Why routes are split into blocks
 
@@ -50,7 +55,8 @@ so it is not known at plan time. Splitting by blocks of the size at the time of 
 so the ranges can always be split into these blocks (if they cannot, a precondition on the routes stops the apply).
 
 The block routes are as long as or longer than the peering routes (one per VNet range), so the routes in the route table win.
-Traffic from on-premises also goes through the firewall to the enlarged ranges.
+Traffic from on-premises also goes through the firewall to the enlarged ranges. From the firewall onward, it arrives over the peering routes
+(after the peering is synced; until then, the hub has no route to the added part).
 
 ## Alternatives not chosen
 
@@ -69,6 +75,10 @@ Traffic from on-premises also goes through the firewall to the enlarged ranges.
 - The subnet ranges are not determined by the definition. The actual ranges are shown on the IP address screen of the portal or in Azure
 - Existing subnets (created by calculating ranges) stay as they are. They are not recreated
 - When the pool is fragmented and Azure adds a range smaller than a block, a precondition on the routes stops the apply. A platform administrator checks the ranges and fixes it
+- The vending identity can read and write the peerings of the connectivity subscription (needed for the sync; `vending_network` in bootstrap).
+  This permission could also change the settings of other hub peerings. The vending identity only syncs the peerings of enlarged VNets,
+  and writes the settings back as it read them
+- If a VNet is enlarged right after vending, AVNM may not have created the peering yet. Then a precondition stops the apply. Wait a few minutes and run it again
 - The first apply that brings an existing VNet under this mechanism does not enlarge it. The first apply remembers the size at the time of vending
   (`terraform_data.network_unit`) as the size in the definition at that point. If it is enlarged in the same apply, the enlarged size is remembered,
   and when Azure adds a separate range, the route blocks do not match. For sales-portal, a pull request that changed only a comment in the definition was used to remember the size first, and then it was enlarged
@@ -84,3 +94,14 @@ The japaneast VNet of sales-portal was enlarged from /24 to /23, and a /24 subne
 | GatewaySubnet routes | `sales-portal-jpe` (`10.10.128.0/24`) and `sales-portal-jpe-1` (`10.10.129.0/24`). Both point to the firewall |
 | Order in the apply | At first, the subnet was created before the VNet update, and IPAM denied it (`CannotCompletePrefixAssignmentForSubnet`). It was fixed to create it after enlarging the VNet |
 | Live spec | Passed (the ranges match the IPAM allocation, the subnets do not overlap within the ranges, the routes cover all the ranges) |
+
+## Live verification (2026-12-21, free)
+
+Through a portal request (261221-df34), the japaneast VNet of sales-portal was enlarged from /23 to /22, and a /24 subnet (`snet-test`) was added.
+
+| What was checked | Result |
+|:--|:--|
+| VNet range | It grew in place (`10.10.248.0/23` → `10.10.248.0/22`). The added subnet is `10.10.250.0/24` |
+| Peering (the sync was not in place yet) | The hub side stayed `LocalNotInSync` and the spoke side `RemoteNotInSync`, unchanged after 7 minutes. The effective range on the hub side stayed /23. The check on 2026-12-20 did not look at this |
+| Syncing the hub-side peering (`az network vnet peering sync`) | Both sides became `FullyInSync`. The effective range on the hub side became /22. The other settings (such as allowing forwarded traffic) stayed as they were |
+| The same sync with Terraform (`azapi_update_resource`, `syncRemoteAddressSpace=true`) | The write-back went through, the settings did not change, and the next plan had no changes |

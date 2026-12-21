@@ -231,6 +231,7 @@ stacks:
       - Microsoft.Network/routeTables/routes
       - Microsoft.Network/virtualNetworks
       - Microsoft.Network/virtualNetworks/subnets
+      - Microsoft.Network/virtualNetworks/virtualNetworkPeerings
       - Microsoft.Resources/resourceGroups
       - Microsoft.Security/pricings
       - Microsoft.Security/securityContacts

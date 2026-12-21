@@ -171,6 +171,67 @@ resource "terraform_data" "network_unit" {
   }
 }
 
+# --- ハブとのピアリングの同期 -------------------------------------------------------
+#
+# corp の VNet とハブのピアリングは、AVNM（ハブ＆スポークの接続構成）が作る。AVNM は、VNet を広げても、
+# ピアリングを同期しない（自動で同期するのは mesh だけ）。同期しないと、ハブ側のピアリングは広げる前の範囲のまま
+# （LocalNotInSync）で、ハブ（ファイアウォール、ゲートウェイ、オンプレミス）から、広げた分に届かない（実環境で確認）。
+# そこで、広げた VNet のハブ側のピアリングを、広げるたびに同期する（syncRemoteAddressSpace）。
+#
+# - 対象は、払い出したときより広げた corp の VNet だけ（network_unit と比べるので、plan の時に分かる）。
+#   払い出したばかりの VNet は、AVNM がまだピアリングを作っていないことがあるので、対象にしない
+# - ピアリングの名前は AVNM が決める。ハブの VNet のピアリングから、相手がこの VNet のものを探す
+# - 同期は、ピアリングを読んで、そのまま書き戻す（PUT）だけ。設定は変わらない（実環境で確認）
+
+locals {
+  # 基盤を削除しているあいだは、ハブがないので、読まない（var.platform_deployed）。
+  grown_networks = var.platform_deployed && local.corp ? {
+    for region, network in local.networks : region => network
+    if network.size < terraform_data.network_unit[region].input
+  } : {}
+
+  hub_peering_ids = {
+    for region, list in data.azapi_resource_list.hub_peerings : region => one([
+      for peering in list.output.peerings : peering.id
+      if lower(peering.remote) == lower(azapi_resource.network[region].id)
+    ])
+  }
+}
+
+data "azapi_resource_list" "hub_peerings" {
+  for_each = local.grown_networks
+
+  type                   = "Microsoft.Network/virtualNetworks/virtualNetworkPeerings@2026-03-01"
+  parent_id              = local.resources.network_regions[each.key].hub_virtual_network_id
+  response_export_values = { peerings = "value[].{id: id, remote: properties.remoteVirtualNetwork.id}" }
+}
+
+resource "azapi_update_resource" "hub_peering_sync" {
+  for_each = local.grown_networks
+
+  type        = "Microsoft.Network/virtualNetworks/virtualNetworkPeerings@2026-03-01"
+  resource_id = local.hub_peering_ids[each.key]
+  body        = {}
+
+  update_query_parameters = { syncRemoteAddressSpace = ["true"] }
+
+  # 広げるたびに、作り直して（もう一度書き戻して）同期する。
+  replace_triggers_external_values = each.value.size
+
+  # 権限（bootstrap の vending_network）を足した直後は、ロールの定義が行き渡るまで断られることがある。
+  retry = { error_message_regex = ["AnotherOperationInProgress", "AuthorizationFailed"] }
+
+  lifecycle {
+    precondition {
+      condition     = local.hub_peering_ids[each.key] != null
+      error_message = "ハブ（${each.key}）に、この VNet とのピアリングがまだありません。AVNM がピアリングを作るまで数分待ってから、もう一度実行してください。"
+    }
+  }
+
+  # 広げた後に同期する。
+  depends_on = [azapi_update_resource.network]
+}
+
 # 基盤が作るサブネットに付ける、空のネットワークセキュリティグループ。ルールは利用者が足す。
 resource "azapi_resource" "security_group" {
   for_each = { for region, network in local.networks : region => network if length(network.subnets) > 0 }

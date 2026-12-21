@@ -682,6 +682,8 @@ def test_only_corp_networks_are_connected_to_the_hub(
     """corp の VNet は、同じリージョンのハブにつながる。online と sandbox は、つながらない。
 
     ネットワークグループに入れると、AVNM がピアリングを張る。張り終わるまで、数分かかることがある。
+    広げた VNet でも、ピアリングは同期済み（両側が、いまの範囲を知っている）。
+    AVNM は同期しないので、払い出しのスタックが同期する（network.tf の hub_peering_sync）。
     """
     for network in zone["networks"].values():
         if network["member_id"]:
@@ -699,6 +701,7 @@ def test_only_corp_networks_are_connected_to_the_hub(
             if definition["management_group"] == "corp":
                 assert set(peers) == {network["hub_virtual_network_id"].lower()}
                 assert all(item["peeringState"] == "Connected" for item in peers.values())
+                assert all(item["peeringSyncLevel"] == "FullyInSync" for item in peers.values())
             else:
                 assert peers == {}
 

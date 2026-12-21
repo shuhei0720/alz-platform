@@ -2,7 +2,7 @@
 id: LRN-004
 title: ネットワーク
 status: approved
-updated: 2026-12-20
+updated: 2026-12-21
 summary: AVNM と IPAM、ハブとスポーク、DNS、production の部品、VNet の拡張、部品を外す前の切り離し
 minutes: 40
 ---
@@ -275,6 +275,7 @@ networks:
 | 広げ方 | `azapi_update_resource.network` が、割り当ての個数を書き換える。Azure は同じ場所で広げるか、離れた範囲を足す（範囲が 2 つ以上になる） |
 | 範囲を使うもの | IP グループ（ファイアウォールのルール）と GatewaySubnet の経路は、広げた後のすべての範囲を使う |
 | 順番 | VNet を広げてから、サブネットを作る（広げた分に入るサブネットを先に作ると、IPAM が拒否する） |
+| ハブとのピアリング | 広げた後に、ハブ側のピアリングを同期する（`azapi_update_resource.hub_peering_sync`）。AVNM はハブ＆スポークのピアリングを同期しない（自動で同期するのは mesh だけ）ので、同期しないと、ハブから広げた分に届かない |
 
 GatewaySubnet の経路は、範囲を「払い出したときの大きさ」の区切りに分けて、1 つずつ書きます。払い出したときの大きさは `terraform_data.network_unit` が覚えます。
 `for_each` のキーは plan の時に決まっていなければなりません。区切りで分ければ、数は定義の大きさだけで決まります（/24 で払い出して /22 に広げたら 4 つ）。
