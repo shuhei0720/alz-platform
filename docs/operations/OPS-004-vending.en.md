@@ -2,8 +2,8 @@
 id: OPS-004
 title: Vending procedures
 status: approved
-updated: 2026-12-19
-source_hash: "150935198295"
+updated: 2026-12-21
+source_hash: "df447ca53ba7"
 ---
 
 # Vending procedures
@@ -27,7 +27,7 @@ Normally, users request in the portal and platform administrators approve in the
 | It stays at "Checks failed" | From the list of checks, open the failed check in GitHub and find the cause. If the content of the request is the cause, reject it. If it is a temporary failure, rerun the check in GitHub |
 | It became "Apply failed" | It also arrives as a GitHub Issue. Open the failed run and fix the cause. It is applied by the merge into `main` after the fix, or by the daily scheduled run |
 | Approval shows "Could not merge the PR" | After the request, the same file was changed by another PR. Reject it and ask the requester to submit again |
-| A vending request that uses an existing subscription | Before approval, do steps 1 and 2 of "Vend (use an existing subscription)" below |
+| A vending request that uses an existing subscription | Before approval, do steps 1 and 2 of "Vend (use an existing subscription)" below. If they are not done, the portal refuses the approval and tells what is not done (the management group, or the owner assignment). Do them, then press "Approve" again |
 
 Do not merge or close request PRs directly in GitHub. If you merge one, the portal's records do not show who approved it.
 If you close one, the portal treats it as rejected.
@@ -121,6 +121,7 @@ the explanation for users is in [GUIDE-002](../guide/GUIDE-002-guardrails.en.md)
    (`<root_id>-landingzones` in the ID becomes `landingzones`, and the top level is `root`).
    Make the scope as narrow as possible (a resource group, or a single resource). Create the resource group and resource first.
 3. In the plan of the PR, check the exemption that will be created. If you write an assignment that does not exist, or a policy that is not in the assignment, the plan fails.
+   A request in the portal refuses these before it is submitted, as well as a resource group or resource that does not exist, a policy that is not in MCSB, and an expiry that has passed.
 4. If the reason and the expiry date (if one is set) are reasonable, merge. The workflow "Vending" applies it only to that vending. It takes effect right after it is created.
 
 - To extend, submit a PR that rewrites `expires`. To remove the expiry date, delete `expires`.

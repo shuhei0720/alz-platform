@@ -312,6 +312,15 @@ _VNET_PATH = re.compile(
     r"/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\.Network/virtualNetworks/[^/]+",
     re.IGNORECASE,
 )
+_GROUP_PATH = re.compile(r"/subscriptions/([^/]+)/resourceGroups/([^/]+)", re.IGNORECASE)
+_RESOURCES_PATH = re.compile(
+    r"/subscriptions/([^/]+)/resourceGroups/([^/]+)/resources", re.IGNORECASE
+)
+_RESOURCE_FILTER = re.compile(r"resourceType eq '([^']+)' and name eq '((?:[^']|'')*)'")
+_POLICY_ASSIGNMENT_PATH = re.compile(
+    r".*/providers/Microsoft\.Authorization/policyAssignments/[^/]+", re.IGNORECASE
+)
+_PLACED = re.compile(r"subscriptionId == '([0-9a-f-]+)'")
 
 
 class DemoCredential:
@@ -370,6 +379,15 @@ class DemoAzure:
         self.subnet_uses: dict[str, dict[str, list[dict[str, str]]]] = {}
         """サブネットを使っているもの。<VNet の ID（小文字）>/<サブネット> から、
         Azure の項目（ipConfigurations など）。"""
+        self.resource_groups: dict[str, set[str]] = {}
+        """利用者のリソースグループ。サブスクリプションの ID から、名前（小文字）。"""
+        self.resources: dict[str, set[str]] = {}
+        """利用者のリソース。サブスクリプションの ID から、
+        <リソースグループ>/<プロバイダー>/<種類>/<名前>（小文字）。"""
+        self.unplaced: set[str] = set()
+        """最上位の管理グループの下にない、サブスクリプション（既存のものを使う払い出しの準備の前）。"""
+        self.unowned: set[str] = set()
+        """払い出しの ID が所有者でない、サブスクリプション（同じく、準備の前）。"""
         self.team_members: Callable[[str], set[str]] = lambda team: set()
         """チームのグループのメンバー（オブジェクト ID）。見本の Graph が答える。"""
         self.team_groups: Callable[[], dict[str, str]] = dict
@@ -387,6 +405,23 @@ class DemoAzure:
             },
         )
 
+        self._user_resources()
+
+    def _user_resources(self) -> None:
+        """利用者のリソースグループとリソース。見本の準拠と推奨事項、払い出しの定義に出てくるもの。"""
+        self.resources = {key: set(value) for key, value in self._insights.resources().items()}
+        self.resource_groups = {
+            key: {rest.split("/", 1)[0] for rest in value} for key, value in self.resources.items()
+        }
+        for definition in LANDING_ZONES.values():
+            for item in definition.get("exemptions", []):
+                if item.get("resource_group"):
+                    self.resource_groups.setdefault(definition["subscription_id"], set()).add(
+                        item["resource_group"].lower()
+                    )
+        self.unplaced = set()
+        self.unowned = set()
+
     def _has(self, stack: str) -> bool:
         """このスタックが作るものが、いま Azure にあるか。"""
         return self.changed().get(stack, self.state == "deployed")
@@ -403,6 +438,7 @@ class DemoAzure:
         self.applied = {}
         self.reservations = reservations(self._platform)
         self.mails = []
+        self._user_resources()
 
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self._handle)
@@ -673,6 +709,20 @@ class DemoAzure:
 
     def role_assignments(self, subscription_id: str, object_id: str) -> list[dict[str, Any]]:
         scope = f"/subscriptions/{subscription_id}"
+        if object_id == demo_access.VENDING:
+            # 払い出しの ID は、払い出したサブスクリプションの所有者（作ったか、準備で割り当てた）。
+            if subscription_id in self.unowned:
+                return []
+            owner = f"{scope}{roles.definition_id(roles.OWNER)}"
+            return [
+                {
+                    "properties": {
+                        "scope": scope,
+                        "roleDefinitionId": owner,
+                        "principalId": object_id,
+                    }
+                }
+            ]
         granted = [
             (target, role, suffix)
             for persona, target, role, suffix in _ASSIGNMENTS
@@ -736,6 +786,8 @@ class DemoAzure:
                 return _json({"data": self.subscriptions()})
             if "alzportal:management-groups" in query:
                 return _json({"data": self.management_groups()})
+            if "alzportal:placed" in query:
+                return _json({"data": self._placed(query)})
             for mark, rows in (
                 ("network", self.network),
                 ("dns", self.dns),
@@ -807,7 +859,40 @@ class DemoAzure:
                 return _json(
                     {"value": self.role_assignments(assignments.group(1), object_id.group(1))}
                 )
+        if request.method == "GET" and _POLICY_ASSIGNMENT_PATH.fullmatch(path):
+            found = self._insights.policy_assignment(path) if self._has("policy") else None
+            if found:
+                return _json(found)
+        resources = _RESOURCES_PATH.fullmatch(path)
+        if request.method == "GET" and resources:
+            return _json({"value": self._resources(resources[1], resources[2], request)})
+        group = _GROUP_PATH.fullmatch(path)
+        if (
+            request.method == "GET"
+            and group
+            and group[2].lower() in self.resource_groups.get(group[1], set())
+        ):
+            return _json({"id": path, "name": group[2]})
         return _json({"error": {"code": "NotInDemo", "message": f"Not in the demo: {path}"}}, 404)
+
+    def _placed(self, query: str) -> list[dict[str, str]]:
+        """最上位の管理グループの下にある、そのサブスクリプション。見本では、準備の前のもの
+        （`unplaced`）のほかは、どれも下にある。"""
+        found = _PLACED.search(query)
+        return [{"id": found[1]}] if found and found[1] not in self.unplaced else []
+
+    def _resources(
+        self, subscription_id: str, group: str, request: httpx.Request
+    ) -> list[dict[str, str]]:
+        """リソースグループの中の、その種類と名前のリソース。"""
+        found = _RESOURCE_FILTER.search(request.url.params.get("$filter", ""))
+        if not found:
+            return []
+        kind, name = found[1], found[2].replace("''", "'")
+        wanted = f"{group}/{kind}/{name}".lower()
+        if wanted not in self.resources.get(subscription_id, set()):
+            return []
+        return [{"name": name, "type": kind}]
 
     def virtual_network(self, path: str) -> dict[str, Any] | None:
         """払い出しの VNet（GET の応答）。基盤のサブネットは、VNet の範囲の頭から順に取る。"""

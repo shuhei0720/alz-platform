@@ -3,7 +3,7 @@ id: GUIDE-001
 title: Using the portal
 status: approved
 updated: 2026-12-21
-source_hash: "b38dfbe9b9a2"
+source_hash: "1eb43bff75bf"
 ---
 
 # Using the portal
@@ -228,6 +228,10 @@ For a request that is not listed here, tell us through "Question".
   people joining and leaving are handled on the team screen, and no request is needed ("Use teams" below). When operating Azure as a team app
   from GitHub Actions or similar, choose that app under "App" (you do not need to look up the object ID). The object ID is shown in the Azure portal when you open
   "Microsoft Entra ID" → "Users" (or "Groups") → the principal.
+  - If the object ID is not in Entra ID, or its type (user, group, service principal) is different, you are told before it is submitted.
+  - If the same role was given to the same principal outside requests (in the Azure portal and so on), you are told before it is submitted. Remove that assignment, then submit again.
+- A landing zone that uses an existing subscription is approved after a platform administrator prepares it (moving it to the management group, and the vending permission).
+  Even after the checks pass, the approval can take some time.
 
 ### Check progress
 

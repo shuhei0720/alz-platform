@@ -205,7 +205,14 @@ GitHub の環境に承認者を設定していれば、apply の前に、GitHub 
    見つかれば、それだけを知らせます（`_retired`、`_fixed_networks`）。
 4. CI と同じ検証（`alzkit validate`）。
 5. Azure のいまの様子と合うか。新しく払い出す VNet がいまの空きに入るか、消すサブネットが空か、足すサブネットが VNet の空きに入るか
-   （[src/alzportal/spokes.py](../../src/alzportal/spokes.py)）、ほかの払い出しへの進行中の申請と取り合わないか（`_contended`）など。
+   （[src/alzportal/spokes.py](../../src/alzportal/spokes.py)）、ほかの払い出しへの進行中の申請と取り合わないか（`_contended`）。
+   権限の相手が Entra ID にあり、定義の外で同じロールが付いていないか（`_grantees`）。適用除外の割り当て、ポリシー、
+   リソースグループとリソースがあり、期限が過ぎていないか（`_exemption_targets`）。基盤の設定では、MCSB のポリシー、
+   定期通知の割り当て、Bastion の SKU（`_platform_targets`）。読むのは [src/alzportal/targets.py](../../src/alzportal/targets.py) です。
+
+既存のサブスクリプションを使う払い出しだけは、承認のときにも確かめます（`_prepared`）。基盤管理者の準備（最上位の管理グループへの移動と、
+払い出し用の ID を所有者にすること）は、申請の後にするので、提出のときには、まだ済んでいないのが普通です。
+払い出しの plan はサブスクリプションの中を読まないので、準備が済んでいなくても通り、適用で落ちます。そのため、承認でマージする前に止めます。
 
 払い出したサブネットの名前と大きさは、フォームで押せません（スキーマの `x-kept`）。作った後のサブネットは、利用者に任せているためです。
 

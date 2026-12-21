@@ -3,7 +3,7 @@ id: DES-007
 title: Detailed design (portal)
 status: approved
 updated: 2026-12-21
-source_hash: "c6f1041ec55b"
+source_hash: "2e26b01d0175"
 ---
 
 # Detailed design (portal)
@@ -967,8 +967,18 @@ The kind of a request is decided by which items of a configuration file it chang
        When the same request grows the VNet, the free space grows, so this is not checked (the validation in 4 checks it on the definition).
      - Whether it contends with requests in progress for other landing zones. In progress means waiting for approval, or approved and not yet applied
        (nothing has been made in Azure yet). A new landing zone that uses the same subscription, and a VNet that does not fit together with them, are refused.
-     - The principals of permissions, the targets of policy exemptions and so on (there are more for each kind in 10.1).
-     For requests that change the platform settings, the two checks in 10.6 are done instead. For purchasing reservations, the estimate in 10.7 is checked instead.
+     - Whether newly written principals of permissions are in Entra ID. For those written by object ID, whether the type (user, group,
+       service principal) matches. Whether the same principal already has the same role on the subscription, assigned outside the landing zone definition
+       (Azure cannot make two assignments of the same principal and role at the same scope, and the apply fails). Teams and apps are checked by their group and
+       service principal. Teams and apps not yet in Entra ID (made by a request) are not checked.
+     - Policy exemptions that are newly written or changed. Whether the expiry has passed (the pipeline silently skips expired ones).
+       Whether the MCSB policies (`mcsb`) are in MCSB (v1, v2) (ones that are not fail a precondition in the plan).
+       While the platform is deployed, also whether the assignment is in the platform (if not, the plan fails), whether the target policies (reference IDs) are in
+       the initiative of that assignment (an assignment of a single policy takes no targets), and whether the resource group and resource are in the
+       subscription (if not, the apply fails). While the platform is destroyed, there are no assignments and no exemptions are made, so
+       these 3 are skipped (the plan after the deploy checks them).
+     When something cannot be read (a temporary problem in Entra ID or Azure), only that check is skipped. The request is not stopped.
+     For requests that change the platform settings, the checks in 10.6 are done instead. For purchasing reservations, the estimate in 10.7 is checked instead.
 - The description of the VNet size field comes with the size that can be vended now in that region (the largest free block).
   The address range itself is not chosen by the user. IPAM decides it at apply time.
 - For a vended VNet, "For AI workloads" is shown as a field that cannot be pressed, and its description says the current kind (for AI workloads, or a regular VNet).
@@ -1001,6 +1011,14 @@ The kind of a request is decided by which items of a configuration file it chang
 - While a screen is open, the portal asks GitHub. The same request is asked at most once every 10 seconds, however many people are looking.
 - Only those "Waiting for approval" can be approved. The merge specifies the PR content (commit) at the time of approval, so
   a PR that was rewritten after it was looked at is not merged.
+- For a landing zone that uses an existing subscription, approval checks that the platform administrator has prepared it
+  (steps 1 and 2 of "Vend (use an existing subscription)" in [OPS-004](../operations/OPS-004-vending.en.md)):
+  whether the subscription is under the top management group (Azure Resource Graph), and whether the vending identity is
+  an owner of the subscription (role assignments; those at a resource group scope do not count). If not, it tells what is not done and
+  does not merge. When these cannot be read, it does not merge either (wait a little and approve again).
+  - This is checked at approval, not at submission, because the platform administrator prepares it after the request and before the approval.
+  - The plan of the vending pipeline does not read inside the subscription, so it passes even when the preparation is not done,
+    and the apply after the merge fails for lack of permissions.
 - Approval, rejection, and withdrawal are first written to the portal's records, and then GitHub is operated. When the record cannot be written, nothing is done.
 - The portal deletes the branch of a request after it is settled (merged, rejected, withdrawn).
 - Creating an account is not made into a PR, so it goes Waiting for approval → Waiting for receipt → Done. If it cannot be created when received (the same sign-in
@@ -1074,13 +1092,19 @@ read the content of a change to decide, and the protection would get complicated
 - They can be submitted even while the platform is not deployed (decide first, then deploy). In that case it goes only as far as the merge, and nothing is created in Azure
   (the platform pipeline only runs plan). It is applied at the next deployment.
   What is needed is that the GitHub App initial setup is done, and that no platform deploy or destroy is running.
-- At submission, in addition to the schema and the same validation as CI, the following 2 things are checked.
+- At submission, in addition to the schema and the same validation as CI, the following are checked.
   - Whether new reservations, and reservations whose range changed, are within the currently free ranges of the pool they go into (the same reads as 9.3).
     Skipped when IPAM cannot be read or the pool does not exist yet. Overlapping reservations are refused by IPAM at apply time.
   - While the platform is deployed, whether the short names and address spaces of deployed regions have been changed, or regions removed.
     Short names and address spaces are part of resource names and pool ranges, so changing them would mean recreating the hubs and other resources.
     Removing a region needs the platform to be destroyed, because one apply cannot keep the order in which the network manager configuration is deleted
     (the plan checks refuse it too; DES-005 section 5). Regions can be added while the platform is deployed.
+  - While the platform is deployed, whether the assignments newly written in the important policies of scheduled notifications (`notifications.policies`) are in the platform.
+    An assignment that does not exist would never show in the notices.
+  - Whether the policies of platform-wide exemptions that are newly written or changed are in MCSB (v1, v2).
+  - While the platform is deployed, whether the SKU of the deployed Azure Bastion is lowered (Basic < Standard < Premium).
+    Azure can raise it but cannot lower it, and the apply fails. To lower it, disable Bastion and apply, then
+    enable it and choose the SKU.
 - The primary region and its short name cannot be changed after seeding. They are part of the location and names of the always-on part (the portal, the place for state).
   Seeding records them in `config/seed.yaml`, and validation (`alzkit validate`) does not pass settings that differ from the record.
   CI runs the same validation, so a PR made by hand does not pass either.

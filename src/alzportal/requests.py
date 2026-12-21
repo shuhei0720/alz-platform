@@ -30,10 +30,10 @@ from typing import Any
 
 import httpx
 
-from alzkit import config, dns, naming
+from alzkit import config, dns, naming, roles
 from alzkit.arm import ArmError
 from alzkit.graph import GraphError
-from alzportal import forms, i18n, spokes
+from alzportal import access, forms, i18n, spokes
 from alzportal.accounts import Accounts, conflict, refusal
 from alzportal.auth import Principal
 from alzportal.cache import TtlCache
@@ -42,6 +42,7 @@ from alzportal.github import GitHubApp, GitHubError
 from alzportal.i18n import t
 from alzportal.prices import Estimate, Priced
 from alzportal.records import REQUEST, Records
+from alzportal.targets import Targets
 from alzportal.teams import Person
 
 log = logging.getLogger("alzportal")
@@ -194,6 +195,7 @@ class Requests:
         networks: Callable[[str, Mapping[str, Any], str], dict[str, Any] | None] = (
             lambda name, definition, region: None
         ),
+        targets: Targets | None = None,
         remember: float = 10,
         clock: Callable[[], float] = time.time,
     ) -> None:
@@ -217,6 +219,8 @@ class Requests:
         """`main` にある払い出しの定義（directory.py の `definitions`）。"""
         self._networks = networks
         """払い出しの VNet の、Azure でのいまの様子（spokes.py の `virtual_network`）。"""
+        self._targets = targets
+        """申請に書いた相手と対象の、Azure と Entra ID でのいまの様子（targets.py）。"""
         self._clock = clock
         # 進み具合は、GitHub に聞いて決める。何人が見ていても、同じ申請を聞くのは 10 秒に 1 回。
         self._remembered = TtlCache(remember)
@@ -362,6 +366,9 @@ class Requests:
                 + self._zones_requested(kind, name, current, definition)
                 + self._subnets(name, current, definition)
                 + self._contended(kind, name, current, definition)
+                + self._grantees(name, current, definition)
+                + self._exemption_targets(name, current, definition)
+                + self._platform_targets(kind, current, definition)
             )
         buying = kind.key == PURCHASE
         estimate = None if problems or not buying else self._estimate(name, current, definition)
@@ -790,6 +797,313 @@ class Requests:
             *({"location": f"/regions/{name}", "message": message} for name in changed),
         ]
 
+    # --- 相手と対象が、Azure と Entra ID にあるか（targets.py） ------------
+
+    def _grantees(
+        self, name: str, current: Mapping[str, Any] | None, definition: Mapping[str, Any]
+    ) -> list[dict[str, str]]:
+        """使う人のうち、新しく書いたもの。オブジェクト ID の相手が Entra ID にいて、書いた種類と
+        合うか。サブスクリプションに、定義の外で付けた同じロールがないか（あると、Azure は同じ
+        割り当てを 2 つ作れず、適用が落ちる）。"""
+        if self._targets is None:
+            return []
+        before = {_grant(item) for item in (current or {}).get("access", [])}
+        wanted = [
+            (index, item)
+            for index, item in enumerate(definition.get("access", []))
+            if _grant(item) not in before
+        ]
+        if not wanted:
+            return []
+        problems = []
+        ids = [item["principal_id"] for _, item in wanted if item.get("principal_id")]
+        kinds = self._targets.kinds(ids) if ids else {}
+        if kinds is None:
+            log.warning("使う人の相手を、Entra ID から読めませんでした")
+        for index, item in wanted:
+            if not item.get("principal_id") or kinds is None:
+                continue
+            found = kinds.get(item["principal_id"].lower())
+            if not found:
+                problems.append(
+                    {
+                        "location": f"/access/{index}/principal_id",
+                        "message": t(
+                            "このオブジェクト ID は、Entra ID にありません"
+                            "（消えた人やグループ、写し間違い）",
+                            "This object ID is not in Entra ID (a deleted user or group, "
+                            "or a copying mistake)",
+                        ),
+                    }
+                )
+            elif item.get("principal_type") and item["principal_type"] != found:
+                problems.append(
+                    {
+                        "location": f"/access/{index}/principal_type",
+                        "message": t(
+                            f"このオブジェクト ID は、{_principal_kinds()[found]}です",
+                            f"This object ID is a {_principal_kinds()[found]}",
+                        ),
+                    }
+                )
+        return problems + self._granted_elsewhere(name, current, definition, wanted)
+
+    def _granted_elsewhere(
+        self,
+        name: str,
+        current: Mapping[str, Any] | None,
+        definition: Mapping[str, Any],
+        wanted: list[tuple[int, Mapping[str, Any]]],
+    ) -> list[dict[str, str]]:
+        assert self._targets is not None
+        subscription = self._targets.subscription(name, definition)
+        if not subscription:
+            return []
+        # 払い出しのスタックが作った割り当て（いまの定義と、この申請の定義から決まる名前）は、除く。
+        ours = {
+            access.assignment_name(name, item)
+            for source in (current or {}, definition)
+            for item in source.get("access", [])
+        }
+        try:
+            granted = [
+                row for row in self._targets.granted(subscription) if row["name"] not in ours
+            ]
+        except ArmError as error:
+            log.warning("サブスクリプションのロールの割り当てを読めませんでした: %s", error)
+            return []
+        problems = []
+        for index, item in wanted:
+            try:
+                principal = self._principal_of(item)
+            except GraphError as error:
+                log.warning("使う人の相手を、Entra ID から読めませんでした: %s", error)
+                continue
+            role = _ROLE_IDS[item["role"]]
+            if any(row["principal_id"] == principal and row["role_id"] == role for row in granted):
+                problems.append(
+                    {
+                        "location": f"/access/{index}",
+                        "message": t(
+                            "この相手には、このサブスクリプションで、同じロールがもう付いています"
+                            "（払い出しの定義の外で付けたもの）。先に、その割り当てを外してください"
+                            "（「権限の台帳」で確かめられます）",
+                            "This principal already has the same role on this subscription "
+                            "(assigned outside the landing zone definition). Remove that "
+                            'assignment first (shown in "Access ledger")',
+                        ),
+                    }
+                )
+        return problems
+
+    def _principal_of(self, item: Mapping[str, Any]) -> str:
+        """使う人の相手のオブジェクト ID（小文字）。チームとアプリがまだないときは空文字。"""
+        assert self._targets is not None
+        if item.get("team"):
+            return self._targets.team_principal(item["team"])
+        if item.get("application"):
+            return self._targets.application_principal(item["application"])
+        return str(item["principal_id"]).lower()
+
+    def _exemption_targets(
+        self, name: str, current: Mapping[str, Any] | None, definition: Mapping[str, Any]
+    ) -> list[dict[str, str]]:
+        """適用除外のうち、新しく書いたものと変えたもの。期限が過ぎていないか、MCSB のポリシーが
+        MCSB にあるか。基盤があるときは、対象の割り当てと、その中のポリシー、範囲のリソース
+        グループとリソースがあるか（ないと、plan か適用が落ちる。基盤がないあいだは、適用除外を
+        作らない）。"""
+        before = {item["name"]: item for item in (current or {}).get("exemptions", [])}
+        wanted = [
+            (index, item)
+            for index, item in enumerate(definition.get("exemptions", []))
+            if before.get(item["name"]) != item
+        ]
+        if not wanted:
+            return []
+        today = datetime.fromtimestamp(self._clock(), UTC).date().isoformat()
+        problems = [
+            {
+                "location": f"/exemptions/{index}/expires",
+                "message": t(
+                    "過ぎた日付です。今日（協定世界時）より後の日付にするか、書かないでください",
+                    "This date has passed. Write a date after today (UTC), or leave it out",
+                ),
+            }
+            for index, item in wanted
+            if item.get("expires") and item["expires"] < today
+        ]
+        problems += self._outside_benchmark(
+            [(f"/exemptions/{index}/mcsb", item.get("mcsb", [])) for index, item in wanted]
+        )
+        if self._targets is None or not self._deployed():
+            return problems
+        subscription = self._targets.subscription(name, definition)
+        for index, item in wanted:
+            pointer = f"/exemptions/{index}"
+            try:
+                problems += self._exempted_assignment(pointer, item)
+                problems += self._exempted_scope(pointer, item, subscription)
+            except ArmError as error:
+                log.warning("適用除外の対象を読めませんでした: %s", error)
+        return problems
+
+    def _exempted_assignment(self, pointer: str, item: Mapping[str, Any]) -> list[dict[str, str]]:
+        assert self._targets is not None
+        if "assignment" not in item:
+            return []
+        found = self._targets.assignment(item["assignment"])
+        if found is None:
+            return [{"location": f"{pointer}/assignment", "message": _no_assignment()}]
+        if not item.get("policies"):
+            return []
+        references = self._targets.references(found)
+        if references is None:
+            message = t(
+                "この割り当ては、ポリシー 1 つだけです。対象のポリシーは書かないでください"
+                "（割り当ての全体を除外します）",
+                "This assignment has only one policy. Leave the policies out "
+                "(the whole assignment is exempted)",
+            )
+            return [{"location": f"{pointer}/policies", "message": message}]
+        return [
+            {
+                "location": f"{pointer}/policies/{index}",
+                "message": t(
+                    "この割り当てのイニシアティブに、この参照 ID のポリシーはありません",
+                    "The initiative of this assignment has no policy with this reference ID",
+                ),
+            }
+            for index, reference in enumerate(item["policies"])
+            if reference not in references
+        ]
+
+    def _exempted_scope(
+        self, pointer: str, item: Mapping[str, Any], subscription: str
+    ) -> list[dict[str, str]]:
+        assert self._targets is not None
+        group = item.get("resource_group")
+        if not group:
+            return []
+        if not subscription:
+            message = t(
+                "サブスクリプションが、まだありません。払い出しが終わってから、リソースグループを"
+                "作って、申請してください",
+                "The subscription does not exist yet. After the landing zone is vended, create "
+                "the resource group, then submit",
+            )
+            return [{"location": f"{pointer}/resource_group", "message": message}]
+        if not self._targets.resource_group(subscription, group):
+            message = t(
+                "このリソースグループは、サブスクリプションにありません。先に作ってください",
+                "This resource group is not in the subscription. Create it first",
+            )
+            return [{"location": f"{pointer}/resource_group", "message": message}]
+        if item.get("resource") and not self._targets.resource(
+            subscription, group, item["resource"]
+        ):
+            message = t(
+                "このリソースは、リソースグループにありません。先に作ってください",
+                "This resource is not in the resource group. Create it first",
+            )
+            return [{"location": f"{pointer}/resource", "message": message}]
+        return []
+
+    def _outside_benchmark(self, wanted: list[tuple[str, list[str]]]) -> list[dict[str, str]]:
+        """MCSB のポリシー（定義の名前の GUID）のうち、MCSB のどの版にもないもの。"""
+        if self._targets is None or not any(guids for _, guids in wanted):
+            return []
+        try:
+            benchmark = self._targets.benchmark()
+        except ArmError as error:
+            log.warning("MCSB のイニシアティブを読めませんでした: %s", error)
+            return []
+        if not benchmark:
+            return []
+        return [
+            {
+                "location": f"{pointer}/{index}",
+                "message": t(
+                    "MCSB（v1、v2）にないポリシーです。推奨事項の画面の、ポリシーの定義の名前を"
+                    "写してください",
+                    "This policy is not in MCSB (v1, v2). Copy the policy definition name shown "
+                    "on the recommendations page",
+                ),
+            }
+            for pointer, guids in wanted
+            for index, guid in enumerate(guids)
+            if guid.lower() not in benchmark
+        ]
+
+    def _platform_targets(
+        self, kind: Kind, current: Mapping[str, Any] | None, definition: Mapping[str, Any]
+    ) -> list[dict[str, str]]:
+        """基盤の設定のうち、Azure のいまの様子と合わないもの。
+
+        - 基盤全体の MCSB の除外（benchmark）: ポリシーが MCSB にあるか
+        - 定期通知の重要なポリシー（settings）: 割り当てが基盤にあるか（基盤があるとき）
+        - 部品の切り替え（toggles）: デプロイ済みの Azure Bastion の SKU を下げていないか
+        """
+        if kind.key == "benchmark":
+            before = {
+                item["name"]: item for item in (current or {}).get("benchmark_exemptions", [])
+            }
+            return self._outside_benchmark(
+                [
+                    (f"/benchmark_exemptions/{index}/policies", item["policies"])
+                    for index, item in enumerate(definition.get("benchmark_exemptions", []))
+                    if before.get(item["name"]) != item
+                ]
+            )
+        if kind.key == "settings":
+            return self._notified(current, definition)
+        if kind.key == "toggles":
+            return self._bastion_downgraded(current, definition)
+        return []
+
+    def _notified(
+        self, current: Mapping[str, Any] | None, definition: Mapping[str, Any]
+    ) -> list[dict[str, str]]:
+        """定期通知の重要なポリシーのうち、新しく書いた割り当てが、基盤にあるか。"""
+        if self._targets is None or not self._deployed():
+            return []
+        before = set((current or {}).get("notifications", {}).get("policies", []))
+        problems = []
+        for index, reference in enumerate(definition.get("notifications", {}).get("policies", [])):
+            if reference in before:
+                continue
+            try:
+                found = self._targets.assignment(reference)
+            except ArmError as error:
+                log.warning("ポリシーの割り当てを読めませんでした: %s", error)
+                continue
+            if found is None:
+                problems.append(
+                    {"location": f"/notifications/policies/{index}", "message": _no_assignment()}
+                )
+        return problems
+
+    def _bastion_downgraded(
+        self, current: Mapping[str, Any] | None, definition: Mapping[str, Any]
+    ) -> list[dict[str, str]]:
+        """デプロイ済みの Azure Bastion の SKU を下げる変更。Azure が受け付けず、適用が落ちる。"""
+        if not current or not self._deployed():
+            return []
+        before = self._forms.effective(current)
+        after = self._forms.effective(definition)
+        if not (before["bastion"] and after["bastion"]):
+            return []
+        if _BASTION_SKUS.index(after["bastion_sku"]) >= _BASTION_SKUS.index(before["bastion_sku"]):
+            return []
+        message = t(
+            f"デプロイ済みの Azure Bastion の SKU は、下げられません（いまは "
+            f"{before['bastion_sku']}。Azure の制約）。下げるには、bastion を無効にして"
+            "適用してから、有効にして SKU を選んでください",
+            f"The SKU of the deployed Azure Bastion cannot be lowered (it is "
+            f"{before['bastion_sku']} now; an Azure limitation). To lower it, disable bastion "
+            "and apply, then enable it and choose the SKU",
+        )
+        return [{"location": "/toggles/bastion_sku", "message": message}]
+
     def ask(self, who: Principal, subject: str, body: str) -> Request:
         """問い合わせ。PR にしない。"""
         problems = []
@@ -1085,6 +1399,7 @@ class Requests:
             # アカウントは、申請した人が受け取るときに作る（パスワードを、その人にだけ見せる）。
             self._decide(who, number, APPROVED)
             return self._after(who, number)
+        self._prepared(row)
         pull = self._github.request("GET", f"/pulls/{row['Pull']}")
         # 先に、だれが承認したかを記録する。記録を残せないなら、マージしない。
         self._decide(who, number, APPROVED)
@@ -1113,6 +1428,45 @@ class Requests:
             raise
         self._tidy(number, close=False)
         return self._after(who, number)
+
+    def _prepared(self, row: Mapping[str, Any]) -> None:
+        """既存のサブスクリプションを使う払い出しで、基盤管理者の準備が済んでいるか。
+
+        準備（最上位の管理グループの下に移す、払い出しの ID を所有者にする）は、申請の後、
+        承認の前に、基盤管理者がする（docs/operations/OPS-004-vending.md）。申請を出す時点では、
+        まだ済んでいないのが普通なので、承認するときに確かめる。済んでいないまま承認すると、
+        払い出しの適用が、権限がなくて落ちる。
+        """
+        if self._targets is None or row["Kind"] != "subscription":
+            return
+        subscription = (json.loads(row.get("After") or "null") or {}).get("subscription_id")
+        if not subscription:
+            return
+        try:
+            missing = self._targets.unprepared(subscription)
+        except (ArmError, GraphError) as error:
+            log.warning("既存のサブスクリプションの準備を確かめられませんでした: %s", error)
+            raise Refused(
+                t(
+                    "既存のサブスクリプションの準備が済んだかを、確かめられませんでした。"
+                    "しばらくしてから、もう一度承認してください。",
+                    "Could not check whether the existing subscription is prepared. "
+                    "Approve again after a while.",
+                )
+            ) from None
+        if missing:
+            raise Refused(
+                t(
+                    "既存のサブスクリプションの準備が、済んでいません。"
+                    + "。".join(missing)
+                    + "。手順は、文書 OPS-004 の「払い出す（既存のサブスクリプションを使う）」の"
+                    " 1 と 2 です。",
+                    "The existing subscription is not prepared. "
+                    + ". ".join(missing)
+                    + '. The steps are 1 and 2 of "Vend (use an existing subscription)" in the '
+                    "document OPS-004.",
+                )
+            )
 
     def receive(self, who: Principal, number: str) -> tuple[Request, str]:
         """承認されたアカウントを作り、はじめのパスワードを返す。パスワードは、どこにも残さない。
@@ -1331,6 +1685,34 @@ def _demands(
             old = before[region]["size"]
             demands[region] = [old] * (2 ** (old - size) - 1)
     return demands
+
+
+# 使う人のロールの ID（stacks/landing-zones の role_ids）。
+_ROLE_IDS = {"owner": roles.OWNER, "contributor": roles.CONTRIBUTOR, "reader": roles.READER}
+# Azure Bastion の SKU。後ろほど上。上げることはできるが、下げることはできない。
+_BASTION_SKUS = ("Basic", "Standard", "Premium")
+
+
+def _grant(item: Mapping[str, Any]) -> tuple[str, str, str]:
+    """使う人の 1 項目を比べる形（相手、ロール、相手の種類）。"""
+    return access.grantee(item), item["role"], item.get("principal_type", "")
+
+
+def _principal_kinds() -> dict[str, str]:
+    return {
+        "User": t("ユーザー", "user"),
+        "Group": t("グループ", "group"),
+        "ServicePrincipal": t("サービスプリンシパル", "service principal"),
+    }
+
+
+def _no_assignment() -> str:
+    return t(
+        "この割り当ては、基盤にありません。ポータルの準拠の画面に出る、割り当ての名前を"
+        "写してください",
+        "This assignment is not in the platform. Copy the assignment name shown on the "
+        "compliance page of the portal",
+    )
 
 
 def _retired(kind: Kind, current: Mapping[str, Any] | None) -> list[dict[str, str]]:

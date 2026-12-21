@@ -231,17 +231,16 @@ class Access:
         dns_roles = {"owner": records, "contributor": records, "reader": roles.READER}
         found: dict[str, dict[str, str]] = {}
         for item in definition.get("access", []):
-            # 相手の書き方は、スタックの使う人のキーの前半と同じ
-            # （team:<チーム>、app:<チーム>/<アプリ>、オブジェクト ID）。
             # チームとアプリのオブジェクト ID は、スタックが Graph から読む。
             team = item.get("team", "")
             application = "" if team else item.get("application", "")
+            who = grantee(item)
             if team:
-                who, principal_type = f"team:{team}", "Group"
+                principal_type = "Group"
             elif application:
-                who, principal_type = f"app:{application}", "ServicePrincipal"
+                principal_type = "ServicePrincipal"
             else:
-                who, principal_type = item["principal_id"].lower(), item.get("principal_type", "")
+                principal_type = item.get("principal_type", "")
             base = {
                 "team": team,
                 "application": application,
@@ -249,8 +248,7 @@ class Access:
                 "principal_type": principal_type,
                 "role": item["role"],
             }
-            key = str(uuid.uuid5(LANDING_ZONE_NAMESPACE, f"{name}/{who}/{item['role']}"))
-            found[key] = {**base, "zone": ""}
+            found[assignment_name(name, item)] = {**base, "zone": ""}
             for zone in definition.get("private_dns_zones", []):
                 grant = f"{zone}/{who}/{dns_roles[item['role']]}"
                 key = str(uuid.uuid5(LANDING_ZONE_NAMESPACE, f"{name}/dns/{grant}"))
@@ -309,6 +307,21 @@ class Access:
             for row in rows
             if row["name"] in role_ids
         }
+
+
+def grantee(item: Mapping[str, Any]) -> str:
+    """使う人の相手の書き方。スタックの使う人のキーの前半と同じ
+    （team:<チーム>、app:<チーム>/<アプリ>、オブジェクト ID の小文字）。"""
+    if item.get("team"):
+        return f"team:{item['team']}"
+    if item.get("application"):
+        return f"app:{item['application']}"
+    return str(item["principal_id"]).lower()
+
+
+def assignment_name(landing_zone: str, item: Mapping[str, Any]) -> str:
+    """使う人の 1 項目から、払い出しのスタックが作る、ロールの割り当ての名前。"""
+    return str(uuid.uuid5(LANDING_ZONE_NAMESPACE, f"{landing_zone}/{grantee(item)}/{item['role']}"))
 
 
 def _person(kind: str, item: Mapping[str, Any]) -> dict[str, Any]:
