@@ -23,7 +23,8 @@ locals {
   definition = try(module.config.landing_zones[var.name], null)
   purchases  = { for item in try(local.definition.purchases, []) : item.name => item }
 
-  # サブスクリプション。既存のものは定義に、新しく作ったものは、払い出しのスタックが付けた名前で探す。
+  # サブスクリプション。既存のものは定義に、新しく作ったものは、払い出しのスタックが付けたタグ
+  # （landing_zone = 払い出しの名前）で探す。表示名は、所有者が変えられるので使わない。
   # まだ作っていなければ（払い出しの申請の PR の plan）、何も買わない。
   given           = try(local.definition.subscription_id, null)
   subscription_id = local.given != null ? local.given : try(one(data.azapi_resource_list.subscriptions[0].output.ids), null)
@@ -40,7 +41,7 @@ data "azapi_resource_list" "subscriptions" {
   parent_id = "/"
 
   response_export_values = {
-    ids = "value[?displayName == '${local.root_id}-${var.name}' && state == 'Enabled'].subscriptionId"
+    ids = "value[?tags.landing_zone == '${var.name}' && state == 'Enabled'].subscriptionId"
   }
 }
 

@@ -3,7 +3,7 @@ id: GUIDE-001
 title: Using the portal
 status: approved
 updated: 2026-12-21
-source_hash: "e979a6f9f655"
+source_hash: "f0ec0e823934"
 ---
 
 # Using the portal
@@ -454,7 +454,7 @@ It can be chosen only for internal (corp) subscriptions.
 
 - You create the Foundry resource, AI Search, Cosmos DB, and storage. Create them in the same region and the same subscription as the VNet.
 - The platform provides name resolution (DNS). The names of private endpoints are registered in the platform's Private DNS zones
-  (the policies register them automatically). Do not change the DNS servers of the VNet (the platform sets them back).
+  (the policies register them automatically). Do not change the DNS servers of the VNet (the platform sets them back. The same holds for other VNets).
 - In configurations with a firewall, the platform adds the destinations that agents use to sign in to the rules (`ai-entra-id` and `ai-identity` in the ledger).
   For other destinations, request an opening, as for other VNets.
 - An existing VNet cannot be changed into one for AI workloads later. Request it as a new VNet in another region.

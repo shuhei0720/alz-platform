@@ -4,6 +4,8 @@
 #   大きさだけを指定し、範囲は Azure が VNet の中の空きから選ぶ
 # - 大きさは、申請で広げられる（狭められない）。広げると、Azure は同じ場所で広げるか、離れた範囲を足す
 #   （実環境で確認）。DNS サーバーと大きさは、基盤が持ち続ける（azapi_update_resource.network）
+# - DNS サーバーは、どの VNet も基盤が書く。corp でファイアウォールがあれば、その DNS プロキシ。ほかは Azure の既定
+#   （corp から online に移した VNet が、届かないファイアウォールを向いたまま残らないように）
 # - corp と online の VNet は、それぞれのネットワークグループに入れる。
 #   corp は AVNM がハブにつなぐ。組織共通の拒否ルールは、どちらにも掛かる
 # - ファイアウォールの DNS プロキシがない構成では、corp の VNet を Private DNS ゾーンに直接リンクする
@@ -12,6 +14,7 @@
 # - ファイアウォールがある構成の部品（経路表、DNS、GatewaySubnet の経路、ルール）は firewall.tf
 #
 # VNet の中（サブネットの追加など）は、利用者が自分で変えてよい。作ったあとの VNet 本体は、差分の対象にしない。
+# タグは、基盤が持ち続ける（azapi_update_resource.tags）。
 
 locals {
   networks = {
@@ -102,12 +105,13 @@ resource "azapi_resource" "network" {
   retry = { error_message_regex = local.retry_not_ready }
 
   # 作ったあとは、利用者が変えてよい（サブネットなど）。大きさと DNS サーバーは、下の更新が持つ。
+  # タグも、ここでは書き直さない（書き直すと本体の PUT になり、利用者のサブネットが消える）。下の tags が持つ。
   lifecycle {
     ignore_changes = [body, tags]
   }
 }
 
-# VNet 本体のうち、作った後も基盤が持ち続けるもの: 大きさ（IPAM の割り当ての個数）と、DNS サーバー（corp）。
+# VNet 本体のうち、作った後も基盤が持ち続けるもの: 大きさ（IPAM の割り当ての個数）と、DNS サーバー。
 #
 # この更新は、いまの VNet を読んで書き戻す（PUT）。読み取り専用の割り当て済みの範囲
 # （allocatedAddressPrefixes）は書き戻されず、範囲（addressPrefixes）だけが残るので、
@@ -130,11 +134,13 @@ resource "azapi_update_resource" "network" {
           }]
         }
       },
-      # DNS は、ファイアウォールがあれば、そのリージョンのファイアウォールの DNS プロキシ（firewall.tf）。
-      # 空にすると、Azure の既定の DNS に戻る（Azure は、空の一覧をそのまま返す。実環境で確認）。
-      local.corp ? {
-        dhcpOptions = { dnsServers = local.toggles.firewall && !each.value.ai ? [local.firewall_ip[each.key]] : [] }
-      } : {},
+      # DNS は、corp でファイアウォールがあれば、そのリージョンのファイアウォールの DNS プロキシ（firewall.tf）。
+      # ほか（online、sandbox、AI ワークロード用、ファイアウォールのない構成）は空。空にすると、Azure の既定の DNS に戻る
+      # （Azure は、空の一覧をそのまま返す。実環境で確認）。online にも書くのは、corp から online に移した VNet が、
+      # つながらなくなったファイアウォールを向いたまま残らないようにするため。
+      {
+        dhcpOptions = { dnsServers = local.corp && local.toggles.firewall && !each.value.ai ? [local.firewall_ip[each.key]] : [] }
+      },
     )
   }
 
@@ -180,6 +186,9 @@ resource "terraform_data" "network_unit" {
 #
 # - 対象は、払い出したときより広げた corp の VNet だけ（network_unit と比べるので、plan の時に分かる）。
 #   払い出したばかりの VNet は、AVNM がまだピアリングを作っていないことがあるので、対象にしない
+# - ピアリングがまだないとき（広げた online の VNet を corp に移した直後など）は、飛ばす。AVNM がこれから作る
+#   ピアリングは、広げた後の範囲で作られる。次の実行で見つかれば、そこで同期する（同期しても変わらない）。
+#   実機検査が、ハブ側のピアリングが同期していることを確かめる（tests/spec/test_landing_zones.py）
 # - ピアリングの名前は AVNM が決める。ハブの VNet のピアリングから、相手がこの VNet のものを探す
 # - 同期は、ピアリングを読んで、そのまま書き戻す（PUT）だけ。設定は変わらない（実環境で確認）
 
@@ -196,6 +205,11 @@ locals {
       if lower(peering.remote) == lower(azapi_resource.network[region].id)
     ])
   }
+  # ピアリングが見つかった VNet だけを同期する。
+  synced_networks = {
+    for region, network in local.grown_networks : region => network
+    if local.hub_peering_ids[region] != null
+  }
 }
 
 data "azapi_resource_list" "hub_peerings" {
@@ -207,7 +221,7 @@ data "azapi_resource_list" "hub_peerings" {
 }
 
 resource "azapi_update_resource" "hub_peering_sync" {
-  for_each = local.grown_networks
+  for_each = local.synced_networks
 
   type        = "Microsoft.Network/virtualNetworks/virtualNetworkPeerings@2026-03-01"
   resource_id = local.hub_peering_ids[each.key]
@@ -221,20 +235,15 @@ resource "azapi_update_resource" "hub_peering_sync" {
   # 権限（bootstrap の vending_network）を足した直後は、ロールの定義が行き渡るまで断られることがある。
   retry = { error_message_regex = ["AnotherOperationInProgress", "AuthorizationFailed"] }
 
-  lifecycle {
-    precondition {
-      condition     = local.hub_peering_ids[each.key] != null
-      error_message = "ハブ（${each.key}）に、この VNet とのピアリングがまだありません。AVNM がピアリングを作るまで数分待ってから、もう一度実行してください。"
-    }
-  }
-
   # 広げた後に同期する。
   depends_on = [azapi_update_resource.network]
 }
 
 # 基盤が作るサブネットに付ける、空のネットワークセキュリティグループ。ルールは利用者が足す。
+# サブネットがなくても、VNet ごとに置く（無料）。基盤のサブネットの数で置くかを決めると、最後のサブネットを
+# 消したときに、利用者が足したルールごと消える。利用者が自分で作るサブネットにも使える。
 resource "azapi_resource" "security_group" {
-  for_each = { for region, network in local.networks : region => network if length(network.subnets) > 0 }
+  for_each = local.networks
 
   type      = "Microsoft.Network/networkSecurityGroups@2026-03-01"
   parent_id = azapi_resource.network_group[each.key].id
@@ -244,6 +253,7 @@ resource "azapi_resource" "security_group" {
 
   body = {}
 
+  # ルールは利用者が足す。タグは下の tags が持つ（本体を書き直すと、ルールが消える）。
   lifecycle {
     ignore_changes = [body, tags]
   }
@@ -316,7 +326,7 @@ resource "azapi_resource" "route_table" {
   }
 
   # 経路は、AVNM が書き足す。利用者が足してもよい（宛先が 0.0.0.0/0 の経路は書かない。DES-006）。
-  # ここで本体を書き直すと、経路が消える。
+  # ここで本体を書き直すと、経路が消える。タグは下の tags が持つ。
   lifecycle {
     ignore_changes = [body, tags]
   }
@@ -337,6 +347,38 @@ resource "azapi_update_resource" "subnet_route_table" {
   }
 
   # 同じ VNet への変更は、同時に 1 つだけ。
+  locks = [azapi_resource.network[each.value.region].id]
+  retry = { error_message_regex = ["AnotherOperationInProgress"] }
+}
+
+# --- タグ -------------------------------------------------------------------------
+#
+# VNet、NSG、経路表は、作った後の本体を利用者に任せる（ignore_changes）。そのため、設定のタグを変えても、
+# 本体には届かない。タグだけを書く API（Microsoft.Resources/tags）で、基盤のタグを書き続ける。
+# - 本体は書き直さない（書き直すと、利用者のサブネットとルール、AVNM が足した経路が消える）
+# - 今あるタグに、基盤のタグを重ねて書く（Azure が返したタグに、設定のタグを重ねて書き戻す）。利用者が足したタグは残る。
+#   基盤のタグの値を利用者が変えると、次の実行で戻す。設定からタグの名前を消しても、ここでは消えない
+locals {
+  tagged = merge([
+    for region in keys(local.networks) : {
+      "${region}/network"        = { region = region, id = azapi_resource.network[region].id }
+      "${region}/security-group" = { region = region, id = azapi_resource.security_group[region].id }
+      "${region}/route-table"    = { region = region, id = azapi_resource.route_table[region].id }
+    }
+  ]...)
+}
+
+resource "azapi_update_resource" "tags" {
+  for_each = local.tagged
+
+  type        = "Microsoft.Resources/tags@2024-03-01"
+  resource_id = "${each.value.id}/providers/Microsoft.Resources/tags/default"
+
+  body = {
+    properties = { tags = local.tags }
+  }
+
+  # VNet への変更は、同時に 1 つだけ（NSG と経路表も、VNet のサブネットの変更と重なると待たされる）。
   locks = [azapi_resource.network[each.value.region].id]
   retry = { error_message_regex = ["AnotherOperationInProgress"] }
 }

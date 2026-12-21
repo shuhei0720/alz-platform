@@ -3,7 +3,7 @@ id: DES-006
 title: Detailed design (vending)
 status: approved
 updated: 2026-12-21
-source_hash: "0200fa084deb"
+source_hash: "1b9480c29039"
 ---
 
 # Detailed design (vending)
@@ -372,6 +372,9 @@ VNets can be widened by request (make the `size` number smaller, [ADR-0046](../a
 - What uses the ranges (IP groups, GatewaySubnet routes) uses all the ranges after widening, in the same apply (7.1).
 - For a widened `corp` VNet, the hub-side peering is synced after widening (`azapi_update_resource.hub_peering_sync`).
   AVNM does not sync hub-and-spoke peerings, so without the sync, the hub cannot reach the added part (verified in the live environment).
+  When there is no peering yet (right after moving a widened `online` VNet to `corp`, for example), the sync is skipped. The
+  peering AVNM creates later is created with the widened range. If the next run finds it, it syncs there. The live spec checks
+  that the peering is in sync.
 - The portal's request stops requests that narrow and requests without enough free space before the pull request
   (when the total free space is less than the number of addresses to add, or
   there is not a single free block of the original size).
@@ -395,9 +398,21 @@ differences after creation
 (`ignore_changes`). Users may change subnet additions, delegations, service endpoints, NSG rules and added routes
 themselves.
 What the platform keeps managing is the network group membership, the DNS links, the VNet size, the DNS servers of
-`corp` VNets,
-the route table of the platform's subnets (which route table is attached; users may add routes inside it), and the
-flow logs.
+the VNets, the route table of the platform's subnets (which route table is attached; users may add routes inside it),
+the flow logs, and the tags of the VNet, the NSG and the route table.
+
+- The NSG (`nsg-<vending>-<short name>`) is placed for every VNet, even without platform subnets (it is free). If it depended on
+  the number of platform subnets, removing the last subnet would delete it together with the rules users added. Users can also
+  use it for the subnets they create.
+- The platform writes the DNS servers of every VNet. For `corp` with a firewall, the firewall's DNS proxy. Otherwise (`online`,
+  `sandbox`, AI workloads, setups without a firewall), empty (the Azure default). This keeps a VNet moved from `corp` to
+  `online` from pointing at a firewall it can no longer reach. If users change it, the next run sets it back.
+- The tags are written with the API that writes only tags (`Microsoft.Resources/tags`, `azapi_update_resource.tags`), without
+  rewriting the body, so the platform tags (`tags` in the settings) are kept. Rewriting the body would delete the users' subnets
+  and rules and the routes AVNM added. The platform tags are written on top of the current tags, so tags users added stay. A tag
+  name removed from the settings stays on these resources.
+- The subscription gets the tag `landing_zone` with the vending name (written on top of the current tags). The purchases stack
+  and the portal recognize a newly created subscription by this tag. They do not use the display name, which owners can change.
 
 ### 7.1 Configuration with a firewall (`production`)
 
@@ -409,7 +424,7 @@ a firewall.
 | Item | Target | Content |
 |:--|:--|:--|
 | Routes in the route table `rt-<vending>-<short name>` | `corp` VNets | AVNM's routing configuration adds the default route (`0.0.0.0/0` → firewall). The guardrail denies creating subnets without a route table ([DES-005](DES-005-network.en.md) 8.1). BGP routes are not propagated |
-| DNS servers | `corp` VNets | The DNS proxy of the firewall in that region (a private IP, taken from the hub's range, [DES-005](DES-005-network.en.md) 8.2). Empty (Azure default) when there is no firewall. The platform always writes it |
+| DNS servers | `corp` VNets | The DNS proxy of the firewall in that region (a private IP, taken from the hub's range, [DES-005](DES-005-network.en.md) 8.2). Empty (Azure default) when there is no firewall, and for VNets that are not `corp`. The platform always writes it |
 | GatewaySubnet routes `<vending>-<short name>` | `corp` VNets (when there is a gateway) | A route from the VNet's range (the range IPAM assigned) → firewall is added to the connectivity stack's route table `rt-<root_id>-gateway-<short name>`. Traffic from on-premises also goes through the firewall. For a widened VNet, the range is split by the size at vending time and one route is written per block (from the second on, `-1`, `-2` … are added to the name, [ADR-0046](../adr/ADR-0046-vnet-growth.en.md)) |
 | IP group `ipg-<vending>-<short name>` | `corp` vendings that have rules | Created in the network resource group of that region in the connectivity subscription. Its content is the VNet's ranges (all of them, if widening added ranges). Tag `landing_zone` |
 | Rule collection group `rcg-lz-<vending>` | Same as above | Created in the firewall policy of that region (priority 20000). The source of outbound rules and the destination of inbound rules is the IP group |

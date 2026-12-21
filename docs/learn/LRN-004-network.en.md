@@ -5,7 +5,7 @@ status: approved
 updated: 2026-12-21
 summary: AVNM and IPAM, hub and spoke, DNS, production parts, VNet growth, and detaching before removing parts
 minutes: 40
-source_hash: "0ff2e131d872"
+source_hash: "cbedbaad3e8f"
 ---
 
 # Network
@@ -255,11 +255,12 @@ networks:
 | Item | Name | After creation |
 |:--|:--|:--|
 | Resource group | `rg-<vending>-network-<short name>` | The platform owns it |
-| VNet | `vnet-<vending>-<short name>` | The body is left to the user. The size and the DNS servers of `corp` are owned by the platform (`azapi_update_resource.network`) |
-| NSG | `nsg-<vending>-<short name>` (no rules) | Left to the user |
+| VNet | `vnet-<vending>-<short name>` | The body is left to the user. The size and the DNS servers are owned by the platform (`azapi_update_resource.network`): the DNS proxy for `corp` with a firewall, the Azure default otherwise |
+| NSG | `nsg-<vending>-<short name>` (no rules). Placed for every VNet, even without platform subnets | Left to the user |
 | Subnets | `subnets` in the definition. Taken from IPAM by size only, with default outbound access disabled | Left to the user |
 | Route table | `rt-<vending>-<short name>`. Created regardless of the profile and attached to the platform's subnets | The platform owns which route table is attached. Users may add routes |
 | Group membership | `<vending>-<short name>` | The platform owns it |
+| Tags | The `tags` of the settings, on the VNet, NSG and route table | The platform owns them (`azapi_update_resource.tags`. An API that writes only tags, so the body is not rewritten) |
 
 The route table is created regardless of the profile because, if it were created only in `production`, switching back to `free` could not delete a route table that is in use, and the apply would stop.
 Also, subnets without a route table are denied by a guardrail (`Deny-Subnet-Without-Udr` in `Enforce-GR-Network0`) even in `free`.
