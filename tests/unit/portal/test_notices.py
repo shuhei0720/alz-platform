@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from alzportal import demo
 from alzportal.directory import Directory
+from alzportal.followups import BACKUP_KEY, SENTINEL_KEY
 from alzportal.notices import NOTICE, REQUEST, RUN, STALE, Notices, StillRunning
 from alzportal.records import Records
 
@@ -466,3 +467,52 @@ def test_refusals_are_in_the_language_of_the_screen(client: TestClient, notices:
         "The last run has not finished yet.",
     )
     assert (off.status_code, off.json()["detail"]) == (409, "Sending mail is turned off.")
+
+
+# --- 部品を切り替えたあとの後片付け ------------------------------------------------
+
+
+def test_backups_left_after_turning_vm_backup_off_come_after_exemptions(
+    notices: Notices, records: Records, azure: demo.DemoAzure
+) -> None:
+    # 見本のプロファイル（free）では、VM の自動バックアップは無効。
+    azure.policy_backups = [{"subscriptionId": SALES, "total": 2}]
+
+    notices.run()
+
+    assert _items(records, SALES) == [
+        ("followup", BACKUP_KEY, 2, True),
+        ("policy", STORAGE_GUARDRAILS, 1, True),
+        ("security", SHARED_KEY, 1, False),
+    ]
+
+
+def test_mail_tells_how_to_clean_up_after_turning_a_part_off(
+    notices: Notices, directory: Directory
+) -> None:
+    sales = next(item for item in directory.all() if item.id == SALES)
+    backup = {"kind": "followup", "key": BACKUP_KEY, "title": "残っています", "total": 2}
+    sentinel = {"kind": "followup", "key": SENTINEL_KEY, "title": "届いていません", "total": 0}
+    entries = [(sales, [{**backup, "new": True}, {**sentinel, "new": False}])]
+
+    text = notices._compose("sato@example.com", entries, "2026-12-21").text
+
+    assert "・［新］後片付け: 残っています（Recovery Services コンテナー 2 個）" in text
+    assert "・後片付け: 届いていません\n" in text
+    assert "消したデータは戻せません" in text
+    assert "uv run alzkit seed apply" in text
+
+
+def test_clean_up_is_shown_in_the_language_of_the_screen(
+    client: TestClient, azure: demo.DemoAzure, notices: Notices
+) -> None:
+    azure.policy_backups = [{"subscriptionId": SALES, "total": 1}]
+    notices.run()
+
+    found = sign_in(client, "sato").get("/api/notices", headers={"Accept-Language": "en"}).json()
+
+    notice = next(n for n in found["notices"] if n["subscription_id"] == SALES)
+    item = next(item for item in notice["items"] if item["key"] == BACKUP_KEY)
+    assert item["title"] == (
+        "Backups made by the policy remain after automatic VM backup was turned off"
+    )

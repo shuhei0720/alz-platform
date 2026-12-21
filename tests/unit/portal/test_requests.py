@@ -912,6 +912,17 @@ def test_regions_in_use_keep_their_names_and_addresses(
     assert in_use["message"].startswith("デプロイ済みのリージョンの、短縮名とアドレス空間は、")
     # CI と同じ検証も通す（重なるアドレス空間）。
     assert refused(changed("japanwest", address_space="10.10.0.0/17"))
+    # 払い出しが使っているリージョンは、外すと設定の検証が断る（払い出しのファイルの名前を添える）。
+    west = {name: region for name, region in current["regions"].items() if name != "japanwest"}
+    assert refused({**current, "regions": west})
+    # 使っていなくても、デプロイ済みの基盤からは外せない（基盤の削除が要る）。
+    spare = {"short_name": "krc", "address_space": "10.40.0.0/16"}
+    three = {**current, "regions": {**current["regions"], "koreacentral": spare}}
+    (removed,) = requests._in_use(three, current)
+    assert removed["location"] == "/regions"
+    assert removed["message"].startswith(
+        "デプロイ済みの基盤からは、リージョン koreacentral を外せません"
+    )
     assert hub.pulls == {}
 
     # 基盤がない間は、変えられる。リージョンを足すのは、デプロイ済みでもできる。

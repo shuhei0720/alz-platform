@@ -47,18 +47,18 @@
 | ADR-0037 | [予約の購入は、払い出しの定義に書き、承認の後に専用のスタックが買う](adr/ADR-0037-reservation-purchases.md) | 承認済み | 2026-12-19 |
 | ADR-0038 | [チームとアプリの登録は、定義から msgraph プロバイダーで作り、メンバーはチームの管理者がポータルで変える](adr/ADR-0038-teams-in-entra.md) | 承認済み | 2026-12-19 |
 | ADR-0039 | [利用者のサブスクリプションには、サービスが作る Private DNS ゾーンだけを置き、ほかのゾーンは基盤が接続用サブスクリプションに作る](adr/ADR-0039-private-dns-zones-in-landing-zones.md) | 承認済み | 2026-12-19 |
-| ADR-0040 | [Microsoft Sentinel は、セキュリティ用サブスクリプションの専用のワークスペースで有効にし、費用の掛からないログと Entra ID のログだけを入れる](adr/ADR-0040-sentinel.md) | 承認済み | 2026-12-19 |
+| ADR-0040 | [Microsoft Sentinel は、セキュリティ用サブスクリプションの専用のワークスペースで有効にし、費用の掛からないログと Entra ID のログだけを入れる](adr/ADR-0040-sentinel.md) | 承認済み | 2026-12-21 |
 | ADR-0041 | [VNet フローログは、すべての VNet で、プロファイルによらず取る。書き込み先は、運用ログのリソースグループに置く、リージョンごとのストレージ](adr/ADR-0041-flow-logs.md) | 承認済み | 2026-12-19 |
 | ADR-0042 | [監査のログの不変の書き出し先は、基盤を削除しても残すスタックが持つ。保持の設定のロックは、書き出しを有効にしたときだけ](adr/ADR-0042-log-archive.md) | 承認済み | 2026-12-19 |
 | ADR-0043 | [基盤の PaaS は、Network Security Perimeter で囲まない](adr/ADR-0043-no-network-security-perimeter.md) | 承認済み | 2026-12-19 |
-| ADR-0044 | [AMBA のアラートは、ライブラリのポリシーで作り、通知の宛先と片付けは Terraform が持つ](adr/ADR-0044-amba.md) | 承認済み | 2026-12-20 |
+| ADR-0044 | [AMBA のアラートは、ライブラリのポリシーで作り、通知の宛先と片付けは Terraform が持つ](adr/ADR-0044-amba.md) | 承認済み | 2026-12-21 |
 | ADR-0045 | [AI ワークロード用の VNet は、DNS を Azure の既定に残し、ゾーンとルールセットに直接リンクする](adr/ADR-0045-ai-workload-network.md) | 承認済み | 2026-12-20 |
 | ADR-0046 | [サブネットの範囲を IPAM に選ばせ、払い出した VNet を申請で広げられるようにする](adr/ADR-0046-vnet-growth.md) | 承認済み | 2026-12-21 |
 | ADR-0047 | [費用のかかる部品を外す前に、使っている側から手放す](adr/ADR-0047-detach-before-removal.md) | 承認済み | 2026-12-20 |
 | ADR-0048 | [文書とポータルを、日本語と英語の 2 つの言語で提供する](adr/ADR-0048-bilingual-documents-and-portal.md) | 承認済み | 2026-12-20 |
 | DES-001 | [基本設計書（全体方式）](design/DES-001-architecture.md) | 承認済み | 2026-12-20 |
 | DES-002 | [詳細設計書（常設部分の土台）](design/DES-002-control-plane.md) | 承認済み | 2026-12-20 |
-| DES-003 | [詳細設計書（管理グループとポリシー）](design/DES-003-governance.md) | 承認済み | 2026-12-20 |
+| DES-003 | [詳細設計書（管理グループとポリシー）](design/DES-003-governance.md) | 承認済み | 2026-12-21 |
 | DES-004 | [詳細設計書（ログ基盤、通知、予算）](design/DES-004-management.md) | 承認済み | 2026-12-20 |
 | DES-005 | [詳細設計書（ネットワーク）](design/DES-005-network.md) | 承認済み | 2026-12-21 |
 | DES-006 | [詳細設計書（払い出し）](design/DES-006-vending.md) | 承認済み | 2026-12-21 |
@@ -67,15 +67,15 @@
 | GUIDE-001 | [ポータルの使い方](guide/GUIDE-001-portal.md) | 承認済み | 2026-12-21 |
 | GUIDE-002 | [基盤の決まり（ガードレール）と適用除外](guide/GUIDE-002-guardrails.md) | 承認済み | 2026-12-20 |
 | LRN-001 | [全体像と思想](learn/LRN-001-overview.md) | 承認済み | 2026-12-20 |
-| LRN-002 | [管理グループとポリシー](learn/LRN-002-management-groups-and-policy.md) | 承認済み | 2026-12-20 |
+| LRN-002 | [管理グループとポリシー](learn/LRN-002-management-groups-and-policy.md) | 承認済み | 2026-12-21 |
 | LRN-003 | [ログとセキュリティ](learn/LRN-003-logs-and-security.md) | 承認済み | 2026-12-20 |
 | LRN-004 | [ネットワーク](learn/LRN-004-network.md) | 承認済み | 2026-12-21 |
 | LRN-005 | [払い出しとチーム](learn/LRN-005-vending-and-teams.md) | 承認済み | 2026-12-20 |
 | LRN-006 | [パイプラインと ID](learn/LRN-006-pipelines-and-identities.md) | 承認済み | 2026-12-20 |
-| LRN-007 | [コードの歩き方](learn/LRN-007-code-walkthrough.md) | 承認済み | 2026-12-20 |
+| LRN-007 | [コードの歩き方](learn/LRN-007-code-walkthrough.md) | 承認済み | 2026-12-21 |
 | LRN-008 | [運用](learn/LRN-008-operations.md) | 承認済み | 2026-12-20 |
-| LRN-009 | [ポータルの操作](learn/LRN-009-portal-operations.md) | 承認済み | 2026-12-20 |
-| OPS-001 | [初期構築の手順（種まき）](operations/OPS-001-initial-setup.md) | 承認済み | 2026-12-19 |
+| LRN-009 | [ポータルの操作](learn/LRN-009-portal-operations.md) | 承認済み | 2026-12-21 |
+| OPS-001 | [初期構築の手順（種まき）](operations/OPS-001-initial-setup.md) | 承認済み | 2026-12-21 |
 | OPS-002 | [基盤のデプロイと削除の手順](operations/OPS-002-landing-zone-lifecycle.md) | 承認済み | 2026-12-19 |
 | OPS-003 | [運用設計](operations/OPS-003-operations.md) | 承認済み | 2026-12-20 |
 | OPS-004 | [払い出しの手順](operations/OPS-004-vending.md) | 承認済み | 2026-12-19 |

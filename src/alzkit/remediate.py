@@ -7,6 +7,12 @@
 2. 自動修復型のポリシーに非準拠のリソースを、サブスクリプションと割り当てごとに数える
 3. その組ごとに修復タスクを作り、終わるまで待つ
 
+AMBA の割り当ての修復は、AMBA のアラートの置き場所（リソースグループ）を Terraform が
+作ったサブスクリプションでだけ行う。まだないサブスクリプション（AMBA を有効にした直後の、
+払い出したサブスクリプション）では、次の実行に回す。AMBA のポリシーは、置き場所がなければ、
+同じ名前で作る。そうなると、あとで払い出しのスタックが置き場所を作るときに「既にある」で
+失敗する（このスタックは、払い出しのスタックより先に動く）。
+
 数えるのは、1 の評価が書いた記録だけ。割り当てを外したり、効果を無効に変えたりしても、
 前の記録は 1 日ほど残る。その記録に修復タスクを作ると、失敗する。
 """
@@ -15,6 +21,7 @@ from __future__ import annotations
 
 import hashlib
 from collections import Counter
+from collections.abc import Collection
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -24,6 +31,7 @@ from alzkit.arm import ArmWriter
 from alzkit.config import Platform
 
 GROUP_API = "2023-04-01"
+RESOURCE_GROUP_API = "2025-04-01"
 STATES_API = "2019-10-01"
 REMEDIATION_API = "2021-10-01"
 GROUP_TYPE = "microsoft.management/managementgroups"
@@ -111,6 +119,27 @@ def targets(
     return found
 
 
+def held_back(
+    arm: ArmWriter, platform: Platform, found: list[Target], amba_assignments: Collection[str]
+) -> list[Target]:
+    """AMBA の割り当ての修復のうち、まだ AMBA の置き場所がないサブスクリプションのもの。
+
+    次の実行に回す。
+    """
+    names = {name.lower() for name in amba_assignments}
+    amba = [target for target in found if target.assignment_id.rsplit("/", 1)[-1].lower() in names]
+    missing = {
+        subscription_id
+        for subscription_id in {target.subscription_id for target in amba}
+        if arm.get_or_none(
+            naming.subscription_settings(platform, subscription_id)["amba_resource_group_id"],
+            RESOURCE_GROUP_API,
+        )
+        is None
+    }
+    return [target for target in amba if target.subscription_id in missing]
+
+
 def remediate(arm: ArmWriter, platform: Platform, found: list[Target]) -> list[Result]:
     """修復タスクを作り、すべて終わるまで待つ。"""
     # 修復タスクは作り直せないので、実行のたびに名前を変える。
@@ -146,10 +175,26 @@ def remediate(arm: ArmWriter, platform: Platform, found: list[Target]) -> list[R
     ]
 
 
-def run(arm: ArmWriter, platform: Platform, *, skip_evaluation: bool = False) -> list[Result]:
+@dataclass(frozen=True)
+class Outcome:
+    results: list[Result]
+    held_back: list[Target]
+    """次の実行に回した修復（AMBA の置き場所が、まだないサブスクリプション）。"""
+
+
+def run(
+    arm: ArmWriter,
+    platform: Platform,
+    *,
+    amba_assignments: Collection[str] = (),
+    skip_evaluation: bool = False,
+) -> Outcome:
     subscription_ids = subscriptions(arm, platform)
     since = None
     if not skip_evaluation:
         since = datetime.now(UTC)
         evaluate(arm, subscription_ids)
-    return remediate(arm, platform, targets(arm, subscription_ids, since))
+    found = targets(arm, subscription_ids, since)
+    later = held_back(arm, platform, found, amba_assignments)
+    now = [target for target in found if target not in later]
+    return Outcome(remediate(arm, platform, now), later)

@@ -5,7 +5,7 @@ status: approved
 updated: 2026-12-21
 summary: AVNM and IPAM, hub and spoke, DNS, production parts, VNet growth, and detaching before removing parts
 minutes: 40
-source_hash: "16561db0cca1"
+source_hash: "0ff2e131d872"
 ---
 
 # Network
@@ -174,6 +174,7 @@ In `free`, it is a VNet without subnets. When you place `production` parts, the 
 
 The body of the VNet is not rewritten after it is created (`ignore_changes = [body, tags]`), because rewriting the body would delete the subnets that it does not list.
 The association with the DDoS protection plan is done by policy.
+Only the tags keep being written, through the tags API (`hub_tags` in `stacks/connectivity/main.tf`). When the tags in the settings change, they reach the hub VNet and the GatewaySubnet route table without the body being rewritten.
 
 ### 4.2 How they are connected
 
@@ -407,7 +408,7 @@ Subnet ranges are cut from fixed positions in the hub range (/22). The positions
 
 - Subnets for parts that are not placed are not created.
 - Hub subnet addresses are not taken from IPAM, because subnets taken from IPAM cannot be used for gateways, firewalls, or delegated subnets. The hub range itself is taken from IPAM.
-- The hub resource groups are exempted from the guardrail that denies subnets without a route table (`hub-subnets-without-route-table` in `modules/policy/hub-exemptions.tf`). The exemption exists before any part is added, so adding parts does not get the hub subnets denied.
+- The whole connectivity subscription is exempted from the guardrail that denies subnets without a route table (`hub-subnets-without-route-table` in `modules/policy/hub-exemptions.tf`). The exemption exists before any part or region is added, so neither adding parts nor adding a region gets the hub subnets denied.
 - Azure accepts only one operation at a time on the same VNet. The subnets, DNS Private Resolver, firewall, gateways, and Bastion are ordered in that sequence with `depends_on`, and `locks` and retries are also used.
 
 ### 7.2 Azure Firewall

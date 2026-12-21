@@ -108,10 +108,10 @@
     },
     "sentinel": {
       "title": "Microsoft Sentinel",
-      "description": "セキュリティ用サブスクリプションのワークスペースで Sentinel を有効にする。",
+      "description": "セキュリティ用サブスクリプションのワークスペースで Sentinel を有効にする。切り替えたら、テナントの管理者が種まき（uv run alzkit seed apply）を実行して、Entra ID のログを送る設定を置く（無効にしたときは、消す）。有効なのに Entra ID のログが届いていなければ、お知らせに出る。",
       "x-cost": "ワークスペースに取り込むログの量",
       "x-en": {
-        "description": "Enables Sentinel on the workspace in the security subscription.",
+        "description": "Enables Sentinel on the workspace in the security subscription. After switching it, a tenant administrator runs the seed (uv run alzkit seed apply) to put the setting that sends Entra ID logs (or to remove it when disabled). While it is enabled and no Entra ID logs arrive, a notice says so.",
         "x-cost": "Amount of logs ingested into the workspace"
       },
       "type": "boolean"
@@ -186,32 +186,32 @@
     },
     "vm_insights": {
       "title": "VM Insights",
-      "description": "仮想マシンの性能と依存関係のデータを、ポリシーで自動的に集める。ログの取り込みに費用がかかる。",
+      "description": "仮想マシンの性能と依存関係のデータを、ポリシーで自動的に集める。ログの取り込みに費用がかかる。無効にすると、ポリシーが作ったデータ収集ルールの関連付けを、デプロイで消す（仮想マシンの拡張機能は残す）。",
       "x-cost": "取り込むログの量",
       "x-en": {
-        "description": "Policies automatically collect performance and dependency data of virtual machines. Log ingestion costs money.",
+        "description": "Policies automatically collect performance and dependency data of virtual machines. Log ingestion costs money. When disabled, the deployment deletes the data collection rule associations that the policies made (the virtual machine extensions are kept).",
         "x-cost": "Amount of logs ingested"
       },
       "type": "boolean"
     },
     "change_tracking": {
       "title": "変更履歴とインベントリ",
-      "description": "仮想マシンの構成の変更履歴を、ポリシーで自動的に集める。ログの取り込みに費用がかかる。",
+      "description": "仮想マシンの構成の変更履歴を、ポリシーで自動的に集める。ログの取り込みに費用がかかる。無効にすると、ポリシーが作ったデータ収集ルールの関連付けを、デプロイで消す（仮想マシンの拡張機能は残す）。",
       "x-cost": "取り込むログの量",
       "x-en": {
         "title": "Change tracking and inventory",
-        "description": "Policies automatically collect the configuration change history of virtual machines. Log ingestion costs money.",
+        "description": "Policies automatically collect the configuration change history of virtual machines. Log ingestion costs money. When disabled, the deployment deletes the data collection rule associations that the policies made (the virtual machine extensions are kept).",
         "x-cost": "Amount of logs ingested"
       },
       "type": "boolean"
     },
     "vm_backup": {
       "title": "仮想マシンの自動バックアップ",
-      "description": "バックアップのない仮想マシンに、ポリシーで自動的にバックアップを設定する。バックアップの費用がかかる。",
+      "description": "バックアップのない仮想マシンに、ポリシーで自動的にバックアップを設定する。バックアップの費用がかかる。無効にしても、ポリシーが作った Recovery Services コンテナーとバックアップは消さない（消すとデータが戻らない）。残っている間は、そのサブスクリプションのお知らせに出る。",
       "x-cost": "保護する仮想マシンの数と、バックアップの保管料",
       "x-en": {
         "title": "Automatic backup of virtual machines",
-        "description": "Policies automatically configure backup for virtual machines that have none. Backup costs money.",
+        "description": "Policies automatically configure backup for virtual machines that have none. Backup costs money. When disabled, the Recovery Services vaults and backups that the policy made are not deleted (deleting them loses the data). While they remain, the notices of their subscription say so.",
         "x-cost": "Number of protected virtual machines, and the backup storage charge"
       },
       "type": "boolean"

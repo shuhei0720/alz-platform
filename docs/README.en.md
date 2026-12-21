@@ -47,18 +47,18 @@ The same content can also be read in the self-service portal (phase 6).
 | ADR-0037 | [Reservation purchases are written in the landing zone definition and bought by a dedicated stack after approval](adr/ADR-0037-reservation-purchases.en.md) | Approved | 2026-12-19 |
 | ADR-0038 | [Teams and app registrations are created from definitions with the msgraph provider, and team administrators change the members in the portal](adr/ADR-0038-teams-in-entra.en.md) | Approved | 2026-12-19 |
 | ADR-0039 | [Users' subscriptions hold only the Private DNS zones that services create; the platform creates other zones in the connectivity subscription](adr/ADR-0039-private-dns-zones-in-landing-zones.en.md) | Approved | 2026-12-19 |
-| ADR-0040 | [Enable Microsoft Sentinel on a dedicated workspace in the security subscription, and send it only free logs and Entra ID logs](adr/ADR-0040-sentinel.en.md) | Approved | 2026-12-19 |
+| ADR-0040 | [Enable Microsoft Sentinel on a dedicated workspace in the security subscription, and send it only free logs and Entra ID logs](adr/ADR-0040-sentinel.en.md) | Approved | 2026-12-21 |
 | ADR-0041 | [Collect VNet flow logs on every VNet, regardless of the profile. The destination is per-region storage in the operations log resource group](adr/ADR-0041-flow-logs.en.md) | Approved | 2026-12-19 |
 | ADR-0042 | [The immutable export destination for audit logs belongs to a stack that is kept when the platform is destroyed. Retention policies are locked only when export is on](adr/ADR-0042-log-archive.en.md) | Approved | 2026-12-19 |
 | ADR-0043 | [Do not put the platform's PaaS inside a Network Security Perimeter](adr/ADR-0043-no-network-security-perimeter.en.md) | Approved | 2026-12-19 |
-| ADR-0044 | [AMBA alerts are created by the library's policies; Terraform owns the notification recipients and the cleanup](adr/ADR-0044-amba.en.md) | Approved | 2026-12-20 |
+| ADR-0044 | [AMBA alerts are created by the library's policies; Terraform owns the notification recipients and the cleanup](adr/ADR-0044-amba.en.md) | Approved | 2026-12-21 |
 | ADR-0045 | [VNets for AI workloads keep the Azure default DNS and link directly to the zones and the ruleset](adr/ADR-0045-ai-workload-network.en.md) | Approved | 2026-12-20 |
 | ADR-0046 | [Let IPAM choose subnet ranges, and let vended VNets be enlarged through a request](adr/ADR-0046-vnet-growth.en.md) | Approved | 2026-12-21 |
 | ADR-0047 | [Before removing costly parts, the side that uses them lets go first](adr/ADR-0047-detach-before-removal.en.md) | Approved | 2026-12-20 |
 | ADR-0048 | [Provide the documents and the portal in two languages, Japanese and English](adr/ADR-0048-bilingual-documents-and-portal.en.md) | Approved | 2026-12-20 |
 | DES-001 | [Architecture (overall design)](design/DES-001-architecture.en.md) | Approved | 2026-12-20 |
 | DES-002 | [Detailed design (base of the always-on part)](design/DES-002-control-plane.en.md) | Approved | 2026-12-20 |
-| DES-003 | [Detailed design (management groups and policies)](design/DES-003-governance.en.md) | Approved | 2026-12-20 |
+| DES-003 | [Detailed design (management groups and policies)](design/DES-003-governance.en.md) | Approved | 2026-12-21 |
 | DES-004 | [Detailed design (log platform, notifications, budgets)](design/DES-004-management.en.md) | Approved | 2026-12-20 |
 | DES-005 | [Detailed design (network)](design/DES-005-network.en.md) | Approved | 2026-12-21 |
 | DES-006 | [Detailed design (vending)](design/DES-006-vending.en.md) | Approved | 2026-12-21 |
@@ -67,15 +67,15 @@ The same content can also be read in the self-service portal (phase 6).
 | GUIDE-001 | [Using the portal](guide/GUIDE-001-portal.en.md) | Approved | 2026-12-21 |
 | GUIDE-002 | [Platform rules (guardrails) and exemptions](guide/GUIDE-002-guardrails.en.md) | Approved | 2026-12-20 |
 | LRN-001 | [Overview and philosophy](learn/LRN-001-overview.en.md) | Approved | 2026-12-20 |
-| LRN-002 | [Management groups and policy](learn/LRN-002-management-groups-and-policy.en.md) | Approved | 2026-12-20 |
+| LRN-002 | [Management groups and policy](learn/LRN-002-management-groups-and-policy.en.md) | Approved | 2026-12-21 |
 | LRN-003 | [Logs and security](learn/LRN-003-logs-and-security.en.md) | Approved | 2026-12-20 |
 | LRN-004 | [Network](learn/LRN-004-network.en.md) | Approved | 2026-12-21 |
 | LRN-005 | [Vending and teams](learn/LRN-005-vending-and-teams.en.md) | Approved | 2026-12-20 |
 | LRN-006 | [Pipelines and identities](learn/LRN-006-pipelines-and-identities.en.md) | Approved | 2026-12-20 |
-| LRN-007 | [Finding your way around the code](learn/LRN-007-code-walkthrough.en.md) | Approved | 2026-12-20 |
+| LRN-007 | [Finding your way around the code](learn/LRN-007-code-walkthrough.en.md) | Approved | 2026-12-21 |
 | LRN-008 | [Operations](learn/LRN-008-operations.en.md) | Approved | 2026-12-20 |
-| LRN-009 | [Using the portal](learn/LRN-009-portal-operations.en.md) | Approved | 2026-12-20 |
-| OPS-001 | [Initial setup procedure (seeding)](operations/OPS-001-initial-setup.en.md) | Approved | 2026-12-19 |
+| LRN-009 | [Using the portal](learn/LRN-009-portal-operations.en.md) | Approved | 2026-12-21 |
+| OPS-001 | [Initial setup procedure (seeding)](operations/OPS-001-initial-setup.en.md) | Approved | 2026-12-21 |
 | OPS-002 | [Deploying and destroying the platform](operations/OPS-002-landing-zone-lifecycle.en.md) | Approved | 2026-12-19 |
 | OPS-003 | [Operations design](operations/OPS-003-operations.en.md) | Approved | 2026-12-20 |
 | OPS-004 | [Vending procedures](operations/OPS-004-vending.en.md) | Approved | 2026-12-19 |

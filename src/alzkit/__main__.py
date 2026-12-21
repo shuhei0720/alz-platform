@@ -11,6 +11,7 @@ uv run alzkit models check          エージェントのモデルの新しい�
 uv run alzkit policy remediate      自動修復型のポリシーに非準拠のリソースを、修復タスクで直す
 uv run alzkit policy exemptions     期限が近いか、過ぎた適用除外を表示する
 uv run alzkit amba cleanup          AMBA のポリシーが作ったアラートを消す（無効のときと削除のとき）
+uv run alzkit vm-monitoring cleanup VM Insights と変更履歴の関連付けを消す（無効のときと削除のとき）
 uv run alzkit detach <対象>         費用のかかる部品を外す前に、使っている側から手放す
 uv run alzkit seed plan             種まきで何が変わるかを表示する（読み取りだけ）
 uv run alzkit seed apply            種まきを実行する
@@ -195,12 +196,24 @@ def _remediate(paths: RepoPaths, *, skip_evaluation: bool) -> int:
     from alzkit.credential import default_credential
 
     platform = config.load(paths.config)
+    amba = [
+        name
+        for gate in config.load_policy_gates(paths.config)
+        if gate.toggle == "amba"
+        for name in gate.assignments
+    ]
     with ArmWriter(default_credential(platform.tenant_id)) as arm:
-        results = remediate.run(arm, platform, skip_evaluation=skip_evaluation)
+        outcome = remediate.run(
+            arm, platform, amba_assignments=amba, skip_evaluation=skip_evaluation
+        )
+    results = outcome.results
     for result in results:
         print(f"{result.state:<10} {result.target.label}（{result.target.resources} 件）")
+    for target in outcome.held_back:
+        print(f"{'後回し':<10} {target.label}（{target.resources} 件。AMBA の置き場所がまだない）")
     failed = [result for result in results if not result.succeeded]
-    print(f"\n修復タスク: {len(results)} 件（失敗 {len(failed)} 件）")
+    later = len(outcome.held_back)
+    print(f"\n修復タスク: {len(results)} 件（失敗 {len(failed)} 件、次の実行に回す {later} 件）")
     return 1 if failed else 0
 
 
@@ -219,6 +232,25 @@ def _amba_cleanup(paths: RepoPaths, args: argparse.Namespace) -> int:
             amba.delete(arm, found)
     verb = "消すルール" if args.dry_run else "消したルール"
     print(f"{verb}: {len(found)} 件" if found else "消す AMBA のルールは、ありません")
+    _github_output(args, needed=bool(found))
+    return 0
+
+
+def _vm_monitoring_cleanup(paths: RepoPaths, args: argparse.Namespace) -> int:
+    from alzkit import vm_monitoring
+    from alzkit.arm import ArmClient, ArmWriter
+    from alzkit.credential import default_credential
+
+    platform = config.load(paths.config)
+    client = ArmClient if args.dry_run else ArmWriter
+    with client(default_credential(platform.tenant_id)) as arm:
+        found = vm_monitoring.leftovers(arm, platform, destroy=args.destroy)
+        for association_id in found:
+            print(f"- {association_id}")
+        if not args.dry_run:
+            vm_monitoring.delete(arm, found)
+    verb = "消す関連付け" if args.dry_run else "消した関連付け"
+    print(f"{verb}: {len(found)} 件" if found else "消す関連付けは、ありません")
     _github_output(args, needed=bool(found))
     return 0
 
@@ -421,6 +453,26 @@ def main(argv: list[str] | None = None) -> int:
         help="消すものがあるかを、GitHub Actions の出力（needed）に書く",
     )
 
+    monitoring_parser = commands.add_parser(
+        "vm-monitoring", help="仮想マシンの監視（VM Insights、変更履歴）"
+    )
+    monitoring_commands = monitoring_parser.add_subparsers(
+        dest="vm_monitoring_command", required=True
+    )
+    monitoring_cleanup = monitoring_commands.add_parser(
+        "cleanup",
+        help="無効にした機能の、仮想マシンとデータ収集ルールの関連付けを消す（基盤の削除では、すべて）",
+    )
+    monitoring_cleanup.add_argument(
+        "--destroy", action="store_true", help="基盤の削除。有効な機能のものも、すべて消す"
+    )
+    monitoring_cleanup.add_argument("--dry-run", action="store_true", help="消すものを表示するだけ")
+    monitoring_cleanup.add_argument(
+        "--github-output",
+        action="store_true",
+        help="消すものがあるかを、GitHub Actions の出力（needed）に書く",
+    )
+
     detach_parser = commands.add_parser(
         "detach", help="費用のかかる部品を外す前に、使っている側から手放す（ADR-0047）"
     )
@@ -531,6 +583,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "amba":
         return _amba_cleanup(paths, args)
+    if args.command == "vm-monitoring":
+        return _vm_monitoring_cleanup(paths, args)
 
     if args.command == "detach":
         return _detach(paths, args)

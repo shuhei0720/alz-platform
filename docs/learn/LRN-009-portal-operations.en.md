@@ -2,10 +2,10 @@
 id: LRN-009
 title: Using the portal
 status: approved
-updated: 2026-12-20
+updated: 2026-12-21
 summary: The portal screens seen by a platform administrator, and the code behind them
 minutes: 40
-source_hash: "d86db73c7641"
+source_hash: "5bcb6c378620"
 ---
 
 # Using the portal
@@ -314,7 +314,7 @@ In that case the change goes as far as the merge, nothing is created in Azure, a
 The platform-wide input is split into two files, `config/platform.yaml` and `config/settings.yaml`, so that what the portal may change is decided by file
 (DES-007 section 10.6). The top management group, the tenant, the platform subscriptions, the repository and the billing scope are in `config/platform.yaml`,
 and cannot be changed by a portal request. To change them, use a PR and run seeding again. The primary region cannot be changed after seeding either.
-While the platform is deployed, the short name and address space of a deployed region cannot be changed. Adding and removing regions is allowed.
+While the platform is deployed, the short name and address space of a deployed region cannot be changed, and regions cannot be removed (removing one needs the platform to be destroyed; DES-005 section 5). Adding regions is allowed.
 
 In the platform configuration form, every item is shown with its current value. Choosing a profile again fills in that profile's values.
 Only items that differ from the profile's values are written to the file.

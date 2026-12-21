@@ -2,10 +2,10 @@
 id: LRN-007
 title: Finding your way around the code
 status: approved
-updated: 2026-12-20
+updated: 2026-12-21
 summary: A map of the repository, how settings connect to deployment, the test layers, and examples of changes
 minutes: 40
-source_hash: "03d40beb7ae6"
+source_hash: "ca57f672e3dd"
 ---
 
 # Finding your way around the code
@@ -145,7 +145,7 @@ The list of commands is in [src/alzkit/__main__.py](../../src/alzkit/__main__.py
 | `ci landing-zones [--changed-from]` | The names of the landing zones to handle |
 | `ci release build` / `upload` / `evaluation`, `ci portal-url`, `ci agents-changed` | The portal's release, URL, and the evaluation of the agents |
 | `policy remediate`, `policy exemptions` | Policy remediation, exemptions that are close to or past expiry |
-| `amba cleanup`, `detach <side>` | Cleanup when a part is removed, and the steps that let go of it ([ADR-0047](../adr/ADR-0047-detach-before-removal.en.md)) |
+| `amba cleanup`, `vm-monitoring cleanup`, `detach <side>` | Cleanup when a part is removed, and the steps that let go of it ([ADR-0047](../adr/ADR-0047-detach-before-removal.en.md)) |
 
 Each file in `src/alzkit/` is one topic. For example, `plan.py` is the content of the plan checks, `seed.py` is seeding,
 `docs.py` is document validation, and `arm.py` and `graph.py` are the clients for Azure and Microsoft Graph.

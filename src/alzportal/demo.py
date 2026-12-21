@@ -359,6 +359,8 @@ class DemoAzure:
         """予約のカタログと、小売価格。"""
         self.entra_logs = dict(ENTRA_LOGS)
         """運用ログのワークスペースに届いている、Entra ID のログ。"""
+        self.policy_backups: list[dict[str, Any]] = []
+        """ポリシーが作った Recovery Services コンテナーの数（サブスクリプションごと）。"""
         self.team_members: Callable[[str], set[str]] = lambda team: set()
         """チームのグループのメンバー（オブジェクト ID）。見本の Graph が答える。"""
         self.team_groups: Callable[[], dict[str, str]] = dict
@@ -720,6 +722,7 @@ class DemoAzure:
                 ("private-dns-links", self.dns_links),
                 ("firewall-policies", self.firewall_policies),
                 ("landing-zone-exemptions", self.landing_zone_exemptions),
+                ("backup-vaults", lambda: self.policy_backups),
                 ("role-assignments", self.role_assignments_found),
                 ("role-definitions", lambda: demo_access.role_definitions(self._platform)),
             ):

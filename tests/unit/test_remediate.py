@@ -6,7 +6,7 @@ from typing import Any
 import httpx
 import pytest
 
-from alzkit import config, remediate
+from alzkit import config, naming, remediate
 from alzkit.arm import ArmWriter
 from alzkit.paths import RepoPaths
 
@@ -43,9 +43,16 @@ class Credential:
 class FakePolicyInsights:
     """ポリシーの評価、準拠状況の検索、修復タスクだけを持つ、メモリ上の Azure。"""
 
-    def __init__(self, non_compliant: list[dict[str, Any]], final_state: str = "Succeeded") -> None:
+    def __init__(
+        self,
+        non_compliant: list[dict[str, Any]],
+        final_state: str = "Succeeded",
+        groups: tuple[str, ...] = (),
+    ) -> None:
         self.non_compliant = non_compliant
         self.final_state = final_state
+        self.groups = {group.lower() for group in groups}
+        """あるリソースグループの ID。"""
         self.evaluated: list[str] = []
         self.tasks: dict[str, dict[str, Any]] = {}
 
@@ -73,6 +80,10 @@ class FakePolicyInsights:
             return httpx.Response(201, json={"properties": {"provisioningState": "Accepted"}})
         if "/remediations/" in path and request.method == "GET":
             return httpx.Response(200, json={"properties": {"provisioningState": self.final_state}})
+        if "/resourceGroups/" in path and request.method == "GET":
+            if path.lower() in self.groups:
+                return httpx.Response(200, json={"id": path})
+            return httpx.Response(404, json={"error": {"code": "ResourceGroupNotFound"}})
         return httpx.Response(405)
 
 
@@ -81,7 +92,11 @@ def platform(repo: RepoPaths) -> config.Platform:
     return config.load(repo.config)
 
 
-def _run(fake: FakePolicyInsights, platform: config.Platform, **options: bool) -> list:
+def _run(fake: FakePolicyInsights, platform: config.Platform, **options: Any) -> list:
+    return _outcome(fake, platform, **options).results
+
+
+def _outcome(fake: FakePolicyInsights, platform: config.Platform, **options: Any) -> Any:
     with ArmWriter(
         Credential(), transport=httpx.MockTransport(fake.handler), sleep=lambda _: None
     ) as arm:
@@ -143,3 +158,27 @@ def test_a_failed_task_is_reported(platform: config.Platform) -> None:
     assert fake.evaluated == []
     assert [(result.state, result.succeeded) for result in results] == [("Failed", False)]
     assert [result.target.resources for result in results] == [2]
+
+
+@pytest.mark.req("FR-MGT-03")
+def test_amba_waits_until_terraform_makes_its_resource_group(platform: config.Platform) -> None:
+    """AMBA の修復は、Terraform が AMBA の置き場所を作ったサブスクリプションでだけ行うこと。
+
+    まだない（AMBA を有効にした直後の、払い出したサブスクリプション）ときに修復すると、
+    AMBA のポリシーが同じ名前で作ってしまい、あとで払い出しのスタックが「既にある」で失敗する。
+    """
+    rows = [_row("deploy-amba-networkchang", "alz_activitynsgdelete"), _row("deploy-diag-logs")]
+    amba = ["Deploy-AMBA-NetworkChang"]
+
+    outcome = _outcome(FakePolicyInsights(rows), platform, amba_assignments=amba)
+
+    assert [result.target.assignment_id for result in outcome.results] == [
+        f"{ASSIGNMENT}deploy-diag-logs"
+    ]
+    assert [target.reference_id for target in outcome.held_back] == ["alz_activitynsgdelete"]
+
+    group = naming.subscription_settings(platform, SUBSCRIPTION)["amba_resource_group_id"]
+    outcome = _outcome(FakePolicyInsights(rows, groups=(group,)), platform, amba_assignments=amba)
+
+    assert len(outcome.results) == 2
+    assert outcome.held_back == []

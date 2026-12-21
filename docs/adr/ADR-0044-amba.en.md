@@ -2,8 +2,8 @@
 id: ADR-0044
 title: AMBA alerts are created by the library's policies; Terraform owns the notification recipients and the cleanup
 status: approved
-updated: 2026-12-20
-source_hash: "a0ca68b5ab6e"
+updated: 2026-12-21
+source_hash: "876747cdf739"
 ---
 
 # ADR-0044: AMBA alerts are created by the library's policies; Terraform owns the notification recipients and the cleanup
@@ -70,6 +70,11 @@ Used as it is, the AMBA library does not fit in two places.
     made into our own definition, and excludes resources that have a tag showing who created them (`_deployed_by_amba`).
 11. When a resource is created, its alerts are created by policy evaluation (at create and update) or after the scheduled remediation
     (`alzkit policy remediate`, which targets all DeployIfNotExists assignments).
+12. The scheduled remediation leaves the remediation of the AMBA assignments to the next run in subscriptions that do not have
+    the AMBA location yet. The AMBA policies create the location with the same name if it does not exist. The policy stack runs before
+    the vending stack, so if remediation created it first in the run that enables `amba`, the vending stack would fail with "already exists"
+    when it creates the location (the run records of `production` confirmed that this order can happen, 2026-12-21). Remediation runs
+    in a run after the location exists.
 
 ## Results
 

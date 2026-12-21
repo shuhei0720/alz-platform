@@ -29,6 +29,7 @@ from alzportal.diagram import Diagram
 from alzportal.directory import Directory
 from alzportal.documents import Library
 from alzportal.entra_logs import EntraLogs
+from alzportal.followups import Followups
 from alzportal.forms import Forms
 from alzportal.github import GitHubApp
 from alzportal.ledger import Ledger
@@ -194,7 +195,9 @@ def addresses(platform: Platform, arm: ArmClient, directory: Directory) -> Addre
 
 @pytest.fixture
 def notices(
+    repo: RepoPaths,
     platform: Platform,
+    arm: ArmClient,
     azure: demo.DemoAzure,
     directory: Directory,
     posture: Posture,
@@ -209,14 +212,16 @@ def notices(
         transport=azure.transport(),
         interval=0,
     )
+    shown = demo.demo_platform(platform)
     return Notices(
-        demo.demo_platform(platform),
+        shown,
         directory,
         posture,
         records,
         hub.definitions,
         portal_url=PORTAL_URL,
         mail=mail,
+        followups=Followups(shown, arm, config.load_logging(repo.config).entra_id_logs),
     )
 
 
