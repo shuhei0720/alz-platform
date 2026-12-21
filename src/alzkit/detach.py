@@ -35,7 +35,7 @@ from alzkit.config import Platform
 
 # Terraform と同じ API バージョン（tests/unit/test_detach.py が確かめる）。
 NETWORK_API = "2026-03-01"
-FORWARDING_API = "2022-07-01"
+FORWARDING_API = "2025-05-01"
 ASSIGNMENT_API = "2026-07-01"
 ROLE_ASSIGNMENT_API = "2022-04-01"
 
