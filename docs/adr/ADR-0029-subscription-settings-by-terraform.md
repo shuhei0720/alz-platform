@@ -1,7 +1,7 @@
 ---
 id: ADR-0029
 title: サブスクリプションごとの設定は、ポリシーの修復ではなく Terraform が置く
-status: draft
+status: approved
 updated: 2026-12-20
 ---
 

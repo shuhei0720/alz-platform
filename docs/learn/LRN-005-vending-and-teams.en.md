@@ -1,7 +1,7 @@
 ---
 id: LRN-005
 title: Vending and teams
-status: draft
+status: approved
 updated: 2026-12-20
 summary: From landing zone and team definitions to subscriptions, VNets and access
 minutes: 40

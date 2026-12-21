@@ -1,7 +1,7 @@
 ---
 id: DES-007
 title: Detailed design (portal)
-status: draft
+status: approved
 updated: 2026-12-20
 source_hash: "067865f3dae5"
 ---

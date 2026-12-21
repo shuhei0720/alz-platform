@@ -1,7 +1,7 @@
 ---
 id: ADR-0025
 title: 1 つのリポジトリが 1 つの基盤に対応する。ほかの環境へは、フォークしてデプロイする
-status: draft
+status: approved
 updated: 2026-12-18
 ---
 

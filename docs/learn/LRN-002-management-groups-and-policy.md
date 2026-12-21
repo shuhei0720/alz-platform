@@ -1,7 +1,7 @@
 ---
 id: LRN-002
 title: 管理グループとポリシー
-status: draft
+status: approved
 updated: 2026-12-20
 summary: 管理グループの階層、ALZ ライブラリ、ガードレール、修復、適用除外、MCSB の扱い
 minutes: 35

@@ -1,7 +1,7 @@
 ---
 id: LRN-005
 title: 払い出しとチーム
-status: draft
+status: approved
 updated: 2026-12-20
 summary: 払い出しの定義とチームの定義から、サブスクリプション、VNet、権限ができるまで
 minutes: 40

@@ -1,7 +1,7 @@
 ---
 id: ADR-0034
 title: Identities that make changes trust only apply jobs that run the content of main
-status: draft
+status: approved
 updated: 2026-12-18
 source_hash: "fa7ad2217928"
 ---

@@ -1,7 +1,7 @@
 ---
 id: DES-004
 title: 詳細設計書（ログ基盤、通知、予算）
-status: draft
+status: approved
 updated: 2026-12-20
 ---
 

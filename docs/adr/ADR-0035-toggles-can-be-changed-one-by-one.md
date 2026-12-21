@@ -1,7 +1,7 @@
 ---
 id: ADR-0035
 title: 切り替え項目は、ポータルで項目ごとに変えられるようにする
-status: draft
+status: approved
 updated: 2026-12-19
 ---
 

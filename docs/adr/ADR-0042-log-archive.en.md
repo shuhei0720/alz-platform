@@ -1,7 +1,7 @@
 ---
 id: ADR-0042
 title: The immutable export destination for audit logs belongs to a stack that is kept when the platform is destroyed. Retention policies are locked only when export is on
-status: draft
+status: approved
 updated: 2026-12-19
 source_hash: "5729bd16cf30"
 ---

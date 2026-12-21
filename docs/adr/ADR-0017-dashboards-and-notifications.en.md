@@ -1,7 +1,7 @@
 ---
 id: ADR-0017
 title: The portal builds the cost and compliance dashboards and the scheduled notifications by reading Azure
-status: draft
+status: approved
 updated: 2026-12-19
 source_hash: "5f5f79fc2d0e"
 ---

@@ -1,7 +1,7 @@
 ---
 id: DES-003
 title: Detailed design (management groups and policies)
-status: draft
+status: approved
 updated: 2026-12-20
 source_hash: "e8d0d04f80d8"
 ---

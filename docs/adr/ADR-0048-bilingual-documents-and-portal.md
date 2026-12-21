@@ -1,7 +1,7 @@
 ---
 id: ADR-0048
 title: 文書とポータルを、日本語と英語の 2 つの言語で提供する
-status: draft
+status: approved
 updated: 2026-12-20
 ---
 

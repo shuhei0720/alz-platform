@@ -1,7 +1,7 @@
 ---
 id: DES-005
 title: Detailed design (network)
-status: draft
+status: approved
 updated: 2026-12-20
 source_hash: "33c3359db223"
 ---

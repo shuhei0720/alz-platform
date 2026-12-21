@@ -1,7 +1,7 @@
 ---
 id: ADR-0048
 title: Provide the documents and the portal in two languages, Japanese and English
-status: draft
+status: approved
 updated: 2026-12-20
 source_hash: "bdc54b6c639e"
 ---

@@ -1,7 +1,7 @@
 ---
 id: ADR-0038
 title: Teams and app registrations are created from definitions with the msgraph provider, and team administrators change the members in the portal
-status: draft
+status: approved
 updated: 2026-12-19
 source_hash: "3a80fbae7a8e"
 ---

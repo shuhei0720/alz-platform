@@ -1,7 +1,7 @@
 ---
 id: LRN-004
 title: Network
-status: draft
+status: approved
 updated: 2026-12-20
 summary: AVNM and IPAM, hub and spoke, DNS, production parts, VNet growth, and detaching before removing parts
 minutes: 40

@@ -1,7 +1,7 @@
 ---
 id: LRN-003
 title: Logs and security
-status: draft
+status: approved
 updated: 2026-12-20
 summary: How logs are collected, per-subscription settings, Defender, Sentinel, AMBA, immutable export, budgets, and notices
 minutes: 35

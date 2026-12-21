@@ -1,7 +1,7 @@
 ---
 id: ADR-0023
 title: Each stack declares and registers its resource providers
-status: draft
+status: approved
 updated: 2026-12-20
 source_hash: "b02ea83b7430"
 ---
