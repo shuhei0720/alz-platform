@@ -320,10 +320,10 @@
     },
     "tags": {
       "title": "共通タグ",
-      "description": "全リソースに付けるタグ。deployed_by は IaC 管理外のリソースを検出するために使う。",
+      "description": "全リソースに付けるタグ。deployed_by は IaC 管理外のリソースを検出するために使う。名前は英字で始め、英数字と _ . - だけで、128 文字まで（Azure のリソースには、ほかの文字を断るものがある）。",
       "x-en": {
         "title": "Common tags",
-        "description": "Tags added to all resources. deployed_by is used to detect resources not managed by IaC."
+        "description": "Tags added to all resources. deployed_by is used to detect resources not managed by IaC. Names start with a letter and use only letters, digits and _ . -, up to 128 characters (some Azure resources reject other characters)."
       },
       "type": "object",
       "required": ["deployed_by"],
@@ -400,10 +400,10 @@
           },
           "domain": {
             "title": "ドメイン",
-            "description": "転送する名前（例: corp.example.com）。この名前と、その下の名前を転送する。",
+            "description": "転送する名前（例: corp.example.com）。この名前と、その下の名前を転送する。同じ名前のルールは 1 つだけ。",
             "x-en": {
               "title": "Domain",
-              "description": "The name to forward (example: corp.example.com). This name and the names below it are forwarded."
+              "description": "The name to forward (example: corp.example.com). This name and the names below it are forwarded. Only one rule per name."
             },
             "type": "string",
             "pattern": "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$"

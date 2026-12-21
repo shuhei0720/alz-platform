@@ -61,32 +61,32 @@
     },
     "dns_private_resolver": {
       "title": "DNS Private Resolver",
-      "description": "オンプレミスとの名前解決と、Foundry Agent Service を閉域で使う払い出しに必要。",
+      "description": "オンプレミスとの名前解決と、Foundry Agent Service を閉域で使う払い出しに必要。firewall と一緒に使う（ファイアウォールがないと、ハブが Private DNS ゾーンにリンクされず、払い出しの VNet も転送ルールを使えない）。",
       "x-cost": "エンドポイントごとの月額",
       "x-en": {
-        "description": "Needed for name resolution with on-premises networks, and for landing zones that use Foundry Agent Service over private networks.",
+        "description": "Needed for name resolution with on-premises networks, and for landing zones that use Foundry Agent Service over private networks. Used together with firewall (without the firewall, the hub is not linked to the Private DNS zones, and the VNets of the landing zones cannot use the forwarding rules).",
         "x-cost": "Monthly charge per endpoint"
       },
       "type": "boolean"
     },
     "expressroute_gateway": {
       "title": "ExpressRoute ゲートウェイ",
-      "description": "ハブに ExpressRoute ゲートウェイを置く。",
+      "description": "ハブに ExpressRoute ゲートウェイを置く。firewall と一緒に使う（オンプレミスとの通信は、ファイアウォールを通す）。",
       "x-cost": "ゲートウェイの時間料金",
       "x-en": {
         "title": "ExpressRoute gateway",
-        "description": "Places an ExpressRoute gateway in the hub.",
+        "description": "Places an ExpressRoute gateway in the hub. Used together with firewall (traffic with on-premises goes through the firewall).",
         "x-cost": "Hourly charge of the gateway"
       },
       "type": "boolean"
     },
     "vpn_gateway": {
       "title": "VPN ゲートウェイ",
-      "description": "ハブに VPN ゲートウェイを置く。",
+      "description": "ハブに VPN ゲートウェイを置く。firewall と一緒に使う（オンプレミスとの通信は、ファイアウォールを通す）。",
       "x-cost": "ゲートウェイの時間料金",
       "x-en": {
         "title": "VPN gateway",
-        "description": "Places a VPN gateway in the hub.",
+        "description": "Places a VPN gateway in the hub. Used together with firewall (traffic with on-premises goes through the firewall).",
         "x-cost": "Hourly charge of the gateway"
       },
       "type": "boolean"

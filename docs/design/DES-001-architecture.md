@@ -109,9 +109,9 @@ flowchart TB
 | Azure Firewall の SKU | `firewall_sku` | Standard | Premium | firewall が有効なときに使う SKU。Premium は、侵入の検知と防止（拒否）も行う。Basic は DNS プロキシがない（スポークの名前解決に使う）ため選べない。 | SKU ごとに、Azure Firewall の時間料金が違う |
 | Azure Bastion | `bastion` | 無効 | 有効 | ハブに Azure Bastion を置く。 | Azure Bastion の時間料金 |
 | Azure Bastion の SKU | `bastion_sku` | Standard | Premium | bastion が有効なときに使う SKU。Developer はピアリング先に届かないため選べない。 | SKU ごとに、Azure Bastion の時間料金が違う |
-| DNS Private Resolver | `dns_private_resolver` | 無効 | 有効 | オンプレミスとの名前解決と、Foundry Agent Service を閉域で使う払い出しに必要。 | エンドポイントごとの月額 |
-| ExpressRoute ゲートウェイ | `expressroute_gateway` | 無効 | 有効 | ハブに ExpressRoute ゲートウェイを置く。 | ゲートウェイの時間料金 |
-| VPN ゲートウェイ | `vpn_gateway` | 無効 | 有効 | ハブに VPN ゲートウェイを置く。 | ゲートウェイの時間料金 |
+| DNS Private Resolver | `dns_private_resolver` | 無効 | 有効 | オンプレミスとの名前解決と、Foundry Agent Service を閉域で使う払い出しに必要。firewall と一緒に使う（ファイアウォールがないと、ハブが Private DNS ゾーンにリンクされず、払い出しの VNet も転送ルールを使えない）。 | エンドポイントごとの月額 |
+| ExpressRoute ゲートウェイ | `expressroute_gateway` | 無効 | 有効 | ハブに ExpressRoute ゲートウェイを置く。firewall と一緒に使う（オンプレミスとの通信は、ファイアウォールを通す）。 | ゲートウェイの時間料金 |
+| VPN ゲートウェイ | `vpn_gateway` | 無効 | 有効 | ハブに VPN ゲートウェイを置く。firewall と一緒に使う（オンプレミスとの通信は、ファイアウォールを通す）。 | ゲートウェイの時間料金 |
 | DDoS 保護 | `ddos_protection` | none | network | none: なし / ip: パブリック IP 単位 / network: DDoS ネットワーク保護プラン。 | 保護するパブリック IP ごと、またはプランの月額 |
 | Microsoft Sentinel | `sentinel` | 無効 | 有効 | セキュリティ用サブスクリプションのワークスペースで Sentinel を有効にする。 | ワークスペースに取り込むログの量 |
 | Defender for Cloud の有料プラン | `defender_plans` | resource_manager、key_vault | resource_manager、key_vault、servers_p2、storage、app_service、sql、sql_on_vm、open_source_databases、cosmos_db、containers、cspm、ai | 基盤用のサブスクリプションと、払い出したサブスクリプションで、既定で有効にするプラン。書いたものだけを有効にする。費用は、それぞれのサブスクリプションに掛かる。払い出しごとに変えるときは、払い出しの定義に書く。 | プランごとに、サブスクリプションやリソースの数 |

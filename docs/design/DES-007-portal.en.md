@@ -3,7 +3,7 @@ id: DES-007
 title: Detailed design (portal)
 status: approved
 updated: 2026-12-21
-source_hash: "6709a4551d1f"
+source_hash: "46b017e0eb02"
 ---
 
 # Detailed design (portal)
@@ -888,6 +888,7 @@ sequenceDiagram
 ```
 
 - Forms are built from the same schemas (`schemas/`) that CI uses for validation. Before submission, the server side runs the same validation as CI.
+  It is as strict as CI (`--strict`; placeholder email addresses and the like are errors). Errors that are already in the current content were not caused by this request, so they are not reported (such as placeholder addresses in the demo environment; the real `main` passes the strict CI check).
 - Approval is done in the portal by platform administrators. Approval = merging the PR. Who approved is kept in the portal's records.
 - If approvers are set on the GitHub environment, one more approval on GitHub is needed before apply.
 
@@ -1073,7 +1074,7 @@ The platform configuration form:
   When the profile is chosen again, the values of that profile are filled in again.
 - Only items that differ from the profile values are written. What changes is shown by which value it becomes, not by the difference in how it is written.
 - Items that cost money show what costs money (`x-cost` in the schema).
-- The same validation as CI is applied (for example, log replication and VM Insights cannot be chosen together).
+- The same validation as CI is applied (for example, log replication and VM Insights cannot be chosen together; the gateways and the DNS Private Resolver can only be chosen together with the firewall).
 
 What cannot be changed from the portal yet:
 

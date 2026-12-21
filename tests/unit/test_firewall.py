@@ -58,6 +58,9 @@ def test_rules_of_each_kind_pass() -> None:
         ({**OUTBOUND_WEB, "addresses": ["10.0.0.1"]}, "/0/addresses", "名前"),
         ({**OUTBOUND_WEB, "protocols": ["TCP"]}, "/0/protocols", "Https か Http"),
         ({**OUTBOUND_WEB, "direction": "inbound", "sources": ["10.0.0.0/8"]}, "/0/direction", ""),
+        # application のポートは 1 つずつ（Azure Firewall は、範囲と * を受け付けない）。
+        ({**OUTBOUND_WEB, "ports": ["8000-8080"]}, "/0/ports", "1 つずつ"),
+        ({**OUTBOUND_WEB, "ports": ["*"]}, "/0/ports", "1 つずつ"),
         # network はプロトコルとポートが要り、宛先が要る。FQDN タグは使えない。
         ({**OUTBOUND_PORT, "protocols": None}, "/0/protocols", "プロトコル"),
         ({**OUTBOUND_PORT, "protocols": ["Https"]}, "/0/protocols", "TCP"),

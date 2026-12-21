@@ -28,6 +28,7 @@ from jsonschema import Draft202012Validator
 from alzkit import config, schema, validate
 from alzkit.config import Platform
 from alzkit.paths import RepoPaths
+from alzkit.problems import Problem
 from alzportal import i18n
 from alzportal.i18n import Language, t
 
@@ -593,21 +594,13 @@ class Forms:
         足すだけの申請では、位置を、フォームの中の位置（足す分だけの並び）に直す。
         """
         source = path(kind, name)
-        with tempfile.TemporaryDirectory() as scratch:
-            root = Path(scratch)
-            shutil.copytree(self._repo.config, root / "config")
-            shutil.copytree(self._repo.schemas, root / "schemas")
-            # 払い出しの定義が指すチームは、`main` にあるもの。
-            teams = root / "config" / config.TEAMS_DIR
-            shutil.rmtree(teams, ignore_errors=True)
-            teams.mkdir()
-            for team, team_definition in self._teams().items():
-                (teams / f"{team}.yaml").write_text(
-                    yaml.safe_dump(dict(team_definition), allow_unicode=True), encoding="utf-8"
-                )
-            (root / source).write_text(self.render(kind, definition), encoding="utf-8")
-            found = validate.validate_config(RepoPaths(root))
-        # 配布物の設定は、CI を通っている。ここで見つかる問題は、この内容が起こしたもの。
+        found = self._validated(kind, source, definition)
+        if current:
+            # いまの内容にもとからある誤り（見本の仮のメールアドレスなど）は、この内容が起こした
+            # ものではない。本物の `main` は CI を厳しく通っているので、ここでは何も除かれない。
+            before = {_key(problem) for problem in self._validated(kind, source, current)}
+            found = [problem for problem in found if _key(problem) not in before]
+        # ここで見つかる問題は、この内容が起こしたもの。
         # ほかのファイルで見つかった問題（サブスクリプションの重なり、なくしたリージョンを
         # 使っている払い出しなど）には、ファイルの名前を付ける。
         # 基盤の設定は、設定のどのファイルにも響く。払い出しの定義は、払い出しどうしだけ。
@@ -628,6 +621,24 @@ class Forms:
                 for problem in problems
             ]
         return problems
+
+    def _validated(self, kind: Kind, source: str, definition: Mapping[str, Any]) -> list[Problem]:
+        """配布物に入っている設定に、この内容を置いて、CI と同じく確かめる。"""
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            shutil.copytree(self._repo.config, root / "config")
+            shutil.copytree(self._repo.schemas, root / "schemas")
+            # 払い出しの定義が指すチームは、`main` にあるもの。
+            teams = root / "config" / config.TEAMS_DIR
+            shutil.rmtree(teams, ignore_errors=True)
+            teams.mkdir()
+            for team, team_definition in self._teams().items():
+                (teams / f"{team}.yaml").write_text(
+                    yaml.safe_dump(dict(team_definition), allow_unicode=True), encoding="utf-8"
+                )
+            (root / source).write_text(self.render(kind, definition), encoding="utf-8")
+            # CI と同じく、厳しく確かめる（仮のメールアドレスなども、誤りにする）。
+            return validate.validate_config(RepoPaths(root), strict=True)
 
     def render(self, kind: Kind, definition: Mapping[str, Any]) -> str:
         """設定を、ファイルの中身にする。"""
@@ -732,6 +743,10 @@ def _messages() -> dict[str, str]:
             "ここに書けない項目があります", "Contains an item not allowed here"
         ),
     }
+
+
+def _key(problem: Problem) -> tuple[str, str, str]:
+    return (problem.source, problem.location, problem.message)
 
 
 def _form_problems(form: Mapping[str, Any], value: Any) -> list[dict[str, str]]:
