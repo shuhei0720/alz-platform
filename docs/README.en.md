@@ -56,6 +56,7 @@ The same content can also be read in the self-service portal (phase 6).
 | ADR-0046 | [Let IPAM choose subnet ranges, and let vended VNets be enlarged through a request](adr/ADR-0046-vnet-growth.en.md) | Approved | 2026-12-21 |
 | ADR-0047 | [Before removing costly parts, the side that uses them lets go first](adr/ADR-0047-detach-before-removal.en.md) | Approved | 2026-12-20 |
 | ADR-0048 | [Provide the documents and the portal in two languages, Japanese and English](adr/ADR-0048-bilingual-documents-and-portal.en.md) | Approved | 2026-12-20 |
+| ADR-0049 | [Change the firewall SKU by creating the policy again](adr/ADR-0049-firewall-sku-change.en.md) | Approved | 2026-12-21 |
 | DES-001 | [Architecture (overall design)](design/DES-001-architecture.en.md) | Approved | 2026-12-21 |
 | DES-002 | [Detailed design (base of the always-on part)](design/DES-002-control-plane.en.md) | Approved | 2026-12-21 |
 | DES-003 | [Detailed design (management groups and policies)](design/DES-003-governance.en.md) | Approved | 2026-12-21 |

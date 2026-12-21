@@ -403,8 +403,9 @@ locals {
         flow_log_storage_account_id   = "${local.logs_resource_group_id}/providers/Microsoft.Storage/storageAccounts/st${local.root_id}fl${region.short_name}${local.flow_log_storage_suffix}"
         # production だけの部品（firewall が有効なときだけ作る）。払い出しが、ポリシーに払い出しごとのルールを足し、
         # ゲートウェイ用の経路表にスポークへの経路を足す
-        firewall_id            = "${local.connectivity_subscription}/resourceGroups/rg-${local.root_id}-network-${region.short_name}/providers/Microsoft.Network/azureFirewalls/afw-${local.root_id}-${region.short_name}"
-        firewall_policy_id     = "${local.connectivity_subscription}/resourceGroups/rg-${local.root_id}-network-${region.short_name}/providers/Microsoft.Network/firewallPolicies/afwp-${local.root_id}-${region.short_name}"
+        firewall_id = "${local.connectivity_subscription}/resourceGroups/rg-${local.root_id}-network-${region.short_name}/providers/Microsoft.Network/azureFirewalls/afw-${local.root_id}-${region.short_name}"
+        # ポリシーの名前に SKU が入る。SKU を変えると、その SKU のポリシーを作り直す（ADR-0049）
+        firewall_policy_id     = "${local.connectivity_subscription}/resourceGroups/rg-${local.root_id}-network-${region.short_name}/providers/Microsoft.Network/firewallPolicies/afwp-${local.root_id}-${region.short_name}-${lower(local.toggles.firewall_sku)}"
         gateway_route_table_id = "${local.connectivity_subscription}/resourceGroups/rg-${local.root_id}-network-${region.short_name}/providers/Microsoft.Network/routeTables/rt-${local.root_id}-gateway-${region.short_name}"
         # DNS Private Resolver の転送ルールセット（dns_private_resolver が有効なときだけ作る）。AI ワークロード用の VNet を、払い出しがリンクする
         forwarding_ruleset_id = "${local.connectivity_subscription}/resourceGroups/rg-${local.root_id}-network-${region.short_name}/providers/Microsoft.Network/dnsForwardingRulesets/dnsfrs-${local.root_id}-${region.short_name}"

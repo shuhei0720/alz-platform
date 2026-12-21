@@ -5,7 +5,7 @@ status: approved
 updated: 2026-12-21
 summary: AVNM and IPAM, hub and spoke, DNS, production parts, VNet growth, and detaching before removing parts
 minutes: 40
-source_hash: "cbedbaad3e8f"
+source_hash: "a58df2414a0b"
 ---
 
 # Network
@@ -414,7 +414,7 @@ Subnet ranges are cut from fixed positions in the hub range (/22). The positions
 
 ### 7.2 Azure Firewall
 
-There is one firewall (`afw-<root_id>-<short name>`) and one policy (`afwp-<root_id>-<short name>`) for each region. All policies are created from the same definition.
+There is one firewall (`afw-<root_id>-<short name>`) and one policy (`afwp-<root_id>-<short name>-<SKU in lowercase>`) for each region. All policies are created from the same definition.
 
 ```hcl
     properties = merge(
@@ -434,9 +434,10 @@ There is one firewall (`afw-<root_id>-<short name>`) and one policy (`afwp-<root
     )
 ```
 
-(Lines 231 to 245 of [stacks/connectivity/hub.tf](../../stacks/connectivity/hub.tf))
+(Lines 236 to 250 of [stacks/connectivity/hub.tf](../../stacks/connectivity/hub.tf))
 
 - The SKU is `Standard` or `Premium`. `Basic` cannot be chosen because it has no DNS proxy.
+- The name of the policy carries the SKU, because a policy of a higher SKU cannot be attached to a firewall of a lower SKU. When the SKU changes, the policy of the new SKU is created first, the firewall is switched, and then the old policy is deleted. The rules of each landing zone are deleted together with the old policy and are created again by the vending stack in the same run, so they stop in the meantime (a few minutes to about 20 minutes) ([ADR-0049](../adr/ADR-0049-firewall-sku-change.en.md)).
 - No zones are written. In regions with zones, Azure picks the available zones and places it zone-redundant. Writing zones makes creation fail in regions with capacity limits (it was denied in Japan East).
 - The management NIC can be enabled only at creation, so it is attached from the start. It is needed to point the default route at on-premises (forced tunneling).
 - The private IP is the fifth address of `AzureFirewallSubnet` (Azure reserves the first four; `10.10.0.4` in the Japan East example). The vending stack derives it with the same formula, without reading the firewall, because in the plan of the change that adds the firewall, the firewall does not exist yet. If the IP of the created firewall differs, a `postcondition` stops the apply.

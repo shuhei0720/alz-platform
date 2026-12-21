@@ -90,7 +90,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-NET-09 | Private Link 用の Private DNS ゾーンは 1 組だけ作る。ゾーンの一覧は、ポリシーが Private Endpoint のレコードを登録する先と同じにする。名前解決をする VNet（ファイアウォールがあればハブ、なければスポーク）にリンクし、リンクではインターネットへのフォールバックを有効にする |
 | FR-NET-10 | ファイアウォールがあるリージョンでは、スポークの DNS をファイアウォールの DNS プロキシに向ける。ないリージョンでは、Azure の既定の DNS を使う |
 | FR-NET-11 | DNS Private Resolver は、オンプレミスとの名前解決と、Foundry Agent Service を閉域で使う払い出しのために置く |
-| FR-NET-12 | Azure Firewall、Bastion、DNS Private Resolver、ExpressRoute ゲートウェイ、VPN ゲートウェイは、切り替え項目で有効・無効を切り替えられる |
+| FR-NET-12 | Azure Firewall、Bastion、DNS Private Resolver、ExpressRoute ゲートウェイ、VPN ゲートウェイは、切り替え項目で有効・無効を切り替えられる。Azure Firewall の SKU は、1 回の実行で切り替えられる（その間、払い出しごとのルールで許した通信は、数分〜20 分ほど止まる） |
 | FR-NET-13 | VNet フローログを、すべての VNet（ハブと払い出したスポーク）で、プロファイルによらず取得する。`production` では Traffic Analytics で分析する |
 | FR-NET-14 | ファイアウォールのないリージョンの `corp` のスポークは、インターネットへの出口を持たない閉じたネットワークにする。申請の画面で、そのことを示す |
 | FR-NET-15 | 利用者のサブスクリプションでは、サービスがクラスターやサーバーごとに作る Private DNS ゾーン（AKS、PostgreSQL、MySQL）以外を、ポリシーで拒否する。サービス全体の名前のゾーンも拒否する |
@@ -444,7 +444,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-NET-08 | `tests/spec/test_connectivity.py::test_firewall_has_a_management_nic_a_fixed_address_and_a_dns_proxy`, `tests/spec/test_connectivity.py::test_parts_that_are_switched_on_exist_and_are_set_up` |
 | FR-NET-09 | `tests/spec/test_connectivity.py::test_private_dns_zones_are_in_one_place`, `tests/spec/test_landing_zones.py::test_corp_networks_resolve_private_link_names`, `tests/spec/test_policy.py::test_dns_policy_registers_into_zones_that_exist`, `tests/unit/test_dns.py::test_shared_zones_take_the_primary_region` |
 | FR-NET-10 | `tests/spec/test_landing_zones.py::test_corp_networks_go_through_the_firewall_when_there_is_one`, `tests/spec/test_landing_zones.py::test_corp_networks_resolve_private_link_names`, `tests/spec/test_landing_zones.py::test_networks_outside_corp_use_the_azure_dns` |
-| FR-NET-12 | `tests/spec/test_connectivity.py::test_parts_that_are_switched_off_do_not_exist`, `tests/spec/test_connectivity.py::test_parts_that_are_switched_on_exist_and_are_set_up`, `tests/unit/portal/test_request_targets.py::test_deployed_bastion_sku_is_not_lowered` |
+| FR-NET-12 | `tests/spec/test_connectivity.py::test_parts_that_are_switched_off_do_not_exist`, `tests/spec/test_connectivity.py::test_parts_that_are_switched_on_exist_and_are_set_up`, `tests/unit/portal/test_request_targets.py::test_deployed_bastion_sku_is_not_lowered`, `tests/unit/test_naming.py::test_firewall_policy_name_carries_the_sku` |
 | FR-NET-13 | `tests/spec/test_connectivity.py::test_every_hub_keeps_flow_logs`, `tests/spec/test_destroyed.py::test_no_hub_flow_log_is_left`, `tests/spec/test_landing_zones.py::test_every_network_keeps_flow_logs`, `tests/spec/test_management.py::test_flow_log_storage_is_closed_and_keeps_logs_for_90_days`, `tests/spec/test_policy.py::test_platform_subscriptions_carry_only_the_designed_exemptions`, `tests/unit/test_naming.py::test_flow_logs_go_to_a_storage_account_per_region` |
 | FR-NET-15 | `tests/spec/policy_checks.py::test_spoke_private_dns_zones_are_limited_and_linked_to_every_hub`, `tests/spec/test_landing_zones.py::test_only_service_made_private_dns_zones_are_allowed`, `tests/unit/test_library.py::test_spoke_private_dns_zones_are_only_those_services_make` |
 | FR-NET-16 | `tests/spec/policy_checks.py::test_spoke_private_dns_zones_are_limited_and_linked_to_every_hub`, `tests/unit/test_library.py::test_spoke_private_dns_zones_are_linked_to_every_hub` |

@@ -413,7 +413,7 @@ Private Endpoint の名前解決に使うゾーン（`privatelink.*` など）�
 
 ### 7.2 Azure Firewall
 
-ファイアウォール（`afw-<root_id>-<短縮名>`）とポリシー（`afwp-<root_id>-<短縮名>`）は、リージョンごとに 1 つです。どのポリシーも同じ定義から作ります。
+ファイアウォール（`afw-<root_id>-<短縮名>`）とポリシー（`afwp-<root_id>-<短縮名>-<SKU の小文字>`）は、リージョンごとに 1 つです。どのポリシーも同じ定義から作ります。
 
 ```hcl
     properties = merge(
@@ -433,9 +433,10 @@ Private Endpoint の名前解決に使うゾーン（`privatelink.*` など）�
     )
 ```
 
-（[stacks/connectivity/hub.tf](../../stacks/connectivity/hub.tf) の 231〜245 行目）
+（[stacks/connectivity/hub.tf](../../stacks/connectivity/hub.tf) の 236〜250 行目）
 
 - SKU は `Standard` か `Premium` です。`Basic` は DNS プロキシがないので選べません。
+- ポリシーの名前に SKU が入ります。上の SKU のポリシーは、下の SKU のファイアウォールに付けられないからです。SKU を変えると、新しい SKU のポリシーを先に作り、ファイアウォールを切り替えてから、古いポリシーを消します。払い出しごとのルールは、古いポリシーと一緒に消え、同じ実行の払い出しのスタックが作り直すので、その間（数分〜20 分ほど）止まります（[ADR-0049](../adr/ADR-0049-firewall-sku-change.md)）。
 - ゾーンは書きません。ゾーンのあるリージョンでは、Azure が使えるゾーンを選んでゾーン冗長に置きます。ゾーンを書くと、容量の制限のあるリージョンで作れません（Japan East で拒否されました）。
 - 管理 NIC は、作るときにしか有効にできないので、最初から付けます。既定の経路をオンプレミスへ向けるとき（強制トンネリング）に要ります。
 - プライベート IP は、`AzureFirewallSubnet` の 5 番目のアドレス（先頭の 4 つは Azure の予約。東日本の例では `10.10.0.4`）です。払い出しのスタックは、ファイアウォールを読まずに同じ式で出します。ファイアウォールを足す変更の plan では、まだファイアウォールがないからです。作ったファイアウォールの IP が違えば、`postcondition` が apply を止めます。
