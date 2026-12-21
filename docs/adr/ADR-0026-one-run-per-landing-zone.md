@@ -1,7 +1,7 @@
 ---
 id: ADR-0026
 title: 払い出しは、1 つのスタックを、払い出しごとに 1 回ずつ実行する
-status: draft
+status: approved
 updated: 2026-12-18
 ---
 

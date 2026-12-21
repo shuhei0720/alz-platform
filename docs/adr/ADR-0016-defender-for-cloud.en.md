@@ -1,7 +1,7 @@
 ---
 id: ADR-0016
 title: Terraform sets the Defender for Cloud plans and notification contacts, and exemptions are managed with requests and pull requests
-status: draft
+status: approved
 updated: 2026-12-20
 source_hash: "3adb63859cbe"
 ---

@@ -1,7 +1,7 @@
 ---
 id: ADR-0024
 title: Deploy policies after the platform resources, and destroy them first
-status: draft
+status: approved
 updated: 2026-12-20
 source_hash: "223d03ca007f"
 ---

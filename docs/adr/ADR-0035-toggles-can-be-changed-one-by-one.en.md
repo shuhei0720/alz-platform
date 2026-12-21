@@ -1,7 +1,7 @@
 ---
 id: ADR-0035
 title: Let toggles be changed one by one in the portal
-status: draft
+status: approved
 updated: 2026-12-19
 source_hash: "41dde3c239ac"
 ---

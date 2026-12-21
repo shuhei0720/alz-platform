@@ -1,7 +1,7 @@
 ---
 id: ADR-0040
 title: Enable Microsoft Sentinel on a dedicated workspace in the security subscription, and send it only free logs and Entra ID logs
-status: draft
+status: approved
 updated: 2026-12-19
 source_hash: "bd1a58e55ea2"
 ---

@@ -1,7 +1,7 @@
 ---
 id: DES-007
 title: 詳細設計書（ポータル）
-status: draft
+status: approved
 updated: 2026-12-20
 ---
 

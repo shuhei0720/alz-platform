@@ -1,7 +1,7 @@
 ---
 id: ADR-0017
 title: 費用と準拠のダッシュボード、定期通知は、ポータルが Azure から読んで作る
-status: draft
+status: approved
 updated: 2026-12-19
 ---
 

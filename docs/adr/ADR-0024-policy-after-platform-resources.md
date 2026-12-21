@@ -1,7 +1,7 @@
 ---
 id: ADR-0024
 title: ポリシーは、基盤のリソースの後にデプロイし、先に削除する
-status: draft
+status: approved
 updated: 2026-12-20
 ---
 

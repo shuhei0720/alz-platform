@@ -1,7 +1,7 @@
 ---
 id: ADR-0026
 title: Vending runs one stack, once for each landing zone
-status: draft
+status: approved
 updated: 2026-12-18
 source_hash: "3e76a2be31f5"
 ---

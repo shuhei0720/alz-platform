@@ -1,7 +1,7 @@
 ---
 id: DES-006
 title: 詳細設計書（払い出し）
-status: draft
+status: approved
 updated: 2026-12-20
 ---
 

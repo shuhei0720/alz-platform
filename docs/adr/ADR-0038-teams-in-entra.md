@@ -1,7 +1,7 @@
 ---
 id: ADR-0038
 title: チームとアプリの登録は、定義から msgraph プロバイダーで作り、メンバーはチームの管理者がポータルで変える
-status: draft
+status: approved
 updated: 2026-12-19
 ---
 

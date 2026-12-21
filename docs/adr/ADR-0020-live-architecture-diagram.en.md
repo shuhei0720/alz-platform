@@ -1,7 +1,7 @@
 ---
 id: ADR-0020
 title: The architecture diagram is drawn every time from the live environment and the run status
-status: draft
+status: approved
 updated: 2026-12-18
 source_hash: "d173120514ca"
 ---

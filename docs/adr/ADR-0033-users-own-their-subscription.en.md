@@ -1,7 +1,7 @@
 ---
 id: ADR-0033
 title: Users are given Owner of the subscription, and what users create is not put in the state
-status: draft
+status: approved
 updated: 2026-12-18
 source_hash: "ba7e1021aa7d"
 ---

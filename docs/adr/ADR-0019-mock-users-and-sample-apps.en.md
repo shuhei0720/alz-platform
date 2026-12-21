@@ -1,7 +1,7 @@
 ---
 id: ADR-0019
 title: Check the whole path from request to use with mock users and a sample app
-status: draft
+status: approved
 updated: 2026-12-20
 source_hash: "8aa79baa22a2"
 ---

@@ -1,7 +1,7 @@
 ---
 id: OPS-004
 title: 払い出しの手順
-status: draft
+status: approved
 updated: 2026-12-19
 ---
 

@@ -1,7 +1,7 @@
 ---
 id: ADR-0043
 title: Do not put the platform's PaaS inside a Network Security Perimeter
-status: draft
+status: approved
 updated: 2026-12-19
 source_hash: "02acefc57e56"
 ---

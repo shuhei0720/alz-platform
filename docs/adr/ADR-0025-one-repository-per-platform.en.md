@@ -1,7 +1,7 @@
 ---
 id: ADR-0025
 title: One repository corresponds to one platform. To deploy to another environment, fork it
-status: draft
+status: approved
 updated: 2026-12-18
 source_hash: "9d237b7928eb"
 ---

@@ -1,7 +1,7 @@
 ---
 id: LRN-009
 title: Using the portal
-status: draft
+status: approved
 updated: 2026-12-20
 summary: The portal screens seen by a platform administrator, and the code behind them
 minutes: 40

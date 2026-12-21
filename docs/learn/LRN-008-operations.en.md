@@ -1,7 +1,7 @@
 ---
 id: LRN-008
 title: Operations
-status: draft
+status: approved
 updated: 2026-12-20
 summary: What runs by itself and what people decide, notifications, deploy and destroy, keeping current
 minutes: 40
