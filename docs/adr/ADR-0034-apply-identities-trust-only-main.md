@@ -1,7 +1,7 @@
 ---
 id: ADR-0034
 title: 変更用の ID は、main の内容で動く apply のジョブだけを信頼する
-status: draft
+status: approved
 updated: 2026-12-18
 ---
 

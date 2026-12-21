@@ -1,7 +1,7 @@
 ---
 id: LRN-009
 title: ポータルの操作
-status: draft
+status: approved
 updated: 2026-12-20
 summary: 基盤管理者から見たポータルの画面と、その裏で動くコード
 minutes: 40

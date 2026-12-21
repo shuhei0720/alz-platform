@@ -1,7 +1,7 @@
 ---
 id: ADR-0021
 title: 管理グループの階層は bootstrap の ID で作り、governance はポリシーだけを扱う
-status: draft
+status: approved
 updated: 2026-12-18
 ---
 

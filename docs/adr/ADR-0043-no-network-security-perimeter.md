@@ -1,7 +1,7 @@
 ---
 id: ADR-0043
 title: 基盤の PaaS は、Network Security Perimeter で囲まない
-status: draft
+status: approved
 updated: 2026-12-19
 ---
 

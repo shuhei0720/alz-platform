@@ -1,7 +1,7 @@
 ---
 id: OPS-005
 title: End-to-end check (mock users and a sample app)
-status: draft
+status: approved
 updated: 2026-12-20
 source_hash: "9a49bc52830e"
 ---

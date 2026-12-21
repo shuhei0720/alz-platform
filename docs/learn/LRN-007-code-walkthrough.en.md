@@ -1,7 +1,7 @@
 ---
 id: LRN-007
 title: Finding your way around the code
-status: draft
+status: approved
 updated: 2026-12-20
 summary: A map of the repository, how settings connect to deployment, the test layers, and examples of changes
 minutes: 40

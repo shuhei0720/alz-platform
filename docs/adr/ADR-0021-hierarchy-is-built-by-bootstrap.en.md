@@ -1,7 +1,7 @@
 ---
 id: ADR-0021
 title: Build the management group hierarchy with the bootstrap identity, and let governance handle only policies
-status: draft
+status: approved
 updated: 2026-12-18
 source_hash: "169c5b187fd9"
 ---

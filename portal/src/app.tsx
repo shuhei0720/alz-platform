@@ -1,5 +1,5 @@
 import { Route, Routes, useLocation } from "react-router";
-import { useSession } from "./api";
+import { useRefreshAfterAway, useSession } from "./api";
 import { Shell } from "./components/Shell";
 import { ErrorState, Loading } from "./components/States";
 import { defineText, useText } from "./i18n";
@@ -39,6 +39,7 @@ export function App() {
 function Portal() {
   const text = useText(TEXT);
   const session = useSession();
+  useRefreshAfterAway();
 
   if (session.isPending) {
     return (

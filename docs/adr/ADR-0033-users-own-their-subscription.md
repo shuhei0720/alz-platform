@@ -1,7 +1,7 @@
 ---
 id: ADR-0033
 title: 利用者にはサブスクリプションの所有者を渡し、利用者が作るものは state に入れない
-status: draft
+status: approved
 updated: 2026-12-18
 ---
 

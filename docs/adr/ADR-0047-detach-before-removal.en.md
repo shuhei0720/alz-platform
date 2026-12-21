@@ -1,7 +1,7 @@
 ---
 id: ADR-0047
 title: Before removing costly parts, the side that uses them lets go first
-status: draft
+status: approved
 updated: 2026-12-20
 source_hash: "2573e4d9f509"
 ---

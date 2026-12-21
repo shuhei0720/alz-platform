@@ -1,7 +1,7 @@
 ---
 id: ADR-0014
 title: Keep the always-on part outside the platform, so that the platform can be created and destroyed
-status: draft
+status: approved
 updated: 2026-12-17
 source_hash: "ef5869fd6201"
 ---

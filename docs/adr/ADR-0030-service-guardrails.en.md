@@ -1,7 +1,7 @@
 ---
 id: ADR-0030
 title: Enforce the service guardrails in both profiles
-status: draft
+status: approved
 updated: 2026-12-19
 source_hash: "5be1cd9a44b7"
 ---

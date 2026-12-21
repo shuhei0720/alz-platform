@@ -1,7 +1,7 @@
 ---
 id: ADR-0047
 title: 費用のかかる部品を外す前に、使っている側から手放す
-status: draft
+status: approved
 updated: 2026-12-20
 ---
 

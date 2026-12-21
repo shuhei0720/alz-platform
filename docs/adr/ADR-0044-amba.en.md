@@ -1,7 +1,7 @@
 ---
 id: ADR-0044
 title: AMBA alerts are created by the library's policies; Terraform owns the notification recipients and the cleanup
-status: draft
+status: approved
 updated: 2026-12-20
 source_hash: "a0ca68b5ab6e"
 ---

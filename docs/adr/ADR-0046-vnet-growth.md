@@ -1,7 +1,7 @@
 ---
 id: ADR-0046
 title: サブネットの範囲を IPAM に選ばせ、払い出した VNet を申請で広げられるようにする
-status: draft
+status: approved
 updated: 2026-12-20
 ---
 

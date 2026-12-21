@@ -1,7 +1,7 @@
 ---
 id: GUIDE-001
 title: ポータルの使い方
-status: draft
+status: approved
 updated: 2026-12-20
 ---
 

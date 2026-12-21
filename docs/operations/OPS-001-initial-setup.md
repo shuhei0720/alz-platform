@@ -1,7 +1,7 @@
 ---
 id: OPS-001
 title: 初期構築の手順（種まき）
-status: draft
+status: approved
 updated: 2026-12-19
 ---
 

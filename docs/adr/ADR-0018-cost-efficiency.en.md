@@ -1,7 +1,7 @@
 ---
 id: ADR-0018
 title: Choose the cheaper method when it meets the same requirements
-status: draft
+status: approved
 updated: 2026-12-19
 source_hash: "3eaa0741b640"
 ---

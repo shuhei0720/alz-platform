@@ -1,7 +1,7 @@
 ---
 id: ADR-0037
 title: 予約の購入は、払い出しの定義に書き、承認の後に専用のスタックが買う
-status: draft
+status: approved
 updated: 2026-12-19
 ---
 

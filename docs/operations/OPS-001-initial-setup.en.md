@@ -1,7 +1,7 @@
 ---
 id: OPS-001
 title: Initial setup procedure (seeding)
-status: draft
+status: approved
 updated: 2026-12-19
 source_hash: "e397a83f2193"
 ---

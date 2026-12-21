@@ -1,7 +1,7 @@
 ---
 id: ADR-0022
 title: The state storage is protected from deletion by a policy, not a delete lock
-status: draft
+status: approved
 updated: 2026-12-18
 source_hash: "f62997736707"
 ---

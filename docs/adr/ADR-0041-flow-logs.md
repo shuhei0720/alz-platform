@@ -1,7 +1,7 @@
 ---
 id: ADR-0041
 title: VNet フローログは、すべての VNet で、プロファイルによらず取る。書き込み先は、運用ログのリソースグループに置く、リージョンごとのストレージ
-status: draft
+status: approved
 updated: 2026-12-19
 ---
 

@@ -1,7 +1,7 @@
 ---
 id: ADR-0037
 title: Reservation purchases are written in the landing zone definition and bought by a dedicated stack after approval
-status: draft
+status: approved
 updated: 2026-12-19
 source_hash: "97f8c632e3a5"
 ---

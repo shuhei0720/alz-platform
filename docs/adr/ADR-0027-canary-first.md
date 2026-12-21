@@ -1,7 +1,7 @@
 ---
 id: ADR-0027
 title: 基盤の変更は、検証用の階層に通してから本番に進める
-status: draft
+status: approved
 updated: 2026-12-18
 ---
 
