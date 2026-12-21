@@ -2,8 +2,8 @@
 id: DES-005
 title: Detailed design (network)
 status: approved
-updated: 2026-12-20
-source_hash: "33c3359db223"
+updated: 2026-12-21
+source_hash: "f9012c18dab6"
 ---
 
 # Detailed design (network)
@@ -417,6 +417,9 @@ distributes a default route (`0.0.0.0/0` → the private IP of the firewall) to 
   It is included on both profiles (it costs nothing, and the AVNM itself does not need to change on each switch).
 
 When there are gateways, traffic from on-premises to spokes also goes through the firewall (FR-NET-06).
+For this reason, the gateways and the DNS Private Resolver are used only together with the firewall (the configuration validation rejects other combinations).
+The route tables of the spokes do not propagate the routes the gateway learned, so without the firewall no route to on-premises comes from anywhere.
+The hub is linked to the Private DNS zones only when there is a firewall, so the Resolver alone cannot let on-premises resolve the names in the Private DNS zones.
 A route table (`rt-<root_id>-gateway-<short name>`) is attached to `GatewaySubnet`, and the vending stack adds routes to the firewall
 with the exact prefix of each spoke. This stack owns only the route table, and does not rewrite the routes in it.
 

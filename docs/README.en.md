@@ -60,7 +60,7 @@ The same content can also be read in the self-service portal (phase 6).
 | DES-002 | [Detailed design (base of the always-on part)](design/DES-002-control-plane.en.md) | Approved | 2026-12-20 |
 | DES-003 | [Detailed design (management groups and policies)](design/DES-003-governance.en.md) | Approved | 2026-12-20 |
 | DES-004 | [Detailed design (log platform, notifications, budgets)](design/DES-004-management.en.md) | Approved | 2026-12-20 |
-| DES-005 | [Detailed design (network)](design/DES-005-network.en.md) | Approved | 2026-12-20 |
+| DES-005 | [Detailed design (network)](design/DES-005-network.en.md) | Approved | 2026-12-21 |
 | DES-006 | [Detailed design (vending)](design/DES-006-vending.en.md) | Approved | 2026-12-21 |
 | DES-007 | [Detailed design (portal)](design/DES-007-portal.en.md) | Approved | 2026-12-21 |
 | DES-008 | [Detailed design (teams and app registrations)](design/DES-008-teams.en.md) | Approved | 2026-12-19 |

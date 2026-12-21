@@ -91,6 +91,15 @@ def check_rules(
                     "application のルールの宛先は、名前（fqdns）で書きます",
                     english="Write the destinations of an application rule as names (fqdns)",
                 )
+            if any(port == "*" or "-" in port for port in rule.get("ports", [])):
+                problem(
+                    index,
+                    "ports",
+                    "application のルールのポートは、1 つずつ番号で書きます"
+                    "（範囲と * は、network のルールだけ）",
+                    english="Write each port of an application rule as a single number "
+                    "(ranges and * are only for network rules)",
+                )
             if protocols - APPLICATION_PROTOCOLS:
                 problem(
                     index,

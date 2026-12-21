@@ -119,6 +119,8 @@ def validate_config(paths: RepoPaths, *, strict: bool = False) -> list[Problem]:
         ).items()
         if count > 1
     ]
+    problems += _check_forwarding_domains(settings, settings_source)
+    problems += _check_tags(settings, settings_source)
     problems += _check_placeholders(platform, platform_source, strict=strict)
     problems += _check_placeholder_emails(settings, settings_source, strict=strict)
     policy_path = paths.config / "policy.yaml"
@@ -1198,8 +1200,53 @@ def _check_profile(toggles: Mapping[str, Any], keys: Iterable[str], source: str)
                 ),
             )
         )
+    problems += [
+        Problem(source, "/toggles", ja, english=en) for _, ja, en in _bad_combinations(toggles)
+    ]
     problems += _check_defender_plans(toggles.get("defender_plans", []), source, "/toggles")
     return problems
+
+
+def _bad_combinations(toggles: Mapping[str, Any]) -> list[tuple[set[str], str, str]]:
+    """一緒に使えない部品の組み合わせ。（かかわる切り替え項目、日本語、英語）の一覧。
+
+    ゲートウェイと DNS Private Resolver は、ファイアウォールと一緒にだけ使う。
+    - ゲートウェイ: 払い出しの VNet の経路表は、ゲートウェイが学んだ経路を伝えない
+      （オンプレミスへの通信も、ファイアウォールを通すため）。ファイアウォールがないと、
+      オンプレミスへの経路がどこからも来ない
+    - DNS Private Resolver: ハブの VNet を Private DNS ゾーンにリンクするのは、
+      ファイアウォールがあるとき（DNS プロキシのため）だけ。ファイアウォールがないと、
+      オンプレミスから受信用のエンドポイントに問い合わせても、Private DNS ゾーンの名前を
+      引けない。払い出しの VNet の DNS も Azure の既定のままで、転送ルール（オンプレミスの名前）を
+      使えない
+    """
+    if toggles.get("firewall"):
+        return []
+    found = []
+    gateways = {key for key in ("expressroute_gateway", "vpn_gateway") if toggles.get(key)}
+    if gateways:
+        found.append(
+            (
+                {"firewall", *gateways},
+                "ExpressRoute と VPN のゲートウェイは、firewall と一緒に使います"
+                "（ファイアウォールがないと、払い出しの VNet にオンプレミスへの経路が届かない）",
+                "The ExpressRoute and VPN gateways are used together with firewall (without the "
+                "firewall, no route to on-premises reaches the VNets of the landing zones)",
+            )
+        )
+    if toggles.get("dns_private_resolver"):
+        found.append(
+            (
+                {"firewall", "dns_private_resolver"},
+                "dns_private_resolver は、firewall と一緒に使います（ファイアウォールがないと、"
+                "オンプレミスから Private DNS ゾーンの名前を引けず、払い出しの VNet から"
+                "オンプレミスの名前も引けない）",
+                "dns_private_resolver is used together with firewall (without the firewall, "
+                "on-premises cannot resolve the names in the Private DNS zones, and the VNets "
+                "of the landing zones cannot resolve on-premises names)",
+            )
+        )
+    return found
 
 
 def _check_toggles(
@@ -1234,9 +1281,55 @@ def _check_toggles(
                 ),
             )
         )
+    for keys, ja, en in _bad_combinations(toggles):
+        # プロファイルそのものの組み合わせは、`_check_profile` が確かめる。
+        if keys & changed.keys():
+            problems.append(
+                Problem(source, where(sorted(keys & changed.keys())[0]), ja, english=en)
+            )
     if "defender_plans" in changed:
         problems += _check_defender_plans(changed["defender_plans"], source, "/toggles")
     return problems
+
+
+# タグの名前。Azure は < > % & \ ? / を断る。Private DNS ゾーンは、空白と、数字で始まる名前も断る。
+# 基盤は、すべてのリソースに同じタグを付けるので、いちばん厳しいものに合わせる。
+_TAG_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_.-]{0,127}")
+
+
+def _check_tags(settings: Mapping[str, Any], source: str) -> list[Problem]:
+    """共通タグの名前。"""
+    return [
+        Problem(
+            source,
+            f"/tags/{name}",
+            f"タグの名前 '{name}' は使えません。英字で始め、英数字と _ . - だけで、"
+            "128 文字までにしてください（< > % & \\ ? / と空白は、Azure のリソースが断る）",
+            english=f"The tag name '{name}' cannot be used. Start with a letter and use only "
+            "letters, digits and _ . -, up to 128 characters (Azure resources reject "
+            "< > % & \\ ? / and spaces)",
+        )
+        for name in settings.get("tags", {})
+        if not _TAG_NAME.fullmatch(name)
+    ]
+
+
+def _check_forwarding_domains(settings: Mapping[str, Any], source: str) -> list[Problem]:
+    """DNS の転送ルールのドメイン。1 つの転送ルールセットに、同じドメインのルールは置けない。"""
+    domains = Counter(
+        rule["domain"].lower().rstrip(".") for rule in settings.get("dns_forwarding_rules", [])
+    )
+    return [
+        Problem(
+            source,
+            f"/dns_forwarding_rules/{index}/domain",
+            f"ドメイン '{rule['domain']}' のルールが重なっています。1 つにまとめてください",
+            english=f"There is more than one rule for the domain '{rule['domain']}'. "
+            "Merge them into one",
+        )
+        for index, rule in enumerate(settings.get("dns_forwarding_rules", []))
+        if domains[rule["domain"].lower().rstrip(".")] > 1
+    ]
 
 
 def _check_defender_plans(selected: Iterable[str], source: str, pointer: str) -> list[Problem]:

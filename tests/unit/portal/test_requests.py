@@ -865,6 +865,28 @@ def test_settings_change_only_what_the_form_offers(
         _reserve(requests, NAGOYA)
 
 
+@pytest.mark.req("FR-PRT-27", "FR-MGT-03")
+def test_settings_are_checked_as_strictly_as_ci(requests: Requests, hub: demo.DemoGitHub) -> None:
+    """CI は厳しく確かめる（仮のメールアドレスは誤り）。ポータルも同じに断り、PR を作らない。"""
+    current = requests.form("settings")["value"]
+    contacts = {**current["contacts"], "security": ["secops@corp.example"]}
+
+    with pytest.raises(Invalid) as caught:
+        requests.submit(
+            TANAKA,
+            "settings",
+            "",
+            {**current, "contacts": contacts},
+            "セキュリティの連絡先を変える。",
+        )
+
+    assert {
+        "location": "/contacts/security/0",
+        "message": "仮のメールアドレスです: secops@corp.example",
+    } in (caught.value.problems)
+    assert hub.pulls == {}
+
+
 @pytest.mark.req("FR-PRT-27")
 def test_regions_in_use_keep_their_names_and_addresses(
     requests: Requests, hub: demo.DemoGitHub

@@ -408,6 +408,58 @@ def test_generated_library_must_match_the_hierarchy(scratch_repo: RepoPaths) -> 
     assert all(problem.source.startswith("lib/architecture_definitions/") for problem in problems)
 
 
+@pytest.mark.req("FR-PRT-27")
+@pytest.mark.parametrize(
+    ("toggles", "words"),
+    [
+        ({"expressroute_gateway": True}, "ゲートウェイは、firewall と一緒に使います"),
+        ({"vpn_gateway": True}, "ゲートウェイは、firewall と一緒に使います"),
+        ({"dns_private_resolver": True}, "dns_private_resolver は、firewall と一緒に使います"),
+    ],
+)
+def test_gateways_and_the_resolver_need_the_firewall(
+    scratch_repo: RepoPaths, edit_platform, toggles: dict, words: str
+) -> None:
+    """ゲートウェイと DNS Private Resolver は、ファイアウォールなしでは役に立たないので断る。"""
+    # 基盤の設定で変えたとき（ポータルの「基盤の構成」の申請）。
+    edit_platform(lambda data: data.update(toggles=toggles))
+    assert any(words in message for message in _messages(scratch_repo))
+
+    edit_platform(lambda data: data.update(toggles={**toggles, "firewall": True}))
+    assert not any("firewall と一緒に使います" in m for m in _messages(scratch_repo))
+
+    # プロファイルに書いたとき。
+    edit_platform(lambda data: data.update(toggles={}))
+    _edit_profile(scratch_repo, lambda found: found.update(toggles))
+    assert any(words in message for message in _messages(scratch_repo))
+
+
+@pytest.mark.req("FR-PRT-27")
+@pytest.mark.parametrize("name", ["cost/center", "cost center", "1st", "a&b", "部署"])
+def test_tag_names_that_azure_rejects_are_refused(
+    scratch_repo: RepoPaths, edit_platform, name: str
+) -> None:
+    edit_platform(lambda data: data["tags"].update({name: "x"}))
+    assert any(f"タグの名前 '{name}' は使えません" in m for m in _messages(scratch_repo))
+
+
+@pytest.mark.req("FR-PRT-27")
+def test_usual_tag_names_pass(scratch_repo: RepoPaths, edit_platform) -> None:
+    edit_platform(lambda data: data["tags"].update({"cost-center": "x", "Owner.Team_1": "y"}))
+    assert not any("タグの名前" in message for message in _messages(scratch_repo))
+
+
+@pytest.mark.req("FR-NET-18")
+def test_forwarding_rules_for_the_same_domain_are_refused(
+    scratch_repo: RepoPaths, edit_platform
+) -> None:
+    rule = {"name": "onprem", "domain": "corp.contoso.example", "servers": ["192.168.0.10"]}
+    twin = {**rule, "name": "onprem-2"}
+    edit_platform(lambda data: data.update(dns_forwarding_rules=[rule, twin]))
+    messages = _messages(scratch_repo)
+    assert any("/dns_forwarding_rules/1/domain" in m and "重なっています" in m for m in messages)
+
+
 def test_log_replication_excludes_vm_insights(scratch_repo: RepoPaths) -> None:
     _edit_profile(
         scratch_repo, lambda toggles: toggles.update(log_replication=True, vm_insights=True)
