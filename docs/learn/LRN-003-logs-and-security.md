@@ -1,7 +1,7 @@
 ---
 id: LRN-003
 title: ログとセキュリティ
-status: draft
+status: approved
 updated: 2026-12-20
 summary: ログの集め方、サブスクリプションごとの設定、Defender、Sentinel、AMBA、不変の書き出し、予算と通知
 minutes: 35

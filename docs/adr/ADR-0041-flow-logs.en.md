@@ -1,7 +1,7 @@
 ---
 id: ADR-0041
 title: Collect VNet flow logs on every VNet, regardless of the profile. The destination is per-region storage in the operations log resource group
-status: draft
+status: approved
 updated: 2026-12-19
 source_hash: "a96ca6e792fe"
 ---

@@ -1,7 +1,7 @@
 ---
 id: DES-006
 title: Detailed design (vending)
-status: draft
+status: approved
 updated: 2026-12-20
 source_hash: "a2148f99e495"
 ---

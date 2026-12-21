@@ -1,7 +1,7 @@
 ---
 id: ADR-0045
 title: AI ワークロード用の VNet は、DNS を Azure の既定に残し、ゾーンとルールセットに直接リンクする
-status: draft
+status: approved
 updated: 2026-12-20
 ---
 

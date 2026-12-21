@@ -1,7 +1,7 @@
 ---
 id: ADR-0029
 title: Terraform places the per-subscription settings, instead of policy remediation
-status: draft
+status: approved
 updated: 2026-12-20
 source_hash: "19a55405bce0"
 ---

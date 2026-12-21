@@ -1,7 +1,7 @@
 ---
 id: ADR-0027
 title: Platform changes go through the canary hierarchy before they reach production
-status: draft
+status: approved
 updated: 2026-12-18
 source_hash: "772a91189a3f"
 ---

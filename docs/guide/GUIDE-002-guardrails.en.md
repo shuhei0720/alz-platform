@@ -1,7 +1,7 @@
 ---
 id: GUIDE-002
 title: Platform rules (guardrails) and exemptions
-status: draft
+status: approved
 updated: 2026-12-20
 source_hash: "5becd18a4f20"
 ---
