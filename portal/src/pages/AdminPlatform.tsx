@@ -17,12 +17,14 @@ import {
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
+  type DestroyCheck,
   isActive,
   post,
   type Run,
   type RunState,
   type Session,
   type Step,
+  useDestroyCheck,
   usePipeline,
 } from "../api";
 import { Badge } from "../components/Badge";
@@ -101,9 +103,18 @@ const TEXT = defineText(
     destroyTitle: "基盤を削除しますか",
     destroyStart: "削除を始める",
     destroyBody:
-      "基盤が作ったものを、下から順に削除します。管理グループの階層、ポリシー、共有ネットワーク、ログ基盤、払い出しで作った VNet や予算が消えます。",
+      "基盤が作ったものを、下から順に削除します。管理グループの階層、ポリシー、共有ネットワーク、ログ基盤、払い出しで作った VNet や予算、カスタムの Private DNS ゾーン（中のレコードごと）が消えます。",
     destroyKeeps:
-      "サブスクリプションそのものと、利用者が作ったリソース、常設部分（このポータル、state、CI 用の ID）は残ります。利用者のリソースが払い出しの VNet に残っていると、削除は、払い出しのところで止まります。",
+      "サブスクリプションそのものと、常設部分（このポータル、state、CI 用の ID）は残ります。利用者が作ったリソースも残りますが、払い出しのネットワークのリソースグループ（rg-<払い出しの名前>-network-<リージョン>）は、中に置かれたものごと消えます。払い出しの VNet を使っているもの（NIC やプライベートエンドポイントなど）が残っていると、削除は、払い出しのところで止まります。",
+    placedChecking: "払い出しのネットワークのリソースグループを確かめています…",
+    placedNone: "払い出しのネットワークのリソースグループに、利用者が置いたリソースはありません。",
+    placedUnreadable:
+      "払い出しのネットワークのリソースグループを読めませんでした。削除の前に、Azure Portal で中身を確かめてください。",
+    placedTitle: (count: number) =>
+      `払い出しのネットワークのリソースグループに、利用者のリソースが ${count} 個あります`,
+    placedBody:
+      "削除すると、VNet を使っていないものは、リソースグループごと消えます（使っているものがあると、削除は払い出しのところで止まります）。残したいものは、先に別のリソースグループへ移してください。",
+    placedLabel: "削除で消える、利用者のリソース",
     destroyList: (link: ReactNode) => <>消えるものと残るものの一覧は、{link} にあります。</>,
     destroyConfirm: (id: ReactNode) => (
       <>確かめのため、最上位の管理グループ ID（{id}）を入力してください</>
@@ -179,9 +190,20 @@ const TEXT = defineText(
     destroyTitle: "Destroy the platform?",
     destroyStart: "Start destroying",
     destroyBody:
-      "Deletes what the platform created, from the bottom up. The management group hierarchy, policies, the shared network, the log platform, and the VNets and budgets created by vending are removed.",
+      "Deletes what the platform created, from the bottom up. The management group hierarchy, policies, the shared network, the log platform, the VNets and budgets created by vending, and the custom Private DNS zones (with their records) are removed.",
     destroyKeeps:
-      "The subscriptions themselves, resources that users created, and the always-on part (this portal, the state, the CI identities) stay. If user resources are left in a vended VNet, destroying stops at vending.",
+      "The subscriptions themselves and the always-on part (this portal, the state, the CI identities) stay. Resources that users created stay too, but the network resource group of each vended subscription (rg-<landing zone>-network-<region>) is deleted with everything in it. If something still uses a vended VNet (a NIC, a private endpoint and so on), destroying stops at vending.",
+    placedChecking: "Checking the network resource groups of the vended subscriptions…",
+    placedNone: "No user resources are in the network resource groups of the vended subscriptions.",
+    placedUnreadable:
+      "The network resource groups of the vended subscriptions could not be read. Check what is in them in the Azure portal before destroying.",
+    placedTitle: (count: number) =>
+      count === 1
+        ? "1 user resource is in the network resource groups of the vended subscriptions"
+        : `${count} user resources are in the network resource groups of the vended subscriptions`,
+    placedBody:
+      "Destroying deletes the ones that do not use the VNet, together with the resource group (if any of them use it, destroying stops at vending). Move what you want to keep to another resource group first.",
+    placedLabel: "User resources that destroying deletes",
     destroyList: (link: ReactNode) => <>The list of what is removed and what stays is in {link}.</>,
     destroyConfirm: (id: ReactNode) => (
       <>To confirm, enter the ID of the top-level management group ({id})</>
@@ -501,6 +523,37 @@ function DeployDialog({ deployed, onClose, onStarted }: DialogProps & { deployed
   );
 }
 
+/** 払い出しのネットワークのリソースグループに、利用者が置いたもの。基盤を消すと、一緒に消える。 */
+function Placed() {
+  const text = useText(TEXT);
+  const check = useDestroyCheck();
+  if (check.isPending) {
+    return <p className="muted">{text.placedChecking}</p>;
+  }
+  const found: DestroyCheck = check.data ?? { readable: false, placed: [] };
+  if (!found.readable) {
+    return <Callout tone="warn" title={text.placedUnreadable} />;
+  }
+  if (found.placed.length === 0) {
+    return <p>{text.placedNone}</p>;
+  }
+  return (
+    <Callout tone="danger" title={text.placedTitle(found.placed.length)}>
+      <p>{text.placedBody}</p>
+      <ul className="placed" aria-label={text.placedLabel}>
+        {found.placed.map((item) => (
+          <li key={item.id}>
+            <span className="mono">{item.name}</span>
+            <span className="placed__where">
+              {item.type} · {item.landing_zone} · {item.resource_group}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </Callout>
+  );
+}
+
 function DestroyDialog({ rootId, onClose, onStarted }: DialogProps & { rootId: string }) {
   const text = useText(TEXT);
   const [typed, setTyped] = useState("");
@@ -516,6 +569,7 @@ function DestroyDialog({ rootId, onClose, onStarted }: DialogProps & { rootId: s
     >
       <p>{text.destroyBody}</p>
       <p>{text.destroyKeeps}</p>
+      <Placed />
       <p>{text.destroyList(<Link to="/docs/OPS-002">{text.stepsLink}</Link>)}</p>
       <label className="dialog__field">
         {text.destroyConfirm(<span className="mono">{rootId}</span>)}

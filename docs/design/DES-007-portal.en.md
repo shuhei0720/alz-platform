@@ -3,7 +3,7 @@ id: DES-007
 title: Detailed design (portal)
 status: approved
 updated: 2026-12-21
-source_hash: "2e26b01d0175"
+source_hash: "6328c8b95a12"
 ---
 
 # Detailed design (portal)
@@ -196,7 +196,7 @@ The portal works with GitHub as a GitHub App. The App is given only the followin
 | Permission | Access | Use |
 |:--|:--|:--|
 | `actions` | Read and write | Start the workflows that deploy and destroy the platform. Read the run status |
-| `checks` | Read | Read the check results of request PRs |
+| `checks` | Read | Read the check results of request PRs, and why they failed (annotations) |
 | `contents` | Read and write | Turn requests into branches and commits. Merge approved PRs |
 | `metadata` | Read | Given to every App |
 | `pull_requests` | Read and write | Turn requests into PRs |
@@ -297,6 +297,14 @@ sequenceDiagram
   is running on `main` (because what was destroyed would be created again and left behind).
   On the workflow side too, runs on the same branch run one at a time in order.
 - The confirmation for destroy (the top-level management group ID) is checked in 3 places: the screen, the API, and the workflow.
+- The destroy confirmation lists the resources that users placed in the network resource groups of the vended subscriptions
+  (`rg-<landing zone>-network-<region>`). Destroying the platform makes the vending stack delete these resource groups with everything in them.
+  What the vending stack created (the VNet, the NSG, the route table) and the alert rules that the AMBA policies created
+  (those with the `_deployed_by_amba` tag) are not counted.
+  - The portal's managed identity (Reader on the top management group) runs one Azure Resource Graph query.
+  - When it cannot be read, the screen says so. Destroying is not blocked (check in the Azure portal).
+  - Anything that uses a vended VNet (a NIC, a private endpoint and so on), in whichever resource group, keeps the subnets from
+    being deleted, so destroying stops at vending. What is deleted is what does not use the VNet.
 - Progress is not stored. Each time it is asked, it is decided from the GitHub run and jobs. The stack and the stage are read from
   the job names (`<stack> / Plan`, `destroy <stack> / Apply`, and so on).
   The order of the stacks follows `config/stacks.yaml` (for destroy, the platform stacks are in reverse order, and at the end comes the check that nothing is left).
@@ -1019,6 +1027,16 @@ The kind of a request is decided by which items of a configuration file it chang
   - This is checked at approval, not at submission, because the platform administrator prepares it after the request and before the approval.
   - The plan of the vending pipeline does not read inside the subscription, so it passes even when the preparation is not done,
     and the apply after the merge fails for lack of permissions.
+- When a check fails, the request screen shows why on the row of that check, so that platform administrators and requesters can tell
+  what to fix without opening the GitHub log.
+  - The reasons are the annotations that the pipeline wrote to the job result (`::error::`). When the terraform plan fails,
+    `alzkit ci annotate-terraform` writes the summary and the explanation of each error. `alzkit validate` and the plan checks (tests/plan)
+    also write one for each problem. They are written only when running in GitHub Actions.
+  - The portal reads the annotations of a failed check once per check and keeps them for a day (the annotations of a finished check do not change;
+    a rerun is another check). At most 10 are shown for one check. Each text is cut at 1,500 characters.
+  - The text is shown as the pipeline wrote it (not translated; the pipeline writes in the platform language, Japanese).
+  - "Process completed with exit code N", which GitHub always adds to a failed step, is not a reason, so it is not shown.
+    For a check that writes no reasons, and when the annotations cannot be read, only the link to the check log is shown.
 - Approval, rejection, and withdrawal are first written to the portal's records, and then GitHub is operated. When the record cannot be written, nothing is done.
 - The portal deletes the branch of a request after it is settled (merged, rejected, withdrawn).
 - Creating an account is not made into a PR, so it goes Waiting for approval → Waiting for receipt → Done. If it cannot be created when received (the same sign-in

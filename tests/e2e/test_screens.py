@@ -309,7 +309,7 @@ def test_users_have_no_administration(page: Page) -> None:
     assert started.status == 403
 
 
-@pytest.mark.req("FR-PRT-12", "FR-PRT-13")
+@pytest.mark.req("FR-PRT-12", "FR-PRT-13", "FR-CICD-09")
 def test_administrator_destroys_and_deploys_the_platform(
     page: Page, sign_in: Any, platform_state: Any
 ) -> None:
@@ -326,6 +326,14 @@ def test_administrator_destroys_and_deploys_the_platform(
     dialog = page.get_by_role("dialog", name="基盤を削除しますか")
     start = dialog.get_by_role("button", name="削除を始める")
     expect(start).to_be_disabled()
+    # 払い出しのネットワークのリソースグループに、利用者が置いたものは、一緒に消える。先に見せる。
+    expect(dialog.get_by_text("利用者のリソースが 2 個あります")).to_be_visible()
+    placed = dialog.get_by_role("list", name="削除で消える、利用者のリソース").get_by_role(
+        "listitem"
+    )
+    expect(placed).to_have_count(2)
+    expect(placed.first).to_contain_text("pip-sales-portal-ops")
+    expect(placed.first).to_contain_text("sales-portal")
     dialog.get_by_role("textbox").fill("al")
     expect(start).to_be_disabled()
     dialog.get_by_role("textbox").fill("alz")
@@ -466,6 +474,24 @@ def _request_budget(page: Page) -> str:
     page.get_by_role("button", name="申請を出す").click()
     expect(page.get_by_role("heading", level=1)).to_have_text("予算の変更（営業ポータル）")
     return page.url.rsplit("/", 1)[1]
+
+
+@pytest.mark.req("FR-PRT-06")
+def test_failed_check_tells_why_it_failed(page: Page, platform_state: Any) -> None:
+    platform_state("deployed")
+    page.request.post("/api/demo/checks", data={"fail": True}, headers=REQUEST_MARK)
+
+    _request_budget(page)
+
+    # パイプラインが書いた落ちた理由が、申請の画面に出る。GitHub のログを開かなくてよい。
+    main = page.get_by_role("main")
+    reasons = main.get_by_role("list", name="Plan の落ちた理由")
+    expect(reasons).to_contain_text(
+        "landing-zones sales-portal の plan: Failed to retrieve resource", timeout=15_000
+    )
+    expect(reasons).to_contain_text("RESPONSE 503: 503 Service Unavailable")
+    # 理由を書いていない検査（静的検査）は、ログへのリンクだけ。
+    expect(main.get_by_role("list", name="Static checks の落ちた理由")).to_have_count(0)
 
 
 @pytest.mark.req("FR-PRT-02", "FR-PRT-03", "FR-PRT-05", "FR-PRT-06", "FR-PRT-09")

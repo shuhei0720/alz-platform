@@ -32,13 +32,20 @@ import os
 import sys
 from pathlib import Path
 
-from alzkit import ci, config, docs, exemptions, library, seed, terraform, versions
+from alzkit import annotations, ci, config, docs, exemptions, library, seed, terraform, versions
 from alzkit.paths import RepoPaths, find_repo_root
 from alzkit.problems import Problem, has_errors
 from alzkit.validate import validate_config
 
 
 def _ci(paths: RepoPaths, args: argparse.Namespace) -> int:
+    if args.ci_command == "annotate-terraform":
+        # 検査が落ちた理由を、ジョブの結果に書く（ポータルが、申請の画面に出す）。
+        text = args.file.read_text(encoding="utf-8", errors="replace")
+        for line in annotations.lines(annotations.terraform_errors(text), args.title):
+            print(line)
+        return 0
+
     platform = config.load(paths.config)
 
     if args.ci_command == "backend":
@@ -371,6 +378,11 @@ def _translations(paths: RepoPaths) -> int:
 def _report(problems: list[Problem], ok_message: str) -> int:
     for problem in problems:
         print(problem, file=sys.stderr)
+        if annotations.enabled():
+            # GitHub Actions では、ジョブの結果にも書く。ポータルが、申請の画面に、落ちた理由として
+            # 出す。
+            write = annotations.error if problem.level == "error" else annotations.warning
+            print(write(problem.message, title=problem.location, file=problem.source))
     if has_errors(problems):
         return 1
     print(ok_message)
@@ -539,6 +551,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     ci_agents.add_argument("--changed-from", required=True, help="比べるコミット")
     ci_commands.add_parser("portal-url", help="ポータルの URL を出す")
+    ci_annotate = ci_commands.add_parser(
+        "annotate-terraform",
+        help="Terraform の出力のエラーを、GitHub Actions の注釈（::error::）で出す",
+    )
+    ci_annotate.add_argument("file", type=Path, help="Terraform の標準エラーを書いたファイル")
+    ci_annotate.add_argument("--title", required=True, help="注釈の見出し")
     ci_zones = ci_commands.add_parser(
         "landing-zones", help="パイプラインが扱う払い出しの名前を JSON で出す"
     )

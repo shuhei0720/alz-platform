@@ -421,6 +421,7 @@ class DemoAzure:
                     )
         self.unplaced = set()
         self.unowned = set()
+        self.in_networks = _in_networks(self._platform)
 
     def _has(self, stack: str) -> bool:
         """このスタックが作るものが、いま Azure にあるか。"""
@@ -788,6 +789,8 @@ class DemoAzure:
                 return _json({"data": self.management_groups()})
             if "alzportal:placed" in query:
                 return _json({"data": self._placed(query)})
+            if "alzportal:network-group-resources" in query:
+                return _json({"data": self.network_group_resources(query)})
             for mark, rows in (
                 ("network", self.network),
                 ("dns", self.dns),
@@ -874,6 +877,22 @@ class DemoAzure:
         ):
             return _json({"id": path, "name": group[2]})
         return _json({"error": {"code": "NotInDemo", "message": f"Not in the demo: {path}"}}, 404)
+
+    def network_group_resources(self, query: str) -> list[dict[str, Any]]:
+        """払い出しのネットワークのリソースグループ（問い合わせに並べたもの）にあるリソース。
+        払い出しのスタックが作ったものと、利用者が置いたもの（`in_networks`）。"""
+        rows: list[dict[str, Any]] = []
+        if self._has("landing-zones"):
+            made = ["virtual_network_id", "security_group_id", "route_table_id"]
+            for name, definition in sorted({**LANDING_ZONES, **self.applied}.items()):
+                found = naming.landing_zone(
+                    self._platform, name, definition, definition["subscription_id"]
+                )
+                for network in found["networks"].values():
+                    rows += [_group_resource(network[key], {"landing_zone": name}) for key in made]
+            rows += self.in_networks
+        asked = query.lower()
+        return [row for row in rows if f"'{row['group_id']}'" in asked]
 
     def _placed(self, query: str) -> list[dict[str, str]]:
         """最上位の管理グループの下にある、そのサブスクリプション。見本では、準備の前のもの
@@ -1014,6 +1033,36 @@ def _hub_parts(platform: Platform, region: str, found: Mapping[str, Any]) -> lis
         for toggle, resource_id, sku, address in parts
         if toggles.get(toggle)
     ]
+
+
+def _in_networks(platform: Platform) -> list[dict[str, Any]]:
+    """利用者が、営業ポータルのネットワークのリソースグループに置いたもの。
+
+    基盤を消すと、リソースグループごと消える（削除の確認の画面に出る）。
+    """
+    definition = LANDING_ZONES["sales-portal"]
+    found = naming.landing_zone(platform, "sales-portal", definition, definition["subscription_id"])
+    group = next(iter(found["networks"].values()))["resource_group_id"]
+    return [
+        _group_resource(f"{group}/providers/{rest}", {"owner": "sales-portal"})
+        for rest in (
+            "Microsoft.Storage/storageAccounts/stsalesportalexport",
+            "Microsoft.Network/publicIPAddresses/pip-sales-portal-ops",
+        )
+    ]
+
+
+def _group_resource(resource_id: str, tags: dict[str, str]) -> dict[str, Any]:
+    """Resource Graph の行（spokes.py の `GROUP_RESOURCES_QUERY`）。"""
+    group, _, rest = resource_id.partition("/providers/")
+    return {
+        "id": resource_id,
+        "name": resource_id.rsplit("/", 1)[-1],
+        # どれも、リソースグループの直下のもの（<プロバイダー>/<種類>/<名前>）。
+        "type": "/".join(rest.split("/")[:2]).lower(),
+        "group_id": group.lower(),
+        "tags": tags,
+    }
 
 
 def _vnet(
@@ -1305,6 +1354,9 @@ class DemoGitHub:
         checks = re.fullmatch(r"/commits/head(\d+)/check-runs", path)
         if checks and int(checks.group(1)) in self.pulls:
             return _json({"check_runs": self._checks(self.pulls[int(checks.group(1))])})
+        annotations = re.fullmatch(r"/check-runs/(\d+)/annotations", path)
+        if annotations:
+            return _json(self._annotations(int(annotations.group(1))))
         return _json({"message": "Not Found"}, 404)
 
     def _contents(self, method: str, path: str, body: dict[str, Any]) -> httpx.Response:
@@ -1334,19 +1386,52 @@ class DemoGitHub:
     def _checks(self, pull: dict[str, Any]) -> list[dict[str, Any]]:
         """PR の検査。静的検査が先に終わり、続けて plan が終わる。"""
         elapsed = self.clock() - pull["at"]
-        return [
-            {
-                "name": name,
-                "status": "completed" if elapsed >= after * PACE else "in_progress",
-                "conclusion": (
-                    ("failure" if self.checks_fail else "success")
-                    if elapsed >= after * PACE
-                    else None
-                ),
-                "html_url": self._page(),
-            }
-            for name, after in (("Static checks", 2), ("Plan", 4))
-        ]
+        checks = []
+        for index, (name, after) in enumerate((("Static checks", 2), ("Plan", 4))):
+            done = elapsed >= after * PACE
+            failed = done and self.checks_fail
+            check_id = pull["number"] * 10 + index
+            checks.append(
+                {
+                    "id": check_id,
+                    "name": name,
+                    "status": "completed" if done else "in_progress",
+                    "conclusion": ("failure" if failed else "success") if done else None,
+                    "html_url": self._page(),
+                    "output": {
+                        "annotations_count": len(self._annotations(check_id)) if failed else 0
+                    },
+                }
+            )
+        return checks
+
+    def _annotations(self, check_id: int) -> list[dict[str, Any]]:
+        """失敗した検査の注釈。GitHub が、失敗したステップに必ず付けるものと、パイプラインが
+        書いた落ちた理由（alzkit.annotations）。静的検査には、理由を書いていない（ログを見る）。"""
+        exit_code = {"annotation_level": "failure", "title": "", "message": _EXIT_CODE}
+        pull = self.pulls.get(check_id // 10)
+        if pull is None or check_id % 10 == 0:
+            return [exit_code]
+        path, text = next(iter(pull["changed"].items()))
+        if path.startswith(_LANDING_ZONES):
+            name = path.removeprefix(_LANDING_ZONES).removesuffix(".yaml")
+            subscription = (yaml.safe_load(text) or {}).get("subscription_id", "")
+            stack, url = (
+                f"landing-zones {name}",
+                f"/subscriptions/{subscription}/providers/Microsoft.Consumption/budgets/"
+                f"budget-{name}",
+            )
+        else:
+            stack, url = "connectivity", "/providers/Microsoft.Management/managementGroups/alz"
+        reason = {
+            "annotation_level": "failure",
+            "title": f"{stack} の plan: Failed to retrieve resource",
+            "message": (
+                f"retrieving resource: GET https://management.azure.com{url}\n"
+                "RESPONSE 503: 503 Service Unavailable\nERROR CODE: ServiceUnavailable"
+            ),
+        }
+        return [reason, exit_code]
 
     def _applying_runs(self, sha: str, *, platform: bool = False) -> list[dict[str, Any]]:
         """マージしたコミットに対する、適用の実行。
@@ -1562,6 +1647,7 @@ def demo_platform(platform: Platform) -> Platform:
 
 
 _LANDING_ZONES = "config/landing-zones/"
+_EXIT_CODE = "Process completed with exit code 1."
 _TEAMS = f"config/{config.TEAMS_DIR}/"
 _VENDING_RUNS = 2000
 """払い出しのパイプラインの実行の番号は、これに PR の番号を足したもの。"""

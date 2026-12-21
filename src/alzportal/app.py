@@ -50,6 +50,7 @@ from alzportal.posture import Posture
 from alzportal.prices import Prices, Unsupported
 from alzportal.records import RecordsError
 from alzportal.requests import INQUIRY, PURCHASE, Refused, Requests
+from alzportal.spokes import Spokes
 from alzportal.teams import NotAllowed, NotReady, Teams
 from alzportal.teams import NotFound as NoTeam
 
@@ -94,6 +95,7 @@ class Services:
     entra_logs: EntraLogs
     teams: Teams
     ledger: Ledger
+    spokes: Spokes
     static_dir: Path | None = None
     """ビルド済みの画面のファイル。なければ、API だけを返す。"""
     principal_header: Callable[[Request], str | None] = lambda request: from_sign_in(
@@ -827,6 +829,18 @@ def create_app(services: Services) -> FastAPI:
     def deploy(principal: Admin) -> dict[str, Any]:
         return start(principal, DEPLOY)
 
+    @app.get("/api/platform/destroy/check")
+    def destroy_check(principal: Admin) -> dict[str, Any]:
+        """基盤を消すと一緒に消える、利用者のリソース（払い出しのネットワークのリソースグループに
+        置かれたもの）。削除の確認の画面に出す。"""
+        try:
+            placed = services.spokes.placed()
+        except (ArmError, GitHubError) as error:
+            # 払い出しの定義は GitHub の main から、リソースは Azure から読む。
+            log.warning("払い出しのネットワークのリソースグループを読めませんでした: %s", error)
+            return {"readable": False, "placed": []}
+        return {"readable": True, "placed": [asdict(item) for item in placed]}
+
     @app.post("/api/platform/destroy")
     def destroy(principal: Admin, body: dict[str, str]) -> dict[str, Any]:
         # ワークフローも同じ確認をする。ここでは、打ち間違いを、起動する前に返す。
@@ -849,6 +863,15 @@ def create_app(services: Services) -> FastAPI:
             except ValueError as error:
                 raise HTTPException(status_code=400, detail=str(error)) from error
             return {"state": body["state"]}
+
+        @app.post("/api/demo/checks")
+        def set_demo_checks(body: dict[str, bool]) -> dict[str, bool]:
+            """これから作る申請の PR の検査を、落とすか（落ちた理由の見本）。
+
+            状態を切り替えると戻る。
+            """
+            demo.github.checks_fail = bool(body.get("fail"))
+            return {"fail": demo.github.checks_fail}
 
         # GitHub の画面の代わり。本物では、基盤管理者が GitHub の画面で確かめてから、戻ってくる。
         @app.post(f"{demo_data.GITHUB_WEB}/settings/apps/new", include_in_schema=False)

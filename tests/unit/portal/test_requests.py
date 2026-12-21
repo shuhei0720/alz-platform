@@ -231,6 +231,29 @@ def test_failed_checks_cannot_be_approved(
 
 
 @pytest.mark.req("FR-PRT-06")
+def test_failed_checks_tell_why_they_failed(
+    requests: Requests, hub: demo.DemoGitHub, later: Any
+) -> None:
+    """落ちた検査には、パイプラインが書いた理由を添える。
+
+    GitHub が必ず付ける「exit code」は出さない。
+    """
+    hub.checks_fail = True
+    number = _grow(requests)
+    later(5)
+
+    found = requests.get(SATO, number)
+
+    assert found is not None
+    checks = {check.name: check for check in found.checks}
+    # 静的検査は、理由を書いていない（ログを見る）。
+    assert checks["Static checks"].reasons == []
+    [reason] = checks["Plan"].reasons
+    assert reason.title == "landing-zones sales-portal の plan: Failed to retrieve resource"
+    assert "RESPONSE 503" in reason.message
+
+
+@pytest.mark.req("FR-PRT-06")
 def test_failed_apply_is_shown_with_the_run(
     requests: Requests, hub: demo.DemoGitHub, later: Any
 ) -> None:

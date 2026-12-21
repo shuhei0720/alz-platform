@@ -3,7 +3,7 @@ id: DES-006
 title: Detailed design (vending)
 status: approved
 updated: 2026-12-21
-source_hash: "1b9480c29039"
+source_hash: "0221200f7db4"
 ---
 
 # Detailed design (vending)
@@ -489,7 +489,7 @@ one.
 | Removed | Remains |
 |:--|:--|
 | Role assignments, budget, Defender for Cloud contacts, the setting that sends the activity log, service health notifications, the agent project | The subscription itself (it goes back directly under the top-level management group) |
-| The network resource group (VNet, subnets, NSG) | Resources that users created |
+| The network resource group (VNet, subnets, NSG, route table, and what users placed in it) | Resources that users created in other resource groups |
 | Network group membership, DNS links | Resource provider registrations |
 | Defender for Cloud plans that the platform turned on (they go back to the free tier) | Defender for Cloud plans that users turned on themselves |
 

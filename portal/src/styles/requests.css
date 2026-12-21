@@ -365,6 +365,33 @@
   font-size: 13px;
 }
 
+/* 落ちた理由。検査の行の下に、行の幅いっぱいに出す。改行は、パイプラインが書いたとおりに残す。 */
+.checks .checks__reasons {
+  flex-basis: 100%;
+  margin: 0;
+  padding: 0 0 0 12px;
+  list-style: none;
+  border-left: 3px solid var(--danger);
+}
+
+.checks .checks__reasons li {
+  display: block;
+  padding: 4px 0;
+  border-bottom: 0;
+}
+
+.checks__reasons strong {
+  display: block;
+  font-size: 13px;
+}
+
+.checks__reason {
+  display: block;
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* 指で押す端末では、押すものを大きくする。入力欄の文字は、16px（iOS が、拡大しない大きさ）。 */
 @media (pointer: coarse) {
   .form__input input,

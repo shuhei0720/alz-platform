@@ -3,7 +3,7 @@ id: GUIDE-001
 title: Using the portal
 status: approved
 updated: 2026-12-21
-source_hash: "1eb43bff75bf"
+source_hash: "fc53f8fe7938"
 ---
 
 # Using the portal
@@ -244,7 +244,7 @@ While the screen is open, it refreshes automatically.
 | Waiting for approval | It passed the checks. It is waiting for approval by a platform administrator | Wait. If it is urgent, tell a platform administrator the request number |
 | Applying | It was approved. It is being applied to Azure. It takes about 10 minutes | Wait |
 | Completed | It was applied to Azure | - |
-| Checks failed | It did not pass the checks | Withdraw it, fix the content, and submit again. If you do not understand why, send a question |
+| Checks failed | It did not pass the checks. Why it failed is shown in the list of checks | Read the reason, withdraw it, fix the content, and submit again. It can be a temporary failure, so if you do not understand why, send a question |
 | Apply failed | It failed partway through applying | Wait. A platform administrator checks the cause. You do not need to submit again |
 | Rejected | A platform administrator rejected it with a reason | Read the reason, fix the content, and submit again |
 | Withdrawn | You withdrew it | - |

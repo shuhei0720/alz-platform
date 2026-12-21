@@ -2,8 +2,8 @@
 id: DES-001
 title: Architecture (overall design)
 status: approved
-updated: 2026-12-20
-source_hash: "4cb4d77ef314"
+updated: 2026-12-21
+source_hash: "1d5a224f9949"
 ---
 
 # Architecture (overall design)
@@ -352,7 +352,8 @@ sequenceDiagram
 - The portal only starts workflows and reads their run status. GitHub Actions changes Azure.
 - Apply and destroy stop for approval in the GitHub environment. Even if the portal is taken over, nothing changes without approval.
 - While there is no platform, the portal shows "No platform" and stops accepting requests. Reading documents and past records still works (10.8).
-- Destroying does not delete vended subscriptions or user workloads. It removes only what the platform created.
+- Destroying does not delete vended subscriptions, or the resources that users created in other resource groups. It removes only what the platform created.
+  The network resource groups of the vended subscriptions are created by the platform, so they are deleted with what users placed in them (the destroy confirmation lists those).
 - The platform settings (subscriptions, regions, billing type, which parts are present and their SKUs, notification recipients, budgets) are also chosen on these screens.
   The forms are generated from `schemas/`, and the choices become a pull request as a change to `config/` (the same path as requests).
 - Platform administrators complete their operations on these screens (FR-PRT-26). Only the very first initial setup remains outside the portal
