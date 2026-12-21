@@ -484,9 +484,15 @@ def test_user_requests_a_subnet_and_an_administrator_approves_it(
     subnets = page.get_by_role("group", name="サブネット").get_by_role("listitem")
     expect(subnets).to_have_count(2)
     expect(subnets.nth(1).get_by_label("名前")).to_have_value("snet-data")
+    # 払い出したサブネットは、名前と大きさを変えられない（外すことはできる）。
+    expect(subnets.nth(1).get_by_label("名前")).not_to_be_editable()
+    expect(subnets.nth(1).get_by_label("大きさ")).not_to_be_editable()
+    expect(subnets.nth(1).get_by_role("button", name="外す")).to_be_enabled()
+    expect(page.get_by_text("外せるのは、中が空のときだけ。")).to_be_visible()
 
     # 足りないところは、どこを直すかが、その欄と、上のまとめに出る。
     page.get_by_role("button", name="サブネットを足す").click()
+    expect(subnets.nth(2).get_by_label("名前")).to_be_editable()
     subnets.nth(2).get_by_label("名前").fill("snet-batch")
     page.get_by_role("button", name="申請を出す").click()
     summary = page.get_by_role("alert")

@@ -40,6 +40,7 @@ from alzportal.posture import Posture
 from alzportal.prices import Prices
 from alzportal.records import Records
 from alzportal.requests import Requests
+from alzportal.spokes import Spokes
 from alzportal.teams import Teams
 from alzportal.vault import SigningKey
 
@@ -270,6 +271,8 @@ def requests(
     prices: Prices,
     teams: Teams,
     graph: demo.DemoGraph,
+    platform: Platform,
+    arm: ArmClient,
 ) -> Requests:
     # 覚えておく時間を 0 にする。テストが時間を進めたら、すぐに GitHub（の代わり）に聞き直す。
     return Requests(
@@ -285,6 +288,7 @@ def requests(
         accounts=Accounts(GraphClient(demo.DemoCredential(), transport=graph.transport())),
         enroll=teams.enroll,
         landing_zones=directory.definitions,
+        networks=Spokes(platform, arm, directory).virtual_network,
         remember=0,
     )
 

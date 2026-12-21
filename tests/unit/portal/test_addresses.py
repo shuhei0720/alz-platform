@@ -105,10 +105,25 @@ def test_reservations_are_listed_apart_from_virtual_networks(addresses: Addresse
 
 
 def test_room_tells_how_large_a_network_each_region_can_still_give(addresses: Addresses) -> None:
-    assert addresses.room() == {
-        "japaneast": {"name": "ipam-alz-jpe-landingzones", "available": 31424, "largest": 19},
-        "japanwest": {"name": "ipam-alz-jpw-landingzones", "available": 32512, "largest": 18},
+    room = addresses.room()
+    assert {region: {**found, "free": None} for region, found in room.items()} == {
+        "japaneast": {
+            "name": "ipam-alz-jpe-landingzones",
+            "available": 31424,
+            "largest": 19,
+            "free": None,
+        },
+        "japanwest": {
+            "name": "ipam-alz-jpw-landingzones",
+            "available": 32512,
+            "largest": 18,
+            "free": None,
+        },
     }
+    # 空いている範囲そのものも返す（進行中の申請と合わせて、入るかを数えるため）。
+    assert room["japaneast"]["free"][0] == "10.10.128.64/26"
+    total = sum(2 ** (32 - int(prefix.split("/")[1])) for prefix in room["japaneast"]["free"])
+    assert total == room["japaneast"]["available"]
 
 
 def test_nothing_is_listed_before_the_network_is_built(

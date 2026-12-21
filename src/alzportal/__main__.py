@@ -63,6 +63,7 @@ from alzportal.posture import LANGUAGE, Posture
 from alzportal.prices import Prices
 from alzportal.records import Records
 from alzportal.requests import Requests
+from alzportal.spokes import Spokes
 from alzportal.teams import Teams
 from alzportal.vault import SigningKey
 
@@ -152,6 +153,7 @@ def build(
             accounts=Accounts(graph_client),
             enroll=teams.enroll,
             landing_zones=directory.definitions,
+            networks=Spokes(platform, arm, directory).virtual_network,
         )
         diagram = Diagram(
             platform,
@@ -321,6 +323,7 @@ def build(
             accounts=Accounts(graph_client),
             enroll=teams.enroll,
             landing_zones=directory.definitions,
+            networks=Spokes(platform, arm, directory).virtual_network,
         )
         costs = Costs(platform, arm, records, directory, landing_zones)
         ledger = Ledger(

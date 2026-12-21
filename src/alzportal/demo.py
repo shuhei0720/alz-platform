@@ -308,6 +308,10 @@ _ASSIGNMENTS_PATH = re.compile(
 )
 # アドレスのプールの一覧と、プール 1 つへの問い合わせ（使用量、結び付いたリソース）。
 _POOLS_PATH = re.compile(r".*/networkManagers/[^/]+/ipamPools(?:/([^/]+)/([A-Za-z]+))?")
+_VNET_PATH = re.compile(
+    r"/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\.Network/virtualNetworks/[^/]+",
+    re.IGNORECASE,
+)
 
 
 class DemoCredential:
@@ -361,6 +365,11 @@ class DemoAzure:
         """運用ログのワークスペースに届いている、Entra ID のログ。"""
         self.policy_backups: list[dict[str, Any]] = []
         """ポリシーが作った Recovery Services コンテナーの数（サブスクリプションごと）。"""
+        self.user_subnets: dict[str, list[dict[str, Any]]] = {}
+        """利用者が作ったサブネット。VNet の ID（小文字）から、名前と範囲（addressPrefix）。"""
+        self.subnet_uses: dict[str, dict[str, list[dict[str, str]]]] = {}
+        """サブネットを使っているもの。<VNet の ID（小文字）>/<サブネット> から、
+        Azure の項目（ipConfigurations など）。"""
         self.team_members: Callable[[str], set[str]] = lambda team: set()
         """チームのグループのメンバー（オブジェクト ID）。見本の Graph が答える。"""
         self.team_groups: Callable[[], dict[str, str]] = dict
@@ -787,6 +796,10 @@ class DemoAzure:
             if action == "listAssociatedResources":
                 return _json({"value": self._pools.associated(name, vnets, self.reservations)})
             return _json({"value": self._pools.list()})
+        if request.method == "GET" and _VNET_PATH.fullmatch(path):
+            network = self.virtual_network(path)
+            if network:
+                return _json(network)
         assignments = _ASSIGNMENTS_PATH.match(path)
         if assignments:
             object_id = _ASSIGNED_TO.search(request.url.params.get("$filter", ""))
@@ -795,6 +808,59 @@ class DemoAzure:
                     {"value": self.role_assignments(assignments.group(1), object_id.group(1))}
                 )
         return _json({"error": {"code": "NotInDemo", "message": f"Not in the demo: {path}"}}, 404)
+
+    def virtual_network(self, path: str) -> dict[str, Any] | None:
+        """払い出しの VNet（GET の応答）。基盤のサブネットは、VNet の範囲の頭から順に取る。"""
+        wanted = path.lower()
+        row = next((row for row in self.network() if row["id"] == wanted), None)
+        if row is None:
+            return None
+        for name, definition in {**LANDING_ZONES, **self.applied}.items():
+            found = naming.landing_zone(
+                self._platform, name, definition, definition["subscription_id"]
+            )["networks"]
+            region = next(
+                (
+                    key
+                    for key, item in found.items()
+                    if item["virtual_network_id"].lower() == wanted
+                ),
+                None,
+            )
+            if region is not None:
+                break
+        else:
+            return None
+        free = [ipaddress.ip_network(row["prefixes"][0])]
+        subnets = []
+        for item in sorted(definition["networks"][region].get("subnets", []), key=_size_order):
+            block = min(
+                (block for block in free if block.prefixlen <= item["size"]),
+                key=lambda block: (-block.prefixlen, int(block.network_address)),
+            )
+            taken = next(block.subnets(new_prefix=item["size"]))
+            free.remove(block)
+            free += list(block.address_exclude(taken))
+            subnets.append({"name": item["name"], "addressPrefix": str(taken)})
+        subnets += self.user_subnets.get(wanted, [])
+        return {
+            "id": path,
+            "name": path.rsplit("/", 1)[-1],
+            "location": region,
+            "properties": {
+                "addressSpace": {"addressPrefixes": row["prefixes"]},
+                "subnets": [
+                    {
+                        "name": subnet["name"],
+                        "properties": {
+                            "addressPrefix": subnet["addressPrefix"],
+                            **self.subnet_uses.get(f"{wanted}/{subnet['name']}", {}),
+                        },
+                    }
+                    for subnet in subnets
+                ],
+            },
+        }
 
     def _chain(self, group: str) -> list[dict[str, str]]:
         """サブスクリプションの上にある管理グループ。近いものから。空なら、最上位の直下。"""
@@ -808,6 +874,11 @@ class DemoAzure:
             )
         top = {"displayName": self._platform.root_display_name, "name": self._platform.root_id}
         return [*chain, top]
+
+
+def _size_order(subnet: Mapping[str, Any]) -> int:
+    """大きいサブネット（プレフィックス長の小さいもの）から。"""
+    return int(subnet["size"])
 
 
 def _asked_language(request: httpx.Request) -> Language:

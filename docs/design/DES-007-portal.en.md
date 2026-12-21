@@ -3,7 +3,7 @@ id: DES-007
 title: Detailed design (portal)
 status: approved
 updated: 2026-12-21
-source_hash: "98401d87845b"
+source_hash: "c6f1041ec55b"
 ---
 
 # Detailed design (portal)
@@ -951,16 +951,34 @@ The kind of a request is decided by which items of a configuration file it chang
 - At submission, the server side checks in the following order. What to fix is returned all together, field by field.
   1. Whether it matches the schema. Whether a reason is written.
   2. Whether anything changes compared with the current definition.
-  3. The same validation as CI (`alzkit validate`). Rules that cross files, such as overlaps with other landing zones, are also found here.
-  4. Whether a newly vended VNet fits in the current free space (9.3). If not, it tells the size that can be vended now.
+  3. What cannot pass as a request however it is fixed. If found, only that is told (the next checks are not done).
+     - Requests to a cancelled landing zone (`removed`) and to a decommissioned landing zone (`decommissioned`). For a decommissioned landing zone, only
+       the request that takes the decommissioning back is accepted. What a cancelled landing zone made has been removed, and a decommissioned landing zone cannot make new resources.
+     - Requests that remove a vended VNet. The resources in it are removed with it, so the user tidies up what is in it and asks a platform administrator to return it.
+       Requests that make a VNet smaller, and requests that change whether it is for AI workloads (below).
+     - Requests that change the size of a vended subnet. Subnets are left to the user after they are made, and changing the definition does not change Azure.
+     - Requests that remove an app registration of a team ([DES-008](DES-008-teams.en.md)).
+  4. The same validation as CI (`alzkit validate`). Rules that cross files, such as overlaps with other landing zones, are also found here.
+  5. Whether it matches the current state of Azure.
+     - Whether a newly vended VNet, and what is added when growing one, fit in the current free space (9.3). If not, it tells the size that can be vended now.
+     - Whether a subnet to remove is empty in Azure. If there are IP configurations (NICs and so on), private endpoints, or associations with services,
+       it tells their counts and refuses (Azure cannot remove a subnet in use, and the apply fails).
+     - Whether the subnets to add fit in the free space of the VNet in Azure. Subnets that users made also use the free space.
+       When the same request grows the VNet, the free space grows, so this is not checked (the validation in 4 checks it on the definition).
+     - Whether it contends with requests in progress for other landing zones. In progress means waiting for approval, or approved and not yet applied
+       (nothing has been made in Azure yet). A new landing zone that uses the same subscription, and a VNet that does not fit together with them, are refused.
+     - The principals of permissions, the targets of policy exemptions and so on (there are more for each kind in 10.1).
      For requests that change the platform settings, the two checks in 10.6 are done instead. For purchasing reservations, the estimate in 10.7 is checked instead.
 - The description of the VNet size field comes with the size that can be vended now in that region (the largest free block).
   The address range itself is not chosen by the user. IPAM decides it at apply time.
 - For a vended VNet, "For AI workloads" is shown as a field that cannot be pressed, and its description says the current kind (for AI workloads, or a regular VNet).
   This is because it cannot be changed after vending (7.2 of DES-006). A request that tries to change it through the API is stopped at submission, and is told what to do with the check box and
   where a VNet for AI workloads can be had (the region that has one, if there is one; if not, a region without a VNet, or a new landing zone).
-- When the free space cannot be read (a temporary problem in Azure and so on), it is not added to the description, and check 4 is skipped. The request is not stopped.
-  A size that does not fit is refused by IPAM at apply time, and the request becomes "Failed".
+- Vended subnets are shown with name and size fields that cannot be pressed ("Remove" can be pressed). The description says that they cannot be changed and
+  that they can be removed only when they are empty. When a larger subnet is needed, the user adds a subnet.
+- When the free space cannot be read (a temporary problem in Azure and so on), it is not added to the description, and the free-space check in 5 is skipped. The request is not stopped.
+  A size that does not fit is refused by IPAM at apply time, and the request becomes "Failed". When the VNet cannot be read, the check of subnets to add is skipped too.
+  Subnets to remove cannot be confirmed empty, so the request is refused (the user waits a little and submits again).
 - The portal rewrites the configuration file. Comments written by hand are not kept. The top of the file says that it was written by a portal request.
 - In add-only requests (purchasing reservations, creating a Private DNS zone), existing items are not put in the form. The form values are added after the existing items.
   The existing items are shown above the form, for viewing only. The positions of what to fix are returned as positions within the form (the list of only the added items).

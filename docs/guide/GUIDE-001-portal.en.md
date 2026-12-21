@@ -3,7 +3,7 @@ id: GUIDE-001
 title: Using the portal
 status: approved
 updated: 2026-12-21
-source_hash: "f0ec0e823934"
+source_hash: "b38dfbe9b9a2"
 ---
 
 # Using the portal
@@ -204,6 +204,13 @@ For a request that is not listed here, tell us through "Question".
   (you can check the free space in "IP addresses" in the menu).
 - "For AI workloads" on a vended VNet cannot be changed later, so it cannot be pressed. When you need a VNet for AI workloads,
   add one in a region without a VNet, or request a new landing zone (subscription vending).
+- Vended subnets cannot change their names or sizes (after they are made, they are left to you). When you need a larger subnet,
+  add a subnet. A subnet to add must fit in the current free space of the VNet. Subnets that you made in Azure also use the free space.
+- A subnet can be removed only when it is empty. If NICs, private endpoints and so on remain, you are told what uses it before submitting.
+- A vended VNet cannot be removed with a request. Tidy up the resources in it, then ask a platform administrator to return it.
+- While requests for other subscriptions are in progress, they may contend for the same subscription or for the free address space.
+  When you are told there is not enough, submit again after those requests finish.
+- For a decommissioned subscription, only the request that takes the decommissioning back ("Subscription decommissioning") can be submitted.
 - The requester's name and reason are kept only inside the portal. GitHub (where the configuration is managed) shows only the request number and
   the configuration diff.
 - One subscription (team) can have only one request at a time. Submit the next one after the previous request is finished.
