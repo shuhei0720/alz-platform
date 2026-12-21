@@ -1,7 +1,8 @@
 """定期通知（FR-PRT-17）。リスクの高い項目を、サブスクリプションごとにまとめて知らせる。
 
-項目は 3 種類: セキュリティの推奨事項、ポリシーの非準拠、期限まで 30 日以内か期限を過ぎた
-適用除外（払い出しの定義の exemptions。払い出したサブスクリプションだけ）。
+項目は 4 種類: セキュリティの推奨事項、ポリシーの非準拠、期限まで 30 日以内か期限を過ぎた
+適用除外（払い出しの定義の exemptions。払い出したサブスクリプションだけ）、部品を切り替えたあとに
+パイプラインでは片付かないもの（followups.py）。
 
 定期ジョブ（`python -m alzportal notify`）が、設定の頻度で動かす。基盤管理者は、画面からも動かせる。
 
@@ -36,6 +37,7 @@ from alzkit.config import Platform
 from alzportal import i18n
 from alzportal.auth import Principal
 from alzportal.directory import Directory, LandingZones, Subscription
+from alzportal.followups import BACKUP_KEY, SENTINEL_KEY, Followups
 from alzportal.i18n import t
 from alzportal.mail import Mail, MailError, Message
 from alzportal.posture import Posture
@@ -56,7 +58,8 @@ SENDING_BUDGET = 3 * 3600
 # この時間を過ぎても終わっていない実行は、途中で止まったものとして扱う（秒）。
 STALE = 4 * 3600
 # 期限のある適用除外を先に（過ぎると、ポリシーがまた効き、デプロイが拒否されうる）。
-_KIND_ORDER = {"exemption": 0, "security": 1, "policy": 2}
+# 切り替えたあとの後片付けは、その次（費用がかかり続けるか、ログが届いていない）。
+_KIND_ORDER = {"exemption": 0, "followup": 1, "security": 2, "policy": 3}
 # 行の名前（RowKey）は、新しいものほど小さくする（records.py と同じ）。
 _END_OF_TIME = 10**13
 
@@ -76,6 +79,7 @@ class Notices:
         *,
         portal_url: str,
         mail: Mail | None = None,
+        followups: Followups | None = None,
         start: Callable[[], None] | None = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
@@ -86,6 +90,7 @@ class Notices:
         self._landing_zones = landing_zones
         self._portal_url = portal_url
         self.mail = mail
+        self._followups = followups
         self._start = start
         self._clock = clock
 
@@ -147,13 +152,14 @@ class Notices:
             return {"Subscriptions": 0, "Notified": 0, "Items": 0, "Mail": False, "Sent": 0}
         subscriptions = self._directory.all()
         risks = self._posture.risks(settings.policies)
+        followups = self._followups.found() if self._followups else {}
         scores = self._posture.summary()
         today = _iso(started)[:10]
         due = self._due(date.fromisoformat(today))
 
         notices: list[tuple[Subscription, list[dict[str, Any]]]] = []
         for subscription in subscriptions:
-            found = risks.get(subscription.id, [])
+            found = [*followups.get(subscription.id, []), *risks.get(subscription.id, [])]
             if subscription.kind == "landing-zone":
                 found = [*due.get(subscription.landing_zone, []), *found]
             items = self._mark_new(subscription.id, found)
@@ -280,6 +286,17 @@ class Notices:
                 "適用除外を続けるなら期限を延ばす申請を、やめるなら外す申請を、"
                 "ポータルの申請（払い出しの変更）から出してください。"
             )
+        keys = {item["key"] for _, items in entries for item in items}
+        if BACKUP_KEY in keys:
+            lines.append(
+                "残ったバックアップが要らなければ、Azure ポータルで、バックアップを止めてから"
+                "データとコンテナーを消してください。消したデータは戻せません。"
+            )
+        if SENTINEL_KEY in keys:
+            lines.append(
+                "テナントの管理者が、種まき（uv run alzkit seed apply）を実行してください。"
+                "Entra ID のログを、Sentinel のワークスペースへも送り始めます。"
+            )
         lines += [
             "このメールは送信専用です。返信しても届きません。",
         ]
@@ -368,6 +385,10 @@ def _describe(item: dict[str, Any]) -> str:
         left = item["days_left"]
         when = "過ぎています" if left < 0 else f"あと {left} 日"
         return f"適用除外: {item['title']}（期限 {item['expires']}、{when}）"
+    if item["kind"] == "followup":
+        if item["key"] == BACKUP_KEY:
+            return f"後片付け: {item['title']}（Recovery Services コンテナー {item['total']} 個）"
+        return f"後片付け: {item['title']}"
     kind = "セキュリティ" if item["kind"] == "security" else "ポリシー"
     return f"{kind}: {item['title']}（リソース {item['total']} 件）"
 

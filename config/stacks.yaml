@@ -159,6 +159,7 @@ stacks:
       - Microsoft.Network/virtualNetworks
       - Microsoft.Network/virtualNetworks/subnets
       - Microsoft.Resources/resourceGroups
+      - Microsoft.Resources/tags
       - Microsoft.Security/pricings
       - Microsoft.Security/securityContacts
 

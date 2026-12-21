@@ -31,3 +31,38 @@ def test_protected_resources_are_not_destroyed(
             f"  {change.address} ({change.arm_type}) {list(change.actions)}" for change in found
         )
     )
+
+
+# リージョンごとに作る、ネットワークの管理（AVNM）の部品。
+REGIONAL_NETWORK_MANAGER_TYPES = frozenset(
+    {
+        "Microsoft.Network/networkManagers/connectivityConfigurations",
+        "Microsoft.Network/networkManagers/networkGroups",
+    }
+)
+
+
+@pytest.mark.req("NFR-OPS-03")
+def test_regions_are_removed_only_by_destroying_the_platform(
+    changes: list[plan.Change], destroying: bool
+) -> None:
+    """リージョンを外す（AVNM の、そのリージョンの構成とネットワークグループを消す）のは、
+    基盤の削除だけであること。
+
+    構成は、反映（コミット）しているリージョンがある間は消せない。外したリージョンの反映を
+    外し、ほかのリージョンの反映をやり直してから消す順番を、1 回の apply では守れない。
+    削除の許可（config/destroy-allowlist.yaml）でも通さない。基盤を削除してからデプロイし直す
+    （反映は、削除の最初に、すべてのリージョンで外す）。
+    """
+    if destroying:
+        pytest.skip("基盤の削除では、すべてを削除する")
+    found = [
+        change.address
+        for change in changes
+        if "delete" in change.actions and change.arm_type in REGIONAL_NETWORK_MANAGER_TYPES
+    ]
+
+    assert not found, (
+        "リージョンの AVNM の構成かネットワークグループを消そうとしています。リージョンを外すには、"
+        "基盤を削除してから、デプロイし直してください:\n" + "\n".join(f"  {item}" for item in found)
+    )

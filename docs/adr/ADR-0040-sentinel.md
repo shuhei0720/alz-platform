@@ -2,7 +2,7 @@
 id: ADR-0040
 title: Microsoft Sentinel は、セキュリティ用サブスクリプションの専用のワークスペースで有効にし、費用の掛からないログと Entra ID のログだけを入れる
 status: approved
-updated: 2026-12-19
+updated: 2026-12-21
 ---
 
 # ADR-0040: Microsoft Sentinel は、セキュリティ用サブスクリプションの専用のワークスペースで有効にし、費用の掛からないログと Entra ID のログだけを入れる
@@ -44,6 +44,8 @@ updated: 2026-12-19
 - `free` では、何も作らない。`production` では、Sentinel の料金は Entra ID のログの量だけで決まる。
 - Sentinel を有効にしたあとは、種まき（`uv run alzkit seed apply`）を実行して、Entra ID のログを送る設定を置く。
   Defender ポータルで、ワークスペースを接続する（[OPS-001](../operations/OPS-001-initial-setup.md)）。
+  種まきを忘れて、Sentinel のワークスペースに Entra ID のログが 7 日間届かないと、ポータルのお知らせ
+  （セキュリティ用サブスクリプション）に出る。
 - Sentinel を無効にすると、ワークスペースと、送る設定（サブスクリプションと管理グループ）を消す。
   Entra ID の設定は、次の種まきで消す。
 

@@ -569,19 +569,24 @@ class Requests:
     def _in_use(
         self, current: Mapping[str, Any] | None, definition: Mapping[str, Any]
     ) -> list[dict[str, str]]:
-        """デプロイ済みのリージョンのうち、短縮名かアドレス空間を変えようとしているもの。
+        """デプロイ済みのリージョンのうち、短縮名かアドレス空間を変えようとしているものと、
+        外すもの。
 
         ハブの名前と、払い出したアドレスが、これで決まっている。変えるのは、基盤を削除してから。
-        リージョンを足す、外すのは、デプロイ済みでもできる。
+        外すのも、基盤を削除してから（ネットワークの管理の構成を消す順番を、1 回の apply
+        では守れない。plan の検査も断る。DES-005 の 5 章）。リージョンを足すのは、
+        デプロイ済みでもできる。
         """
+        before = (current or {}).get("regions", {})
         after = definition.get("regions", {})
         changed = [
             name
-            for name, region in (current or {}).get("regions", {}).items()
+            for name, region in before.items()
             if name in after
             and any(after[name][key] != region[key] for key in ("short_name", "address_space"))
         ]
-        if not changed or not self._deployed():
+        removed = [name for name in before if name not in after]
+        if not (changed or removed) or not self._deployed():
             return []
         message = t(
             "デプロイ済みのリージョンの、短縮名とアドレス空間は、変えられません。"
@@ -589,7 +594,16 @@ class Requests:
             "The short name and address space of a deployed region cannot be changed. "
             "To change them, destroy the platform first",
         )
-        return [{"location": f"/regions/{name}", "message": message} for name in changed]
+        gone = t(
+            "デプロイ済みの基盤からは、リージョン {names} を外せません。外すには、先に、"
+            "基盤を削除してください（リージョンを足すのは、デプロイ済みでもできます）",
+            "Region {names} cannot be removed from the deployed platform. To remove it, destroy "
+            "the platform first (regions can be added while the platform is deployed)",
+        )
+        return [
+            *({"location": "/regions", "message": gone.format(names=name)} for name in removed),
+            *({"location": f"/regions/{name}", "message": message} for name in changed),
+        ]
 
     def ask(self, who: Principal, subject: str, body: str) -> Request:
         """問い合わせ。PR にしない。"""

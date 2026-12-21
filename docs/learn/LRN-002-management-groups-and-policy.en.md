@@ -2,10 +2,10 @@
 id: LRN-002
 title: Management groups and policy
 status: approved
-updated: 2026-12-20
+updated: 2026-12-21
 summary: The management group hierarchy, the ALZ library, guardrails, remediation, exemptions, and MCSB
 minutes: 35
-source_hash: "79e02994256e"
+source_hash: "8442aba467ca"
 ---
 
 # Management groups and policy
@@ -439,11 +439,11 @@ However, the "When the expiry comes" section of GUIDE-002 says "email to the own
 ### 7.2 Platform exceptions
 
 Platform subscriptions have no exemption mechanism like the landing zone definition.
-This is because resources the platform creates are built so as not to violate the enforced policies. Only exceptions with a reason are held by the `policy` stack, scoped to resource groups.
+This is because resources the platform creates are built so as not to violate the enforced policies. Only exceptions with a reason are held by the `policy` stack. Only the route table exception for the hub subnets is scoped to the whole connectivity subscription. The others are scoped to resource groups.
 
 | Exemption | Scope | Policy lifted | Reason |
 |:--|:--|:--|:--|
-| `hub-subnets-without-route-table` | Hub resource groups | The one route table rule in `Enforce-GR-Network0` | Hub subnets are for Azure services. Their routes are decided by the services and the platform |
+| `hub-subnets-without-route-table` | The whole connectivity subscription | The one route table rule in `Enforce-GR-Network0` | Hub subnets are for Azure services. Their routes are decided by the services and the platform. When a region is added, the hub subnets are created before the `policy` stack runs, so the exemption is placed beforehand on the whole subscription, not per resource group |
 | `log-storage-trusted-services` | Operational log resource group | `Deny-Storage-NetworkAclsBypass` in `Enforce-GR-Storage0` | VNet flow logs cannot write without the "trusted Azure services" exception |
 | `log-archive-trusted-services` | Resource group of the log archive destination | Same as above | The same applies to workspace export |
 

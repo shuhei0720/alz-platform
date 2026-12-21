@@ -23,6 +23,7 @@ from alzkit.paths import RepoPaths
 
 NETWORK_API = "2026-03-01"
 DNS_ZONE_API = "2024-06-01"
+RESOLVER_API = "2025-05-01"
 RESOURCES_API = "2025-04-01"
 IDENTITY_API = "2024-11-30"
 PATHS = RepoPaths(Path(__file__).resolve().parents[2])
@@ -146,6 +147,25 @@ def test_every_region_has_a_hub_with_an_address_from_the_platform_pool(
             assert ipaddress.IPv4Network(prefix).subnet_of(pool), (name, prefix)
 
 
+@pytest.mark.req("FR-GOV-06")
+def test_hubs_and_their_route_tables_carry_the_platform_tags(
+    arm: ArmClient, platform: Platform, resources: dict[str, Any]
+) -> None:
+    """ハブ VNet と、GatewaySubnet の経路表に、基盤のタグ（設定の tags）があること。
+
+    どちらも作った後の本体を差分の対象にしないので、タグだけを、タグの API で書き続ける
+    （stacks/connectivity/main.tf の hub_tags）。経路表は、ゲートウェイとファイアウォールが
+    ある構成だけにある。
+    """
+    for name, region in resources["network_regions"].items():
+        hub = arm.get(region["hub_virtual_network_id"], NETWORK_API)
+        assert platform.tags.items() <= (hub.get("tags") or {}).items(), name
+        group = region["hub_virtual_network_id"].split("/providers/")[0]
+        for table in arm.list(f"{group}/providers/Microsoft.Network/routeTables", NETWORK_API):
+            if table["id"].lower() == region["gateway_route_table_id"].lower():
+                assert platform.tags.items() <= (table.get("tags") or {}).items(), table["name"]
+
+
 @pytest.mark.req("FR-NET-13", "NFR-CST-01")
 def test_every_hub_keeps_flow_logs(
     arm: ArmClient, platform: Platform, resources: dict[str, Any]
@@ -178,6 +198,70 @@ def test_parts_that_are_switched_off_do_not_exist(arm: ArmClient, platform: Plat
         switched_off.add("microsoft.network/ddosprotectionplans")
 
     assert found & switched_off == set()
+
+
+@pytest.mark.req("FR-NET-08", "FR-NET-12")
+def test_parts_that_are_switched_on_exist_and_are_set_up(
+    arm: ArmClient, platform: Platform, resources: dict[str, Any]
+) -> None:
+    """切り替え項目が有効な部品が、すべてのリージョンのハブにあり、設計どおりに設定されていること。
+
+    ファイアウォールは test_firewall_has_a_management_nic_a_fixed_address_and_a_dns_proxy が、
+    無効な部品がないことは test_parts_that_are_switched_off_do_not_exist が確かめる。
+    """
+    toggles = platform.toggles
+    parts = ("bastion", "expressroute_gateway", "vpn_gateway", "dns_private_resolver")
+    if not any(toggles[part] for part in parts) and toggles["ddos_protection"] != "network":
+        pytest.skip("ハブの部品を置かない構成（free）")
+    root = platform.root_id
+    for name, region in resources["network_regions"].items():
+        short = platform.regions[name].short_name
+        network = f"{region['resource_group_id']}/providers/Microsoft.Network"
+        hub = region["hub_virtual_network_id"].lower()
+        if toggles["bastion"]:
+            bastion = arm.get(f"{network}/bastionHosts/bas-{root}-{short}", NETWORK_API)
+            assert bastion["sku"]["name"] == toggles["bastion_sku"]
+            properties = bastion["properties"]
+            assert _subnet(properties["ipConfigurations"][0]) == f"{hub}/subnets/azurebastionsubnet"
+            # 手元の SSH や RDP の道具からつなぐ機能は、Standard 以上で有効にする。
+            assert bool(properties.get("enableTunneling")) is (toggles["bastion_sku"] != "Basic")
+        for kind, toggle, gateway_type in (
+            ("er", "expressroute_gateway", "ExpressRoute"),
+            ("vpn", "vpn_gateway", "Vpn"),
+        ):
+            if not toggles[toggle]:
+                continue
+            gateway_id = f"{network}/virtualNetworkGateways/vgw-{root}-{kind}-{short}"
+            gateway = arm.get(gateway_id, NETWORK_API)["properties"]
+            assert gateway["gatewayType"] == gateway_type
+            assert gateway["provisioningState"] == "Succeeded"
+            assert _subnet(gateway["ipConfigurations"][0]) == f"{hub}/subnets/gatewaysubnet"
+            if kind == "vpn":
+                assert (gateway["vpnType"], gateway["enableBgp"]) == ("RouteBased", True)
+        if toggles["dns_private_resolver"]:
+            resolver = f"{network}/dnsResolvers/dnspr-{root}-{short}"
+            found = arm.get(resolver, RESOLVER_API)["properties"]
+            assert found["virtualNetwork"]["id"].lower() == hub
+            inbound = arm.get(f"{resolver}/inboundEndpoints/in", RESOLVER_API)
+            address = inbound["properties"]["ipConfigurations"][0]
+            assert address["subnet"]["id"].lower() == f"{hub}/subnets/snet-dns-in"
+            outbound = arm.get(f"{resolver}/outboundEndpoints/out", RESOLVER_API)["properties"]
+            assert outbound["subnet"]["id"].lower() == f"{hub}/subnets/snet-dns-out"
+            ruleset = region["forwarding_ruleset_id"]
+            rules = {item["name"] for item in arm.list(f"{ruleset}/forwardingRules", RESOLVER_API)}
+            assert rules == {rule["name"] for rule in platform.dns_forwarding_rules}
+            link = arm.get(f"{ruleset}/virtualNetworkLinks/hub-{short}", RESOLVER_API)
+            assert link["properties"]["virtualNetwork"]["id"].lower() == hub
+            # ファイアウォールの DNS プロキシは、受け口へ問い合わせる（Resolver は、
+            # ファイアウォールと一緒にしか使えない。設定の検証が断る）。
+            policy = arm.get(region["firewall_policy_id"], NETWORK_API)["properties"]
+            assert policy["dnsSettings"]["servers"] == [address["privateIpAddress"]]
+    if toggles["ddos_protection"] == "network":
+        assert arm.get(resources["ddos_protection_plan_id"], NETWORK_API)
+
+
+def _subnet(configuration: dict[str, Any]) -> str:
+    return configuration["properties"]["subnet"]["id"].lower()
 
 
 @pytest.fixture

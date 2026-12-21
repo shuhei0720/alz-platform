@@ -2,8 +2,8 @@
 id: OPS-001
 title: Initial setup procedure (seeding)
 status: approved
-updated: 2026-12-19
-source_hash: "e397a83f2193"
+updated: 2026-12-21
+source_hash: "7fb128e553f3"
 ---
 
 # Initial setup procedure (seeding)
@@ -209,7 +209,12 @@ the deployment a tenant administrator does the following two things.
    connect the workspace `law-<root_id>-sentinel-<region>` and make it the primary workspace.
    Defender for Cloud alerts enter Sentinel incidents from here.
 
+If step 1 is forgotten and no Entra ID logs reach the Sentinel workspace for 7 days, the portal notices (on the
+security subscription) say so.
+
 When `sentinel` is turned off again, run seeding after the deployment (to remove the Entra ID setting).
+The destination workspace is removed by the deployment, so a leftover setting sends nothing and costs nothing, but it
+is not left in place.
 
 ### Removing a platform subscription
 

@@ -97,7 +97,34 @@ resource "azapi_resource" "hub" {
 
   # サブネット（hub.tf）は子として作る。VNet の本体を書き直すと、書いていないサブネットが消えるので、
   # 作ったあとは本体とタグを差分の対象にしない。DDoS 保護プランへの関連付けは、ポリシーが行う。
+  # タグは、下の hub_tags が持つ。
   lifecycle {
     ignore_changes = [body, tags]
   }
+}
+
+# ハブ VNet と GatewaySubnet の経路表（hub.tf）のタグ。どちらも作った後の本体を差分の対象にしないので、
+# 設定のタグを変えても本体には届かない。タグだけを書く API（Microsoft.Resources/tags）で書き続ける。
+# 本体は書き直さない（書き直すと、サブネットや、払い出しのスタックが足した経路が消える）。
+# 今あるタグに重ねて書くので、設定からタグの名前を消しても、ここでは消えない。
+locals {
+  hub_tagged = merge(
+    { for region in keys(local.regions) : "${region}/hub" => { region = region, id = azapi_resource.hub[region].id } },
+    { for region, table in azapi_resource.gateway_routes : "${region}/gateway-routes" => { region = region, id = table.id } },
+  )
+}
+
+resource "azapi_update_resource" "hub_tags" {
+  for_each = local.hub_tagged
+
+  type        = "Microsoft.Resources/tags@2024-03-01"
+  resource_id = "${each.value.id}/providers/Microsoft.Resources/tags/default"
+
+  body = {
+    properties = { tags = local.tags }
+  }
+
+  # 同じ VNet への操作は、1 つずつ（サブネットと同じ鍵）。
+  locks = [azapi_resource.hub[each.value.region].id]
+  retry = { error_message_regex = ["AnotherOperationInProgress"] }
 }

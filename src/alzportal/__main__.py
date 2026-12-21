@@ -52,6 +52,7 @@ from alzportal.diagram import Diagram
 from alzportal.directory import Directory
 from alzportal.documents import Library
 from alzportal.entra_logs import EntraLogs
+from alzportal.followups import Followups
 from alzportal.forms import Forms
 from alzportal.github import GitHubApp
 from alzportal.ledger import Ledger
@@ -181,6 +182,7 @@ def build(
             hub.definitions,
             portal_url=local_url,
             mail=demo_mail,
+            followups=Followups(platform, arm, entra_id_logs),
         )
 
         # 見本のエージェントは、決まった筋書きで答える。待つ間の画面が見えるよう、少し待たせる。
@@ -295,6 +297,7 @@ def build(
             landing_zones,
             portal_url=portal_url,
             mail=mail_sender(platform, credential),
+            followups=Followups(platform, arm, entra_id_logs),
             # 基盤管理者が画面から始めた実行は、定期ジョブを起動して、そちらで動かす。
             start=lambda: ArmWriter(credential).begin(f"{portal.notify_job_id}/start", JOB_API),
         )

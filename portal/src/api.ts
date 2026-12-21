@@ -1076,15 +1076,18 @@ export function useDiagram() {
 
 /** 定期通知が知らせる、リスクの高い項目。 */
 export type NoticeItem = {
-  /** exemption は、期限まで 30 日以内か、期限を過ぎた適用除外。 */
-  kind: "exemption" | "security" | "policy";
+  /**
+   * exemption は、期限まで 30 日以内か、期限を過ぎた適用除外。followup は、部品を切り替えた
+   * あとに、パイプラインでは片付かないもの。
+   */
+  kind: "exemption" | "followup" | "security" | "policy";
   /**
    * セキュリティは推奨事項の名前、ポリシーは割り当て（<管理グループ>/<割り当ての名前>）、
-   * 適用除外は exemption:<適用除外の名前>。
+   * 適用除外は exemption:<適用除外の名前>、後片付けは followup:<種類>。
    */
   key: string;
   title: string;
-  /** 該当するリソースの数（適用除外は 0）。 */
+  /** 該当するリソースの数（適用除外と、Sentinel の後片付けは 0）。 */
   total: number;
   /** 前回の定期通知になかった項目。 */
   new: boolean;

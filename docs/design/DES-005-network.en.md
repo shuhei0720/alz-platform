@@ -3,7 +3,7 @@ id: DES-005
 title: Detailed design (network)
 status: approved
 updated: 2026-12-21
-source_hash: "f9012c18dab6"
+source_hash: "1d9b1a245ded"
 ---
 
 # Detailed design (network)
@@ -183,6 +183,11 @@ AVNM configurations do not take effect just by being created. They take effect o
 - On `production`, the routing configuration (8.3) is deployed in the same way.
 - All connectivity configurations are deployed to all regions. A configuration takes effect only on VNets in its groups,
   and the groups are split per region, so the result is the same. This needs fewer definitions than splitting deployments per region.
+- A region is removed (deleted from `regions` in the settings) only by destroying and redeploying the platform. Deleting the
+  configurations and network groups of a removed region needs its deployment removed first and the deployments to the remaining
+  regions redone, and one apply cannot keep this order. A plan check refuses plans that delete configurations or network groups
+  when the run is not a destroy (`tests/plan/test_destroy_guard.py`; not even the destroy allowlist lets it through).
+  A destroy removes the deployments of all regions first, so it has no such ordering problem.
 
 The operation that reads the deployment status cannot be called with Reader permissions (the live specs run with a Reader identity).
 That the configurations are in effect is confirmed by the vending live specs, through the state of the peerings.
@@ -353,12 +358,14 @@ Subnets for parts that are not placed are not created.
 
 - Subnets are created as resources separate from the VNet. The VNet itself holds only the address allocation, and is not rewritten after creation
   (rewriting it would delete the child subnets. The association with the DDoS protection plan is done by a policy).
+  Only the tags keep being written, through the tags API (`Microsoft.Resources/tags`), on the hub VNet and the GatewaySubnet
+  route table (`hub_tags` in `stacks/connectivity/main.tf`). A change to the tags in the settings reaches them without rewriting the body.
 - Subnet addresses are not taken from IPAM. A subnet that takes addresses from IPAM has its addresses in the multiple form (`addressPrefixes`),
   which cannot be used for gateways, firewalls and delegated subnets (a limitation in Learn). The hub's range itself is taken from IPAM, so it does not fall out of the ledger.
 - The guardrail that denies subnets without a route table (`Deny-Subnet-Without-Udr` of `Enforce-GR-Network0`)
   applies on `free` too ([DES-003](DES-003-governance.en.md)). Hub subnets are for Azure services,
-  and their routes are decided by the services and the platform, so the hub resource groups are exempted (the `policy` stack; category "Mitigated").
-  They are exempted before parts are added, so adding parts with toggles does not get hub subnets denied.
+  and their routes are decided by the services and the platform, so the whole connectivity subscription is exempted (the `policy` stack; category "Mitigated").
+  It is exempted before parts or regions are added, so neither adding parts with toggles nor adding a region gets hub subnets denied.
 - The guardrail that denies subnets without an NSG (`Deny-Subnet-Without-NSG` of `Enforce-GR-Network0`) excludes only `GatewaySubnet`,
   the two firewall subnets, and `RouteServerSubnet`. No NSG is attached to those
   (if an NSG is attached to `GatewaySubnet`, the guardrail denies it, and Azure does not accept one for the firewall).

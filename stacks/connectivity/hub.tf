@@ -192,6 +192,7 @@ resource "azapi_resource" "gateway_routes" {
   }
 
   # 経路は、払い出しのスタックが子として足す。ここで本体を書き直すと、経路が消える。
+  # タグは、main.tf の hub_tags が持つ。
   lifecycle {
     ignore_changes = [body, tags]
   }

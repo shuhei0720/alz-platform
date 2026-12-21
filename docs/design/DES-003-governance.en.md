@@ -2,8 +2,8 @@
 id: DES-003
 title: Detailed design (management groups and policies)
 status: approved
-updated: 2026-12-20
-source_hash: "e8d0d04f80d8"
+updated: 2026-12-21
+source_hash: "07c5c5912209"
 ---
 
 # Detailed design (management groups and policies)
@@ -225,6 +225,15 @@ The mapping is written in `gated_assignments` in `config/policy.yaml`.
 
 Diagnostic logs cost money according to the volume ingested. `free` collects only the audit categories.
 
+When a toggle is disabled, the assignments are removed, but what the policies already created remains. What remains
+is handled as follows.
+
+| Toggle | When disabled |
+|:--|:--|
+| `vm_insights`, `change_tracking` | The apply job of the `management` stack searches for and deletes, every time, the associations to the platform's data collection rules that the policies created on virtual machines (`uv run alzkit vm-monitoring cleanup`; the plan job shows what will be deleted, and if there is any, the apply job runs even without differences). While the associations exist, logs keep being collected. The extensions that the policies installed (such as the Azure Monitor agent) are kept. Without associations they collect nothing, and users may use them with their own data collection rules |
+| `vm_backup` | The Recovery Services vaults (`RSVault-<region>-<GUID>`) and backups that the policy created are not deleted. Deleting them loses the backup data. While they remain, the portal notices say so (sent to the person responsible for the subscription; platform administrators see all of them). If they are not needed, stop the backup and then delete them in the Azure portal |
+| `amba` | The apply job of the `management` stack searches for and deletes the AMBA rules ([ADR-0044](../adr/ADR-0044-amba.en.md)) |
+
 Assignments that are in the ALZ library but not assigned on this platform are written in `removed_assignments` in
 `config/policy.yaml`.
 They are not assigned, regardless of the profile.
@@ -333,7 +342,9 @@ remediation.
 1. Re-evaluate policies in the subscriptions under the production hierarchy
 2. Count the resources that are non-compliant with automatic remediation policies, per subscription and assignment.
    Only records written by the evaluation in step 1 are counted
-3. Create a remediation task for each pair, and wait until it finishes. If any task fails, the job fails
+3. Create a remediation task for each pair, and wait until it finishes. If any task fails, the job fails.
+   AMBA assignments, however, are not remediated in subscriptions that do not have the AMBA location
+   (`rg-<root_id>-amba-<region>`) yet; they are left to the next run ([ADR-0044](../adr/ADR-0044-amba.en.md))
 
 Old records are not counted in step 2 because, even after an assignment is removed or its effect is turned off, the
 previous "non-compliant" records remain for about a day. Creating a remediation task for those records fails.
@@ -385,11 +396,12 @@ definition (`exemptions`) and created by the vending stack. How to write them is
   management group for decommissioned subscriptions.
 - The platform subscriptions have no exemption mechanism like the landing zone definitions. The resources the
   platform creates do not violate the enforced policies (the live specs check this every time). Only exceptions with
-  a reason are held by the `policy` stack, at resource group scope.
+  a reason are held by the `policy` stack, at resource group scope. Only the route table exception for the hub
+  subnets is placed on the whole connectivity subscription (the table below).
 
 | Exemption | Scope | Policy excluded | Reason |
 |:--|:--|:--|:--|
-| `hub-subnets-without-route-table` | The hub resource group | `Deny-Subnet-Without-Udr` in `Enforce-GR-Network0` | The hub subnets are for Azure services, and their routes are decided by the services and the platform ([DES-005](DES-005-network.en.md)) |
+| `hub-subnets-without-route-table` | The whole connectivity subscription | `Deny-Subnet-Without-Udr` in `Enforce-GR-Network0` | The hub subnets are for Azure services, and their routes are decided by the services and the platform ([DES-005](DES-005-network.en.md)). When a region is added, the `connectivity` stack creates the hub subnets before the `policy` stack runs. At resource group scope the exemption would not exist yet at that point, and the subnets would be denied. Only the `connectivity` stack and the platform administrators can create subnets in this subscription |
 | `log-storage-trusted-services` | The operations log resource group | `Deny-Storage-NetworkAclsBypass` in `Enforce-GR-Storage0` | VNet flow logs cannot write without the trusted Azure services exception. Public access stays disabled and shared keys stay prohibited ([ADR-0041](../adr/ADR-0041-flow-logs.en.md)) |
 | `log-archive-trusted-services` | The resource group of the log export destination | `Deny-Storage-NetworkAclsBypass` in `Enforce-GR-Storage0` | Workspace export cannot write without the trusted Azure services exception ([ADR-0042](../adr/ADR-0042-log-archive.en.md)) |
 

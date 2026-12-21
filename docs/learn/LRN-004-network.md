@@ -173,6 +173,7 @@ Azure の外（事業所やオンプレミス）で使っている範囲が、�
 
 VNet の本体は、作った後は書き直しません（`ignore_changes = [body, tags]`）。本体を書き直すと、書いていないサブネットが消えるからです。
 DDoS 保護プランへの関連付けは、ポリシーが行います。
+タグだけは、タグの API で書き続けます（`stacks/connectivity/main.tf` の `hub_tags`）。設定のタグを変えると、本体を書き直さずに、ハブの VNet と GatewaySubnet の経路表に届きます。
 
 ### 4.2 つなぎ方
 
@@ -407,7 +408,7 @@ Private Endpoint の名前解決に使うゾーン（`privatelink.*` など）�
 
 - 置かない部品のサブネットは作りません。
 - ハブのサブネットのアドレスは、IPAM から取りません。IPAM から取ったサブネットは、ゲートウェイ、ファイアウォール、委任したサブネットで使えないためです。ハブの範囲そのものは IPAM から取っています。
-- 経路表のないサブネットを拒否するガードレールから、ハブのリソースグループは外してあります（`modules/policy/hub-exemptions.tf` の `hub-subnets-without-route-table`）。部品を足す前から外すので、部品を足してもハブのサブネットは拒否されません。
+- 経路表のないサブネットを拒否するガードレールから、接続用サブスクリプション全体を外してあります（`modules/policy/hub-exemptions.tf` の `hub-subnets-without-route-table`）。部品やリージョンを足す前から外すので、部品を足しても、リージョンを足しても、ハブのサブネットは拒否されません。
 - 同じ VNet への操作は、Azure が 1 つずつしか受けません。サブネット、DNS Private Resolver、ファイアウォール、ゲートウェイ、Bastion の順に `depends_on` で並べ、`locks` とやり直しも入れています。
 
 ### 7.2 Azure Firewall

@@ -3,7 +3,7 @@ id: DES-007
 title: Detailed design (portal)
 status: approved
 updated: 2026-12-21
-source_hash: "46b017e0eb02"
+source_hash: "98401d87845b"
 ---
 
 # Detailed design (portal)
@@ -581,16 +581,16 @@ High-risk items are grouped by subscription and shown in "Notices" on Home. When
 
 | Item | Rule |
 |:--|:--|
-| Targets | Unhealthy Defender for Cloud recommendations with severity "High", and non-compliance with policy assignments marked as important in the settings (`notifications.policies`). Both come with the number of affected resources. For vended subscriptions, also the exemptions in the landing zone definition that expire within 30 days or have expired (with the expiry date and the days left; they keep appearing until extended or removed) |
+| Targets | Unhealthy Defender for Cloud recommendations with severity "High", and non-compliance with policy assignments marked as important in the settings (`notifications.policies`). Both come with the number of affected resources. For vended subscriptions, also the exemptions in the landing zone definition that expire within 30 days or have expired (with the expiry date and the days left; they keep appearing until extended or removed). Also what the pipeline cannot clean up after a part is switched (clean-up; `src/alzportal/followups.py`): the Recovery Services vaults made by the policy that remain after automatic VM backup (`vm_backup`) is disabled (on that subscription, with the number), and Sentinel (`sentinel`) being enabled while no Entra ID logs reached the Sentinel workspace for 7 days (on the security subscription; a tenant administrator runs the seed) |
 | Frequency | Settings (`notifications.frequency`). `weekly` is every Monday, `daily` is every day. Both at 8:17 Japan time (the job schedule is written in Coordinated Universal Time). This avoids the busy minute 0 of each hour |
 | What runs it | A Container Apps job (`caj-<root_id>-notify`). It runs `python -m alzportal notify` with the same release and identity as the app. It does not retry (so that the same email does not arrive twice). The time limit is 4 hours |
-| New items | Items that were not in the previous notices are marked and listed first. The order is: new ones, exemptions (earliest expiry first), security, then those with the most resources |
-| Notices | For each subscription, only the latest run is kept (`notice`). Home shows, of the subscriptions the person can see, only those with items, most new items first. From an item you can go to the security or compliance screen. Exemptions go to the exemption ledger, which shows the expiry dates |
+| New items | Items that were not in the previous notices are marked and listed first. The order is: new ones, exemptions (earliest expiry first), clean-up, security, then those with the most resources |
+| Notices | For each subscription, only the latest run is kept (`notice`). Home shows, of the subscriptions the person can see, only those with items, most new items first. From an item you can go to the security or compliance screen. Exemptions go to the exemption ledger, which shows the expiry dates. Clean-up goes to the document with the steps |
 | Score | Each run keeps that day's secure score (`score-<ID>`). Used for the trend on the security screen (9.2) |
 | Recipients | For vended subscriptions, `owner` in the landing zone definition. For platform subscriptions, the security contact (`contacts.security`). A recipient gets one email covering all the subscriptions they are responsible for. Recipients with no items get nothing |
 | Email | When turned on in the settings (`notifications.email`), the portal stack creates the sending endpoint (Communication Services) and the sender (an Azure managed domain), and passes the endpoint address and the sender to the app and the job. Authentication is by the portal's identity only (key authentication is turned off). Opens and link clicks are not recorded |
 | Sending volume | An Azure managed domain can send up to 5 emails per minute and 10 per hour (this cannot be raised). It waits 13 seconds between emails, and when it hits the limit, it waits for the time Azure gives and sends again with the same number. One run keeps sending for up to 3 hours. Recipients that could not be sent to are kept in the run's record |
-| Content | The subject has the number of items and the number of new ones. The body has the items for each subscription and a link to that subscription's screen in the portal. If there are exemptions, it adds a note to submit a request to extend or remove them (a change to the landing zone). Replies are not accepted |
+| Content | The subject has the number of items and the number of new ones. The body has the items for each subscription and a link to that subscription's screen in the portal. If there are exemptions, it adds a note to submit a request to extend or remove them (a change to the landing zone). If there is clean-up, it adds the steps. Replies are not accepted |
 | When there is no platform | Nothing is done (no notices and no emails) |
 
 In "Scheduled notifications" on the administration screen, platform administrators do the following.
@@ -1019,7 +1019,7 @@ What we accept:
   This includes purchasing reservations. The amount that can newly be bought in one change is up to the purchase limit (`purchases` in the platform settings). The limit is checked by the plan of the PR and
   the plan checks right before buying (the portal's checks are for the people using it, not a protection).
 - In the same way, it can change the settings changed in operations. What it can do is: change notification recipients (notifications stop arriving), change budget amounts,
-  add or remove secondary regions (if deployed, the hubs and other resources of that region are created or deleted), add or remove address reservations,
+  add secondary regions (if deployed, the hubs and other resources of that region are created) or remove them (only while the platform is not deployed), add or remove address reservations,
   add or remove common tags, change the platform configuration (profile and toggles), add platform-wide exemptions (recommendations stop appearing),
   and raise the purchase limit.
   In the platform configuration, it can place costly parts (which cost money) or remove Defender plans and guardrails.
@@ -1059,9 +1059,10 @@ read the content of a change to decide, and the protection would get complicated
 - At submission, in addition to the schema and the same validation as CI, the following 2 things are checked.
   - Whether new reservations, and reservations whose range changed, are within the currently free ranges of the pool they go into (the same reads as 9.3).
     Skipped when IPAM cannot be read or the pool does not exist yet. Overlapping reservations are refused by IPAM at apply time.
-  - While the platform is deployed, whether the short names and address spaces of deployed regions have been changed.
-    They are part of resource names and pool ranges, so changing them would mean recreating the hubs and other resources.
-    Regions can be added and removed.
+  - While the platform is deployed, whether the short names and address spaces of deployed regions have been changed, or regions removed.
+    Short names and address spaces are part of resource names and pool ranges, so changing them would mean recreating the hubs and other resources.
+    Removing a region needs the platform to be destroyed, because one apply cannot keep the order in which the network manager configuration is deleted
+    (the plan checks refuse it too; DES-005 section 5). Regions can be added while the platform is deployed.
 - The primary region and its short name cannot be changed after seeding. They are part of the location and names of the always-on part (the portal, the place for state).
   Seeding records them in `config/seed.yaml`, and validation (`alzkit validate`) does not pass settings that differ from the record.
   CI runs the same validation, so a PR made by hand does not pass either.

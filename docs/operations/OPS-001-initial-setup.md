@@ -2,7 +2,7 @@
 id: OPS-001
 title: 初期構築の手順（種まき）
 status: approved
-updated: 2026-12-19
+updated: 2026-12-21
 ---
 
 # 初期構築の手順（種まき）
@@ -188,7 +188,11 @@ uv run pytest --live tests/spec/test_tenant.py tests/spec/test_bootstrap.py
    ワークスペース `law-<root_id>-sentinel-<リージョン>` を接続し、主のワークスペースにする。
    Defender for Cloud のアラートは、ここから Sentinel のインシデントに入る。
 
+1 を忘れて、Sentinel のワークスペースに Entra ID のログが 7 日間届かないと、ポータルのお知らせ
+（セキュリティ用サブスクリプション）に出る。
+
 `sentinel` を無効に戻したときは、デプロイの後に、種まきを実行する（Entra ID の設定を消す）。
+送り先のワークスペースはデプロイで消えるので、残った設定は何も送らず、費用もかからないが、残さない。
 
 ### 基盤用サブスクリプションを外すとき
 

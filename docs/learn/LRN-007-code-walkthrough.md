@@ -2,7 +2,7 @@
 id: LRN-007
 title: コードの歩き方
 status: approved
-updated: 2026-12-20
+updated: 2026-12-21
 summary: リポジトリの地図、設定からデプロイまでのつながり、テストの層、変更の例
 minutes: 40
 ---
@@ -144,7 +144,7 @@ module "config" {
 | `ci landing-zones [--changed-from]` | 扱う払い出しの名前 |
 | `ci release build` / `upload` / `evaluation`、`ci portal-url`、`ci agents-changed` | ポータルの配布物、URL、エージェントの評価 |
 | `policy remediate`、`policy exemptions` | ポリシーの修復、期限が近いか過ぎた適用除外 |
-| `amba cleanup`、`detach <側>` | 部品を外すときの後片付けと、手放す手順（[ADR-0047](../adr/ADR-0047-detach-before-removal.md)） |
+| `amba cleanup`、`vm-monitoring cleanup`、`detach <側>` | 部品を外すときの後片付けと、手放す手順（[ADR-0047](../adr/ADR-0047-detach-before-removal.md)） |
 
 `src/alzkit/` のファイルは、1 つが 1 つの話題です。たとえば `plan.py` は plan の検査の中身、`seed.py` は種まき、
 `docs.py` は文書の検証、`arm.py` と `graph.py` は Azure と Microsoft Graph のクライアントです。

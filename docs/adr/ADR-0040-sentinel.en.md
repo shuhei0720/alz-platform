@@ -2,8 +2,8 @@
 id: ADR-0040
 title: Enable Microsoft Sentinel on a dedicated workspace in the security subscription, and send it only free logs and Entra ID logs
 status: approved
-updated: 2026-12-19
-source_hash: "bd1a58e55ea2"
+updated: 2026-12-21
+source_hash: "8260b09c2f0c"
 ---
 
 # ADR-0040: Enable Microsoft Sentinel on a dedicated workspace in the security subscription, and send it only free logs and Entra ID logs
@@ -51,6 +51,8 @@ It is not used in `free` (toggle `sentinel`).
 - After enabling Sentinel, run seeding (`uv run alzkit seed apply`) to put in place the setting that sends Entra ID
   logs.
   Connect the workspace in the Defender portal ([OPS-001](../operations/OPS-001-initial-setup.en.md)).
+  If seeding is forgotten and no Entra ID logs reach the Sentinel workspace for 7 days, the portal notices
+  (on the security subscription) say so.
 - Disabling Sentinel removes the workspace and the settings that send logs to it (subscriptions and management
   groups).
   The Entra ID setting is removed by the next seeding.

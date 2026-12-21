@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
-from alzkit import naming, plan
+from alzkit import config, naming, plan
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
 
 AMBA_RULE_TYPES = frozenset(
     {
@@ -69,3 +73,42 @@ def test_amba_alerts_carry_a_description_the_notification_recognises(
     )
 
     assert not missing, "通知の条件に合わない AMBA のルールがあります:\n" + "\n".join(missing)
+
+
+HUB_EXEMPTION = "hub-subnets-without-route-table"
+
+
+@pytest.mark.req("FR-GOV-10")
+def test_hub_subnets_are_exempted_once_for_the_whole_connectivity_subscription(
+    changes: list[plan.Change], stack: str | None
+) -> None:
+    """ハブのサブネットの経路表の適用除外が、接続用サブスクリプション全体に 1 つだけあること。
+
+    外すのは、Enforce-GR-Network0 の経路表のポリシー 1 本だけ。リソースグループごとの除外
+    （前の作り）は、残らないこと。リージョンを足したとき、新しいハブのサブネットは、接続のスタックが
+    このスタックより先に作るので、除外は、リソースグループより広い範囲に、先にある必要がある。
+    """
+    if stack not in ("policy", "policy-canary"):
+        pytest.skip("ポリシーのスタックの plan だけ")
+    connectivity = (
+        f"/subscriptions/{config.load(REPO_ROOT / 'config').subscriptions['connectivity']}"
+    )
+    remaining = [
+        change.after
+        for change in changes
+        if change.arm_type == "Microsoft.Authorization/policyExemptions"
+        and change.after
+        and change.after.get("name") == HUB_EXEMPTION
+    ]
+
+    if stack == "policy-canary":
+        # 検証用の階層には、サブスクリプションを置かない。
+        assert remaining == []
+        return
+    assert [item["parent_id"].lower() for item in remaining] == [connectivity.lower()]
+    properties = remaining[0]["body"]["properties"]
+    assert properties["policyDefinitionReferenceIds"] == ["Deny-Subnet-Without-Udr"]
+    assert properties["exemptionCategory"] == "Mitigated"
+    assignment = properties.get("policyAssignmentId")
+    if assignment is not None:  # 割り当てを同じ plan で作るときは、まだ分からない
+        assert assignment.lower().endswith("/policyassignments/enforce-gr-network0")

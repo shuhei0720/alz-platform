@@ -3,7 +3,7 @@ id: GUIDE-001
 title: Using the portal
 status: approved
 updated: 2026-12-21
-source_hash: "e806fa8eab00"
+source_hash: "f0ec0e823934"
 ---
 
 # Using the portal
@@ -557,6 +557,7 @@ From "Platform settings" in "Administration", you can change regions and address
   write the role, short name, and address space.
 - The primary region and its short name cannot be changed. The short name and address space of a deployed region cannot be changed either
   (to change them, destroy the platform first).
+- While the platform is deployed, regions cannot be removed (to remove one, destroy the platform first). Regions can be added.
 - The tenant, subscriptions, repository, and billing scope cannot be changed from here
   ("Redo and change settings" in [OPS-001](../operations/OPS-001-initial-setup.en.md)).
 - If the repository is public, what you write here (such as the email addresses of notification recipients) can be read by anyone.

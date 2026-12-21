@@ -82,6 +82,7 @@ jobs:
       detach_policy: ${{ steps.detach-policy.outputs.needed }}
       detach_landing_zones: ${{ steps.detach-landing-zones.outputs.needed }}
       amba_cleanup: ${{ steps.amba-cleanup.outputs.needed }}
+      vm_monitoring_cleanup: ${{ steps.vm-monitoring-cleanup.outputs.needed }}
       governance_client_id: ${{ steps.detach-identities.outputs.governance }}
       vending_client_id: ${{ steps.detach-identities.outputs.vending }}
     steps:
@@ -189,6 +190,11 @@ jobs:
         if: inputs.stack == 'management' && inputs.mode != 'destroy'
         run: uv run alzkit amba cleanup --dry-run --github-output
 
+      - name: What VM monitoring left behind
+        id: vm-monitoring-cleanup
+        if: inputs.stack == 'management' && inputs.mode != 'destroy'
+        run: uv run alzkit vm-monitoring cleanup --dry-run --github-output
+
       - name: Find the identities for detach
         id: detach-identities
         if: steps.detach-policy.outputs.needed == 'true' || steps.detach-landing-zones.outputs.needed == 'true'
@@ -266,6 +272,7 @@ jobs:
       !cancelled() && !failure() &&
       inputs.mode != 'plan' &&
       (needs.plan.outputs.changes == 'true' || needs.plan.outputs.amba_cleanup == 'true' ||
+      needs.plan.outputs.vm_monitoring_cleanup == 'true' ||
       (inputs.remediate && github.event_name == 'schedule'))
     runs-on: ubuntu-24.04
     timeout-minutes: 180
@@ -349,6 +356,16 @@ jobs:
           args=()
           if [ "$MODE" = destroy ]; then args+=(--destroy); fi
           uv run alzkit amba cleanup "${args[@]}"
+
+      # VM Insights と変更履歴を無効にしたとき、ポリシーが仮想マシンに作った、基盤のデータ収集ルールへの
+      # 関連付けを消す（残るとログが集まり続け、費用がかかる）。基盤の削除では、management スタックを消す前に、すべて。
+      # データ収集ルールを消す apply より前に行う。
+      - name: Clean up VM monitoring associations
+        if: inputs.stack == 'management'
+        run: |
+          args=()
+          if [ "$MODE" = destroy ]; then args+=(--destroy); fi
+          uv run alzkit vm-monitoring cleanup "${args[@]}"
 
       # DDoS 保護プランは、関連付いた VNet があると消せない。プランを外すときと基盤の削除では、
       # 先にハブの VNet を外す（払い出しの VNet は、上の detach のジョブが外す）。ほかのときは何もしない。
