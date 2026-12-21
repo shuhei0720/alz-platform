@@ -1,65 +1,36 @@
-# 払い出しの定義。1 ファイルが 1 つの払い出し。ファイル名が払い出しの名前になる。
-# 書き方: docs/design/DES-006-vending.md
-#
-# これは、動作の確認に使う模擬の払い出し（営業ポータル）。
-
+# 払い出しの定義。ポータルの申請で書いた。書き方: docs/design/DES-006-vending.md
 display_name: 営業ポータル
-# 責任者。予算の通知を受け取る。
 owner: mock.sato@testcojp596.onmicrosoft.com
-# 置き場所。corp（社内向け。ハブにつなぐ）、online（インターネット向け）、sandbox（検証用）。
 management_group: corp
-# 既存のサブスクリプションを使う。省略すると、新しく作る。
 subscription_id: 77041c75-af20-40df-a399-e0b3ce0611c9
-# 1 か月の予算（請求の通貨）。超えそうなときに責任者へ知らせる。課金は止めない。
 budget: 3000
-
-# 使う人。チーム（config/teams/）か、Entra ID のオブジェクト ID で書く。
 access:
-  # 営業ポータルの開発チーム（config/teams/sales-portal.yaml）。メンバーに所有者のロールが付く。
-  - team: sales-portal
-    role: owner
-  # チームのアプリ（config/teams/sales-portal.yaml の web）。サンプルアプリのワークフローが、この ID で
-  # デプロイする（samples/README.md）。人のアカウントではないので、多要素認証なしで自動で動かせる。
-  # サンプルは、仮想マシンの ID にストレージを読ませるロールの割り当てを作るので、所有者にする。
-  - application: sales-portal/web
-    role: owner
-
-# ポリシーの適用除外。期限は任意。期限を書いたものは、期限を過ぎると消え、ポリシーがまた掛かる。
-# 書き方: docs/guide/GUIDE-002-guardrails.md
-exemptions:
-  # 仮想マシンのディスクを、顧客管理の鍵ではなく、Azure が管理する鍵で暗号化する。
-  - name: disks-without-customer-key
-    # 対象の割り当て。<管理グループ>/<割り当ての名前>。
-    assignment: landingzones/Enforce-Encrypt-CMK0
-    # 割り当ての中の、このポリシーだけ（省略すると、割り当ての全体）。
-    policies:
-      - Deny-OsAndDataDisk-Cmk
-    # waiver: 承知のうえで受け入れる。mitigated: 別の方法で満たしている。
-    category: waiver
-    reason: 模擬の営業ポータルは検証用で、守るべきデータを置かない。ディスクは、Azure が管理する鍵で暗号化する。
-    expires: 2027-06-30
-
-# VNet。リージョンごとに 1 つ。アドレスは、基盤が空いている範囲から割り当てる（size は接頭辞の長さ）。
-# 広げるときは、size の数を小さくする（狭められない）。
+- team: sales-portal
+  role: owner
+- application: sales-portal/web
+  role: owner
 networks:
   japaneast:
-    size: 23
-    # 基盤が作るサブネット（省略できる）。範囲は、Azure が VNet の中の空きから選ぶ。
-    # 追加や変更は、利用者が自分で行える。
+    size: 22
     subnets:
-      - name: snet-app
-        size: 26
-      - name: snet-data
-        size: 27
-      - name: snet-batch
-        size: 24
-  # AI ワークロード用の VNet（docs/design/DES-006-vending.md の 7.2）。エージェント（snet-agents）、MCP サーバー（snet-mcp）、
-  # プライベートエンドポイント（snet-pe）のサブネットは、基盤が作る。DNS は Azure の既定のまま、基盤がゾーンにリンクする。
+    - name: snet-app
+      size: 26
+    - name: snet-data
+      size: 27
+    - name: snet-batch
+      size: 24
+    - name: snet-test
+      size: 24
   japanwest:
     size: 21
     ai: true
-
-# カスタムの Private DNS ゾーン。基盤が接続用サブスクリプションに作り、すべてのハブと、この VNet にリンクする。
-# 使う人（所有者と共同作成者）は、レコードを自由に登録できる。名前は、基盤の設定の custom_dns_suffixes の下。
 private_dns_zones:
-  - sales-portal.internal
+- sales-portal.internal
+exemptions:
+- name: disks-without-customer-key
+  assignment: landingzones/Enforce-Encrypt-CMK0
+  policies:
+  - Deny-OsAndDataDisk-Cmk
+  category: waiver
+  reason: 模擬の営業ポータルは検証用で、守るべきデータを置かない。ディスクは、Azure が管理する鍵で暗号化する。
+  expires: '2027-06-30'
