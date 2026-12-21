@@ -2,8 +2,8 @@
 id: DES-007
 title: Detailed design (portal)
 status: draft
-updated: 2026-12-20
-source_hash: "067865f3dae5"
+updated: 2026-12-21
+source_hash: "015be3df4a81"
 ---
 
 # Detailed design (portal)
@@ -120,6 +120,11 @@ Unauthenticated requests are sent to the sign-in screen before they reach the ap
   The portal has no ledger of permissions per user. If a role is removed in Azure, it can no longer be seen in the portal either.
 - The results of permission queries are kept for only 5 minutes per user.
 - APIs that change state accept only a form that a browser cannot send from another site (a dedicated header is required).
+- When the sign-in expires, the built-in authentication also redirects API requests to the sign-in page (another site).
+  The screens do not follow the redirect and treat it as an expired sign-in. For reads, they reload the page so the person
+  signs in again. For actions that change something (requests, deploys), they say that nothing has been carried out yet.
+  They also reload what is shown when the person comes back after a while away, so nobody acts on stale content after
+  the sign-in expired (`portal/src/api.ts`).
 - The built-in authentication accepts only tokens for the portal's app registration. The apps they are issued to are also limited to two: the portal itself
   (sign-in of people) and the read-only CI identity (tests after deployment).
   Tokens obtained by other apps in the tenant cannot get in.

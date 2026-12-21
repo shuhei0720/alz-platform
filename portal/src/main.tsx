@@ -25,8 +25,9 @@ const queryClient = new QueryClient({
     queries: {
       staleTime: 30_000,
       refetchOnWindowFocus: false,
-      // 見つからない、権限がない、は何度試しても同じなので、やり直さない。
-      retry: (count, error) => !(error instanceof ApiError && error.status < 500) && count < 2,
+      // 見つからない、権限がない、は何度試しても同じなので、やり直さない（つながらないときは、やり直す）。
+      retry: (count, error) =>
+        !(error instanceof ApiError && error.status >= 400 && error.status < 500) && count < 2,
     },
   },
 });
