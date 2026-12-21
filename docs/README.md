@@ -56,7 +56,7 @@
 | ADR-0046 | [サブネットの範囲を IPAM に選ばせ、払い出した VNet を申請で広げられるようにする](adr/ADR-0046-vnet-growth.md) | 承認済み | 2026-12-21 |
 | ADR-0047 | [費用のかかる部品を外す前に、使っている側から手放す](adr/ADR-0047-detach-before-removal.md) | 承認済み | 2026-12-20 |
 | ADR-0048 | [文書とポータルを、日本語と英語の 2 つの言語で提供する](adr/ADR-0048-bilingual-documents-and-portal.md) | 承認済み | 2026-12-20 |
-| DES-001 | [基本設計書（全体方式）](design/DES-001-architecture.md) | 承認済み | 2026-12-20 |
+| DES-001 | [基本設計書（全体方式）](design/DES-001-architecture.md) | 承認済み | 2026-12-21 |
 | DES-002 | [詳細設計書（常設部分の土台）](design/DES-002-control-plane.md) | 承認済み | 2026-12-21 |
 | DES-003 | [詳細設計書（管理グループとポリシー）](design/DES-003-governance.md) | 承認済み | 2026-12-21 |
 | DES-004 | [詳細設計書（ログ基盤、通知、予算）](design/DES-004-management.md) | 承認済み | 2026-12-20 |
@@ -76,11 +76,11 @@
 | LRN-008 | [運用](learn/LRN-008-operations.md) | 承認済み | 2026-12-20 |
 | LRN-009 | [ポータルの操作](learn/LRN-009-portal-operations.md) | 承認済み | 2026-12-21 |
 | OPS-001 | [初期構築の手順（種まき）](operations/OPS-001-initial-setup.md) | 承認済み | 2026-12-21 |
-| OPS-002 | [基盤のデプロイと削除の手順](operations/OPS-002-landing-zone-lifecycle.md) | 承認済み | 2026-12-19 |
+| OPS-002 | [基盤のデプロイと削除の手順](operations/OPS-002-landing-zone-lifecycle.md) | 承認済み | 2026-12-21 |
 | OPS-003 | [運用設計](operations/OPS-003-operations.md) | 承認済み | 2026-12-20 |
 | OPS-004 | [払い出しの手順](operations/OPS-004-vending.md) | 承認済み | 2026-12-21 |
 | OPS-005 | [通しの確認（模擬利用者とサンプルアプリ）](operations/OPS-005-end-to-end-check.md) | 承認済み | 2026-12-20 |
-| REQ-001 | [要件定義書](requirements/REQ-001-requirements.md) | 承認済み | 2026-12-20 |
+| REQ-001 | [要件定義書](requirements/REQ-001-requirements.md) | 承認済み | 2026-12-21 |
 <!-- generated:index:end -->
 
 ## 文書の種類と置き場所

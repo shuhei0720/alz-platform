@@ -56,7 +56,7 @@ The same content can also be read in the self-service portal (phase 6).
 | ADR-0046 | [Let IPAM choose subnet ranges, and let vended VNets be enlarged through a request](adr/ADR-0046-vnet-growth.en.md) | Approved | 2026-12-21 |
 | ADR-0047 | [Before removing costly parts, the side that uses them lets go first](adr/ADR-0047-detach-before-removal.en.md) | Approved | 2026-12-20 |
 | ADR-0048 | [Provide the documents and the portal in two languages, Japanese and English](adr/ADR-0048-bilingual-documents-and-portal.en.md) | Approved | 2026-12-20 |
-| DES-001 | [Architecture (overall design)](design/DES-001-architecture.en.md) | Approved | 2026-12-20 |
+| DES-001 | [Architecture (overall design)](design/DES-001-architecture.en.md) | Approved | 2026-12-21 |
 | DES-002 | [Detailed design (base of the always-on part)](design/DES-002-control-plane.en.md) | Approved | 2026-12-21 |
 | DES-003 | [Detailed design (management groups and policies)](design/DES-003-governance.en.md) | Approved | 2026-12-21 |
 | DES-004 | [Detailed design (log platform, notifications, budgets)](design/DES-004-management.en.md) | Approved | 2026-12-20 |
@@ -76,11 +76,11 @@ The same content can also be read in the self-service portal (phase 6).
 | LRN-008 | [Operations](learn/LRN-008-operations.en.md) | Approved | 2026-12-20 |
 | LRN-009 | [Using the portal](learn/LRN-009-portal-operations.en.md) | Approved | 2026-12-21 |
 | OPS-001 | [Initial setup procedure (seeding)](operations/OPS-001-initial-setup.en.md) | Approved | 2026-12-21 |
-| OPS-002 | [Deploying and destroying the platform](operations/OPS-002-landing-zone-lifecycle.en.md) | Approved | 2026-12-19 |
+| OPS-002 | [Deploying and destroying the platform](operations/OPS-002-landing-zone-lifecycle.en.md) | Approved | 2026-12-21 |
 | OPS-003 | [Operations design](operations/OPS-003-operations.en.md) | Approved | 2026-12-20 |
 | OPS-004 | [Vending procedures](operations/OPS-004-vending.en.md) | Approved | 2026-12-21 |
 | OPS-005 | [End-to-end check (mock users and a sample app)](operations/OPS-005-end-to-end-check.en.md) | Approved | 2026-12-20 |
-| REQ-001 | [Requirements](requirements/REQ-001-requirements.en.md) | Approved | 2026-12-20 |
+| REQ-001 | [Requirements](requirements/REQ-001-requirements.en.md) | Approved | 2026-12-21 |
 <!-- generated:index:end -->
 
 ## Kinds of documents and where they are kept

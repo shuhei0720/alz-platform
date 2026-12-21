@@ -3,7 +3,7 @@ id: OPS-004
 title: Vending procedures
 status: approved
 updated: 2026-12-21
-source_hash: "df447ca53ba7"
+source_hash: "3df657a17512"
 ---
 
 # Vending procedures
@@ -24,7 +24,7 @@ Normally, users request in the portal and platform administrators approve in the
 
 | What happens | What to do |
 |:--|:--|
-| It stays at "Checks failed" | From the list of checks, open the failed check in GitHub and find the cause. If the content of the request is the cause, reject it. If it is a temporary failure, rerun the check in GitHub |
+| It stays at "Checks failed" | Read "Why it failed" under the failed check in the list of checks (if nothing is shown, open that check in GitHub and look at the log). If the content of the request is the cause, reject it with the reason. If it is a temporary failure (such as a 503 from Azure), rerun the check in GitHub |
 | It became "Apply failed" | It also arrives as a GitHub Issue. Open the failed run and fix the cause. It is applied by the merge into `main` after the fix, or by the daily scheduled run |
 | Approval shows "Could not merge the PR" | After the request, the same file was changed by another PR. Reject it and ask the requester to submit again |
 | A vending request that uses an existing subscription | Before approval, do steps 1 and 2 of "Vend (use an existing subscription)" below. If they are not done, the portal refuses the approval and tells what is not done (the management group, or the owner assignment). Do them, then press "Approve" again |

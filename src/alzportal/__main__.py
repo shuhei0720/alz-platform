@@ -142,6 +142,7 @@ def build(
         graph_client = GraphClient(credential, transport=graph.transport())
         teams = Teams(platform, graph_client, hub.teams, hub.definitions, records, remember=quick)
         posture = Posture(platform, arm, hub.definitions, designed=designed, remember=quick)
+        spokes = Spokes(platform, arm, directory)
         requests = Requests(
             github,
             records,
@@ -155,7 +156,7 @@ def build(
             accounts=Accounts(graph_client),
             enroll=teams.enroll,
             landing_zones=directory.definitions,
-            networks=Spokes(platform, arm, directory).virtual_network,
+            networks=spokes.virtual_network,
             targets=Targets(
                 platform,
                 arm,
@@ -277,6 +278,7 @@ def build(
             entra_logs=entra_logs,
             teams=teams,
             ledger=ledger,
+            spokes=spokes,
             static_dir=static_dir,
             principal_header=demo.principal_header,
             demo=demo.Demo(azure, hub, vault, table, forget, notices, graph=graph),
@@ -319,6 +321,7 @@ def build(
         teams = Teams(
             platform, graph_client, lambda: config.read_teams(repo.config), landing_zones, records
         )
+        spokes = Spokes(platform, arm, directory)
         requests = Requests(
             github,
             records,
@@ -332,7 +335,7 @@ def build(
             accounts=Accounts(graph_client),
             enroll=teams.enroll,
             landing_zones=directory.definitions,
-            networks=Spokes(platform, arm, directory).virtual_network,
+            networks=spokes.virtual_network,
             targets=Targets(
                 platform, arm, graph_client, directory, Principals(graph_client), posture.benchmark
             ),
@@ -406,6 +409,7 @@ def build(
             entra_logs=entra_logs,
             teams=teams,
             ledger=ledger,
+            spokes=spokes,
             static_dir=static_dir,
             **more,
         )

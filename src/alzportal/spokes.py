@@ -9,15 +9,25 @@ from __future__ import annotations
 
 import ipaddress
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from typing import Any
 
-from alzkit import naming
+from alzkit import amba, naming
 from alzkit.arm import ArmClient
 from alzkit.config import Platform
 from alzportal.directory import Directory
 from alzportal.i18n import t
 
 NETWORK_API = "2026-03-01"
+
+# 払い出しのネットワークのリソースグループにある、すべてのリソース。{groups} に、リソースグループの
+# ID（小文字）を並べる。先頭の注釈は、見本のデータでの起動が、どの問い合わせかを見分けるのに使う。
+GROUP_RESOURCES_QUERY = """// alzportal:network-group-resources
+resources
+| extend group_id = tolower(strcat('/subscriptions/', subscriptionId,
+                                   '/resourceGroups/', resourceGroup))
+| where group_id in ({groups})
+| project id, name, type = tolower(type), group_id, tags"""
 
 # サブネットの中で、使われていることを表す項目。どれかがあると、Azure はサブネットを消せない。
 _USES = (
@@ -28,6 +38,17 @@ _USES = (
     "applicationGatewayIPConfigurations",
     "ipConfigurationProfiles",
 )
+
+
+@dataclass(frozen=True)
+class Placed:
+    """払い出しのネットワークのリソースグループに、利用者が置いたリソース。"""
+
+    landing_zone: str
+    resource_group: str
+    name: str
+    type: str
+    id: str
 
 
 class Spokes:
@@ -52,6 +73,49 @@ class Spokes:
         if region not in found:
             return None
         return self._arm.get_or_none(found[region]["virtual_network_id"], NETWORK_API)
+
+    def placed(self) -> list[Placed]:
+        """払い出しのネットワークのリソースグループにある、基盤が作ったもの以外のリソース。
+
+        基盤を消すと、払い出しのスタックが、このリソースグループを中のものごと消す
+        （stacks/landing-zones/network.tf）。消す前に、基盤管理者に見せる。基盤が作ったもの
+        （VNet、NSG、経路表）と、AMBA のポリシーが作ったアラートのルールは、数えない。
+        読めないときは、`ArmError` を投げる。
+        """
+        subscriptions = {
+            item.landing_zone: item.id for item in self._directory.all() if item.landing_zone
+        }
+        groups: dict[str, str] = {}
+        made: set[str] = set()
+        for name, definition in sorted(self._directory.definitions().items()):
+            subscription = definition.get("subscription_id") or subscriptions.get(name)
+            if not subscription:
+                continue
+            found = naming.landing_zone(self._platform, name, definition, subscription)
+            for network in found["networks"].values():
+                groups[network["resource_group_id"].lower()] = name
+                made |= {network[key].lower() for key in _MADE}
+        if not groups:
+            return []
+        query = GROUP_RESOURCES_QUERY.format(groups=", ".join(repr(group) for group in groups))
+        found = [
+            Placed(
+                landing_zone=groups[row["group_id"]],
+                resource_group=row["group_id"].rsplit("/", 1)[-1],
+                name=row["name"],
+                type=row["type"],
+                id=row["id"],
+            )
+            for row in self._directory.graph(query)
+            if row["id"].lower() not in made
+            and not amba.made_by_amba(row)
+            and row["group_id"] in groups
+        ]
+        return sorted(found, key=lambda item: (item.landing_zone, item.resource_group, item.id))
+
+
+# 払い出しのスタックが、ネットワークのリソースグループに作るもの（naming.landing_zone の項目）。
+_MADE = ("virtual_network_id", "security_group_id", "route_table_id")
 
 
 def in_use(network: Mapping[str, Any], subnet: str) -> str:

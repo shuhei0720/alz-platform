@@ -723,7 +723,7 @@ def landing_zone(
             "resource_group_id": group_id,
             "virtual_network_id": f"{network}/virtualNetworks/vnet-{name}-{short}",
             "security_group_id": f"{network}/networkSecurityGroups/nsg-{name}-{short}",
-            # ファイアウォールがある構成だけ（stacks/landing-zones/firewall.tf）
+            # どの構成でも置く（stacks/landing-zones/network.tf）。
             "route_table_id": f"{network}/routeTables/rt-{name}-{short}",
             "pool": shared[region]["ipam_pools"]["landingzones"],
             "hub_virtual_network_id": shared[region]["hub_virtual_network_id"],

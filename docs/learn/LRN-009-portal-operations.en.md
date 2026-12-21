@@ -5,7 +5,7 @@ status: approved
 updated: 2026-12-21
 summary: The portal screens seen by a platform administrator, and the code behind them
 minutes: 40
-source_hash: "28c2593d883f"
+source_hash: "95fd4a67e737"
 ---
 
 # Using the portal
@@ -157,6 +157,11 @@ The progress of a request is not stored. Each time it is shown, it is worked out
 While the screen is open, the portal asks GitHub. However many people are looking, the same request is asked about at most once every 10 seconds.
 "Done" and "closed on GitHub" cannot change any more, so they are written to the record and GitHub is not asked again.
 
+When a check fails, the reasons are shown under the row of that check. The reasons are the annotations that the pipeline wrote to the job result with `::error::`
+([src/alzkit/annotations.py](../../src/alzkit/annotations.py); the terraform plan errors, `alzkit validate`, and the plan checks write them).
+The portal reads GitHub's annotations API (`/check-runs/<ID>/annotations`) only once for each failed check.
+"Process completed with exit code 1.", which GitHub always adds, is not a reason, so it is not shown.
+
 ### 4.2 What happens when you approve
 
 When you press "Approve", a confirmation window opens. When you press "Approve" there again, the portal works in this order (`approve` in `requests.py`).
@@ -227,7 +232,7 @@ From the top of the screen you can go to the platform administrator course (`/le
 
 | Section | Screen code | Main API |
 |:--|:--|:--|
-| Platform (deploy and destroy) | `AdminPlatform.tsx` | `GET /api/platform/pipeline`, `POST /api/platform/deploy`, `POST /api/platform/destroy` |
+| Platform (deploy and destroy) | `AdminPlatform.tsx` | `GET /api/platform/pipeline`, `POST /api/platform/deploy`, `GET /api/platform/destroy/check` (user resources deleted with it), `POST /api/platform/destroy` |
 | Platform settings | `Admin.tsx` | Goes to the request forms |
 | Recommendations | `Admin.tsx`, `AdminRecommendations.tsx` | `GET /api/platform/security` |
 | Investigation | `AdminAgents.tsx` | `/api/agents/...` |

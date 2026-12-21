@@ -12,11 +12,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Generator
 from pathlib import Path
 
 import pytest
 
-from alzkit import config, naming, plan
+from alzkit import annotations, config, naming, plan
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -94,3 +95,31 @@ def custom_role_ids() -> dict[str, str]:
 @pytest.fixture(scope="session")
 def policy_roles() -> dict[str, str]:
     return config.load_policy_roles(REPO_ROOT / "config")
+
+
+# --- 落ちた理由を、ジョブの結果（注釈）に書く ----------------------------------
+# ポータルは、申請の PR の検査が落ちたとき、注釈を読んで、落ちた理由として出す
+# （alzkit.annotations）。
+# 見出しは、検査の説明（docstring）の 1 行目。本文は、落ちたところの短い文。
+
+_FAILED = pytest.StashKey[list[str]]()
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(
+    item: pytest.Item, call: pytest.CallInfo[None]
+) -> Generator[None, pytest.TestReport, pytest.TestReport]:
+    report = yield
+    if report.failed and annotations.enabled():
+        function = getattr(item, "function", None)
+        doc = ((function.__doc__ if function else None) or "").strip().splitlines()
+        title = f"plan の検査: {doc[0] if doc else item.name}"
+        crash = getattr(report.longrepr, "reprcrash", None)
+        message = crash.message if crash is not None else str(report.longrepr)
+        item.config.stash.setdefault(_FAILED, []).append(annotations.error(message, title=title))
+    return report
+
+
+def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
+    for line in terminalreporter.config.stash.get(_FAILED, []):
+        terminalreporter.write_line(line)

@@ -263,6 +263,11 @@ def entra_logs(repo: RepoPaths, platform: Platform, arm: ArmClient) -> EntraLogs
 
 
 @pytest.fixture
+def spokes(platform: Platform, arm: ArmClient, directory: Directory) -> Spokes:
+    return Spokes(platform, arm, directory)
+
+
+@pytest.fixture
 def requests(
     github: GitHubApp,
     records: Records,
@@ -275,6 +280,7 @@ def requests(
     platform: Platform,
     arm: ArmClient,
     posture: Posture,
+    spokes: Spokes,
 ) -> Requests:
     # 覚えておく時間を 0 にする。テストが時間を進めたら、すぐに GitHub（の代わり）に聞き直す。
     graph_client = GraphClient(demo.DemoCredential(), transport=graph.transport())
@@ -291,7 +297,7 @@ def requests(
         accounts=Accounts(graph_client),
         enroll=teams.enroll,
         landing_zones=directory.definitions,
-        networks=Spokes(platform, arm, directory).virtual_network,
+        networks=spokes.virtual_network,
         targets=Targets(
             platform,
             arm,
@@ -438,6 +444,7 @@ def services(
     entra_logs: EntraLogs,
     teams: Teams,
     ledger: Ledger,
+    spokes: Spokes,
     graph: demo.DemoGraph,
     hub: demo.DemoGitHub,
     vault: demo.DemoVault,
@@ -471,6 +478,7 @@ def services(
         entra_logs=entra_logs,
         teams=teams,
         ledger=ledger,
+        spokes=spokes,
         static_dir=screens,
         principal_header=demo.principal_header,
         demo=demo.Demo(azure, hub, vault, table, forget, notices, graph=graph),

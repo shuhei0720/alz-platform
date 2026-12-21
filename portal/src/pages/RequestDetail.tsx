@@ -296,6 +296,7 @@ const CONTENT_TEXT = defineText(
     checksNote: "設定の検証と、Azure に何が起きるかの確認（plan）。",
     pullRequest: "GitHub の PR",
     log: "ログ",
+    reasons: (name: string) => `${name} の落ちた理由`,
     sendFailed: "送れませんでした。",
     question: "内容",
     answerTitle: "基盤管理者の答え",
@@ -325,6 +326,7 @@ const CONTENT_TEXT = defineText(
     checksNote: "Validation of the settings, and what will happen in Azure (plan). ",
     pullRequest: "Pull request on GitHub",
     log: "Log",
+    reasons: (name: string) => `Why ${name} failed`,
     sendFailed: "Could not send.",
     question: "Details",
     answerTitle: "Answer from the platform administrator",
@@ -1015,6 +1017,16 @@ function CheckRow({ check }: { check: CheckRun }) {
           {text.log}
           <ArrowUpRight size={13} aria-hidden="true" />
         </a>
+      )}
+      {check.reasons.length > 0 && (
+        <ul className="checks__reasons" aria-label={text.reasons(check.name)}>
+          {check.reasons.map((reason) => (
+            <li key={`${reason.title}\n${reason.message}`}>
+              {reason.title && <strong>{reason.title}</strong>}
+              <span className="checks__reason">{reason.message}</span>
+            </li>
+          ))}
+        </ul>
       )}
     </li>
   );

@@ -143,7 +143,16 @@ export type RequestKind = {
 export type Change = { label: string; before: string; after: string };
 
 /** PR の検査。 */
-export type Check = { name: string; state: "running" | "passed" | "failed"; url: string };
+/** 検査が落ちた理由。パイプラインが、検査の結果に書いたもの。 */
+export type CheckReason = { title: string; message: string };
+
+export type Check = {
+  name: string;
+  state: "running" | "passed" | "failed";
+  url: string;
+  /** 落ちた理由。失敗した検査だけ。 */
+  reasons: CheckReason[];
+};
 
 export type RequestItem = {
   id: string;
@@ -401,6 +410,27 @@ export function usePipeline() {
     queryKey: ["pipeline"],
     queryFn: () => get<PipelineView>("/api/platform/pipeline"),
     refetchInterval: (query) => (isActive(query.state.data?.shown?.state) ? 3000 : false),
+  });
+}
+
+/** 基盤を消すと一緒に消える、利用者のリソース（払い出しのネットワークのリソースグループに置いたもの）。 */
+export type PlacedResource = {
+  landing_zone: string;
+  resource_group: string;
+  name: string;
+  type: string;
+  id: string;
+};
+
+export type DestroyCheck = { readable: boolean; placed: PlacedResource[] };
+
+/** 削除の確認を開くたびに、読み直す。 */
+export function useDestroyCheck() {
+  return useQuery({
+    queryKey: ["destroy-check"],
+    queryFn: () => get<DestroyCheck>("/api/platform/destroy/check"),
+    staleTime: 0,
+    gcTime: 0,
   });
 }
 

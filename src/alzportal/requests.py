@@ -79,6 +79,9 @@ ANSWERED = "answered"
 APPROVED = "approved"
 _ID = re.compile(r"\d{6}-[0-9a-f]{4}")
 _PASSED = ("success", "skipped", "neutral")
+# 失敗したステップに、GitHub が必ず付ける注釈。理由にはならないので出さない。
+_EXIT_CODE = re.compile(r"Process completed with exit code \d+\.?")
+_MAX_REASONS = 10
 CREATING_FOR = 60
 """アカウントを作っている間（秒）。この間は、もう一度は作らない。"""
 
@@ -88,11 +91,21 @@ class Refused(Exception):
 
 
 @dataclass(frozen=True)
+class Reason:
+    """検査が落ちた理由。パイプラインが、ジョブの結果に書いた注釈（alzkit.annotations）。"""
+
+    title: str
+    message: str
+
+
+@dataclass(frozen=True)
 class Check:
     name: str
     state: str
     """`running`、`passed`、`failed`。"""
     url: str
+    reasons: list[Reason] = field(default_factory=list)
+    """落ちた理由。失敗した検査だけ。理由を書いていない検査（ログを見る）は空。"""
 
 
 @dataclass(frozen=True)
@@ -224,6 +237,8 @@ class Requests:
         self._clock = clock
         # 進み具合は、GitHub に聞いて決める。何人が見ていても、同じ申請を聞くのは 10 秒に 1 回。
         self._remembered = TtlCache(remember)
+        # 終わった検査の、落ちた理由（変わらないので、長く覚える）。
+        self._annotations = TtlCache(24 * 60 * 60)
 
     def forget(self) -> None:
         self._remembered.clear()
@@ -1375,12 +1390,46 @@ class Requests:
         runs = self._github.request(
             "GET", f"/commits/{pull['head']['sha']}/check-runs", params={"per_page": "100"}
         )["check_runs"]
-        checks = [Check(run["name"], _check_state(run), run["html_url"]) for run in runs]
+        checks = [self._check(run) for run in runs]
         if any(check.state == "failed" for check in checks):
             return CHECK_FAILED, checks, url
         if not checks or any(check.state == "running" for check in checks):
             return CHECKING, checks, url
         return WAITING, checks, url
+
+    def _check(self, run: dict[str, Any]) -> Check:
+        state = _check_state(run)
+        reasons = self._reasons(run) if state == "failed" else []
+        return Check(run["name"], state, run["html_url"], reasons)
+
+    def _reasons(self, run: dict[str, Any]) -> list[Reason]:
+        """失敗した検査の、落ちた理由。パイプラインが `::error::` で書いた注釈を読む
+        （.github/workflows/terraform.yaml と、alzkit validate、plan の検査）。
+
+        終わった検査の注釈は変わらないので、検査ごとに覚えておく。読めないときは、出さない
+        （検査のログへのリンクは、いつも出している）。
+        """
+        if not (run.get("output") or {}).get("annotations_count"):
+            return []
+
+        def load() -> list[Reason]:
+            found = self._github.request(
+                "GET", f"/check-runs/{run['id']}/annotations", params={"per_page": "50"}
+            )
+            return [
+                Reason(item.get("title") or "", item.get("message") or "")
+                for item in found
+                if item.get("annotation_level") == "failure"
+                and item.get("message")
+                and not _EXIT_CODE.fullmatch(item["message"].strip())
+            ][:_MAX_REASONS]
+
+        try:
+            reasons: list[Reason] = self._annotations.get(run["id"], load)
+        except GitHubError as error:
+            log.warning("検査の注釈を読めませんでした: %s", error)
+            return []
+        return reasons
 
     # --- 決める -------------------------------------------------------------
 

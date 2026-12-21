@@ -2,8 +2,8 @@
 id: OPS-002
 title: Deploying and destroying the platform
 status: approved
-updated: 2026-12-19
-source_hash: "5c4cc866aca8"
+updated: 2026-12-21
+source_hash: "b3eed6a97bdb"
 ---
 
 # Deploying and destroying the platform
@@ -62,7 +62,8 @@ Changes to settings and code are made with a PR merged into `main`.
 
 1. Do not merge vending PRs until the destroy is finished.
 2. Open "Administration" in the portal and press "Destroy the platform".
-3. Check the explanation that appears, enter the top-level management group ID (`root_id` in `config/platform.yaml`), and
+3. Check the explanation that appears and the list of user resources in the network resource groups of the vended subscriptions (see after the table below),
+   enter the top-level management group ID (`root_id` in `config/platform.yaml`), and
    press "Start destroy". It cannot be started while a vending apply (a run of "Vending") is running. Press it again after that finishes.
 4. The stacks are destroyed from the bottom in order (vending → policies → network → log platform → management groups,
    then the policies → management groups of the canary hierarchy). At the end, it checks that nothing remains and
@@ -88,6 +89,15 @@ What destroy deletes, and what remains:
 | Paid Defender for Cloud plans (they go back to the free tier) and the notification recipient settings | The free foundational features of Defender for Cloud |
 | The settings that send the activity log, service health notifications (`rg-<root_id>-service-health-<region>`) | The log export destination (`rg-<root_id>-archive-<region>`). Exported logs cannot be deleted until the retention period has passed ([ADR-0042](../adr/ADR-0042-log-archive.en.md)) |
 | AMBA alerts (when `amba` is on). Their location (`rg-<root_id>-amba-<region>`) and the rules the policies created | |
+| The network resource groups of the vended subscriptions (`rg-<landing zone>-network-<region>`) and what is placed in them | The vended subscriptions, and the resources that users created in other resource groups |
+| What vending created (permissions, budgets, exemptions, the connection to the hub, firewall rules, flow logs) | |
+| Custom Private DNS zones (with the records that users wrote) | |
+
+The network resource group of a vended subscription is created by the vending stack, and is deleted with what users placed in it.
+The destroy confirmation lists the resources that users placed there (the VNet, NSG and route table that the vending stack created, and the AMBA rules, are not listed).
+If something should be kept, ask the users to move it to another resource group before destroying.
+If something uses a vended VNet (a NIC, a private endpoint and so on), in whichever resource group, the subnets cannot be deleted,
+so destroying stops at vending. Ask the users to remove it, and destroy again.
 
 The rules that the AMBA policies created are not deleted when the assignments are removed, and they are also created in users' resource groups.
 Before deleting the `management` stack, the pipeline looks for them under the top-level management group and deletes them (`alzkit amba cleanup --destroy`,

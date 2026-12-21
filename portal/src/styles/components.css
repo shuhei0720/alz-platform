@@ -888,3 +888,20 @@ h2.entry__title {
     font-size: 16px;
   }
 }
+
+/* 基盤を消すと一緒に消える、利用者のリソース（削除の確認）。 */
+.placed {
+  margin: 8px 0 0;
+  padding-left: 18px;
+}
+
+.placed li + li {
+  margin-top: 4px;
+}
+
+.placed__where {
+  display: block;
+  color: var(--ink-2);
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}

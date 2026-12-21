@@ -156,6 +156,11 @@ Azure でロールを外せば、ポータルでも見えなくなります。�
 画面を開いている間、ポータルが GitHub に聞きます。同じ申請を聞くのは、何人が見ていても、10 秒に 1 回までです。
 「完了」と「GitHub の側で閉じられた」は、もう変わらないので、記録に書き、次からは GitHub に聞きません。
 
+検査が落ちたときは、落ちた理由を、検査の行の下に出します。理由は、パイプラインが `::error::` でジョブの結果に書いた注釈です
+（[src/alzkit/annotations.py](../../src/alzkit/annotations.py)。terraform の plan のエラー、`alzkit validate`、plan の検査が書きます）。
+ポータルは、GitHub の注釈の API（`/check-runs/<ID>/annotations`）を、失敗した検査ごとに 1 回だけ読みます。
+GitHub が必ず付ける「Process completed with exit code 1.」は、理由にならないので出しません。
+
 ### 4.2 承認で起きること
 
 「承認する」を押すと、確かめの窓が出ます。もう一度「承認する」を押すと、ポータルは次の順に動きます（`requests.py` の `approve`）。
@@ -226,7 +231,7 @@ GitHub の環境に承認者を設定していれば、apply の前に、GitHub 
 
 | 欄 | 画面のコード | 主な API |
 |:--|:--|:--|
-| 基盤（デプロイと削除） | `AdminPlatform.tsx` | `GET /api/platform/pipeline`、`POST /api/platform/deploy`、`POST /api/platform/destroy` |
+| 基盤（デプロイと削除） | `AdminPlatform.tsx` | `GET /api/platform/pipeline`、`POST /api/platform/deploy`、`GET /api/platform/destroy/check`（一緒に消える、利用者のリソース）、`POST /api/platform/destroy` |
 | 基盤の設定 | `Admin.tsx` | 申請のフォームへ進む |
 | 推奨事項 | `Admin.tsx`、`AdminRecommendations.tsx` | `GET /api/platform/security` |
 | 調査 | `AdminAgents.tsx` | `/api/agents/...` |

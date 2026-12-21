@@ -4,12 +4,14 @@ import re
 import time
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from alzkit.arm import ArmClient
+from alzkit import amba, naming
+from alzkit.arm import ArmClient, ArmError
 from alzkit.config import Platform
 from alzportal import demo
 from alzportal.app import Services, create_app
@@ -380,6 +382,59 @@ def test_destroy_needs_the_root_id_typed(
     _finish(hub)
     client.get("/api/platform/pipeline")
     assert client.get("/api/session").json()["platform"]["deployed"] is False
+
+
+@pytest.mark.req("FR-PRT-12", "FR-CICD-09")
+def test_destroy_lists_what_users_placed_in_the_network_groups(
+    client: TestClient, azure: demo.DemoAzure, platform: Platform
+) -> None:
+    """基盤を消すと、払い出しのネットワークのリソースグループは、中のものごと消える。
+
+    削除の確認の画面に、払い出しのスタックが作ったもの（VNet、NSG、経路表）と、AMBA のポリシーが
+    作ったアラートのルールのほかを出す。
+    """
+    definition = demo.LANDING_ZONES["sales-portal"]
+    found = naming.landing_zone(platform, "sales-portal", definition, definition["subscription_id"])
+    group = next(iter(found["networks"].values()))["resource_group_id"]
+    rule = f"{group}/providers/Microsoft.Insights/metricAlerts/vnet-ddos-attack"
+    azure.in_networks.append(
+        {
+            "id": rule,
+            "name": "vnet-ddos-attack",
+            "type": "microsoft.insights/metricalerts",
+            "group_id": group.lower(),
+            "tags": {amba.TAG: "True"},
+        }
+    )
+    sign_in(client, "tanaka")
+
+    checked = client.get("/api/platform/destroy/check").json()
+
+    assert checked["readable"] is True
+    assert [(item["landing_zone"], item["name"], item["type"]) for item in checked["placed"]] == [
+        ("sales-portal", "pip-sales-portal-ops", "microsoft.network/publicipaddresses"),
+        ("sales-portal", "stsalesportalexport", "microsoft.storage/storageaccounts"),
+    ]
+    assert {item["resource_group"] for item in checked["placed"]} == {group.rsplit("/", 1)[-1]}
+    # 基盤管理者だけが見られる。
+    assert sign_in(client, "sato").get("/api/platform/destroy/check").status_code == 403
+    # 払い出しのスタックが作るものが、まだないなら、何もない。
+    sign_in(client, "tanaka").post("/api/demo/state", json={"state": "none"})
+    assert client.get("/api/platform/destroy/check").json() == {"readable": True, "placed": []}
+
+
+@pytest.mark.req("FR-PRT-12")
+def test_destroy_check_says_when_azure_cannot_be_read(
+    client: TestClient, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken() -> list[Any]:
+        asked = httpx.Request("POST", "https://management.azure.com/x/resources")
+        raise ArmError(httpx.Response(403, json={"error": {"code": "Denied"}}, request=asked))
+
+    monkeypatch.setattr(services.spokes, "placed", broken)
+    sign_in(client, "tanaka")
+
+    assert client.get("/api/platform/destroy/check").json() == {"readable": False, "placed": []}
 
 
 @pytest.mark.req("FR-PRT-12")
