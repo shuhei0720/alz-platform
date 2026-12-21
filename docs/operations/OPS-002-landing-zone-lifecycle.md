@@ -54,6 +54,7 @@ gh workflow run landing-zone.yaml --ref main -f action=deploy
 - マージすると、**基盤がデプロイ済みのときだけ** apply される。新しく足したスタックも、このときデプロイされる。
   基盤をデプロイしていない間は、何も変わらない。
 - apply は、デプロイと同じ順に進む。検証用の階層への適用か、その実環境テストが失敗すると、本番は変わらない。
+- Azure Firewall の SKU（`firewall_sku`）を変えると、同じ実行の中で、払い出しごとのルールで許した通信が、数分〜20 分ほど止まる（ポリシーを作り直すため。[ADR-0049](../adr/ADR-0049-firewall-sku-change.md)）。利用の少ない時間にマージする。
   Issue（`landing-zone-failure`）が開くので、原因を直す PR を出す。
 
 ## 削除する

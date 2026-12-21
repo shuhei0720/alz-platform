@@ -509,12 +509,15 @@ def _network_region(
     network_manager_id: str,
     region: Region,
     flow_log_storage: tuple[str, str],
+    firewall_sku: str,
 ) -> dict[str, Any]:
     """リージョンごとのネットワークのリソース。
 
     flow_log_storage は、フローログの書き込み先を置くリソースグループの ID と、名前の末尾の文字。
+    firewall_sku は、切り替え項目 `firewall_sku` の値（Standard、Premium）。
     """
     short = region.short_name
+    tier = firewall_sku.lower()
     group_id = f"{connectivity}/resourceGroups/rg-{root}-network-{short}"
     prefixes = pool_prefixes(region.address_space)
     storage_group_id, storage_suffix = flow_log_storage
@@ -532,8 +535,9 @@ def _network_region(
         ),
         # production だけの部品（firewall が有効なときだけ作る）
         "firewall_id": f"{group_id}/providers/Microsoft.Network/azureFirewalls/afw-{root}-{short}",
+        # 名前に SKU が入る。SKU を変えると、その SKU のポリシーを作り直す（ADR-0049）。
         "firewall_policy_id": (
-            f"{group_id}/providers/Microsoft.Network/firewallPolicies/afwp-{root}-{short}"
+            f"{group_id}/providers/Microsoft.Network/firewallPolicies/afwp-{root}-{short}-{tier}"
         ),
         "gateway_route_table_id": (
             f"{group_id}/providers/Microsoft.Network/routeTables/rt-{root}-gateway-{short}"
@@ -609,7 +613,12 @@ def platform_resources(platform: Platform) -> dict[str, Any]:
     storage_suffix = hashlib.sha256(platform.subscriptions["management"].encode()).hexdigest()[:6]
     network_regions = {
         region.name: _network_region(
-            root, connectivity, network_manager_id, region, (logs_group_id, storage_suffix)
+            root,
+            connectivity,
+            network_manager_id,
+            region,
+            (logs_group_id, storage_suffix),
+            platform.toggles["firewall_sku"],
         )
         for region in platform.regions.values()
     }

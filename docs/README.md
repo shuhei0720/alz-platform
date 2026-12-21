@@ -56,6 +56,7 @@
 | ADR-0046 | [サブネットの範囲を IPAM に選ばせ、払い出した VNet を申請で広げられるようにする](adr/ADR-0046-vnet-growth.md) | 承認済み | 2026-12-21 |
 | ADR-0047 | [費用のかかる部品を外す前に、使っている側から手放す](adr/ADR-0047-detach-before-removal.md) | 承認済み | 2026-12-20 |
 | ADR-0048 | [文書とポータルを、日本語と英語の 2 つの言語で提供する](adr/ADR-0048-bilingual-documents-and-portal.md) | 承認済み | 2026-12-20 |
+| ADR-0049 | [ファイアウォールの SKU は、ポリシーを作り直して変える](adr/ADR-0049-firewall-sku-change.md) | 承認済み | 2026-12-21 |
 | DES-001 | [基本設計書（全体方式）](design/DES-001-architecture.md) | 承認済み | 2026-12-21 |
 | DES-002 | [詳細設計書（常設部分の土台）](design/DES-002-control-plane.md) | 承認済み | 2026-12-21 |
 | DES-003 | [詳細設計書（管理グループとポリシー）](design/DES-003-governance.md) | 承認済み | 2026-12-21 |

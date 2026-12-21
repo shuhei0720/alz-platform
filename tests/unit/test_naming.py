@@ -202,6 +202,23 @@ def test_network_resources_are_named_by_convention(repo: RepoPaths) -> None:
     assert west["ipam_pools"]["region"]["id"] == f"{manager}/ipamPools/ipam-alz-jpw"
 
 
+@pytest.mark.req("FR-NET-12")
+@pytest.mark.parametrize("sku", ["Standard", "Premium"])
+def test_firewall_policy_name_carries_the_sku(repo: RepoPaths, sku: str) -> None:
+    """ファイアウォールのポリシーの名前には SKU が入る。
+
+    SKU を変えると別のポリシーになり、新しいポリシーを先に作ってから切り替える（ADR-0049）。
+    """
+    platform = _platform(repo)
+    changed = dataclasses.replace(platform, toggles={**platform.toggles, "firewall_sku": sku})
+    for region in naming.platform_resources(changed)["network_regions"].values():
+        group = region["resource_group_id"]
+        short = group.rsplit("-", 1)[-1]
+        assert region["firewall_policy_id"] == (
+            f"{group}/providers/Microsoft.Network/firewallPolicies/afwp-alz-{short}-{sku.lower()}"
+        )
+
+
 @pytest.mark.req("FR-NET-13")
 def test_flow_logs_go_to_a_storage_account_per_region(repo: RepoPaths) -> None:
     """フローログの書き込み先は、運用ログのリソースグループに置く、リージョンごとのストレージ。

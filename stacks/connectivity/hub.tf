@@ -219,6 +219,10 @@ resource "azapi_resource" "public_ip" {
 
 # --- Azure Firewall ---------------------------------------------------------------
 
+# ポリシーの名前には SKU が入る（afwp-<root_id>-<短縮名>-<SKU>）。SKU を変えると、名前が変わるので、新しい SKU の
+# ポリシーを先に作り、ファイアウォールの SKU とポリシーを 1 回の更新で切り替えてから、古いポリシーを消す（ADR-0049）。
+# 上の SKU のポリシーは、下の SKU のファイアウォールに付けられない（Microsoft の文書）ため、同じポリシーの SKU は変えない。
+# 払い出しごとのルールは、古いポリシーと一緒に消え、同じ実行の払い出しのスタックが、新しいポリシーに作り直す。
 resource "azapi_resource" "firewall_policy" {
   for_each = local.hub_regions.firewall
 
@@ -247,6 +251,10 @@ resource "azapi_resource" "firewall_policy" {
   }
 
   retry = { error_message_regex = local.retry_policy_busy }
+
+  lifecycle {
+    create_before_destroy = true
+  }
 }
 
 module "common_firewall_rules" {
@@ -274,6 +282,11 @@ resource "azapi_resource" "common_firewall_rules" {
   }
 
   retry = { error_message_regex = local.retry_policy_busy }
+
+  # ポリシーを作り直すときは、新しいポリシーに先に作る（ファイアウォールが切り替わった時点で、共通ルールが効いている）。
+  lifecycle {
+    create_before_destroy = true
+  }
 }
 
 resource "azapi_resource" "firewall" {

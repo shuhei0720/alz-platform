@@ -3,7 +3,7 @@ id: DES-005
 title: Detailed design (network)
 status: approved
 updated: 2026-12-21
-source_hash: "1d9b1a245ded"
+source_hash: "1806772888fa"
 ---
 
 # Detailed design (network)
@@ -56,7 +56,7 @@ flowchart TB
 | Connectivity configuration | `cc-<root_id>-hub-and-spoke-<short name>` | Same as above |
 | Security admin configuration | `sac-<root_id>`, with the rule collection `rc-<root_id>-baseline` | Same as above |
 | Resource group (DNS) | `rg-<root_id>-dns-<short name of the primary region>` | Connectivity subscription |
-| Firewall, firewall policy | `afw-<root_id>-<short name>`, `afwp-<root_id>-<short name>` | Resource group of each region (`production`) |
+| Firewall, firewall policy | `afw-<root_id>-<short name>`, `afwp-<root_id>-<short name>-<SKU in lowercase>` | Resource group of each region (`production`) |
 | Routing configuration | `rtc-<root_id>`, with the rule collection `rc-<root_id>-to-firewall-<short name>` | AVNM (`production`) |
 | Gateways | `vgw-<root_id>-er-<short name>`, `vgw-<root_id>-vpn-<short name>`, route table of GatewaySubnet `rt-<root_id>-gateway-<short name>` | Resource group of each region (`production`) |
 | Bastion | `bas-<root_id>-<short name>` | Same as above |
@@ -379,10 +379,11 @@ Subnets for parts that are not placed are not created.
 | Item | Content |
 |:--|:--|
 | SKU | Toggle `firewall_sku` (`Standard`, `Premium`). Basic cannot be chosen because it has no DNS proxy |
+| Changing the SKU | Switched in one run. The policy and the common rules for the new SKU are created first, the SKU and the policy of the firewall are switched in one update, and then the old policy is deleted. The rules of each landing zone are deleted together with the old policy, and the vending stack in the same run creates them again. In the meantime (a few minutes to about 20 minutes), the traffic those rules allow stops ([ADR-0049](../adr/ADR-0049-firewall-sku-change.en.md)) |
 | Redundancy | Zones are not written. In regions with zones, Azure chooses the available zones and places it zone redundant (Microsoft documentation). If zones are written, it cannot be created in regions with capacity restrictions (in Japan East, writing zones 1 to 3 was rejected, 2026-12-20). Public IPs are placed in 1 to 3 in regions with zones |
 | Private IP | The fifth address of `AzureFirewallSubnet` (the first 4 are reserved by Azure; `10.10.0.4` in the Japan East example). The vending stack derives it from the hub's range with the same formula, without reading the firewall (in the plan of a change that adds the firewall, the firewall does not exist yet). The connectivity stack checks that the IP of the created firewall is the same, and stops apply if it differs (right after creation Azure may not return the IP yet; in that case the next plan and the live specs check it) |
 | Management NIC | Enabled (`AzureFirewallManagementSubnet`). It can be enabled only at creation, so it is attached from the start. Needed when the default route points to on-premises (forced tunneling) |
-| Policy | One per region (`afwp-<root_id>-<short name>`). All are created from the same definition (FR-NET-08) |
+| Policy | One per region (`afwp-<root_id>-<short name>-<SKU in lowercase>`). All are created from the same definition (FR-NET-08). A policy of a higher SKU cannot be attached to a firewall of a lower SKU (Microsoft documentation), so the name carries the SKU and each SKU has its own policy |
 | Threat intelligence | Deny (`Deny`) |
 | IDPS | Only on `Premium`. Denies what it detects |
 | DNS proxy | Enabled. If there is a DNS Private Resolver, queries go to its inbound endpoint. If not, to Azure default DNS |

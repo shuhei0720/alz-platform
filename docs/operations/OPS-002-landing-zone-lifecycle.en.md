@@ -3,7 +3,7 @@ id: OPS-002
 title: Deploying and destroying the platform
 status: approved
 updated: 2026-12-21
-source_hash: "b3eed6a97bdb"
+source_hash: "f820d86d8487"
 ---
 
 # Deploying and destroying the platform
@@ -56,6 +56,7 @@ Changes to settings and code are made with a PR merged into `main`.
 - On merge, apply runs **only when the platform is deployed**. Newly added stacks are also deployed at this time.
   While the platform is not deployed, nothing changes.
 - Apply proceeds in the same order as deploy. If the apply to the canary hierarchy or its live specs fail, production does not change.
+- When the Azure Firewall SKU (`firewall_sku`) changes, the traffic allowed by the rules of each landing zone stops for a few minutes to about 20 minutes within the same run (because the policy is created again; [ADR-0049](../adr/ADR-0049-firewall-sku-change.en.md)). Merge at a time of little use.
   An Issue (`landing-zone-failure`) is opened, so submit a PR that fixes the cause.
 
 ## Destroy
