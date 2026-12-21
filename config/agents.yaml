@@ -19,8 +19,8 @@ models:
     version: "2026-09-22"
     capacity: 150
     price: { input: 15.9095, cached_input: 1.59095, cache_write: 19.886875, output: 79.5475 }
-  - name: gpt-6.1-sol
-    version: "2026-09-29"
+  - name: gpt-6.2-sol
+    version: "2026-11-17"
     capacity: 100
     price: { input: 318.19, cached_input: 15.9095, cache_write: 397.7375, output: 1590.95 }
 
@@ -30,7 +30,7 @@ agents:
   investigate: gpt-6-luna
 
 # 評価の採点に使う。
-judge: gpt-6.1-sol
+judge: gpt-6.2-sol
 
 limits:
   max_tool_calls: 10
