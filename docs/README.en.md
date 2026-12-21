@@ -62,7 +62,7 @@ The same content can also be read in the self-service portal (phase 6).
 | DES-004 | [Detailed design (log platform, notifications, budgets)](design/DES-004-management.en.md) | Approved | 2026-12-20 |
 | DES-005 | [Detailed design (network)](design/DES-005-network.en.md) | Approved | 2026-12-20 |
 | DES-006 | [Detailed design (vending)](design/DES-006-vending.en.md) | Approved | 2026-12-20 |
-| DES-007 | [Detailed design (portal)](design/DES-007-portal.en.md) | Approved | 2026-12-20 |
+| DES-007 | [Detailed design (portal)](design/DES-007-portal.en.md) | Approved | 2026-12-21 |
 | DES-008 | [Detailed design (teams and app registrations)](design/DES-008-teams.en.md) | Approved | 2026-12-19 |
 | GUIDE-001 | [Using the portal](guide/GUIDE-001-portal.en.md) | Approved | 2026-12-20 |
 | GUIDE-002 | [Platform rules (guardrails) and exemptions](guide/GUIDE-002-guardrails.en.md) | Approved | 2026-12-20 |

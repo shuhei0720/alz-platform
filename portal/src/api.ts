@@ -1,5 +1,6 @@
 // API との通信。画面は Azure や GitHub を直接呼ばない。すべて、ポータルの API から受け取る。
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { currentLanguage, defineText, textOf } from "./i18n";
 
 export type Session = {
@@ -238,23 +239,58 @@ export class ApiError extends Error {
 }
 
 const TEXT = defineText(
-  { failed: "読み込めませんでした。少し待って、もう一度試してください。" },
-  { failed: "Could not load. Wait a moment and try again." },
+  {
+    failed: "読み込めませんでした。少し待って、もう一度試してください。",
+    offline: "ポータルにつながりませんでした。通信を確かめて、もう一度試してください。",
+    expired:
+      "サインインの期限が切れています。画面を読み込み直してサインインし直してから、もう一度試してください。この操作は、まだ実行していません。",
+  },
+  {
+    failed: "Could not load. Wait a moment and try again.",
+    offline: "Could not reach the portal. Check your connection and try again.",
+    expired:
+      "Your sign-in has expired. Reload the page, sign in again, and then try again. This action has not been carried out.",
+  },
 );
 
+/** サインインの画面へ送るために、読み込み直した時刻。読み込み直しを繰り返さないために覚える。 */
+const RELOADED_AT = "alzportal.reloadedForSignIn";
+
+/**
+ * 読み込み直して、サインインの画面へ送る（サインインの後は、同じ画面に戻る）。
+ * 1 分以内に読み込み直したばかりなら、繰り返さない（期限切れのほかの理由で、転送が続くとき）。
+ */
+function reloadToSignIn() {
+  const last = Number(window.sessionStorage.getItem(RELOADED_AT) ?? 0);
+  if (Date.now() - last < 60_000) return;
+  window.sessionStorage.setItem(RELOADED_AT, String(Date.now()));
+  window.location.reload();
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, {
-    ...init,
-    // API の返す文言（エラー、フォームの項目名など）を、画面と同じ言語にする（ADR-0048）。
-    headers: {
-      Accept: "application/json",
-      "Accept-Language": currentLanguage(),
-      ...init?.headers,
-    },
-  });
-  if (response.status === 401) {
-    // サインインの期限が切れた。読み込み直すと、サインインの画面へ送られる。
-    window.location.reload();
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      ...init,
+      // サインインの期限が切れると、組み込み認証は API への要求を、サインインの画面（別のサイト）へ転送する。
+      // 転送に従うと、ブラウザーが止めて、何が起きたか分からない "Failed to fetch" になる。転送には従わず、
+      // 期限切れとして扱う。API は転送を返さない。
+      redirect: "manual",
+      // API の返す文言（エラー、フォームの項目名など）を、画面と同じ言語にする（ADR-0048）。
+      headers: {
+        Accept: "application/json",
+        "Accept-Language": currentLanguage(),
+        ...init?.headers,
+      },
+    });
+  } catch {
+    throw new ApiError(0, textOf(TEXT).offline);
+  }
+  if (response.status === 401 || response.type === "opaqueredirect") {
+    // 読むだけなら、読み込み直してサインインし直してもらう。変える操作（申請、デプロイなど）は、
+    // 読み込み直すと押したことが分からなくなるので、実行していないことを伝えるだけにする。
+    if ((init?.method ?? "GET") === "GET") reloadToSignIn();
+    throw new ApiError(401, textOf(TEXT).expired);
   }
   if (!response.ok) {
     let detail = textOf(TEXT).failed;
@@ -287,6 +323,30 @@ export function post<T>(path: string, body: unknown): Promise<T> {
     headers: { "Content-Type": "application/json", "X-Alzportal-Request": "1" },
     body: JSON.stringify(body),
   });
+}
+
+/** これより長くほかの画面にいたら、戻ったときに読み直す。 */
+const AWAY = 5 * 60_000;
+
+/**
+ * しばらくほかのタブやアプリにいて戻ったら、表示中の内容を読み直す。古い内容のまま操作させないため。
+ * サインインの期限が切れていれば、読み直しで分かり、サインインの画面へ送られる。
+ */
+export function useRefreshAfterAway() {
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    let hiddenAt = document.hidden ? Date.now() : 0;
+    const changed = () => {
+      if (document.hidden) {
+        hiddenAt = Date.now();
+      } else if (hiddenAt && Date.now() - hiddenAt >= AWAY) {
+        hiddenAt = 0;
+        void queryClient.invalidateQueries();
+      }
+    };
+    document.addEventListener("visibilitychange", changed);
+    return () => document.removeEventListener("visibilitychange", changed);
+  }, [queryClient]);
 }
 
 export function useSession() {
