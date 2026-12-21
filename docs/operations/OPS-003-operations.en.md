@@ -1,7 +1,7 @@
 ---
 id: OPS-003
 title: Operations design
-status: draft
+status: approved
 updated: 2026-12-20
 source_hash: "8719ead313c1"
 ---

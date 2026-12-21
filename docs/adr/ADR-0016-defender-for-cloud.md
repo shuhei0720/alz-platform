@@ -1,7 +1,7 @@
 ---
 id: ADR-0016
 title: Defender for Cloud のプランと通知先は Terraform が設定し、適用除外は申請と PR で管理する
-status: draft
+status: approved
 updated: 2026-12-20
 ---
 

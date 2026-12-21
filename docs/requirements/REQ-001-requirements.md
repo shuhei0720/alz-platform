@@ -1,7 +1,7 @@
 ---
 id: REQ-001
 title: 要件定義書
-status: draft
+status: approved
 updated: 2026-12-20
 ---
 

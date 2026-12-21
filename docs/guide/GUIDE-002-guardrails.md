@@ -1,7 +1,7 @@
 ---
 id: GUIDE-002
 title: 基盤の決まり（ガードレール）と適用除外
-status: draft
+status: approved
 updated: 2026-12-20
 ---
 

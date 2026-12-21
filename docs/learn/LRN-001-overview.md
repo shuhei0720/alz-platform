@@ -1,7 +1,7 @@
 ---
 id: LRN-001
 title: 全体像と思想
-status: draft
+status: approved
 updated: 2026-12-20
 summary: この基盤が何で、なぜこの形なのか。常設部分、スタック、プロファイル、原則
 minutes: 30

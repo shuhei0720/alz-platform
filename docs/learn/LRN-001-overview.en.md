@@ -1,7 +1,7 @@
 ---
 id: LRN-001
 title: Overview and philosophy
-status: draft
+status: approved
 updated: 2026-12-20
 summary: What this platform is, and why it has this shape. The always-on part, stacks, profiles, and principles
 minutes: 30

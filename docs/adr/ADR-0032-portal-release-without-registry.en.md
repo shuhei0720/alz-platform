@@ -1,7 +1,7 @@
 ---
 id: ADR-0032
 title: Do not use a container registry to release the portal
-status: draft
+status: approved
 updated: 2026-12-18
 source_hash: "8dd38bdcbdd2"
 ---

@@ -1,7 +1,7 @@
 ---
 id: ADR-0031
 title: ポータルは、Python の API と React の画面を 1 つのコンテナーにして、Container Apps に置く
-status: draft
+status: approved
 updated: 2026-12-18
 ---
 

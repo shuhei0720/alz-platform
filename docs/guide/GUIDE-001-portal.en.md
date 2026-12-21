@@ -1,7 +1,7 @@
 ---
 id: GUIDE-001
 title: Using the portal
-status: draft
+status: approved
 updated: 2026-12-20
 source_hash: "8692c9c20a7d"
 ---

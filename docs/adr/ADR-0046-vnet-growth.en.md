@@ -1,7 +1,7 @@
 ---
 id: ADR-0046
 title: Let IPAM choose subnet ranges, and let vended VNets be enlarged through a request
-status: draft
+status: approved
 updated: 2026-12-20
 source_hash: "263a6e0a6ea2"
 ---

@@ -1,7 +1,7 @@
 ---
 id: OPS-002
 title: Deploying and destroying the platform
-status: draft
+status: approved
 updated: 2026-12-19
 source_hash: "5c4cc866aca8"
 ---

@@ -1,7 +1,7 @@
 ---
 id: LRN-006
 title: Pipelines and identities
-status: draft
+status: approved
 updated: 2026-12-20
 summary: How a change reaches Azure. Workflows, plan and apply, CI identities, and seeding
 minutes: 40

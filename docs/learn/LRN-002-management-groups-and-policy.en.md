@@ -1,7 +1,7 @@
 ---
 id: LRN-002
 title: Management groups and policy
-status: draft
+status: approved
 updated: 2026-12-20
 summary: The management group hierarchy, the ALZ library, guardrails, remediation, exemptions, and MCSB
 minutes: 35

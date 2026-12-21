@@ -1,7 +1,7 @@
 ---
 id: LRN-004
 title: ネットワーク
-status: draft
+status: approved
 updated: 2026-12-20
 summary: AVNM と IPAM、ハブとスポーク、DNS、production の部品、VNet の拡張、部品を外す前の切り離し
 minutes: 40

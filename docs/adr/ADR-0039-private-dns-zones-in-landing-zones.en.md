@@ -1,7 +1,7 @@
 ---
 id: ADR-0039
 title: Users' subscriptions hold only the Private DNS zones that services create; the platform creates other zones in the connectivity subscription
-status: draft
+status: approved
 updated: 2026-12-19
 source_hash: "d569977c05c0"
 ---

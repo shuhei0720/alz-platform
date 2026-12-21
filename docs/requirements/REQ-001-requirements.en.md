@@ -1,7 +1,7 @@
 ---
 id: REQ-001
 title: Requirements
-status: draft
+status: approved
 updated: 2026-12-20
 source_hash: "ed0a087cae08"
 ---

@@ -1,7 +1,7 @@
 ---
 id: LRN-006
 title: パイプラインと ID
-status: draft
+status: approved
 updated: 2026-12-20
 summary: 変更が Azure に届くまで。ワークフロー、plan と apply、CI 用の ID、種まき
 minutes: 40

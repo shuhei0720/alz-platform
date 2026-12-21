@@ -1,7 +1,7 @@
 ---
 id: DES-008
 title: 詳細設計書（チームとアプリの登録）
-status: draft
+status: approved
 updated: 2026-12-19
 ---
 
