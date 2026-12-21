@@ -247,6 +247,27 @@ class Requests:
                         f" いま払い出せるのは、{_largest(room)}。",
                         f" Available now: {_largest(room)}.",
                     )
+            # 払い出した VNet の種別（AI ワークロード用かどうか）は、変えられない。
+            # 押せないようにして、いまの種別を書き添える。
+            for region, network in (current.get("networks") or {}).items():
+                if region in regions:
+                    ai = regions[region]["properties"]["ai"]
+                    ai["readOnly"] = True
+                    ai["description"] += (
+                        t(
+                            " この VNet は、AI ワークロード用として払い出してあるので、"
+                            "ここでは変えられない。",
+                            " This VNet is already vended for AI workloads, so this cannot be "
+                            "changed here.",
+                        )
+                        if network.get("ai", False)
+                        else t(
+                            " この VNet は、普通の VNet として払い出してあるので、"
+                            "ここでは変えられない。",
+                            " This VNet is already vended as a regular VNet, so this cannot be "
+                            "changed here.",
+                        )
+                    )
         if kind.append:
             # 足すだけの申請。いまある項目は、フォームに出さず、見せるだけにする。
             existing = {name: current.get(name, []) for name in kind.fields}
@@ -1146,15 +1167,40 @@ def _fixed_networks(
             )
         if network.get("ai", False) != before[region].get("ai", False):
             problems.append(
-                {
-                    "location": f"/networks/{region}/ai",
-                    "message": t(
-                        "払い出した VNet を、AI ワークロード用に変えたり、戻したりはできません",
-                        "A vended VNet cannot be changed to or from a VNet for AI workloads",
-                    ),
-                }
+                {"location": f"/networks/{region}/ai", "message": _kind_is_fixed(region, before)}
             )
     return problems
+
+
+def _kind_is_fixed(region: str, before: Mapping[str, Any]) -> str:
+    """払い出した VNet の種別を変えようとしたときに、何を直せばよいかを知らせる。"""
+    if before[region].get("ai", False):
+        return t(
+            f"{region} の VNet は、AI ワークロード用として払い出してあり、"
+            "普通の VNet には戻せません。「AI ワークロード用」のチェックを入れたままにしてください",
+            f"The VNet in {region} is already vended for AI workloads and cannot be turned back "
+            "into a regular VNet. Keep 'For AI workloads' checked",
+        )
+    others = [name for name, network in before.items() if network.get("ai", False)]
+    if others:
+        where = t(
+            f"この払い出しでは、{'、'.join(others)} の VNet が AI ワークロード用です。"
+            "そちらを使うか、",
+            f"In this landing zone, the VNet in {', '.join(others)} is for AI workloads. "
+            "Use it, or ",
+        )
+    else:
+        where = t(
+            "AI ワークロード用の VNet が要るときは、まだ VNet のないリージョンに足すか、",
+            "If you need a VNet for AI workloads, add one in a region without a VNet, or ",
+        )
+    return t(
+        f"{region} の VNet は、普通の VNet として払い出してあり、"
+        "AI ワークロード用には変えられません。"
+        f"「AI ワークロード用」のチェックを外してください。{where}新しい払い出しを申請してください",
+        f"The VNet in {region} is already vended as a regular VNet and cannot be changed into one "
+        f"for AI workloads. Clear 'For AI workloads'. {where}request a new landing zone",
+    )
 
 
 def _largest(room: Mapping[str, Any]) -> str:

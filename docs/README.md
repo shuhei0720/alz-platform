@@ -64,7 +64,7 @@
 | DES-006 | [詳細設計書（払い出し）](design/DES-006-vending.md) | 承認済み | 2026-12-20 |
 | DES-007 | [詳細設計書（ポータル）](design/DES-007-portal.md) | 承認済み | 2026-12-21 |
 | DES-008 | [詳細設計書（チームとアプリの登録）](design/DES-008-teams.md) | 承認済み | 2026-12-19 |
-| GUIDE-001 | [ポータルの使い方](guide/GUIDE-001-portal.md) | 承認済み | 2026-12-20 |
+| GUIDE-001 | [ポータルの使い方](guide/GUIDE-001-portal.md) | 承認済み | 2026-12-21 |
 | GUIDE-002 | [基盤の決まり（ガードレール）と適用除外](guide/GUIDE-002-guardrails.md) | 承認済み | 2026-12-20 |
 | LRN-001 | [全体像と思想](learn/LRN-001-overview.md) | 承認済み | 2026-12-20 |
 | LRN-002 | [管理グループとポリシー](learn/LRN-002-management-groups-and-policy.md) | 承認済み | 2026-12-20 |

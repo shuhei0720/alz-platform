@@ -3,7 +3,7 @@ id: DES-007
 title: Detailed design (portal)
 status: approved
 updated: 2026-12-21
-source_hash: "0874c910a101"
+source_hash: "6709a4551d1f"
 ---
 
 # Detailed design (portal)
@@ -955,6 +955,9 @@ The kind of a request is decided by which items of a configuration file it chang
      For requests that change the platform settings, the two checks in 10.6 are done instead. For purchasing reservations, the estimate in 10.7 is checked instead.
 - The description of the VNet size field comes with the size that can be vended now in that region (the largest free block).
   The address range itself is not chosen by the user. IPAM decides it at apply time.
+- For a vended VNet, "For AI workloads" is shown as a field that cannot be pressed, and its description says the current kind (for AI workloads, or a regular VNet).
+  This is because it cannot be changed after vending (7.2 of DES-006). A request that tries to change it through the API is stopped at submission, and is told what to do with the check box and
+  where a VNet for AI workloads can be had (the region that has one, if there is one; if not, a region without a VNet, or a new landing zone).
 - When the free space cannot be read (a temporary problem in Azure and so on), it is not added to the description, and check 4 is skipped. The request is not stopped.
   A size that does not fit is refused by IPAM at apply time, and the request becomes "Failed".
 - The portal rewrites the configuration file. Comments written by hand are not kept. The top of the file says that it was written by a portal request.

@@ -1278,6 +1278,24 @@ def test_network_request_tells_how_large_a_network_can_be(page: Page) -> None:
     expect(page.get_by_text("いま払い出せるのは、/19（アドレス 8,192 個）まで。")).to_be_visible()
 
 
+@pytest.mark.req("FR-VND-06", "FR-PRT-03")
+def test_network_request_keeps_the_kind_of_a_given_vnet(page: Page) -> None:
+    page.goto("/requests/new/network?landing_zone=sales-portal")
+
+    # 払い出した japaneast は、普通の VNet。「AI ワークロード用」は、押せず、理由が出る。
+    east = page.locator("#field-networks-japaneast-ai")
+    expect(east).to_be_disabled()
+    expect(east).not_to_be_checked()
+    expect(
+        page.get_by_text(
+            "この VNet は、普通の VNet として払い出してあるので、ここでは変えられない。"
+        )
+    ).to_be_visible()
+    # まだ VNet のないリージョンでは、選べる。
+    page.get_by_role("checkbox", name="japanwest").check()
+    expect(page.locator("#field-networks-japanwest-ai")).to_be_enabled()
+
+
 @pytest.mark.req("FR-PRT-19", "FR-PRT-28")
 @pytest.mark.browser_context_args(**PHONE)
 def test_phone_reads_addresses_without_scrolling_sideways(page: Page) -> None:
