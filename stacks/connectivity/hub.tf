@@ -402,7 +402,7 @@ resource "azapi_resource" "gateway" {
 resource "azapi_resource" "resolver" {
   for_each = local.hub_regions.resolver
 
-  type      = "Microsoft.Network/dnsResolvers@2022-07-01"
+  type      = "Microsoft.Network/dnsResolvers@2025-05-01"
   parent_id = azapi_resource.network_group[each.key].id
   name      = "dnspr-${local.root_id}-${each.value}"
   location  = each.key
@@ -421,7 +421,7 @@ resource "azapi_resource" "resolver" {
 resource "azapi_resource" "resolver_inbound" {
   for_each = local.hub_regions.resolver
 
-  type      = "Microsoft.Network/dnsResolvers/inboundEndpoints@2022-07-01"
+  type      = "Microsoft.Network/dnsResolvers/inboundEndpoints@2025-05-01"
   parent_id = azapi_resource.resolver[each.key].id
   name      = "in"
   location  = each.key
@@ -443,7 +443,7 @@ resource "azapi_resource" "resolver_inbound" {
 resource "azapi_resource" "resolver_outbound" {
   for_each = local.hub_regions.resolver
 
-  type      = "Microsoft.Network/dnsResolvers/outboundEndpoints@2022-07-01"
+  type      = "Microsoft.Network/dnsResolvers/outboundEndpoints@2025-05-01"
   parent_id = azapi_resource.resolver[each.key].id
   name      = "out"
   location  = each.key
@@ -461,7 +461,7 @@ resource "azapi_resource" "resolver_outbound" {
 resource "azapi_resource" "forwarding_ruleset" {
   for_each = local.hub_regions.resolver
 
-  type      = "Microsoft.Network/dnsForwardingRulesets@2022-07-01"
+  type      = "Microsoft.Network/dnsForwardingRulesets@2025-05-01"
   parent_id = azapi_resource.network_group[each.key].id
   name      = "dnsfrs-${local.root_id}-${each.value}"
   location  = each.key
@@ -481,7 +481,7 @@ resource "azapi_resource" "forwarding_rule" {
     }
   ]...)
 
-  type      = "Microsoft.Network/dnsForwardingRulesets/forwardingRules@2022-07-01"
+  type      = "Microsoft.Network/dnsForwardingRulesets/forwardingRules@2025-05-01"
   parent_id = azapi_resource.forwarding_ruleset[each.value.region].id
   name      = each.value.name
 
@@ -499,7 +499,7 @@ resource "azapi_resource" "forwarding_rule" {
 resource "azapi_resource" "forwarding_link" {
   for_each = local.hub_regions.resolver
 
-  type      = "Microsoft.Network/dnsForwardingRulesets/virtualNetworkLinks@2022-07-01"
+  type      = "Microsoft.Network/dnsForwardingRulesets/virtualNetworkLinks@2025-05-01"
   parent_id = azapi_resource.forwarding_ruleset[each.key].id
   name      = "hub-${each.value}"
 
