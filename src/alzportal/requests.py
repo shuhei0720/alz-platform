@@ -33,7 +33,7 @@ import httpx
 from alzkit import config, dns, naming
 from alzkit.arm import ArmError
 from alzkit.graph import GraphError
-from alzportal import forms, i18n
+from alzportal import forms, i18n, spokes
 from alzportal.accounts import Accounts, conflict, refusal
 from alzportal.auth import Principal
 from alzportal.cache import TtlCache
@@ -191,6 +191,9 @@ class Requests:
         accounts: Accounts | None = None,
         enroll: Callable[[Principal, str, Person], bool] = lambda who, team, person: False,
         landing_zones: Callable[[], Mapping[str, Mapping[str, Any]]] = dict,
+        networks: Callable[[str, Mapping[str, Any], str], dict[str, Any] | None] = (
+            lambda name, definition, region: None
+        ),
         remember: float = 10,
         clock: Callable[[], float] = time.time,
     ) -> None:
@@ -212,6 +215,8 @@ class Requests:
         """作った人を、チームに入れる（teams.py の `enroll`）。"""
         self._landing_zones = landing_zones
         """`main` にある払い出しの定義（directory.py の `definitions`）。"""
+        self._networks = networks
+        """払い出しの VNet の、Azure でのいまの様子（spokes.py の `virtual_network`）。"""
         self._clock = clock
         # 進み具合は、GitHub に聞いて決める。何人が見ていても、同じ申請を聞くのは 10 秒に 1 回。
         self._remembered = TtlCache(remember)
@@ -268,6 +273,17 @@ class Requests:
                             "changed here.",
                         )
                     )
+                    # 払い出したサブネットは、名前と大きさを変えられない。外すのは、空のときだけ。
+                    if network.get("subnets"):
+                        subnets = regions[region]["properties"]["subnets"]
+                        subnets["x-kept"] = True
+                        subnets["description"] += t(
+                            " 払い出したサブネットの名前と大きさは、変えられない"
+                            "（大きいのが要るときは、サブネットを足す）。外せるのは、中が空のときだけ。",
+                            " The name and size of a vended subnet cannot be changed (add a subnet "
+                            "if you need a larger one). A subnet can be removed only when it is "
+                            "empty.",
+                        )
         if kind.append:
             # 足すだけの申請。いまある項目は、フォームに出さず、見せるだけにする。
             existing = {name: current.get(name, []) for name in kind.fields}
@@ -331,8 +347,8 @@ class Requests:
             raise Invalid([{"location": "", "message": message}])
         # アプリの登録を消す申請は、ほかの検査（払い出しの使う人が、そのアプリを指しているなど）
         # より先に断る。申請では、どう直しても通らないので、その理由だけを知らせる。
-        problems = _removed_applications(kind, current, definition) + _fixed_networks(
-            current, definition
+        problems = _retired(kind, current) or (
+            _removed_applications(kind, current, definition) + _fixed_networks(current, definition)
         )
         if not problems:
             problems = self._forms.problems(kind, name, definition, current)
@@ -344,6 +360,8 @@ class Requests:
                 + self._in_use(current, definition)
                 + self._strangers(current, definition)
                 + self._zones_requested(kind, name, current, definition)
+                + self._subnets(name, current, definition)
+                + self._contended(kind, name, current, definition)
             )
         buying = kind.key == PURCHASE
         estimate = None if problems or not buying else self._estimate(name, current, definition)
@@ -480,6 +498,173 @@ class Requests:
                     'This range is already in use. Free ranges are shown in "IP addresses"',
                 )
                 problems.append({"location": f"/reservations/{index}/prefix", "message": message})
+        return problems
+
+    def _contended(
+        self,
+        kind: Kind,
+        name: str,
+        current: Mapping[str, Any] | None,
+        definition: Mapping[str, Any],
+    ) -> list[dict[str, str]]:
+        """ほかの払い出しの、進行中の申請と取り合うもの（同じサブスクリプション、アドレスの空き）。
+
+        進行中の申請（承認を待っているものと、承認されて適用を待っているもの）は、まだ Azure に
+        何も作っていない。1 件ずつなら入っても、合わせると入らないことがある。ほかの申請が
+        使う分を先に取ったものとして、この申請が入るかを確かめる。
+        """
+        if kind.target != "landing_zone":
+            return []
+        others = self._pending(name)
+        if not others:
+            return []
+        problems = []
+        subscription = definition.get("subscription_id")
+        if kind.new and subscription:
+            for row in others:
+                after = json.loads(row["After"]) or {}
+                if not json.loads(row["Before"]) and after.get("subscription_id") == subscription:
+                    message = t(
+                        f"このサブスクリプションは、進行中の申請 {row['RowKey']}"
+                        f"（{row['LandingZone']}）が使います。別のサブスクリプションにしてください",
+                        f"This subscription is used by the request {row['RowKey']} in progress "
+                        f"({row['LandingZone']}). Choose another subscription",
+                    )
+                    problems.append({"location": "/subscription_id", "message": message})
+        mine = _demands(current, definition)
+        room = self._room() if mine else {}
+        for region, sizes in mine.items():
+            if region not in room or "free" not in room[region]:
+                continue
+            free = [ipaddress.ip_network(prefix) for prefix in room[region]["free"]]
+            numbers = []
+            for row in others:
+                theirs = _demands(json.loads(row["Before"]), json.loads(row["After"])).get(region)
+                if not theirs:
+                    continue
+                numbers.append(row["RowKey"])
+                # 入らない分は、その申請の適用が失敗する。取れるだけ取ったものとする。
+                for size in sorted(theirs):
+                    left = spokes.take(free, [size])
+                    if left is not None:
+                        free = left
+            if numbers and not spokes.fits(free, sizes):
+                message = t(
+                    f"ほかの進行中の申請（{'、'.join(numbers)}）と合わせると、{region} の"
+                    "空きが足りません。先の申請が終わってから、出し直してください",
+                    f"Together with other requests in progress ({', '.join(numbers)}), there is "
+                    f"not enough free space in {region}. Submit again after those requests finish",
+                )
+                problems.append({"location": f"/networks/{region}/size", "message": message})
+        return problems
+
+    def _pending(self, name: str) -> list[dict[str, Any]]:
+        """ほかの払い出しへの、進行中の申請。出した順。
+
+        承認されたものは、適用が終わったか（ポータルの記録か GitHub）で見分ける。分からなければ、
+        進行中として数える（空きを、多めに見積もる）。
+        """
+        rows = []
+        for row in self._records.rows(REQUEST):
+            kind = _KINDS.get(row["Kind"])
+            if (
+                kind is None
+                or kind.target != "landing_zone"
+                or kind.account
+                or row.get("LandingZone") == name
+                or not _open(row)
+            ):
+                continue
+            if row.get("Decision") == APPROVED and row.get("Pull"):
+                try:
+                    if self._progress(row)[0] in (DONE, APPLY_FAILED, REJECTED):
+                        continue
+                except GitHubError as error:
+                    log.warning("申請 %s の進み具合を読めませんでした: %s", row["RowKey"], error)
+            rows.append(row)
+        return sorted(rows, key=lambda row: row.get("At", ""))
+
+    def _subnets(
+        self, name: str, current: Mapping[str, Any] | None, definition: Mapping[str, Any]
+    ) -> list[dict[str, str]]:
+        """消すサブネットのうち、Azure で使われているもの。足すサブネットのうち、Azure に
+        同じ名前のものがあるものと、VNet の空きに入らないもの。
+
+        消すのは、中が空のときだけ受け付ける。読めなければ、確かめられないので、断る。足す分は、
+        読めなければ、分からないものとして進める（パイプラインが確かめる）。VNet を同じ申請で
+        広げるときは、空きが増えるので、足す分は確かめない（設定の検証が、定義の上で確かめる）。
+        """
+        before = (current or {}).get("networks", {})
+        problems = []
+        for region, network in definition.get("networks", {}).items():
+            if region not in before:
+                continue
+            had = {item["name"]: item["size"] for item in before[region].get("subnets", [])}
+            wanted = {item["name"]: item["size"] for item in network.get("subnets", [])}
+            gone = [subnet for subnet in had if subnet not in wanted]
+            new = [subnet for subnet in wanted if subnet not in had]
+            added = [wanted[subnet] for subnet in new]
+            grows = network["size"] < before[region]["size"]
+            if not gone and (not added or grows):
+                continue
+            location = f"/networks/{region}/subnets"
+            try:
+                found = self._networks(name, current or {}, region)
+            except ArmError as error:
+                log.warning("VNet を読めませんでした: %s", error)
+                if gone:
+                    message = t(
+                        "いま、Azure の VNet を読めないので、消すサブネットが空かを"
+                        "確かめられません。少し待ってから、出し直してください",
+                        "The VNet in Azure cannot be read now, so it cannot be checked that the "
+                        "subnets to remove are empty. Wait a little and submit again",
+                    )
+                    problems.append({"location": location, "message": message})
+                continue
+            if found is None:
+                # まだ VNet がない（適用の前、基盤がないとき）。消すものも、場所を取るものもない。
+                continue
+            for subnet in gone:
+                using = spokes.in_use(found, subnet)
+                if using:
+                    message = t(
+                        f"サブネット {subnet} は、使われているので消せません（{using}）。"
+                        "中のリソースを消すか移してから、出し直してください",
+                        f"The subnet {subnet} is in use, so it cannot be removed ({using}). "
+                        "Delete or move the resources in it, then submit again",
+                    )
+                    problems.append({"location": location, "message": message})
+            # 利用者が Azure で作ったサブネットと同じ名前で足すと、適用が、そのサブネットを
+            # 書き換えに行く。
+            names = {item["name"].lower() for item in found["properties"].get("subnets", [])}
+            for subnet in new:
+                if subnet.lower() in names:
+                    message = t(
+                        f"サブネット {subnet} は、Azure の VNet に、もうあります"
+                        "（利用者が作ったもの）。別の名前にしてください",
+                        f"The subnet {subnet} already exists in the VNet in Azure "
+                        "(made by a user). Choose another name",
+                    )
+                    problems.append({"location": location, "message": message})
+            if added and not grows:
+                free = spokes.free_space(found)
+                if not spokes.fits(free, added):
+                    room = spokes.largest(free)
+                    left = (
+                        t(f"いちばん大きい空きは /{room}", f"the largest free range is /{room}")
+                        if room is not None
+                        else t("空きはありません", "there is no free space")
+                    )
+                    sizes = "、".join(f"/{size}" for size in sorted(added))
+                    message = t(
+                        f"足すサブネット（{sizes}）が、VNet の空きに入りません（{left}。"
+                        "利用者が作ったサブネットも、空きを使っています）。"
+                        "サブネットを小さくするか、VNet を広げてください",
+                        f"The subnets to add ({sizes.replace('、', ', ')}) do not fit in the "
+                        f"free space of the VNet ({left}; subnets that users made also use the "
+                        "space). Make the subnets smaller, or make the VNet larger",
+                    )
+                    problems.append({"location": location, "message": message})
         return problems
 
     def _strangers(
@@ -1128,6 +1313,53 @@ def _open(row: Mapping[str, Any]) -> bool:
     )
 
 
+def _demands(
+    current: Mapping[str, Any] | None, definition: Mapping[str, Any] | None
+) -> dict[str, list[int]]:
+    """この変更が、リージョンごとに、払い出し用のプールから新しく取る範囲（プレフィックス長）。
+
+    新しい VNet は、その大きさの範囲を 1 つ。広げる VNet は、元の大きさにそろった範囲を、
+    足す分だけ（Azure は、同じ場所で広げるか、元の大きさの範囲を足す）。
+    """
+    before = (current or {}).get("networks", {})
+    demands: dict[str, list[int]] = {}
+    for region, network in (definition or {}).get("networks", {}).items():
+        size = network["size"]
+        if region not in before:
+            demands[region] = [size]
+        elif size < before[region]["size"]:
+            old = before[region]["size"]
+            demands[region] = [old] * (2 ** (old - size) - 1)
+    return demands
+
+
+def _retired(kind: Kind, current: Mapping[str, Any] | None) -> list[dict[str, str]]:
+    """取り消した払い出しと、廃止した払い出しへの申請。
+
+    取り消した払い出しは、作ったものを消してある。申請しても、何も作られない。廃止した払い出しは、
+    廃止用の管理グループにあり、新しいリソースを作れない。受け付けるのは、廃止を戻す申請だけ。
+    """
+    if kind.target != "landing_zone" or not current:
+        return []
+    if current.get("removed", False):
+        message = t(
+            "この払い出しは、取り消してあるので、申請できません。"
+            "使い直すときは、基盤管理者に問い合わせてください",
+            "This landing zone has been cancelled, so no request can be made for it. "
+            "To use it again, ask a platform administrator",
+        )
+        return [{"location": "", "message": message}]
+    if current.get("decommissioned", False) and kind.key != "retire":
+        message = t(
+            "この払い出しは、廃止してあるので、この申請はできません。"
+            "使い直すときは、先に、「サブスクリプションの廃止」の申請で、廃止を戻してください",
+            "This landing zone has been decommissioned, so this request cannot be made. "
+            "To use it again, first undo it with a Subscription decommissioning request",
+        )
+        return [{"location": "", "message": message}]
+    return []
+
+
 def _removed_applications(
     kind: Kind, current: Mapping[str, Any] | None, definition: Mapping[str, Any]
 ) -> list[dict[str, str]]:
@@ -1156,14 +1388,31 @@ def _removed_applications(
 def _fixed_networks(
     current: Mapping[str, Any] | None, definition: Mapping[str, Any]
 ) -> list[dict[str, str]]:
-    """払い出した VNet を狭める申請と、AI ワークロード用かを変える申請。
+    """払い出した VNet を外す申請、狭める申請、AI ワークロード用かを変える申請と、
+    払い出したサブネットの大きさを変える申請。
 
     VNet は、IPAM の割り当ての個数を増やして広げられる（Azure が同じ場所で広げるか、範囲を足す）。
     狭めると、使っている範囲を返すことになるので、できない。AI ワークロード用かは、DNS の向きと
-    基盤が作るサブネットが変わるので、払い出した後は変えない。
+    基盤が作るサブネットが変わるので、払い出した後は変えない。VNet を外すと、中のリソースごと
+    消える（plan の検査も、削除の許可がなければ止める）ので、基盤管理者に頼んでもらう。
+    サブネットの大きさは、作った後は Azure で変わらない（作った後は利用者に任せている）。
     """
     before = (current or {}).get("networks", {})
     problems = []
+    gone = [region for region in before if region not in definition.get("networks", {})]
+    if gone:
+        problems.append(
+            {
+                "location": "/networks",
+                "message": t(
+                    f"払い出した VNet（{'、'.join(gone)}）は、申請では外せません。"
+                    "中のリソースを片付けてから、基盤管理者に、VNet の返却を頼んでください",
+                    f"Vended VNets ({', '.join(gone)}) cannot be removed with a request. "
+                    "Clean up the resources in them, then ask a platform administrator to take "
+                    "the VNet back",
+                ),
+            }
+        )
     for region, network in definition.get("networks", {}).items():
         if region not in before:
             continue
@@ -1183,6 +1432,21 @@ def _fixed_networks(
             problems.append(
                 {"location": f"/networks/{region}/ai", "message": _kind_is_fixed(region, before)}
             )
+        sizes = {item["name"]: item["size"] for item in before[region].get("subnets", [])}
+        for index, subnet in enumerate(network.get("subnets", [])):
+            old = sizes.get(subnet["name"])
+            if old is not None and subnet["size"] != old:
+                problems.append(
+                    {
+                        "location": f"/networks/{region}/subnets/{index}/size",
+                        "message": t(
+                            f"払い出したサブネットの大きさは、変えられません（いまは /{old}）。"
+                            "大きいサブネットが要るときは、サブネットを足してください",
+                            f"The size of a vended subnet cannot be changed (it is /{old} now). "
+                            "If you need a larger subnet, add a subnet",
+                        ),
+                    }
+                )
     return problems
 
 

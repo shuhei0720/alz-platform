@@ -109,7 +109,9 @@ class Addresses:
                 "allocations": [row for row in associated if not row["reserved"]],
                 "reservations": [row for row in associated if row["reserved"]],
                 "regions": {
-                    region: {key: by_id[pool_id][key] for key in ("name", "available", "largest")}
+                    region: {
+                        key: by_id[pool_id][key] for key in ("name", "available", "largest", "free")
+                    }
                     for region, pool_id in self._vending_pools.items()
                     if pool_id in by_id
                 },

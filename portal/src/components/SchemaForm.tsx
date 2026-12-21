@@ -261,6 +261,7 @@ function Control({ schema, value, onChange, path, required, problems }: FieldPro
     .join(" ");
   const common = {
     id,
+    readOnly: schema.readOnly === true || undefined,
     "aria-invalid": invalid || undefined,
     "aria-describedby": described || undefined,
     "aria-required": required || undefined,
@@ -272,6 +273,8 @@ function Control({ schema, value, onChange, path, required, problems }: FieldPro
     input = (
       <select
         {...common}
+        // 選ぶ欄には、読むだけの指定がない。変えられないものは、押せなくする。
+        disabled={schema.readOnly === true}
         value={typeof value === "string" ? value : ""}
         onChange={(event) => text(event.target.value)}
       >
@@ -475,6 +478,10 @@ function List({ schema, value, onChange, path, required, problems }: FieldProps)
   const items = Array.isArray(value) ? (value as Value[]) : [];
   const item = schema.items ?? {};
   const title = schema.title ?? path.split("/").pop() ?? "";
+  // 開いたときからある項目（払い出したサブネットなど）は、変えられない。外すことはできる。
+  // 外しても、ほかの項目はそのまま並ぶので、項目そのもので見分ける。
+  const [kept] = useState(() => new Set<Value>(schema["x-kept"] ? items : []));
+  const fixed = readOnly(item);
   const replace = (index: number, next: Value) => {
     // 中身を消した欄も、並びには残す（外すのは、「外す」を押したとき）。
     onChange(
@@ -522,7 +529,7 @@ function List({ schema, value, onChange, path, required, problems }: FieldProps)
             </div>
             {item.type === "object" ? (
               <Properties
-                schema={item}
+                schema={kept.has(current) ? fixed : item}
                 value={(current as Dict | undefined) ?? {}}
                 onChange={(next) => replace(index, next)}
                 path={`${path}/${index}`}
@@ -553,6 +560,19 @@ function List({ schema, value, onChange, path, required, problems }: FieldProps)
       </p>
     </fieldset>
   );
+}
+
+/** 項目の中の欄を、すべて変えられないようにしたスキーマ。 */
+function readOnly(schema: Schema): Schema {
+  return {
+    ...schema,
+    properties: Object.fromEntries(
+      Object.entries(schema.properties ?? {}).map(([name, node]) => [
+        name,
+        { ...node, readOnly: true },
+      ]),
+    ),
+  };
 }
 
 /** 名前から値への対応（リージョン、タグ）。名前を決めて足す、外す。決まった項目があれば、先に並べる。 */

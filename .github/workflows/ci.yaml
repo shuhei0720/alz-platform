@@ -21,7 +21,8 @@ jobs:
   static:
     name: Static checks
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # 単体テストだけで 14 分ほどかかる（2026-12-21 の main で 15 分の上限に当たった）。
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

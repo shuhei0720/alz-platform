@@ -5,7 +5,7 @@ status: approved
 updated: 2026-12-21
 summary: The portal screens seen by a platform administrator, and the code behind them
 minutes: 40
-source_hash: "5bcb6c378620"
+source_hash: "6d94862e00fd"
 ---
 
 # Using the portal
@@ -202,8 +202,13 @@ On submit, the server checks in this order (DES-007 section 10.2).
 
 1. Does it match the schema? Is a reason written?
 2. Is there any change from the current definition?
-3. The same validation as CI (`alzkit validate`).
-4. Does a newly vended VNet fit in the current free space?
+3. Anything that cannot pass as a request however it is fixed (a cancelled or decommissioned landing zone, removing a vended VNet, changing the size of a vended subnet, and so on).
+   If found, only that is told (`_retired`, `_fixed_networks`).
+4. The same validation as CI (`alzkit validate`).
+5. Does it match the current state of Azure? Whether a newly vended VNet fits in the current free space, whether a subnet to remove is empty, whether the subnets to add fit in the free space of the VNet
+   ([src/alzportal/spokes.py](../../src/alzportal/spokes.py)), whether it contends with requests in progress for other landing zones (`_contended`), and so on.
+
+The names and sizes of vended subnets cannot be pressed in the form (`x-kept` in the schema). This is because subnets are left to the users after they are made.
 
 The kinds of request and the items each one changes are listed in `KINDS` in [src/alzportal/forms.py](../../src/alzportal/forms.py).
 
