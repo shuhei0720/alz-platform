@@ -324,7 +324,7 @@ resource "azapi_resource" "dns_link" {
 resource "azapi_resource" "forwarding_link" {
   for_each = local.forwarded_networks
 
-  type      = "Microsoft.Network/dnsForwardingRulesets/virtualNetworkLinks@2022-07-01"
+  type      = "Microsoft.Network/dnsForwardingRulesets/virtualNetworkLinks@2025-05-01"
   parent_id = local.resources.network_regions[each.key].forwarding_ruleset_id
   name      = "${var.name}-${each.value.short}"
 

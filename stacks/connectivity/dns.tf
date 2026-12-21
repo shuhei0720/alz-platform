@@ -82,7 +82,7 @@ resource "azapi_resource" "custom_dns_group" {
 
 # vending のオブジェクト ID。bootstrap が、このスタックの ID に、読む権限を与えている。
 data "azapi_resource" "vending_identity" {
-  type                   = "Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31"
+  type                   = "Microsoft.ManagedIdentity/userAssignedIdentities@2024-11-30"
   resource_id            = "${module.config.control_plane.cicd_identity_id_prefix}vending"
   response_export_values = ["properties.principalId"]
 }
