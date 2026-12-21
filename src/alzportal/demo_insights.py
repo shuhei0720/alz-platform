@@ -522,8 +522,77 @@ class Insights:
             return None
         return {"properties": {"displayName": found[0], "description": found[1]}}
 
+    def resources(self) -> dict[str, set[str]]:
+        """見本に出てくる、利用者のリソース。サブスクリプションの ID から、
+        <リソースグループ>/<プロバイダー>/<種類>/<名前>（小文字。子のリソースは親まで）。"""
+        found: dict[str, set[str]] = {}
+        sources = [item[-1] for item in _NONCOMPLIANT] + [item[-1] for item in _ADVISOR]
+        for resources in sources:
+            for subscription_id, rests in (resources or {}).items():
+                for rest in rests:
+                    group, _, provider = rest.lower().partition("/providers/")
+                    top = "/".join(provider.split("/")[:3])
+                    found.setdefault(subscription_id, set()).add(f"{group}/{top}")
+        return found
+
+    def policy_assignment(self, assignment_id: str) -> dict[str, Any] | None:
+        """基盤の割り当て（準拠の見本にあるものと、MCSB）。なければ None。
+
+        中のポリシーの参照 ID が見本にあるものは、基盤のイニシアティブを割り当てたものとする。
+        """
+        wanted = assignment_id.lower()
+        for group, assignment, references in self._assigned():
+            found = f"{self._scope(group)}/providers/Microsoft.Authorization/policyAssignments/"
+            if f"{found}{assignment}".lower() != wanted:
+                continue
+            if assignment in self._benchmark_initiatives():
+                definition = self._benchmark_initiatives()[assignment]
+            elif references:
+                definition = self._initiative_id(assignment)
+            else:
+                definition = f"/providers/Microsoft.Authorization/policyDefinitions/{assignment}"
+            return {
+                "id": f"{found}{assignment}",
+                "name": assignment,
+                "properties": {"policyDefinitionId": definition},
+            }
+        return None
+
+    def _assigned(self) -> list[tuple[str, str, list[str]]]:
+        """見本の割り当て。管理グループ（最上位は空）、名前、中のポリシーの参照 ID。"""
+        found: dict[tuple[str, str], list[str]] = {}
+        for group, assignment, _, reference, *_ in _NONCOMPLIANT:
+            references = found.setdefault((group, assignment), [])
+            if reference and reference not in references:
+                references.append(reference)
+        for assignment, _ in naming.BENCHMARK.values():
+            found.setdefault(("", assignment), [])
+        return [(group, name, references) for (group, name), references in found.items()]
+
+    def _benchmark_initiatives(self) -> dict[str, str]:
+        return {
+            assignment: naming.benchmark_initiative_id(version)
+            for version, (assignment, _) in naming.BENCHMARK.items()
+        }
+
+    def _initiative_id(self, assignment: str) -> str:
+        return (
+            f"{self._scope('')}/providers/Microsoft.Authorization/policySetDefinitions/{assignment}"
+        )
+
     def initiative(self, initiative_id: str) -> dict[str, Any] | None:
-        """MCSB のイニシアティブ。ほかのものは、ない。"""
+        """MCSB のイニシアティブと、見本の割り当ての基盤のイニシアティブ。ほかのものは、ない。"""
+        for _, assignment, references in self._assigned():
+            if references and self._initiative_id(assignment).lower() == initiative_id.lower():
+                policies = [
+                    {
+                        "policyDefinitionId": f"/providers/Microsoft.Authorization/"
+                        f"policyDefinitions/{reference}",
+                        "policyDefinitionReferenceId": reference,
+                    }
+                    for reference in references
+                ]
+                return {"properties": {"policyDefinitions": policies}}
         guid = initiative_id.rsplit("/", 1)[-1].lower()
         for version, (_, initiative) in naming.BENCHMARK.items():
             if initiative == guid:

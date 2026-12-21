@@ -91,6 +91,7 @@ MEMBERS = {
 }
 
 _UNIQUE = re.compile(r"^(groups|applications)\(uniqueName='([^']+)'\)$")
+_APP_ID = re.compile(r"^servicePrincipals\(appId='([^']+)'\)$")
 _MEMBERS = re.compile(r"^groups/([0-9a-f-]+)/members(?:/([0-9a-f-]+))?(/\$ref)?$")
 _STARTS = re.compile(r"startswith\((\w+),'((?:[^']|'')*)'\)")
 _EQUALS = re.compile(r"^(\w+) eq '((?:[^']|'')*)'$")
@@ -188,6 +189,17 @@ class DemoGraph:
             return self._member(request, found[1], found[2], bool(found[3]))
         if path == "users" and request.method == "POST":
             return self._create(json.loads(request.content))
+        if found := _APP_ID.fullmatch(path):
+            for _, _, unique in self._applications():
+                if object_id("application", unique) == found[1]:
+                    return _json({"id": object_id("servicePrincipal", unique)})
+            return _missing()
+        named = _EQUALS.fullmatch(request.url.params.get("$filter", ""))
+        if path == "servicePrincipals" and named and named[1] == "displayName":
+            wanted = named[2].replace("''", "'")
+            return _json(
+                {"value": [item for item in self._all(path) if item["displayName"] == wanted]}
+            )
         found = _IDS.fullmatch(request.url.params.get("$filter", ""))
         if found and path in ("users", "groups", "servicePrincipals"):
             wanted = set(re.findall(r"'([0-9a-f-]+)'", found[1]))

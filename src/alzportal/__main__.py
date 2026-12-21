@@ -64,6 +64,7 @@ from alzportal.prices import Prices
 from alzportal.records import Records
 from alzportal.requests import Requests
 from alzportal.spokes import Spokes
+from alzportal.targets import Targets
 from alzportal.teams import Teams
 from alzportal.vault import SigningKey
 
@@ -140,6 +141,7 @@ def build(
         entra_logs = EntraLogs(platform, arm, entra_id_logs, remember=quick)
         graph_client = GraphClient(credential, transport=graph.transport())
         teams = Teams(platform, graph_client, hub.teams, hub.definitions, records, remember=quick)
+        posture = Posture(platform, arm, hub.definitions, designed=designed, remember=quick)
         requests = Requests(
             github,
             records,
@@ -154,6 +156,14 @@ def build(
             enroll=teams.enroll,
             landing_zones=directory.definitions,
             networks=Spokes(platform, arm, directory).virtual_network,
+            targets=Targets(
+                platform,
+                arm,
+                graph_client,
+                directory,
+                Principals(graph_client, remember=quick),
+                posture.benchmark,
+            ),
         )
         diagram = Diagram(
             platform,
@@ -167,7 +177,6 @@ def build(
             remember=quick,
         )
 
-        posture = Posture(platform, arm, hub.definitions, designed=designed, remember=quick)
         # 見本のメールは、送らずに覚えておくだけ。間を空けずに「送る」。
         demo_mail = Mail(
             demo.MAIL_ENDPOINT,
@@ -324,6 +333,9 @@ def build(
             enroll=teams.enroll,
             landing_zones=directory.definitions,
             networks=Spokes(platform, arm, directory).virtual_network,
+            targets=Targets(
+                platform, arm, graph_client, directory, Principals(graph_client), posture.benchmark
+            ),
         )
         costs = Costs(platform, arm, records, directory, landing_zones)
         ledger = Ledger(

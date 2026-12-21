@@ -2,8 +2,8 @@
 id: GUIDE-002
 title: Platform rules (guardrails) and exemptions
 status: approved
-updated: 2026-12-20
-source_hash: "5becd18a4f20"
+updated: 2026-12-21
+source_hash: "6f3d8aa3cd83"
 ---
 
 # Platform rules (guardrails) and exemptions
@@ -120,7 +120,11 @@ In the portal, choose "Policy exemption" under "Requests", and a form with the i
 You can also open it from "Request an exemption" on the compliance screen and from "Request an exemption for this recommendation" on the security screen.
 The request becomes a pull request (PR) that changes the definition.
 
-1. Fill in the items above in the form, and submit the request.
+1. Fill in the items above in the form, and submit the request. Before it is submitted, the portal checks the following, and tells you, field by field, what does not match.
+   - Whether the target assignment is in the platform. Whether the target policies (`policies`) are in that assignment (an assignment of only one policy takes none).
+   - Whether the resource group and resource are in the subscription (make them first).
+   - Whether the MCSB policies (`mcsb`) are in MCSB.
+   - Whether the expiry is a date that has passed.
 2. Automated checks verify how it is written, and that the target assignment and policies exist. If a name is wrong, the check fails and shows a list of names you can write.
 3. A platform administrator checks the reason, scope, and expiry date (if you set one), and approves it.
 4. Once approved, it is applied to Azure in a few minutes. Right after it is applied, you are no longer denied.

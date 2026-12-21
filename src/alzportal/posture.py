@@ -547,6 +547,10 @@ class Posture:
         with ThreadPoolExecutor(max_workers=8) as pool:
             return dict(zip(wanted, pool.map(read, wanted), strict=True))
 
+    def benchmark(self) -> frozenset[str]:
+        """MCSB（どれかの版）にある、ポリシーの定義の名前（GUID、小文字）。申請の確かめに使う。"""
+        return self._benchmark()
+
     def _benchmark(self) -> frozenset[str]:
         """MCSB（どれかの版）にある、ポリシーの定義の名前（GUID、小文字）。"""
         return frozenset(guid for members in self._members().values() for guid in members.values())

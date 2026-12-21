@@ -65,7 +65,7 @@ The same content can also be read in the self-service portal (phase 6).
 | DES-007 | [Detailed design (portal)](design/DES-007-portal.en.md) | Approved | 2026-12-21 |
 | DES-008 | [Detailed design (teams and app registrations)](design/DES-008-teams.en.md) | Approved | 2026-12-19 |
 | GUIDE-001 | [Using the portal](guide/GUIDE-001-portal.en.md) | Approved | 2026-12-21 |
-| GUIDE-002 | [Platform rules (guardrails) and exemptions](guide/GUIDE-002-guardrails.en.md) | Approved | 2026-12-20 |
+| GUIDE-002 | [Platform rules (guardrails) and exemptions](guide/GUIDE-002-guardrails.en.md) | Approved | 2026-12-21 |
 | LRN-001 | [Overview and philosophy](learn/LRN-001-overview.en.md) | Approved | 2026-12-20 |
 | LRN-002 | [Management groups and policy](learn/LRN-002-management-groups-and-policy.en.md) | Approved | 2026-12-21 |
 | LRN-003 | [Logs and security](learn/LRN-003-logs-and-security.en.md) | Approved | 2026-12-20 |
@@ -78,7 +78,7 @@ The same content can also be read in the self-service portal (phase 6).
 | OPS-001 | [Initial setup procedure (seeding)](operations/OPS-001-initial-setup.en.md) | Approved | 2026-12-21 |
 | OPS-002 | [Deploying and destroying the platform](operations/OPS-002-landing-zone-lifecycle.en.md) | Approved | 2026-12-19 |
 | OPS-003 | [Operations design](operations/OPS-003-operations.en.md) | Approved | 2026-12-20 |
-| OPS-004 | [Vending procedures](operations/OPS-004-vending.en.md) | Approved | 2026-12-19 |
+| OPS-004 | [Vending procedures](operations/OPS-004-vending.en.md) | Approved | 2026-12-21 |
 | OPS-005 | [End-to-end check (mock users and a sample app)](operations/OPS-005-end-to-end-check.en.md) | Approved | 2026-12-20 |
 | REQ-001 | [Requirements](requirements/REQ-001-requirements.en.md) | Approved | 2026-12-20 |
 <!-- generated:index:end -->

@@ -5,7 +5,7 @@ status: approved
 updated: 2026-12-21
 summary: The portal screens seen by a platform administrator, and the code behind them
 minutes: 40
-source_hash: "6d94862e00fd"
+source_hash: "28c2593d883f"
 ---
 
 # Using the portal
@@ -206,7 +206,14 @@ On submit, the server checks in this order (DES-007 section 10.2).
    If found, only that is told (`_retired`, `_fixed_networks`).
 4. The same validation as CI (`alzkit validate`).
 5. Does it match the current state of Azure? Whether a newly vended VNet fits in the current free space, whether a subnet to remove is empty, whether the subnets to add fit in the free space of the VNet
-   ([src/alzportal/spokes.py](../../src/alzportal/spokes.py)), whether it contends with requests in progress for other landing zones (`_contended`), and so on.
+   ([src/alzportal/spokes.py](../../src/alzportal/spokes.py)), whether it contends with requests in progress for other landing zones (`_contended`).
+   Whether the principals of permissions are in Entra ID and do not already hold the same role outside the definition (`_grantees`). Whether the assignment, policies,
+   resource group and resource of exemptions exist and the expiry has not passed (`_exemption_targets`). For platform settings, the MCSB policies,
+   the assignments of scheduled notifications, and the Bastion SKU (`_platform_targets`). They are read by [src/alzportal/targets.py](../../src/alzportal/targets.py).
+
+Only a landing zone that uses an existing subscription is also checked at approval (`_prepared`). The platform administrator's preparation (moving it under the top management group, and
+making the vending identity an owner) is done after the request, so it is usually not done yet at submission.
+The plan of vending does not read inside the subscription, so it passes even when the preparation is not done, and the apply fails. So it is stopped before approval merges it.
 
 The names and sizes of vended subnets cannot be pressed in the form (`x-kept` in the schema). This is because subnets are left to the users after they are made.
 

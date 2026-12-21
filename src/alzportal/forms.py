@@ -555,7 +555,7 @@ class Forms:
         """フォームに、はじめに入れておく値。いまの内容の、この申請で変えられる項目。"""
         value = {name: current[name] for name in kind.fields if name in current and not kind.append}
         if "toggles" in kind.fields:
-            value["toggles"] = self._effective(current)
+            value["toggles"] = self.effective(current)
         return value
 
     def merged(self, kind: Kind, current: dict[str, Any], value: dict[str, Any]) -> dict[str, Any]:
@@ -663,8 +663,8 @@ class Forms:
         if "toggles" in kind.fields:
             # 変えた項目の書き方（プロファイルとの差）ではなく、どの値になるかで比べる。
             schemas["toggles"] = {**schemas["toggles"], "title": t("切り替え項目", "Toggles")}
-            before = before and {**before, "toggles": self._effective(before)}
-            after = {**after, "toggles": self._effective(after)}
+            before = before and {**before, "toggles": self.effective(before)}
+            after = {**after, "toggles": self.effective(after)}
         return _changes(
             schemas,
             {name: (before or {}).get(name) for name in kind.fields},
@@ -705,7 +705,7 @@ class Forms:
             "properties": properties,
         }
 
-    def _effective(self, settings: Mapping[str, Any]) -> dict[str, Any]:
+    def effective(self, settings: Mapping[str, Any]) -> dict[str, Any]:
         """この設定で決まる、切り替え項目の値。"""
         return config.effective_toggles(self._profiles[settings["profile"]], settings)
 
