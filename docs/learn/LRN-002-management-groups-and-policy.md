@@ -396,25 +396,26 @@ flowchart LR
 
 ```yaml
 exemptions:
-  # 仮想マシンのディスクを、顧客管理の鍵ではなく、Azure が管理する鍵で暗号化する。
-  - name: disks-without-customer-key
-    # 対象の割り当て。<管理グループ>/<割り当ての名前>。
-    assignment: landingzones/Enforce-Encrypt-CMK0
-    # 割り当ての中の、このポリシーだけ（省略すると、割り当ての全体）。
-    policies:
-      - Deny-OsAndDataDisk-Cmk
-    # waiver: 承知のうえで受け入れる。mitigated: 別の方法で満たしている。
-    category: waiver
+- name: disks-without-customer-key
+  assignment: landingzones/Enforce-Encrypt-CMK0
+  policies:
+  - Deny-OsAndDataDisk-Cmk
+  category: waiver
+  reason: 模擬の営業ポータルは検証用で、守るべきデータを置かない。ディスクは、Azure が管理する鍵で暗号化する。
+  expires: '2027-06-30'
 ```
 
-（[config/landing-zones/sales-portal.yaml](../../config/landing-zones/sales-portal.yaml) の 29〜38 行目）
+（[config/landing-zones/sales-portal.yaml](../../config/landing-zones/sales-portal.yaml) の 29〜36 行目）
 
 作るのは [stacks/landing-zones/exemptions.tf](../../stacks/landing-zones/exemptions.tf) です。
 
+- `assignment` は、対象の割り当て（`<管理グループ>/<割り当ての名前>`）です。`policies` を書くと、割り当ての中の、そのポリシーだけに掛かります（省略すると、割り当ての全体）。
+- `category` は、`waiver`（承知のうえで受け入れる）か `mitigated`（別の方法で満たしている）です。
 - `assignment` に、ない割り当てや、割り当てにない参照 ID を書くと、plan が失敗し、書ける名前の一覧が出ます。マージの前に分かります。
 - `assignment` の代わりに `mcsb` を書くと、MCSB の v1 と v2 の割り当てに、まとめて掛かります。
 - `expires`（期限）は任意です。書くと、その日の終わり（協定世界時）まで効き、過ぎると次の実行で消えます。
 - 廃止した払い出しには作りません。
+- 払い出しの定義は、ポータルの申請が書き直すので、手で書いたコメントは残りません（[DES-007](../design/DES-007-portal.md)）。
 
 利用者は、自分のサブスクリプションの所有者ですが、基盤の割り当ての適用除外は自分では作れません（[ADR-0033](../adr/ADR-0033-users-own-their-subscription.md)）。
 管理グループの割り当てを対象にするには、その割り当てへの権限が要り、それを持つのは払い出し用の ID だけだからです。

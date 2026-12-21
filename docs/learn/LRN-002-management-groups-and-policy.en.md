@@ -5,7 +5,7 @@ status: approved
 updated: 2026-12-21
 summary: The management group hierarchy, the ALZ library, guardrails, remediation, exemptions, and MCSB
 minutes: 35
-source_hash: "8442aba467ca"
+source_hash: "935f133a9fea"
 ---
 
 # Management groups and policy
@@ -397,25 +397,26 @@ A user submits one as a request that changes the landing zone definition. When a
 
 ```yaml
 exemptions:
-  # Encrypt the virtual machine disks with keys managed by Azure, not customer-managed keys.
-  - name: disks-without-customer-key
-    # The target assignment. <management group>/<assignment name>.
-    assignment: landingzones/Enforce-Encrypt-CMK0
-    # Only this policy in the assignment (if omitted, the whole assignment).
-    policies:
-      - Deny-OsAndDataDisk-Cmk
-    # waiver: accept knowingly. mitigated: met in another way.
-    category: waiver
+- name: disks-without-customer-key
+  assignment: landingzones/Enforce-Encrypt-CMK0
+  policies:
+  - Deny-OsAndDataDisk-Cmk
+  category: waiver
+  reason: 模擬の営業ポータルは検証用で、守るべきデータを置かない。ディスクは、Azure が管理する鍵で暗号化する。
+  expires: '2027-06-30'
 ```
 
-(Lines 29 to 38 of [config/landing-zones/sales-portal.yaml](../../config/landing-zones/sales-portal.yaml))
+(Lines 29 to 36 of [config/landing-zones/sales-portal.yaml](../../config/landing-zones/sales-portal.yaml))
 
 [stacks/landing-zones/exemptions.tf](../../stacks/landing-zones/exemptions.tf) creates them.
 
+- `assignment` is the target assignment (`<management group>/<assignment name>`). With `policies`, it applies only to those policies in the assignment (if omitted, to the whole assignment).
+- `category` is `waiver` (accepted knowingly) or `mitigated` (met in another way).
 - If `assignment` names an assignment that does not exist, or a reference ID that is not in the assignment, the plan fails and shows the names you can write. You find out before the merge.
 - If you write `mcsb` instead of `assignment`, it applies to both the v1 and v2 MCSB assignments.
 - `expires` is optional. If written, the exemption applies until the end of that day (UTC), and after that it is removed on the next run.
 - None are created for decommissioned vendings.
+- Requests in the portal rewrite landing zone definitions, so comments written by hand do not stay ([DES-007](../design/DES-007-portal.en.md)).
 
 Users own their subscriptions, but they cannot create exemptions for the platform's assignments themselves ([ADR-0033](../adr/ADR-0033-users-own-their-subscription.en.md)).
 Targeting an assignment on a management group needs a permission on that assignment, and only the vending identity has it.

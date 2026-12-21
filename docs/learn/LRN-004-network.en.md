@@ -5,7 +5,7 @@ status: approved
 updated: 2026-12-21
 summary: AVNM and IPAM, hub and spoke, DNS, production parts, VNet growth, and detaching before removing parts
 minutes: 40
-source_hash: "a58df2414a0b"
+source_hash: "d88ad26efa74"
 ---
 
 # Network
@@ -218,7 +218,7 @@ Connections from the internet to management ports are denied in all spokes. Thes
 
 ```hcl
   # Ports not accepted from the internet. This deny takes effect first even if an NSG allows them.
-  # To add one, add it here. Priorities are assigned in the order listed.
+  # To add one, add it here. Priorities start at 100 in the order of the key names (rdp, smb, ssh, winrm).
   denied_from_internet = {
     ssh   = { protocol = "Tcp", ports = ["22"] }
     rdp   = { protocol = "Any", ports = ["3389"] }
@@ -229,7 +229,7 @@ Connections from the internet to management ports are denied in all spokes. Thes
 
 (Lines 16 to 23 of [stacks/connectivity/network-manager.tf](../../stacks/connectivity/network-manager.tf))
 
-The rule names are `deny-<key>-from-internet`. Priorities are assigned in sequence starting at 100, but the order is the alphabetical order of the keys (Terraform `keys` returns names in sorted order, which differs from "the order listed" in the comment). All of them are deny rules, so the order does not change the result. They are not applied to the hubs.
+The rule names are `deny-<key>-from-internet`. Priorities start at 100 in the alphabetical order of the keys (Terraform `keys` returns names in sorted order). All of them are deny rules, so the order does not change the result. They are not applied to the hubs.
 
 ### 4.4 Spoke VNets
 
@@ -238,19 +238,19 @@ Spokes are created by [stacks/landing-zones/network.tf](../../stacks/landing-zon
 ```yaml
 networks:
   japaneast:
-    size: 23
-    # Subnets the platform creates (optional). Azure picks the range from the free space in the VNet.
-    # Users can add and change them themselves.
+    size: 22
     subnets:
-      - name: snet-app
-        size: 26
-      - name: snet-data
-        size: 27
-      - name: snet-batch
-        size: 24
+    - name: snet-app
+      size: 26
+    - name: snet-data
+      size: 27
+    - name: snet-batch
+      size: 24
+    - name: snet-test
+      size: 24
 ```
 
-(Lines 44 to 55 of [config/landing-zones/sales-portal.yaml](../../config/landing-zones/sales-portal.yaml). In this sample, `japanwest` also has a VNet for AI workloads.)
+(Lines 12 to 23 of [config/landing-zones/sales-portal.yaml](../../config/landing-zones/sales-portal.yaml). In this sample, `japanwest` also has a VNet for AI workloads.)
 
 | Item | Name | After creation |
 |:--|:--|:--|
@@ -325,7 +325,7 @@ On the vending side, the condition is the following line.
   ]...)
 ```
 
-(Lines 46 to 56 of [stacks/landing-zones/network.tf](../../stacks/landing-zones/network.tf))
+(Lines 49 to 59 of [stacks/landing-zones/network.tf](../../stacks/landing-zones/network.tf))
 
 `azapi_update_resource.network` writes the DNS servers of `corp` on every run. If a user changes them, the next run puts them back.
 The IP of the firewall is derived from the hub range with the same formula, without reading the firewall (7.2).

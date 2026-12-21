@@ -3,7 +3,7 @@ id: DES-007
 title: Detailed design (portal)
 status: approved
 updated: 2026-12-21
-source_hash: "6328c8b95a12"
+source_hash: "079937b2a94a"
 ---
 
 # Detailed design (portal)
@@ -1269,7 +1269,7 @@ Each step is deployed to the live environment, and the next step starts only aft
 |:--|:--|:--|
 | 1 | The base. Sign-in, permission checks, Home, documents, pipeline, 2 kinds of tests | Done (deployed to the live environment; the live specs and the browser tests of the deployed portal passed) |
 | 2 | GitHub App initial setup, deploying and destroying the platform, progress | Built. Passed up to the browser tests with sample data. In the live environment, the GitHub App was created and installed from the setup page, and the deploy button started the pipeline, which passed on the first attempt (2026-12-21). The destroy button has not been pressed live yet |
-| 3 | Requests (forms, PRs, approval, progress), questions | Built. Passed up to the browser tests with sample data. Reading and writing records was checked with the live table. The communication with GitHub will be checked after a platform administrator creates the GitHub App |
+| 3 | Requests (forms, PRs, approval, progress), questions | Built. Passed up to the browser tests with sample data. Reading and writing records was checked with the live table. The communication with GitHub was also checked in the live environment. A request (to vend and grow a VNet) submitted and approved in the portal made the GitHub App create and merge the PR, and the vending pipeline applied it (2026-12-21) |
 | 4 | Architecture diagram | Built. Passed up to the browser tests with sample data. Reads from Azure were checked in the live environment. Reading the run status (showing a deployment in progress) was also checked live (2026-12-21) |
 | 5 | Costs (including cost allocation), security, compliance, recommendations | Done (the browser tests with sample data and the browser tests of the deployed portal passed. The portal's identity could read the costs, scores, non-compliance, and recommendations of the live environment). The score trend was added in 7. The screen of platform-wide recommendations and exemptions (platform administrators) passed up to the browser tests with sample data. Reading management group exemptions will be checked in the live environment |
 | 6 | IP address management, platform settings | Built. The IP addresses screen passed the browser tests with sample data and the browser tests of the deployed portal (reading with the portal's identity). Platform settings and address reservation requests passed up to the browser tests with sample data. Reservations (static allocations in IPAM) will be checked with live specs by placing one sample in the live environment. The communication with GitHub will be checked after a platform administrator creates the GitHub App. The screen for choosing the platform configuration (profile and toggles) passed up to the browser tests with sample data. There is no field yet to search for the principal by name when granting permissions |

@@ -2,7 +2,7 @@
 id: LRN-007
 title: コードの歩き方
 status: approved
-updated: 2026-12-21
+updated: 2026-12-22
 summary: リポジトリの地図、設定からデプロイまでのつながり、テストの層、変更の例
 minutes: 40
 ---
@@ -94,7 +94,7 @@ module "config" {
 }
 ```
 
-（[stacks/connectivity/main.tf](../../stacks/connectivity/main.tf) の 14〜17 行目）
+（[stacks/connectivity/main.tf](../../stacks/connectivity/main.tf) の 15〜18 行目）
 
 あとは、`local.toggles.firewall` のような切り替え項目で、部品を置くかを決めます。
 リソースは `azapi_resource` で、Azure Resource Manager の型と API の版をそのまま書きます（[ADR-0002](../adr/ADR-0002-azapi-only.md)）。
@@ -125,7 +125,7 @@ module "config" {
 | コマンド | すること | つなぐ先 |
 |:--|:--|:--|
 | `validate [--strict]` | 設定を、スキーマと、スキーマで書けない規則で検証する。`--strict` は仮の値を失敗にする | 不要 |
-| `docs check` | 文書の見出し情報、ID とファイル名、リンク、確かめの問題の書式、訳、自動生成ブロックを検証する | 不要 |
+| `docs check` | 文書の見出し情報、ID とファイル名、リンク、確かめの問題の書式、コードの抜き出し、訳、自動生成ブロックを検証する | 不要 |
 | `docs generate` | 自動生成ブロック（文書一覧、切り替え項目の表、要件とテストの対応）を書き直す | 不要 |
 | `docs translations` | 英語版がない文書と、訳が古い文書を出す | 不要 |
 | `docs translated <ファイル>` | 訳を直した英語版に、いまの日本語の本文のハッシュを書く | 不要 |
@@ -257,19 +257,16 @@ Terraform の `modules/config` と Python の `alzkit.config` は、項目を名
 
 ```yaml
 exemptions:
-  # 仮想マシンのディスクを、顧客管理の鍵ではなく、Azure が管理する鍵で暗号化する。
-  - name: disks-without-customer-key
-    # 対象の割り当て。<管理グループ>/<割り当ての名前>。
-    assignment: landingzones/Enforce-Encrypt-CMK0
-    # 割り当ての中の、このポリシーだけ（省略すると、割り当ての全体）。
-    policies:
-      - Deny-OsAndDataDisk-Cmk
-    # waiver: 承知のうえで受け入れる。mitigated: 別の方法で満たしている。
-    category: waiver
-    reason: 模擬の営業ポータルは検証用で、守るべきデータを置かない。ディスクは、Azure が管理する鍵で暗号化する。
+- name: disks-without-customer-key
+  assignment: landingzones/Enforce-Encrypt-CMK0
+  policies:
+  - Deny-OsAndDataDisk-Cmk
+  category: waiver
+  reason: 模擬の営業ポータルは検証用で、守るべきデータを置かない。ディスクは、Azure が管理する鍵で暗号化する。
+  expires: '2027-06-30'
 ```
 
-（[config/landing-zones/sales-portal.yaml](../../config/landing-zones/sales-portal.yaml) の 29〜39 行目）
+（[config/landing-zones/sales-portal.yaml](../../config/landing-zones/sales-portal.yaml) の 29〜36 行目）
 
 - 項目の意味は [schemas/landing-zone.schema.json](../../schemas/landing-zone.schema.json) の `exemption` にあります。`expires` は任意です。
 - `uv run alzkit validate` が、その払い出しに掛からない管理グループを書いたものを止めます。
@@ -304,7 +301,7 @@ exemptions:
         return ledger.dns(principal)
 ```
 
-（[src/alzportal/app.py](../../src/alzportal/app.py) の 442〜445 行目）
+（[src/alzportal/app.py](../../src/alzportal/app.py) の 521〜524 行目）
 
 ![台帳（サブスクリプション、権限、DNS、ファイアウォール、適用除外）](../../portal/public/media/ledger.gif)
 
@@ -342,6 +339,7 @@ uv run --group e2e pytest tests/e2e
 | 自動生成ブロック | `<!-- generated:名前:start -->` と `end` で囲んだ部分。手で直さず、`uv run alzkit docs generate` |
 | 設計判断 | ADR に残す。変えるときは、新しい ADR を書き、古いほうを廃止にする |
 | 確かめの問題 | 学習資料の ```` ```quiz ```` のブロック。`? 問い`、`- 選択肢`、`+ 正しい選択肢`（1 つ）、`> 説明` の行 |
+| コードの抜き出し | コードブロックの直後に `（[名前](パス) の 3〜11 行目）` と書くと、検証で、そのファイルのその行と同じかを確かめる。コードを変えて行がずれたら、いまの行番号を教えてくれる。英語版は、コメントを訳してよいので、元と行番号だけを日本語版と比べる |
 
 ### 日本語の正本と、英語版
 

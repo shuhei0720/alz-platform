@@ -217,7 +217,7 @@ DDoS 保護プランへの関連付けは、ポリシーが行います。
 
 ```hcl
   # インターネットから受け付けないポート。NSG で許可しても、この拒否が先に効く。
-  # 足すときは、ここに足す。優先度は、並びの順に付ける。
+  # 足すときは、ここに足す。優先度は、キーの名前の順に 100 から付ける（rdp、smb、ssh、winrm）。
   denied_from_internet = {
     ssh   = { protocol = "Tcp", ports = ["22"] }
     rdp   = { protocol = "Any", ports = ["3389"] }
@@ -228,7 +228,7 @@ DDoS 保護プランへの関連付けは、ポリシーが行います。
 
 （[stacks/connectivity/network-manager.tf](../../stacks/connectivity/network-manager.tf) の 16〜23 行目）
 
-ルールの名前は `deny-<キー>-from-internet` です。優先度は 100 から順に付きますが、順番はキーの名前順です（Terraform の `keys` は名前順に返すので、コメントの「並びの順」とは違います）。どれも拒否のルールなので、順番で結果は変わりません。ハブには掛けません。
+ルールの名前は `deny-<キー>-from-internet` です。優先度は 100 から、キーの名前の順に付きます（Terraform の `keys` は名前順に返します）。どれも拒否のルールなので、順番で結果は変わりません。ハブには掛けません。
 
 ### 4.4 スポーク VNet
 
@@ -237,19 +237,19 @@ DDoS 保護プランへの関連付けは、ポリシーが行います。
 ```yaml
 networks:
   japaneast:
-    size: 23
-    # 基盤が作るサブネット（省略できる）。範囲は、Azure が VNet の中の空きから選ぶ。
-    # 追加や変更は、利用者が自分で行える。
+    size: 22
     subnets:
-      - name: snet-app
-        size: 26
-      - name: snet-data
-        size: 27
-      - name: snet-batch
-        size: 24
+    - name: snet-app
+      size: 26
+    - name: snet-data
+      size: 27
+    - name: snet-batch
+      size: 24
+    - name: snet-test
+      size: 24
 ```
 
-（[config/landing-zones/sales-portal.yaml](../../config/landing-zones/sales-portal.yaml) の 44〜55 行目。この見本では、`japanwest` に AI ワークロード用の VNet もあります）
+（[config/landing-zones/sales-portal.yaml](../../config/landing-zones/sales-portal.yaml) の 12〜23 行目。この見本では、`japanwest` に AI ワークロード用の VNet もあります）
 
 | もの | 名前 | 作った後 |
 |:--|:--|:--|
@@ -324,7 +324,7 @@ Private Endpoint の名前解決に使うゾーン（`privatelink.*` など）�
   ]...)
 ```
 
-（[stacks/landing-zones/network.tf](../../stacks/landing-zones/network.tf) の 46〜56 行目）
+（[stacks/landing-zones/network.tf](../../stacks/landing-zones/network.tf) の 49〜59 行目）
 
 `corp` の DNS サーバーは、`azapi_update_resource.network` が毎回書きます。利用者が変えても、次の実行で戻ります。
 ファイアウォールの IP は、ファイアウォールを読まずに、ハブの範囲から同じ式で出します（7.2）。

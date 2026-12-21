@@ -503,3 +503,50 @@ def test_source_hash_is_written_as_a_string(scratch_repo: RepoPaths) -> None:
     meta, _ = docs.split_front_matter(english.read_text(encoding="utf-8"))
     assert meta is not None and isinstance(meta["source_hash"], str)
     assert '\nsource_hash: "' in english.read_text(encoding="utf-8")
+
+
+CODE = "a = 1\n# 説明\nb = 2\nc = 3\n"
+EXCERPT = "\n```hcl\n# 説明\nb = 2\n```\n\n（[x.tf](../../x.tf) の {lines} 行目）\n"
+
+
+@pytest.mark.req("FR-DOC-02")
+def test_code_excerpts_must_match_the_lines_they_name(scratch_repo: RepoPaths) -> None:
+    (scratch_repo.root / "x.tf").write_text(CODE, encoding="utf-8")
+    _doc(scratch_repo, "learn/LRN-001-x.md", "LRN-001", EXCERPT.format(lines="2〜3"))
+    assert _messages(scratch_repo) == []
+
+    # コードの前に行が増えると、抜き出しの行番号がずれる。
+    (scratch_repo.root / "x.tf").write_text("z = 0\n" + CODE, encoding="utf-8")
+    assert _messages(scratch_repo) == [
+        "[error] docs/learn/LRN-001-x.md: 15 行目のコードの抜き出しが、../../x.tf の 2〜3 行目と"
+        "違います（いまは 3〜4 行目にある）"
+    ]
+
+    (scratch_repo.root / "x.tf").write_text(CODE.replace("b = 2", "b = 5"), encoding="utf-8")
+    assert _messages(scratch_repo) == [
+        "[error] docs/learn/LRN-001-x.md: 15 行目のコードの抜き出しが、../../x.tf の 2〜3 行目と"
+        "違います（同じ内容が見つからない）"
+    ]
+
+
+def test_code_block_without_a_source_line_is_not_an_excerpt(scratch_repo: RepoPaths) -> None:
+    (scratch_repo.root / "x.tf").write_text(CODE, encoding="utf-8")
+    body = "\n```hcl\nb = 9\n```\n\n[x.tf](../../x.tf) の 2〜3 行目を見る。\n"
+    _doc(scratch_repo, "learn/LRN-001-x.md", "LRN-001", body)
+    assert _messages(scratch_repo) == []
+
+
+def test_english_excerpts_name_the_same_lines_as_japanese(scratch_repo: RepoPaths) -> None:
+    (scratch_repo.root / "x.tf").write_text(CODE, encoding="utf-8")
+    _doc(scratch_repo, "learn/LRN-001-x.md", "LRN-001", EXCERPT.format(lines="2〜3"))
+    # 英語版は、コードのコメントを訳してよい。元と行番号だけを、日本語版と比べる。
+    english = "\n```hcl\n# Note\nb = 2\n```\n\n(Lines {lines} of [x.tf](../../x.tf). A note.)\n"
+    _translate(scratch_repo, "learn/LRN-001-x.md", english.format(lines="2 to 3"))
+    assert _messages(scratch_repo, translations=True) == []
+
+    _translate(scratch_repo, "learn/LRN-001-x.md", english.format(lines="2-4"))
+    assert _messages(scratch_repo, translations=True) == [
+        "[error] docs/learn/LRN-001-x.en.md: コードの抜き出しの元（ファイルと行番号）を、"
+        "日本語版と同じにしてください（日本語版: ../../x.tf の 2〜3 行目、"
+        "英語版: ../../x.tf の 2〜4 行目）"
+    ]
