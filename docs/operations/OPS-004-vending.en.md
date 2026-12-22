@@ -3,7 +3,7 @@ id: OPS-004
 title: Vending procedures
 status: approved
 updated: 2026-12-22
-source_hash: "49c11d97930e"
+source_hash: "2d50a05f021e"
 ---
 
 # Vending procedures
@@ -251,6 +251,6 @@ uv run pytest --live tests/spec/test_landing_zones.py --instance <name>    # jus
 | The team plan fails with "some people are not in the tenant" | A UPN that is not in the tenant is written as a team administrator. Fix the spelling, or create the account first |
 | Creating an app registration keeps failing with "Another object with the same value for property uniqueName already exists" | An app registration that the platform created was deleted by hand in the Microsoft Entra admin center (it remains in the deleted items, and the same name cannot be created). In "App registrations" → "Deleted applications", permanently delete `<root_id>-app-<team>-<app>`, and rerun the job |
 | A team group that the platform created was deleted by hand in the Entra admin center | The next apply recreates it with the same name (the object ID is new). The next apply of the vending assigns the roles of the vending to the new group. The members do not come back, so the team admins add them again in the portal |
-| The apply of teams keeps failing with 403 (`Authorization_RequestDenied`) on `GET …/groups/<ID>` | A team group was deleted by hand, and the directory identity has no permission to read groups (`Group.ReadBasic.All`; an environment seeded before 2026-12-22). Run seeding again (`uv run alzkit seed apply`), and rerun the job |
+| The apply of teams keeps failing with 403 (`Authorization_RequestDenied`) on `GET …/groups/<ID>` | A team group was deleted by hand, and the directory identity has no permission to read groups (`Group.ReadBasic.All`; an environment seeded before 2026-12-22). Run seeding again (`uv run alzkit seed apply`). The added permission takes about 30 minutes to take effect (30 to 35 minutes in the live environment). Wait, then rerun the job |
 | Team members cannot be changed in the portal (403) | The portal identity is not an owner of that team's group (the portal identity was recreated). The owner is set only when the group is created. In the Microsoft Entra admin center, add the portal identity (`id-<root_id>-portal`) as an owner of the group `<root_id>-team-<team>` |
 | The purchase apply keeps failing with `AuthorizationFailed` | The purchase identity does not have the reservation purchaser role. Check that the vending stack succeeded first, and rerun the job |

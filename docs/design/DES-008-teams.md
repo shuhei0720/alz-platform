@@ -101,6 +101,8 @@ GitHub Actions の資格情報の subject は、リポジトリと環境から�
 ## 5. ID と権限
 
 Graph の権限（アプリケーションの権限）は、種まきが与える（`src/alzkit/seed.py`）。ほかの権限は外す。
+足した権限が、その ID で効くまで、30 分ほどかかる（[REQ-001](../requirements/REQ-001-requirements.md) の 8 章）。
+権限を足す変更は、種まきの後、30 分ほど待ってからマージする。
 
 | ID | Graph の権限 | 使う場面 |
 |:--|:--|:--|

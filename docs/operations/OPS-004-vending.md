@@ -250,6 +250,6 @@ uv run pytest --live tests/spec/test_landing_zones.py --instance <名前>    # 1
 | チームの plan が「テナントにいない人がいます」で失敗する | チームの管理者に、テナントにいない UPN を書いている。綴りを直すか、先にアカウントを作る |
 | アプリの登録の作成が「Another object with the same value for property uniqueName already exists」で失敗し続ける | 基盤が作ったアプリの登録を、Entra 管理センターで手で消した（削除済みの項目に残り、同じ名前で作れない）。「アプリの登録」→「削除されたアプリケーション」で、`<root_id>-app-<チーム>-<アプリ>` を完全に削除して、ジョブをやり直す |
 | 基盤が作ったチームのグループを、Entra 管理センターで手で消した | 次の apply が、同じ名前で作り直す（オブジェクト ID は新しくなる）。払い出しのロールは、次の払い出しの apply が、新しいグループに付け直す。メンバーは戻らないので、チームの管理者がポータルで足し直す |
-| チームの apply が、`GET …/groups/<ID>` の 403（`Authorization_RequestDenied`）で失敗し続ける | チームのグループが手で消されていて、directory の ID に、グループを読む権限（`Group.ReadBasic.All`）がない（2026-12-22 より前に種まきをした環境）。種まきをやり直してから（`uv run alzkit seed apply`）、ジョブをやり直す |
+| チームの apply が、`GET …/groups/<ID>` の 403（`Authorization_RequestDenied`）で失敗し続ける | チームのグループが手で消されていて、directory の ID に、グループを読む権限（`Group.ReadBasic.All`）がない（2026-12-22 より前に種まきをした環境）。種まきをやり直す（`uv run alzkit seed apply`）。足した権限が効くまで、30 分ほどかかる（実環境では 30〜35 分）。待ってから、ジョブをやり直す |
 | ポータルで、チームのメンバーを変えられない（403） | ポータルの ID が、そのチームのグループの所有者でない（ポータルの ID を作り直した）。所有者は、グループを作るときにしか付かない。Entra 管理センターで、グループ `<root_id>-team-<チーム>` の所有者に、ポータルの ID（`id-<root_id>-portal`）を足す |
 | 購入の apply が `AuthorizationFailed` で失敗し続ける | 購入用の ID に、予約の購入者のロールが付いていない。払い出しのスタックが先に成功しているかを確かめ、ジョブをやり直す |
