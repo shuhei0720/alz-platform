@@ -138,8 +138,9 @@ resource "azapi_update_resource" "network" {
       # ほか（online、sandbox、AI ワークロード用、ファイアウォールのない構成）は空。空にすると、Azure の既定の DNS に戻る
       # （Azure は、空の一覧をそのまま返す。実環境で確認）。online にも書くのは、corp から online に移した VNet が、
       # つながらなくなったファイアウォールを向いたまま残らないようにするため。
+      # 基盤を削除しているあいだは、ハブを読めないので空になる（firewall.tf の firewall_networks。その plan は見るだけ）。
       {
-        dhcpOptions = { dnsServers = local.corp && local.toggles.firewall && !each.value.ai ? [local.firewall_ip[each.key]] : [] }
+        dhcpOptions = { dnsServers = contains(keys(local.firewall_networks), each.key) && !each.value.ai ? [local.firewall_ip[each.key]] : [] }
       },
     )
   }
@@ -156,11 +157,6 @@ resource "azapi_update_resource" "network" {
   # 同じ VNet への変更は、同時に 1 つだけ。
   locks = [azapi_resource.network[each.key].id]
   retry = { error_message_regex = ["AnotherOperationInProgress"] }
-}
-
-moved {
-  from = azapi_update_resource.dns_servers
-  to   = azapi_update_resource.network
 }
 
 # 払い出したときの大きさ。広げた後の範囲を、この大きさの区切りに分けて、GatewaySubnet の経路にする（firewall.tf）。

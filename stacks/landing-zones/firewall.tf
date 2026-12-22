@@ -14,7 +14,7 @@
 
 locals {
   corp    = try(local.definition.management_group, null) == "corp"
-  gateway = local.toggles.expressroute_gateway || local.toggles.vpn_gateway
+  gateway = module.config.hub_gateway
 
   # 基盤を削除しているあいだは、ハブもファイアウォールもないので、読まない（var.platform_deployed）。
   firewall_networks = var.platform_deployed && local.toggles.firewall && local.corp ? local.networks : {}
@@ -71,7 +71,7 @@ locals {
   }
 
   # ファイアウォールのポリシーとルールのまとまりは、同時に 1 つしか変えられない（ほかの払い出しと、接続のスタック）。
-  retry_policy_busy = ["FirewallPolicyUpdateNotAllowed", "FirewallPolicyRuleCollectionGroupUpdateNotAllowed", "AnotherOperationInProgress"]
+  retry_policy_busy = module.config.retry.policy_busy
 }
 
 data "azapi_resource" "hub" {
@@ -109,17 +109,6 @@ resource "azapi_resource" "gateway_route" {
 
   # ほかの払い出しも、同じ経路表に経路を足す。
   retry = { error_message_regex = ["AnotherOperationInProgress", "RetryableError"] }
-}
-
-# 広げられるようにする前は、リージョンごとに 1 つだった。名前はそのまま、最初の区切りとして引き継ぐ。
-moved {
-  from = azapi_resource.gateway_route["japaneast"]
-  to   = azapi_resource.gateway_route["japaneast/0"]
-}
-
-moved {
-  from = azapi_resource.gateway_route["japanwest"]
-  to   = azapi_resource.gateway_route["japanwest/0"]
 }
 
 # --- ファイアウォールのルール -----------------------------------------------------

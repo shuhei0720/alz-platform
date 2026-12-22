@@ -14,6 +14,7 @@ from alzkit import config
 from alzkit.config import Platform
 from alzkit.paths import RepoPaths
 from alzportal import demo, i18n
+from alzportal import forms as forms_module
 from alzportal.forms import KINDS, Change, Forms, Invalid, localized, path
 
 from .conftest import sign_in
@@ -109,6 +110,11 @@ def test_blank_fields_count_as_not_written(forms: Forms) -> None:
     # 廃止は、「する」のときだけ書く。
     assert forms.accepted(KIND["retire"], {"decommissioned": True}) == {"decommissioned": True}
     assert forms.accepted(KIND["retire"], {"decommissioned": False}) == {}
+    # 前後の空白と改行は、落とす（末尾の改行は、スキーマのパターンを通ってしまう）。
+    zones = {"private_dns_zones": ["corp.example.com\n", " sales.example.com"]}
+    assert forms.accepted(KIND["dns"], zones) == {
+        "private_dns_zones": ["corp.example.com", "sales.example.com"]
+    }
 
 
 def test_problems_point_at_the_field(forms: Forms) -> None:
@@ -128,6 +134,43 @@ def test_problems_point_at_the_field(forms: Forms) -> None:
     assert found["/name"] == "入力が要ります"
     assert found["/display_name"] == "入力が要ります"
     assert found[""] == "ここに書けない項目があります"
+
+
+def test_each_missing_field_is_told_once(forms: Forms) -> None:
+    """抜けている項目がいくつあっても、項目ごとに 1 回だけ知らせる。"""
+    with pytest.raises(Invalid) as invalid:
+        forms.accepted(KIND["subscription"], {})
+
+    locations = [problem["location"] for problem in invalid.value.problems]
+    assert len(locations) > 1
+    assert len(locations) == len(set(locations))
+
+
+def test_every_check_the_schemas_use_has_a_message_of_its_own(repo: RepoPaths) -> None:
+    """スキーマが使う検査には、どれも画面に出す文がある（検査の部品の英語の文を、出さない）。"""
+    simple = {
+        "pattern", "type", "enum", "const", "format", "multipleOf", "uniqueItems",
+        "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum",
+        "minLength", "maxLength", "minItems", "maxItems", "minProperties", "maxProperties",
+        "propertyNames", "additionalProperties",
+    }  # fmt: skip
+    used: set[str] = set()
+
+    def walk(node: Any) -> None:
+        if isinstance(node, dict):
+            used.update(simple & node.keys())
+            for key, value in node.items():
+                # 項目の名前（properties の下）は、検査の種類ではない。
+                for child in value.values() if key == "properties" else [value]:
+                    walk(child)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+
+    for file in sorted(repo.schemas.glob("*.json")):
+        walk(json.loads(file.read_text(encoding="utf-8")))
+
+    assert used and used <= forms_module._messages().keys()
 
 
 def test_exemption_for_one_resource_needs_its_resource_group(forms: Forms) -> None:

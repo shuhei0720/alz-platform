@@ -91,11 +91,7 @@ locals {
 
   # 作ったばかりのサブスクリプションやリソースグループ、登録したばかりのリソースプロバイダーは、
   # 反映されるまで少し時間がかかる。その間のエラーは、待ってやり直す。
-  retry_not_ready = [
-    "MissingSubscriptionRegistration",
-    "ResourceGroupNotFound",
-    "SubscriptionNotFound",
-  ]
+  retry_not_ready = concat(module.config.retry.not_ready, ["SubscriptionNotFound"])
 }
 
 # --- サブスクリプション ---------------------------------------------------------
@@ -251,16 +247,6 @@ resource "azapi_resource" "access" {
 
 # --- 予算 -----------------------------------------------------------------------
 
-locals {
-  budget_notifications = {
-    # 月末の見込みが予算を超える。
-    forecast-100 = { type = "Forecasted", threshold = 100 }
-    # 実際の費用が予算の 80%、100% を超えた。
-    actual-80  = { type = "Actual", threshold = 80 }
-    actual-100 = { type = "Actual", threshold = 100 }
-  }
-}
-
 # 予算は責任者に知らせるだけで、課金は止めない。
 resource "azapi_resource" "budget" {
   count = local.defined ? 1 : 0
@@ -280,7 +266,7 @@ resource "azapi_resource" "budget" {
         startDate = formatdate("YYYY-MM-01'T'00:00:00Z", plantimestamp())
       }
       notifications = {
-        for name, notification in local.budget_notifications : name => {
+        for name, notification in module.config.budget_notifications : name => {
           enabled       = true
           operator      = "GreaterThan"
           threshold     = notification.threshold

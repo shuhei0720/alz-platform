@@ -33,7 +33,7 @@ from typing import Any
 
 import httpx
 
-from alzkit.arm import AccessToken, TokenCredential
+from alzkit.arm import Bearer, TokenCredential
 from alzportal.auth import Principal
 
 TABLE_SCOPE = "https://storage.azure.com/.default"
@@ -80,11 +80,10 @@ class Records:
         transport: httpx.BaseTransport | None = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
-        self._credential = credential
+        self._bearer = Bearer(credential, TABLE_SCOPE)
         self._clock = clock
         self._table = table
         self._http = httpx.Client(base_url=account_url, transport=transport, timeout=10)
-        self._token: AccessToken | None = None
 
     def add_event(self, who: Principal, what: str, target: str = "") -> None:
         """操作を 1 件、書き足す。書いたものは、変えない。"""
@@ -165,14 +164,11 @@ class Records:
     def _request(
         self, method: str, path: str, *, headers: dict[str, str] | None = None, **kwargs: Any
     ) -> httpx.Response:
-        # 期限の 5 分前に取り直す。
-        if self._token is None or self._token.expires_on - time.time() < 300:
-            self._token = self._credential.get_token(TABLE_SCOPE)
         return self._http.request(
             method,
             path,
             headers={
-                "Authorization": f"Bearer {self._token.token}",
+                "Authorization": self._bearer(),
                 "x-ms-version": TABLE_API,
                 # 付けないと、テーブルは XML で答える。
                 "Accept": "application/json;odata=nometadata",

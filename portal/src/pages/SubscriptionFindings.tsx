@@ -203,7 +203,7 @@ const LEVELS: Record<Severity, { tone: "danger" | "warn" | "neutral"; icon: Luci
 };
 
 /** 重大度や影響の札。`what` は、何の度合いか（「重大度」「影響」）。 */
-export function LevelBadge({ what, level }: { what: string; level: Severity }) {
+export function SeverityBadge({ what, level }: { what: string; level: Severity }) {
   const text = useText(TEXT);
   const known = LEVELS[level] ? level : "low";
   const { tone, icon } = LEVELS[known];
@@ -367,7 +367,8 @@ export function Security({
   const text = useText(TEXT);
   const found = useFindings(subscription.id, "security");
   if (found.isPending) return <Loading label={text.securityLoading} />;
-  if (found.isError) return <ErrorState error={found.error} onRetry={() => found.refetch()} />;
+  if (found.isLoadingError)
+    return <ErrorState error={found.error} onRetry={() => found.refetch()} />;
   const { score, controls, recommendations, history } = found.data;
   return (
     <>
@@ -431,7 +432,7 @@ export function Security({
               {recommendations.map((item) => (
                 <Finding
                   key={item.key}
-                  badge={<LevelBadge what={text.severity} level={item.severity} />}
+                  badge={<SeverityBadge what={text.severity} level={item.severity} />}
                   title={item.title}
                   meta={text.resources(item.resources.length)}
                 >
@@ -450,7 +451,7 @@ export function Security({
                     <p>
                       {item.mcsb ? (
                         <Link
-                          to={`/requests/new/exemption?landing_zone=${subscription.landing_zone}&mcsb=${item.mcsb}`}
+                          to={`/requests/new/exemption?landing_zone=${encodeURIComponent(subscription.landing_zone)}&mcsb=${encodeURIComponent(item.mcsb)}`}
                         >
                           {text.exemptRecommendation}
                         </Link>
@@ -513,7 +514,8 @@ export function Compliance({
   const text = useText(TEXT);
   const found = useFindings(subscription.id, "compliance");
   if (found.isPending) return <Loading label={text.complianceLoading} />;
-  if (found.isError) return <ErrorState error={found.error} onRetry={() => found.refetch()} />;
+  if (found.isLoadingError)
+    return <ErrorState error={found.error} onRetry={() => found.refetch()} />;
   const { groups, exemptions } = found.data;
   const total = groups.reduce((sum, group) => sum + group.items.length, 0);
   return (
@@ -602,7 +604,9 @@ function Assignment({ group, landingZone }: { group: ComplianceGroup; landingZon
             {landingZone && (
               <>
                 {" "}
-                <Link to={`/requests/new/exemption?landing_zone=${landingZone}`}>
+                <Link
+                  to={`/requests/new/exemption?landing_zone=${encodeURIComponent(landingZone)}`}
+                >
                   {text.requestExemption}
                 </Link>
               </>
@@ -665,7 +669,8 @@ export function Advisor({ subscription }: { subscription: Subscription }) {
   const text = useText(TEXT);
   const found = useFindings(subscription.id, "advisor");
   if (found.isPending) return <Loading label={text.advisorLoading} />;
-  if (found.isError) return <ErrorState error={found.error} onRetry={() => found.refetch()} />;
+  if (found.isLoadingError)
+    return <ErrorState error={found.error} onRetry={() => found.refetch()} />;
   const { recommendations } = found.data;
   return (
     <section className="entry" aria-labelledby="advisor-title">
@@ -681,7 +686,7 @@ export function Advisor({ subscription }: { subscription: Subscription }) {
             {recommendations.map((item) => (
               <Finding
                 key={`${item.category}|${item.problem}`}
-                badge={<LevelBadge what={text.impact} level={item.impact} />}
+                badge={<SeverityBadge what={text.impact} level={item.impact} />}
                 title={item.problem}
                 meta={text.advisorMeta(item.category, item.resources.length)}
               >

@@ -11,8 +11,9 @@
 # （アラート処理ルール）。AMBA のルールは、説明で見分ける。宛先は、基盤用のサブスクリプションなら
 # 基盤の担当、払い出したサブスクリプションならその責任者。利用者が自分で作ったアラートには付けない。
 #
-# 無効にすると、リソースグループごと消える。ほかのリソースグループに置かれたルールは、management
-# スタックが消す（stacks/management/amba.tf）。費用は残らない（docs/adr/ADR-0044-amba.md）。
+# 無効にすると、リソースグループごと消える。ほかのリソースグループに置かれたルールは、パイプラインが、
+# management スタックの apply のジョブで消す（uv run alzkit amba cleanup。stacks/management/amba.tf の説明）。
+# 費用は残らない（docs/adr/ADR-0044-amba.md）。
 
 locals {
   amba = module.config.toggles.amba

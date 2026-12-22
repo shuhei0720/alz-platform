@@ -2,7 +2,7 @@
 id: OPS-001
 title: 初期構築の手順（種まき）
 status: approved
-updated: 2026-12-21
+updated: 2026-12-22
 ---
 
 # 初期構築の手順（種まき）
@@ -36,6 +36,16 @@ updated: 2026-12-21
 
 - `config/seed.yaml`（元の環境の種まきの結果。種まきが作り直す）
 - `config/landing-zones/` の中の払い出しの定義（元の環境のサブスクリプション）
+- `config/teams/` の中のチームの定義（元の環境の人と、元のリポジトリを信頼するアプリの登録）
+
+見本のアプリ（`samples/`）を動かすなら、`samples/sales-portal/app.yaml` のアプリケーション ID を、
+自分の環境で作り直したアプリのものに書き換える（[samples/README.md](../../samples/README.md)）。
+
+次のリンクは、元のリポジトリと、元の環境のポータルを指している。動作には関わらないが、公開するなら書き換える。
+
+- `README.md` と `README.ja.md`（CI のバッジ、紹介ページのリンク）
+- `SECURITY.md`、`SECURITY.ja.md`、`.github/ISSUE_TEMPLATE/config.yml`（脆弱性の報告先）
+- `portal/src/pages/Intro.tsx` の `REPOSITORY`（紹介ページから、リポジトリへのリンク。`tests/unit/test_intro.py` にも同じ値がある）
 
 主リージョン（`role: primary`）と、その短縮名は、種まきの前に決める。常設部分（ポータル、state の置き場所）の場所と
 名前に入るので、種まきの後は変えられない（検証が、`config/seed.yaml` の記録と違う設定を通さない）。

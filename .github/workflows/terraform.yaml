@@ -6,7 +6,8 @@
 # - detach: 管理と接続のスタックだけ。部品や切り替え項目を外すとき、apply の前に、使っている側（ポリシーと払い出し）
 #           が手放す（docs/adr/ADR-0047-detach-before-removal.md）。変更用の ID は、このワークフローだけを信頼する
 #
-# 払い出しのスタックだけは、PR のほかでは、ブランチの最新の内容で実行する（下の CHECKOUT_REF）。
+# 申請で変わるスタック（チーム、払い出し、予約の購入）は、PR のほかでは、ブランチの最新の内容で実行する
+# （下の CHECKOUT_REF）。
 #
 # Azure へのサインインは OIDC。シークレットは使わない。
 name: Terraform
@@ -19,7 +20,7 @@ on:
         type: string
         required: true
       instance:
-        description: 払い出しの名前（払い出しのスタックだけ）。state と plan を、払い出しごとに分ける
+        description: 払い出しの名前（払い出しと、予約の購入のスタックだけ）。state と plan を、払い出しごとに分ける
         type: string
         default: ""
       identity:
@@ -40,8 +41,10 @@ on:
         default: ""
     outputs:
       changed:
-        description: デプロイ済みのスタックに、設定と実環境の差分があったとき true
-        value: ${{ jobs.plan.outputs.changes == 'true' && jobs.plan.outputs.deployed == 'true' }}
+        # 差分がなければ、空にする。払い出しごとに呼ぶとき、呼んだ側に見えるのは、値を入れた最後の 1 つだけ。
+        # false を入れると、差分のあった払い出しの true を、後から終わった払い出しが消してしまう。
+        description: デプロイ済みのスタックに、設定と実環境の差分があったとき true。なければ空
+        value: ${{ jobs.plan.outputs.changes == 'true' && jobs.plan.outputs.deployed == 'true' && 'true' || '' }}
 
 permissions: {}
 
@@ -50,13 +53,16 @@ env:
   TF_INPUT: "0"
   CHECKPOINT_DISABLE: "1"
   STACK: ${{ inputs.stack }}
-  # 払い出しのスタックは、いつもブランチの最新の内容で扱う（PR では、PR の内容）。
+  # 申請で変わるスタック（基盤と払い出しの両方のパイプラインが適用するもの）は、
+  # いつもブランチの最新の内容で扱う（PR では、PR の内容）。
   # 実行が始まったあとにマージされた申請を、起動したときの古い定義で巻き戻さないため。
   # ほかのスタックは、ワークフローを起動したコミット（空にすると、そうなる）。
-  CHECKOUT_REF: ${{ inputs.stack == 'landing-zones' && github.event_name != 'pull_request' && github.ref || '' }}
+  CHECKOUT_REF: >-
+    ${{ contains(fromJSON('["entra", "landing-zones", "purchases"]'), inputs.stack)
+    && github.event_name != 'pull_request' && github.ref || '' }}
   INSTANCE: ${{ inputs.instance }}
   MODE: ${{ inputs.mode }}
-  # 払い出しのスタックだけが読む（ほかのスタックには、この変数がない）。
+  # 払い出しと、予約の購入のスタックだけが読む（ほかのスタックには、この変数がない）。
   TF_VAR_name: ${{ inputs.instance }}
   # ポータルのスタックだけが読む。
   TF_VAR_release: ${{ inputs.release }}
@@ -394,8 +400,9 @@ jobs:
     name: Live spec
     needs: [plan, apply]
     # apply が成功したとき、または差分がなく apply を飛ばしたときに、デプロイ済みのスタックを確かめる。
+    # 手放すジョブが失敗して apply を飛ばしたときは、確かめない（設定どおりになっていない）。
     if: >-
-      !cancelled() && inputs.mode == 'apply' && needs.plan.result == 'success' &&
+      !cancelled() && !failure() && inputs.mode == 'apply' && needs.plan.result == 'success' &&
       (needs.apply.result == 'success' ||
        (needs.apply.result == 'skipped' && needs.plan.outputs.deployed == 'true'))
     runs-on: ubuntu-24.04

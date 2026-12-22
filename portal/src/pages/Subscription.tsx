@@ -102,7 +102,7 @@ export function SubscriptionPage({ session }: { session: Session }) {
   const subscription = useSubscription(id);
 
   if (subscription.isPending) return <Loading label={text.loading} />;
-  if (subscription.isError) {
+  if (subscription.isLoadingError) {
     return <ErrorState error={subscription.error} onRetry={() => subscription.refetch()} />;
   }
   const found = subscription.data;
@@ -146,7 +146,7 @@ export function SubscriptionPage({ session }: { session: Session }) {
         </div>
         <p className="entry__foot">
           {requestable && (
-            <Link to={`/requests/new?landing_zone=${found.landing_zone}`}>
+            <Link to={`/requests/new?landing_zone=${encodeURIComponent(found.landing_zone)}`}>
               <PenLine size={13} aria-hidden="true" style={{ verticalAlign: "-2px" }} />{" "}
               {text.request}
             </Link>
@@ -196,7 +196,7 @@ function Summary({ id }: { id: string }) {
   const text = useText(TEXT);
   const insights = useInsights();
   if (insights.isPending) return <Loading label={text.summaryLoading} rows={1} />;
-  if (insights.isError) {
+  if (insights.isLoadingError) {
     return <ErrorState error={insights.error} onRetry={() => insights.refetch()} />;
   }
   const insight = insights.data[id];

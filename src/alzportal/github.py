@@ -204,33 +204,47 @@ class GitHubApp:
             raise SetupError("github") from error
         if response.is_error:
             raise SetupError("code")
-        app = response.json()
+        try:
+            app = response.json()
+            owner_id, pem = app["owner"]["id"], app["pem"]
+            tags = {"app_id": str(app["id"]), "slug": app["slug"]}
+        except (ValueError, KeyError, TypeError):
+            # 答えの形が、思っているものと違う。鍵を含むので、中身は記録に書かない。
+            raise SetupError("github") from None
         # 個人の画面で作った App は、その人のもの。リポジトリの所有者と違うと、使えない。
-        if app["owner"]["id"] != self._repository.owner_id:
+        if owner_id != self._repository.owner_id:
             raise SetupError("owner")
         try:
-            self._key.import_pem(app["pem"], {"app_id": str(app["id"]), "slug": app["slug"]})
+            self._key.import_pem(pem, tags)
         except (httpx.HTTPError, VaultError, AzureError) as error:
             # 鍵を含むリクエストが、例外の連鎖に残らないようにする。
             log.error("GitHub App の鍵を取り込めない: %s", type(error).__name__)
             raise SetupError("vault") from None
         self._remembered.clear()
+        # 前の App のトークンは、もう使えない。
+        self._token = None
 
     # --- リポジトリの操作 ---------------------------------------------------
 
     def request(self, method: str, path: str, **kwargs: Any) -> Any:
         """このリポジトリの API を、App として呼ぶ。`path` は、リポジトリからの続き。"""
         repository = f"/repos/{self._repository.owner}/{self._repository.repository}"
-        try:
-            response = self._http.request(
-                method,
-                repository + path,
-                headers={"Authorization": f"Bearer {self._installation_token()}"},
-                **kwargs,
-            )
-        except (httpx.HTTPError, VaultError, AzureError, KeyError) as error:
-            log.warning("GitHub を操作できない: %s %s: %r", method, path, error)
-            raise GitHubError(0, f"{method} {path}") from None
+        for fresh in (False, True):
+            try:
+                response = self._http.request(
+                    method,
+                    repository + path,
+                    headers={"Authorization": f"Bearer {self._installation_token()}"},
+                    **kwargs,
+                )
+            except (httpx.HTTPError, VaultError, AzureError, KeyError) as error:
+                log.warning("GitHub を操作できない: %s %s: %r", method, path, error)
+                raise GitHubError(0, f"{method} {path}") from None
+            if response.status_code != 401 or fresh:
+                break
+            # App を作り直したか、インストールし直した（ほかのレプリカがしたことは、ここでは
+            # 分からない）。覚えているトークンを捨てて、1 回だけやり直す。
+            self._token = None
         if response.is_error:
             log.warning("GitHub を操作できない: %s %s -> %s", method, path, response.status_code)
             raise GitHubError(response.status_code, f"{method} {path}")

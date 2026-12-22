@@ -10,21 +10,13 @@ from alzkit import config, naming, vm_monitoring
 from alzkit.arm import ArmClient, ArmWriter
 from alzkit.paths import RepoPaths
 
+from .conftest import FakeCredential
+
 VM = (
     "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/rg-app/providers"
     "/Microsoft.Compute/virtualMachines/vm-app"
 )
 ASSOCIATION = f"{VM}/providers/Microsoft.Insights/dataCollectionRuleAssociations/dcr-association"
-
-
-class Token:
-    token = "token"
-    expires_on = 2**62
-
-
-class Credential:
-    def get_token(self, *scopes: str) -> Token:
-        return Token()
 
 
 class FakeAzure:
@@ -59,7 +51,7 @@ def test_associations_of_switched_off_features_are_deleted(repo: RepoPaths) -> N
     platform = _with(config.load(repo.config), vm_insights=False, change_tracking=True)
     fake = FakeAzure([{"id": ASSOCIATION}])
 
-    with ArmWriter(Credential(), transport=httpx.MockTransport(fake.handler)) as arm:
+    with ArmWriter(FakeCredential(), transport=httpx.MockTransport(fake.handler)) as arm:
         found = vm_monitoring.leftovers(arm, platform)
         vm_monitoring.delete(arm, found)
 
@@ -77,7 +69,7 @@ def test_nothing_is_looked_for_while_both_features_are_enabled(repo: RepoPaths) 
     platform = _with(config.load(repo.config), vm_insights=True, change_tracking=True)
     fake = FakeAzure([{"id": ASSOCIATION}])
 
-    with ArmWriter(Credential(), transport=httpx.MockTransport(fake.handler)) as arm:
+    with ArmWriter(FakeCredential(), transport=httpx.MockTransport(fake.handler)) as arm:
         assert vm_monitoring.leftovers(arm, platform) == []
         assert fake.queries == []
         assert vm_monitoring.leftovers(arm, platform, destroy=True) == [ASSOCIATION]
@@ -91,7 +83,7 @@ def test_a_dry_run_only_reads(repo: RepoPaths) -> None:
     platform = _with(config.load(repo.config), vm_insights=False)
     fake = FakeAzure([{"id": ASSOCIATION}])
 
-    with ArmClient(Credential(), transport=httpx.MockTransport(fake.handler)) as arm:
+    with ArmClient(FakeCredential(), transport=httpx.MockTransport(fake.handler)) as arm:
         found = vm_monitoring.leftovers(arm, platform)
         with pytest.raises(TypeError):
             vm_monitoring.delete(arm, found)

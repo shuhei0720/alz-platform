@@ -247,7 +247,8 @@ function SetupSteps({ platform }: { platform: Session["platform"] }) {
   }, [found, known, guarded, knownGuarded, client]);
 
   if (setup.isPending) return <Loading label={text.loading} rows={2} />;
-  if (setup.isError) return <ErrorState error={setup.error} onRetry={() => setup.refetch()} />;
+  if (setup.isLoadingError)
+    return <ErrorState error={setup.error} onRetry={() => setup.refetch()} />;
 
   const { state, slug, app_url, install_url, rules_url } = setup.data;
   const installed = state === "installed";

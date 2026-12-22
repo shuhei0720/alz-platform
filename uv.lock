@@ -18,6 +18,7 @@ name = "alzkit"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "azure-core" },
     { name = "azure-identity" },
     { name = "httpx" },
     { name = "jsonschema" },
@@ -27,6 +28,7 @@ dependencies = [
 
 [package.optional-dependencies]
 portal = [
+    { name = "cryptography" },
     { name = "fastapi" },
     { name = "uvicorn" },
 ]
@@ -47,7 +49,9 @@ e2e = [
 
 [package.metadata]
 requires-dist = [
+    { name = "azure-core", specifier = ">=1.32" },
     { name = "azure-identity", specifier = ">=1.19" },
+    { name = "cryptography", marker = "extra == 'portal'", specifier = ">=43" },
     { name = "fastapi", marker = "extra == 'portal'", specifier = ">=0.115" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "jsonschema", specifier = ">=4.23" },

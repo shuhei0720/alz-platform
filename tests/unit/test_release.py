@@ -22,12 +22,9 @@ from alzkit import config, naming, release
 from alzkit.__main__ import main
 from alzkit.paths import RepoPaths
 
+from .conftest import FakeCredential
+
 pytestmark = pytest.mark.req("FR-CICD-12")
-
-
-class FakeCredential:
-    def get_token(self, *scopes: str):
-        return type("Token", (), {"token": "t", "expires_on": 2**62})()
 
 
 def _project(root: Path, *, screens: bool = True) -> RepoPaths:
@@ -107,7 +104,7 @@ def test_container_image_runs_the_python_the_release_is_built_for(repo: RepoPath
 
 
 def test_release_is_not_built_without_the_screens(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
 ) -> None:
     project = _project(tmp_path / "repo", screens=False)
 
@@ -156,7 +153,7 @@ def test_upload_uses_entra_id_and_keeps_only_recent_releases(
         f"{portal.releases_container_name}/{'f' * 40}.tar.gz"
     )
     assert put.content == b"release"
-    assert put.headers["authorization"] == "Bearer t"
+    assert put.headers["authorization"] == "Bearer token"
     assert put.headers["x-ms-blob-type"] == "BlockBlob"
     # 新しい 10 個を残す。配布物でないものには触らない。
     assert removed == [stored[1], stored[0]]

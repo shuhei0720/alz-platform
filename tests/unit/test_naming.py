@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import re
 
 import pytest
 
-from alzkit import config, naming
+from alzkit import config, naming, schema
 from alzkit.paths import RepoPaths
 
 
@@ -131,9 +132,22 @@ def test_subscriptions_are_placed_only_in_the_real_hierarchy(repo: RepoPaths) ->
 
 
 def test_management_group_ids_stay_within_the_azure_limit(repo: RepoPaths) -> None:
-    """管理グループ ID は 90 文字まで。root_id と名前が最長でも収まること。"""
-    longest = naming.child_management_group_id("a" * 10 + "-canary", "b" * 31)
-    assert len(longest) <= 90
+    """管理グループ ID は 90 文字まで。スキーマが許す最長の root_id と名前でも、収まること。"""
+
+    def longest(pattern: str) -> int:
+        # 「先頭の 1 文字 + {1,n} 文字」の形の決まり（^[a-z][a-z0-9]{1,n}$）。
+        found = re.fullmatch(r"\^\[a-z\]\[a-z0-9\]\{1,(\d+)\}\$", pattern)
+        assert found, f"長さを読めない形になった: {pattern}"
+        return 1 + int(found[1])
+
+    schemas = schema.load_schemas(repo.schemas)
+    root_id = schemas["platform.schema.json"]["properties"]["root_id"]["pattern"]
+    group = schemas["management-groups.schema.json"]["properties"]["management_groups"]
+    name = group["items"]["properties"]["name"]["pattern"]
+
+    platform = dataclasses.replace(config.load(repo.config), root_id="a" * longest(root_id))
+    for top_id in naming.management_group_ids(platform).values():
+        assert len(naming.child_management_group_id(top_id, "b" * longest(name))) <= 90
 
 
 @pytest.mark.req("FR-SEC-01")

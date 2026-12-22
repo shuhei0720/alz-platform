@@ -270,6 +270,7 @@ locals {
   log_archive_storage     = "st${local.root_id}la${local.primary_short}${local.flow_log_storage_suffix}"
   security_group          = "rg-${local.root_id}-security-${local.primary_short}"
   security_group_id       = "/subscriptions/${local.platform.subscriptions.security}/resourceGroups/${local.security_group}"
+  operations_workspace    = "law-${local.root_id}-${local.primary_short}"
   sentinel_workspace      = "law-${local.root_id}-sentinel-${local.primary_short}"
   dns_resource_group      = "rg-${local.root_id}-dns-${local.primary_short}"
   custom_dns_group        = "rg-${local.root_id}-dns-custom-${local.primary_short}"
@@ -356,8 +357,8 @@ locals {
     # ログ基盤（管理用サブスクリプション）
     logs_resource_group_name     = local.logs_resource_group
     logs_resource_group_id       = local.logs_resource_group_id
-    log_analytics_workspace_name = "law-${local.root_id}-${local.primary_short}"
-    log_analytics_workspace_id   = "${local.logs_resource_group_id}/providers/Microsoft.OperationalInsights/workspaces/law-${local.root_id}-${local.primary_short}"
+    log_analytics_workspace_name = local.operations_workspace
+    log_analytics_workspace_id   = "${local.logs_resource_group_id}/providers/Microsoft.OperationalInsights/workspaces/${local.operations_workspace}"
     # 不変ストレージへのログの書き出し先（ADR-0042）。基盤を削除しても残す
     log_archive_resource_group_name  = local.log_archive_group
     log_archive_resource_group_id    = local.log_archive_group_id
@@ -436,7 +437,7 @@ locals {
     ddos_protection_plan_id = "${local.connectivity_subscription}/resourceGroups/${local.network_resource_group}/providers/Microsoft.Network/ddosProtectionPlans/ddos-${local.root_id}-${local.primary_short}"
     # サブスクリプションごとに 1 つずつ置く設定（modules/subscription-settings）。名前は、どのサブスクリプションでも同じ
     subscription_settings = {
-      activity_log_setting_name          = "to-law-${local.root_id}-${local.primary_short}"
+      activity_log_setting_name          = "to-${local.operations_workspace}"
       sentinel_setting_name              = "to-${local.sentinel_workspace}"
       service_health_resource_group_name = "rg-${local.root_id}-service-health-${local.primary_short}"
       service_health_action_group_name   = "ag-${local.root_id}-service-health"

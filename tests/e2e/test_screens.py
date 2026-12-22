@@ -1511,6 +1511,31 @@ def test_platform_settings_are_decided_before_the_deploy(
     expect(changes.nth(1)).to_contain_text("10.30.0.0/16")
 
 
+@pytest.mark.req("FR-PRT-27")
+def test_what_was_typed_stays_when_reading_again_behind_the_screen_fails(
+    page: Page, sign_in: Any, browser_errors: list[str]
+) -> None:
+    sign_in("tanaka")
+    page.goto("/requests/new/settings")
+    reason = page.get_by_label("申請の理由")
+    reason.fill("途中まで書いた理由。")
+
+    # つながり直すと、画面は、フォームを裏で読み直す。それが失敗しても、書いたものは消さない。
+    page.route(
+        "**/api/requests/form*",
+        lambda route: route.fulfill(status=403, json={"detail": "いまは読めません。"}),
+    )
+    with page.expect_response("**/api/requests/form*") as failed:
+        page.evaluate(
+            "window.dispatchEvent(new Event('offline')); window.dispatchEvent(new Event('online'))"
+        )
+    assert failed.value.status == 403
+
+    expect(page.get_by_role("heading", level=1)).to_have_text("基盤の設定")
+    expect(reason).to_have_value("途中まで書いた理由。")
+    browser_errors.clear()
+
+
 @pytest.mark.req("FR-PRT-19", "FR-PRT-27")
 @pytest.mark.browser_context_args(**PHONE)
 def test_phone_fills_the_settings_without_scrolling_sideways(page: Page, sign_in: Any) -> None:
@@ -2364,11 +2389,20 @@ def test_narrow_screen_folds_the_menu(page: Page) -> None:
         "/requests/new/exemption?landing_zone=sales-portal",
         "/requests/new/retire?landing_zone=sales-portal",
         "/requests/new/firewall?landing_zone=sales-portal",
+        "/requests/new/subscription",
+        "/requests/new/access?landing_zone=sales-portal",
+        "/requests/new/budget?landing_zone=sales-portal",
+        "/requests/new/details?landing_zone=sales-portal",
+        "/requests/new/defender?landing_zone=sales-portal",
+        "/requests/new/purchase?landing_zone=sales-portal",
+        "/requests/new/dns?landing_zone=sales-portal",
         "/requests/new/settings",
         "/requests/new/toggles",
         "/requests/new/benchmark",
+        "/requests/new/firewall_common",
         "/requests/new/reservation",
         "/requests/new/team",
+        "/requests/new/team_change?team=sales-portal",
         "/requests/new/application?team=sales-portal",
         "/requests/new/account?team=sales-portal",
         "/admin/recommendations",
@@ -2425,6 +2459,36 @@ def test_phone_keeps_the_menu_at_hand_while_reading(page: Page) -> None:
     # 移った先の画面は、先頭から読む。
     expect(page.get_by_role("heading", level=1)).to_contain_text("こんにちは")
     page.wait_for_function("window.scrollY === 0")
+
+
+def _scrolls_to(page: Page, top: int) -> None:
+    """読む位置が `top` になるのを待つ（画面を描き終えてから動くので、少しかかる）。"""
+    for _ in range(50):
+        if page.evaluate("window.scrollY") == top:
+            return
+        page.wait_for_timeout(100)
+    assert page.evaluate("window.scrollY") == top
+
+
+@pytest.mark.req("FR-PRT-10")
+def test_going_back_to_a_document_returns_to_where_it_was_read(page: Page) -> None:
+    page.goto("/docs/GUIDE-001")
+    heading = page.get_by_role("heading", level=1)
+    title = heading.inner_text()
+    # 文書の終わりのほうにある、ほかの文書へのリンクから移る。
+    link = page.get_by_role("article").locator("a[href^='/docs/']").last
+    link.scroll_into_view_if_needed()
+    reading = page.evaluate("window.scrollY")
+    assert reading > 1000
+
+    link.click()
+    expect(heading).not_to_have_text(title)
+    _scrolls_to(page, 0)
+
+    # 戻ると、先頭ではなく、読んでいた位置に戻る。
+    page.go_back()
+    expect(heading).to_have_text(title)
+    _scrolls_to(page, reading)
 
 
 @pytest.mark.req("FR-PRT-19")
@@ -2511,11 +2575,19 @@ def test_phone_enlarges_diagrams_to_a_readable_size(page: Page) -> None:
         "/requests/new/defender?landing_zone=sales-portal",
         "/requests/new/retire?landing_zone=sales-portal",
         "/requests/new/firewall?landing_zone=sales-portal",
+        "/requests/new/subscription",
+        "/requests/new/access?landing_zone=sales-portal",
+        "/requests/new/budget?landing_zone=sales-portal",
+        "/requests/new/details?landing_zone=sales-portal",
+        "/requests/new/purchase?landing_zone=sales-portal",
+        "/requests/new/dns?landing_zone=sales-portal",
         "/requests/new/settings",
         "/requests/new/toggles",
         "/requests/new/benchmark",
+        "/requests/new/firewall_common",
         "/requests/new/reservation",
         "/requests/new/team",
+        "/requests/new/team_change?team=sales-portal",
         "/requests/new/application?team=sales-portal",
         "/requests/new/account?team=sales-portal",
         "/admin/recommendations",
@@ -2706,11 +2778,24 @@ def test_every_screen_has_one_main_heading_and_a_title(page: Page, sign_in: Any)
         "/teams",
         "/teams/sales-portal",
     )
+    titles = set()
     for path in paths:
         page.goto(path)
-        expect(page.get_by_role("heading", level=1)).to_have_count(1)
-        expect(page).to_have_title(re.compile("ポータル"))
+        heading = page.get_by_role("heading", level=1)
+        expect(heading).to_have_count(1)
+        # タブと履歴で画面を見分けられるよう、題名は、画面の見出しとサイトの名前にする。
+        # ホームは、サイトの名前だけ。
+        title = "セルフサービスポータル"
+        if path != "/":
+            title = f"{' '.join(heading.inner_text().split())} | {title}"
+        expect(page).to_have_title(title)
+        titles.add(title)
+    assert len(titles) > len(paths) / 2
     assert page.locator("html").get_attribute("lang") == "ja"
+
+    # 題名も、画面の言語に合わせる。
+    page.get_by_label("表示する言語").select_option("en")
+    expect(page).to_have_title(re.compile(r".+ \| Self-service portal$"))
 
 
 # --- チーム -----------------------------------------------------------------
@@ -2944,7 +3029,20 @@ def test_team_admin_gets_a_new_account_and_sees_its_password_only_once(
     expect(shown).to_have_count(1)
     expect(page.get_by_role("definition").filter(has_text="kimura@example.com")).to_be_visible()
 
-    # 離れると、二度と出ない。離れる前に、確かめられる。
+    # 離れると、二度と出ない。画面の中のリンクで離れる前にも、確かめる。やめれば、残る。
+    asked: list[str] = []
+
+    def stay(dialog: Any) -> None:
+        asked.append(dialog.message)
+        dialog.dismiss()
+
+    page.once("dialog", stay)
+    page.locator(".crumbs").get_by_role("link", name="申請").click()
+    assert asked == ["この画面を離れると、パスワードは二度と出ません。離れますか？"]
+    expect(page).to_have_url(re.compile(f"/requests/{number}$"))
+    expect(shown).to_have_count(1)
+
+    # 閉じる、読み込み直す前にも、確かめられる。
     page.once("dialog", lambda dialog: dialog.accept())
     page.reload()
     expect(page.get_by_text("アカウントを作りました")).to_be_visible()

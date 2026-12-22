@@ -317,7 +317,8 @@ def closed_policy_assignments(platform: Platform, config_dir: Path) -> list[str]
 def excluded_policy_assignments(platform: Platform, config_dir: Path) -> list[str]:
     """割り当てないポリシー。この基盤では使わないものと、切り替え項目が無効のもの。
 
-    Terraform の modules/config と同じ規則。
+    Terraform の modules/config と同じ規則。割り当てるのは Terraform で、Python は使わない。
+    両方の規則がずれていないことを、テスト（test_terraform_parity）が、この関数で確かめる。
     """
     closed = closed_policy_assignments(platform, config_dir)
     return sorted({*load_removed_policy_assignments(config_dir), *closed})

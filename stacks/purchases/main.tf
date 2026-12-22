@@ -29,7 +29,7 @@ locals {
   given           = try(local.definition.subscription_id, null)
   subscription_id = local.given != null ? local.given : try(one(data.azapi_resource_list.subscriptions[0].output.ids), null)
   bought          = local.subscription_id == null ? {} : local.purchases
-  subscription    = "/subscriptions/${local.subscription_id}"
+  subscription    = local.subscription_id == null ? null : "/subscriptions/${local.subscription_id}"
 
   billing_plans = { monthly = "P1M", upfront = "Upfront" }
 }

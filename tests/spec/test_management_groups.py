@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 from hierarchy_checks import SUBSCRIPTION_TYPE, HierarchySpec, parents
 
-from alzkit import naming
+from alzkit import naming, roles
 from alzkit.arm import ArmClient
 from alzkit.config import Platform
 
@@ -42,7 +42,6 @@ def test_platform_subscriptions_sit_in_their_groups(
 
 @pytest.mark.req("FR-GOV-01")
 def test_no_resource_sits_directly_in_groups_that_only_group_others(
-    platform: Platform,
     hierarchies: dict[str, dict[str, Any]],
     descendants: Callable[[str], list[dict[str, Any]]],
 ) -> None:
@@ -63,7 +62,6 @@ def test_no_resource_sits_directly_in_groups_that_only_group_others(
 def test_only_the_bootstrap_identity_owns_the_groups_it_created(
     arm: ArmClient,
     platform: Platform,
-    hierarchies: dict[str, dict[str, Any]],
     granted: Callable[[str], list[Any]],
 ) -> None:
     """管理グループを作った ID（bootstrap）以外の CI 用の ID が、所有者になっていないこと。
@@ -71,8 +69,6 @@ def test_only_the_bootstrap_identity_owns_the_groups_it_created(
     管理グループを作った ID は、Azure の仕様でその管理グループの所有者になる。
     それ以外の経路で所有者が増えていないことを確かめる。
     """
-    from alzkit import roles
-
     for name in ("plan", "governance"):
         identity = arm.get(naming.cicd_identity_id(platform, name), "2023-01-31")
         owned = [

@@ -583,12 +583,14 @@ function Entries({ schema, value, onChange, path, required, problems }: FieldPro
   const each = schema.additionalProperties as Schema;
   const entries = (value as Dict | undefined) ?? {};
   const fixed = schema.properties ?? {};
-  const names = Object.keys(entries).filter((name) => !(name in fixed));
+  const names = Object.keys(entries).filter((name) => !Object.hasOwn(fixed, name));
   const title = schema.title ?? path.split("/").pop() ?? "";
   const empty = each.type === "object" ? {} : "";
   const [name, setName] = useState("");
   const pattern = schema.propertyNames?.pattern;
-  const usable = !(name in entries) && (!pattern || new RegExp(pattern).test(name));
+  // `in` は、`toString` のような、どのオブジェクトにもある名前まで「ある」と答える。
+  const taken = Object.hasOwn(entries, name);
+  const usable = !taken && (!pattern || new RegExp(pattern).test(name));
   const set = (key: string, item: Value) => {
     const next = { ...entries };
     if (item === undefined) delete next[key];
@@ -699,7 +701,7 @@ function Entries({ schema, value, onChange, path, required, problems }: FieldPro
           {text.add(title)}
         </button>
         {name !== "" && !usable && (
-          <p className="form__error">{name in entries ? text.taken : text.malformed}</p>
+          <p className="form__error">{taken ? text.taken : text.malformed}</p>
         )}
       </div>
     </fieldset>

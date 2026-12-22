@@ -371,6 +371,40 @@ def test_cost_that_cannot_be_read_is_tried_again_later(
     assert costs.view(management)["state"] == READY
 
 
+def test_cost_that_was_read_is_shown_even_when_it_cannot_be_kept(
+    platform: Platform,
+    azure: demo.DemoAzure,
+    records: Records,
+    directory: Directory,
+    hub: demo.DemoGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """読めた費用は、保存に失敗しても、捨てない。"""
+
+    def broken(*args: object) -> None:
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(records, "put", broken)
+    costs = _costs(platform, Counted(azure), records, directory, hub)
+    management = _subscription(directory, platform.subscriptions["management"])
+
+    assert costs.view(management)["state"] == READY
+
+
+def test_landing_zone_vended_after_the_allocation_waits_for_the_next_one(
+    costs: Costs, directory: Directory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """配賦を計算したあとに払い出されたものは、行がない。落ちないで、待ちにする。"""
+    landing = next(s for s in directory.all() if s.kind == "landing-zone")
+    month = costs.view(landing)["month"]
+    found = costs._allocated(month)
+    assert found is not None
+    others = {**found, "rows": [row for row in found["rows"] if row["id"] != landing.id]}
+    monkeypatch.setattr(costs, "_allocated", lambda month: others)
+
+    assert costs._share(landing, month) == {"state": module.PENDING}
+
+
 def test_allocation_waits_until_every_cost_is_read(
     platform: Platform,
     azure: demo.DemoAzure,
@@ -430,8 +464,8 @@ def test_cost_labels_follow_the_language_of_the_screen(client: TestClient) -> No
     assert view["by"]["tag"][-1]["name"] == "(without this tag)"
 
 
-def test_folded_rest_starts_with_other_in_both_languages() -> None:
-    """画面は、まとめた行を、名前の頭（「その他（」「Other (」）で見分ける。"""
+def test_folded_rest_is_marked_and_named_in_both_languages() -> None:
+    """画面は、まとめた行を、名前ではなく印（`folded`）で見分ける。"""
     many = {f"service-{number}": float(100 - number) for number in range(module.SHOWN + 2)}
     one_more = {f"service-{number}": float(100 - number) for number in range(module.SHOWN + 1)}
 
@@ -439,3 +473,8 @@ def test_folded_rest_starts_with_other_in_both_languages() -> None:
         assert module._top(many)[-1]["name"] == "Other (2 items)"
         assert module._top(one_more)[-1]["name"] == "Other (1 item)"
     assert module._top(many)[-1]["name"] == "その他（2 件）"
+    assert [row.get("folded", False) for row in module._top(many)] == [False] * module.SHOWN + [
+        True
+    ]
+    # まとめるほどないときは、印の付いた行はない（「その他」という名前のサービスがあっても）。
+    assert not any(row.get("folded") for row in module._top({"その他（共通）": 1.0}))

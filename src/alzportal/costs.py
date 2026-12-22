@@ -186,7 +186,10 @@ class Costs:
         found = self._allocated(month)
         if found is None:
             return {"state": PENDING}
-        row = next(row for row in found["rows"] if row["id"] == subscription.id)
+        row = next((row for row in found["rows"] if row["id"] == subscription.id), None)
+        if row is None:
+            # 配賦を計算したあとに、払い出された。次に計算するまで、額は出せない。
+            return {"state": PENDING}
         return {
             "state": READY,
             "amount": row["allocated"],
@@ -289,10 +292,14 @@ class Costs:
     def _refresh(self, subscription_id: str) -> None:
         try:
             record = self._read(subscription_id)
-            self._records.put(COST, subscription_id, _pack(record))
             with self._lock:
                 self._memory[subscription_id] = record
                 self._failed.pop(subscription_id, None)
+            try:
+                self._records.put(COST, subscription_id, _pack(record))
+            except Exception as error:
+                # 読めた費用は、捨てない。保存できなかった分は、次に起動したときに、読み直す。
+                log.warning("費用を保存できなかった（%s）: %s", subscription_id, error)
         except Exception as error:
             # 裏で動くので、ここで止める。画面には「読めませんでした」と出し、しばらくして試し直す。
             log.error("費用を読めなかった（%s）: %s", subscription_id, error)
@@ -439,13 +446,13 @@ def _top(totals: Mapping[str, float]) -> list[dict[str, Any]]:
     rows = [{"name": name, "cost": cost} for name, cost in ranked[:SHOWN]]
     rest = sum(cost for _, cost in ranked[SHOWN:])
     if len(ranked) > SHOWN:
-        # 画面は、この行の名前（「その他（」「Other (」で始まる）で、まとめた行と見分ける。
         folded = len(ranked) - SHOWN
         name = t(
             f"{_other()}（{folded} 件）",
             f"{_other()} ({folded} {'item' if folded == 1 else 'items'})",
         )
-        rows.append({"name": name, "cost": rest})
+        # 画面は、まとめた行を `folded` で見分ける（色を抑える）。
+        rows.append({"name": name, "cost": rest, "folded": True})
     return rows
 
 

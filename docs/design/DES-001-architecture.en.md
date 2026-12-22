@@ -2,8 +2,8 @@
 id: DES-001
 title: Architecture (overall design)
 status: approved
-updated: 2026-12-21
-source_hash: "1d5a224f9949"
+updated: 2026-12-22
+source_hash: "c2ea3d870c05"
 ---
 
 # Architecture (overall design)
@@ -64,7 +64,10 @@ The whole is divided into two parts ([ADR-0014](../adr/ADR-0014-control-plane-ou
 | `config/` | All input. `platform.yaml`, `settings.yaml`, `profiles/`, the list of stacks, the management group hierarchy, policy settings and the list of roles, landing zone definitions, team definitions |
 | `schemas/` | JSON Schemas for the input and for document front matter. The portal forms are also built from them |
 | `modules/config/` | Terraform module that reads the settings and builds resource names and IDs from the naming rules. Used by every stack |
+| `modules/management-groups/` | A management group hierarchy. The production and canary stacks use the same module |
 | `modules/policy/` | Policy definitions, assignments and role assignments. The production and canary stacks use the same module |
+| `modules/subscription-settings/` | Settings per subscription (Defender for Cloud, sending the activity log, Service Health notifications, the place for AMBA alerts). Platform subscriptions and vended subscriptions use the same module |
+| `modules/firewall-rules/` | Turns firewall rules into rule collection groups. The shared rules (connectivity stack) and the rules per vending (vending stack) use the same module |
 | `stacks/` | Terraform stacks. The list is in `config/stacks.yaml` |
 | `lib/` | The library the `alz` provider reads. The ALZ library version, the hierarchy definition (generated from the settings), and policies specific to this platform |
 | `src/alzkit/` | Python tooling. Validation of settings and documents, seeding, plan checks, pipeline helpers, clients for the live specs |
@@ -73,10 +76,12 @@ The whole is divided into two parts ([ADR-0014](../adr/ADR-0014-control-plane-ou
 | `tests/plan/` | Plan checks |
 | `tests/spec/` | Live specs |
 | `tests/e2e/` | Browser end-to-end tests of the portal |
+| `tests/agents/` | Evaluations of the agents (questions, and the conditions an answer must meet) |
 | `portal/` | The screens of the self-service portal (TypeScript, React) |
 | `samples/` | Sample app used for the end-to-end check. Not part of the platform |
 | `docs/` | Documents |
-| `.github/workflows/` | Static check CI, platform pipeline, vending pipeline, portal pipeline |
+| `.github/workflows/` | Static check CI (`ci.yaml`), platform pipeline (`landing-zone.yaml`), vending pipeline (`vending.yaml`), portal pipeline (`portal.yaml`), the shared part that handles one stack (`terraform.yaml`), weekly checks (`updates.yaml`), agent evaluations (`agents.yaml`), the sample app (`samples.yaml`) |
+| `.github/actions/` | Steps shared by the workflows (setting up tools, turning results into issues) |
 
 ### Rules for keeping it simple
 
@@ -107,7 +112,7 @@ without the costly parts. What costs money is written in the item definitions (t
 | Item | Key | free | production | Description | What costs money |
 |:--|:--|:--|:--|:--|:--|
 | Azure Firewall | `firewall` | off | on | Places Azure Firewall in the hub. When disabled, corp spokes have no outbound path to the internet. | Hourly charge of Azure Firewall and the amount of data processed |
-| Azure Firewall SKU | `firewall_sku` | Standard | Premium | SKU used when firewall is enabled. Premium also does intrusion detection and prevention (deny). Basic cannot be chosen because it has no DNS proxy (used for name resolution in the spokes). Changing the SKU recreates the firewall policy for that SKU. The same run also recreates the rules of each landing zone, so the traffic those rules allow stops in the meantime (a few minutes to about 20 minutes). | The hourly charge of Azure Firewall differs by SKU |
+| Azure Firewall SKU | `firewall_sku` | Standard | Premium | SKU used when firewall is enabled. Premium also does intrusion detection and prevention (deny). Basic cannot be chosen because it has no DNS proxy (used for name resolution in the spokes). Changing the SKU recreates the firewall policy for that SKU. The same run also recreates the rules of each landing zone, so the traffic those rules allow stops in the meantime (up to about 35 minutes). | The hourly charge of Azure Firewall differs by SKU |
 | Azure Bastion | `bastion` | off | on | Places Azure Bastion in the hub. | Hourly charge of Azure Bastion |
 | Azure Bastion SKU | `bastion_sku` | Standard | Premium | SKU used when bastion is enabled. Developer cannot be chosen because it cannot reach peered networks. | The hourly charge of Azure Bastion differs by SKU |
 | DNS Private Resolver | `dns_private_resolver` | off | on | Needed for name resolution with on-premises networks, and for landing zones that use Foundry Agent Service over private networks. Used together with firewall (without the firewall, the hub is not linked to the Private DNS zones, and the VNets of the landing zones cannot use the forwarding rules). | Monthly charge per endpoint |

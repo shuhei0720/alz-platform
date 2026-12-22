@@ -2,10 +2,10 @@
 id: LRN-003
 title: Logs and security
 status: approved
-updated: 2026-12-20
+updated: 2026-12-22
 summary: How logs are collected, per-subscription settings, Defender, Sentinel, AMBA, immutable export, budgets, and notices
 minutes: 35
-source_hash: "06f65b2a3ba8"
+source_hash: "101820911e18"
 ---
 
 # Logs and security
@@ -79,7 +79,7 @@ It is created by [stacks/management/main.tf](../../stacks/management/main.tf).
         }
 ```
 
-(Lines 75-86 of [stacks/management/main.tf](../../stacks/management/main.tf))
+(Lines 72-83 of [stacks/management/main.tf](../../stacks/management/main.tf))
 
 | Setting | Value | Reason |
 |:--|:--|:--|
@@ -346,7 +346,7 @@ resource "azapi_update_resource" "archive_retention" {
   }
 ```
 
-(Lines 167-179 of [stacks/log-archive/main.tf](../../stacks/log-archive/main.tf))
+(Lines 164-176 of [stacks/log-archive/main.tf](../../stacks/log-archive/main.tf))
 
 - The `log-archive` stack is not destroyed even when the platform is destroyed (`kept` in [config/stacks.yaml](../../config/stacks.yaml)). Exported logs cannot be deleted until their period passes, so destroying it would fail. A rebuilt platform keeps using the same export destination.
 - It is placed after `management-groups` and before `management`. The export rule cannot be created without the destination.

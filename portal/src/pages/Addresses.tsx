@@ -156,7 +156,7 @@ export function AddressesPage({ session }: { session: Session }) {
         </Callout>
       ) : addresses.isPending ? (
         <Loading label={text.loading} />
-      ) : addresses.isError ? (
+      ) : addresses.isLoadingError ? (
         <ErrorState error={addresses.error} onRetry={() => addresses.refetch()} />
       ) : addresses.data.pools.length === 0 ? (
         <Empty title={text.noPools}>

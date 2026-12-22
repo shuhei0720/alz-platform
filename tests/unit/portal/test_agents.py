@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from alzkit import config, naming
 from alzkit.config import AgentLimits, Platform
+from alzkit.paths import RepoPaths
 from alzportal import demo, demo_agents, i18n
 from alzportal.agents import usage
 from alzportal.agents.conversations import Agents
@@ -69,6 +70,21 @@ def _tools_of(foundry: demo.DemoFoundry, project: str, name: str) -> dict[str, A
         tool.get("server_label") or tool["name"]: tool
         for tool in foundry.versions[(project, name)][-1]["definition"]["tools"]
     }
+
+
+def test_every_tool_has_a_name_for_the_screen(repo: RepoPaths) -> None:
+    """画面は、使ったツールを、読んだ画面の名前で出す。名前がないと、英字の名前がそのまま出る。"""
+    # ツールの一覧は、`run` の中の、名前から処理への対応。
+    source = (repo.root / "src/alzportal/agents/tools.py").read_text(encoding="utf-8")
+    handlers = source[source.index("handlers: dict[str, Callable[..., Any]] = {") :]
+    names = re.findall(r'"(\w+)": self\._', handlers[: handlers.index("\n        }")])
+    assert "retail_prices" in names
+
+    screen = (repo.root / "portal/src/pages/Agents.tsx").read_text(encoding="utf-8")
+    block = screen[screen.index("const FUNCTIONS = defineText") :]
+    japanese, english = block[: block.index("\n);")].split("\n  },\n  {\n")
+    for labels in (japanese, english):
+        assert set(names) <= set(re.findall(r"^    (\w+):", labels, re.M))
 
 
 # --- 構成の相談 ---------------------------------------------------------------

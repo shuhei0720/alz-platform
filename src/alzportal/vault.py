@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -19,7 +18,7 @@ import httpx
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
 
-from alzkit.arm import AccessToken, TokenCredential
+from alzkit.arm import Bearer, TokenCredential
 
 VAULT_SCOPE = "https://vault.azure.net/.default"
 KEY_API = "2025-07-01"
@@ -50,10 +49,9 @@ class SigningKey:
         *,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
-        self._credential = credential
+        self._bearer = Bearer(credential, VAULT_SCOPE)
         # どの画面も、初期設定が済んでいるかを見る。応えないときに、画面を長く待たせない。
         self._http = httpx.Client(base_url=vault_uri, transport=transport, timeout=10)
-        self._token: AccessToken | None = None
 
     def read(self) -> Key | None:
         """いまの版の鍵。秘密の部分は、返ってこない。鍵がなければ None。"""
@@ -79,14 +77,11 @@ class SigningKey:
         return _decode(self._checked(self._request("POST", path, json=body)).json()["value"])
 
     def _request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
-        # 期限の 5 分前に取り直す。
-        if self._token is None or self._token.expires_on - time.time() < 300:
-            self._token = self._credential.get_token(VAULT_SCOPE)
         return self._http.request(
             method,
             path,
             params={"api-version": KEY_API},
-            headers={"Authorization": f"Bearer {self._token.token}"},
+            headers={"Authorization": self._bearer()},
             **kwargs,
         )
 

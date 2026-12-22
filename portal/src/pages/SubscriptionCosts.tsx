@@ -107,9 +107,6 @@ const TEXT = defineText(
   },
 );
 
-/** まとめた行（その他）の名前。API が、言語に合わせて付ける（「その他（3 件）」、「Other (3 items)」）。 */
-export const FOLDED = /^(その他（|Other \()/;
-
 const DIMENSIONS = ["service", "resource_group", "resource", "tag"] as const;
 type Dimension = (typeof DIMENSIONS)[number];
 
@@ -120,7 +117,8 @@ export function SubscriptionCosts({ subscription }: { subscription: Subscription
   const costs = useCosts(subscription.id, params.get("month") ?? "", params.get("tag") ?? "");
 
   if (costs.isPending) return <Loading label={text.loading} />;
-  if (costs.isError) return <ErrorState error={costs.error} onRetry={() => costs.refetch()} />;
+  if (costs.isLoadingError)
+    return <ErrorState error={costs.error} onRetry={() => costs.refetch()} />;
   const view = costs.data;
   if (view.state !== "ready") return <CostNotReady state={view.state} />;
 
@@ -359,7 +357,7 @@ function Breakdown({ view, dimension }: { view: Ready; dimension: Dimension }) {
       ),
       value: row.cost,
       // まとめた行（その他）は、色を抑える。
-      quiet: FOLDED.test(row.name),
+      quiet: Boolean(row.folded),
     };
   });
   return (

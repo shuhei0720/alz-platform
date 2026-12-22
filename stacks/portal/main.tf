@@ -15,17 +15,6 @@ module "config" {
   config_dir = "${path.root}/../../config"
 }
 
-variable "release" {
-  description = "使う配布物の名前（コミット ID）。ポータルのパイプラインが、ストレージに置いてから渡す。"
-  type        = string
-  nullable    = false
-
-  validation {
-    condition     = can(regex("^[0-9a-f]{40}$", var.release))
-    error_message = "release には、コミット ID（16 進数 40 文字）を渡す。"
-  }
-}
-
 locals {
   portal        = module.config.portal
   seed          = module.config.seed
@@ -107,7 +96,9 @@ resource "azapi_resource" "app" {
           resources = { cpu = 0.5, memory = "1Gi" }
         }]
         # アクセスがなければ 0 まで縮小する。使っていない間は、費用がかからない。
-        scale = { minReplicas = 0, maxReplicas = 2 }
+        # レプリカは 1 つまで。ポータルは、起動の重なりを防ぐロックや、覚えている答えを、プロセスの
+        # 中に持つ。2 つに増えると、同じ操作を 2 回起動できてしまう（docs/design/DES-007-portal.md）。
+        scale = { minReplicas = 0, maxReplicas = 1 }
       }
     }
   }

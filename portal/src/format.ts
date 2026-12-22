@@ -57,12 +57,10 @@ export function resourceName(id: string) {
   const group = /\/resourcegroups\/([^/]+)/i.exec(id)?.[1] ?? "";
   const provider = /\/providers\/(.+)\/[^/]+$/i.exec(id)?.[1] ?? "";
   const name = parts[parts.length - 1] ?? id;
+  const japanese = currentLanguage() === "ja";
   if (parts.length === 2)
-    return {
-      name: currentLanguage() === "ja" ? "サブスクリプション自体" : "The subscription itself",
-      where: "",
-    };
-  return { name, where: [group, provider].filter(Boolean).join(" ・ ") };
+    return { name: japanese ? "サブスクリプション自体" : "The subscription itself", where: "" };
+  return { name, where: [group, provider].filter(Boolean).join(japanese ? " ・ " : " · ") };
 }
 
 /** 個数。3 桁ごとに区切る。 */
@@ -75,6 +73,20 @@ export function addressesIn(prefixLength: number) {
   return 2 ** (32 - prefixLength);
 }
 
+// 日時の書き方。言語ごとに 1 つ作って、使い回す。
+const TIMES = new Map<string, Intl.DateTimeFormat>();
+
+/** 日時（ISO 8601）を、日付と時刻で。 */
+export function timeName(value: string) {
+  const key = locale();
+  let format = TIMES.get(key);
+  if (!format) {
+    format = new Intl.DateTimeFormat(key, { dateStyle: "medium", timeStyle: "short" });
+    TIMES.set(key, format);
+  }
+  return format.format(new Date(value));
+}
+
 /** 日時（ISO 8601）を「2026/12/05」の形に。読めなければ、空。 */
 export function dateName(value: string) {
   const date = new Date(value);
@@ -84,8 +96,26 @@ export function dateName(value: string) {
 
 /** CSV の 1 つの欄。区切りや引用符、改行を含むものは、引用符で囲む。表計算ソフトが式として読まないよう、
  * 式の頭の文字（=、+、-、@）で始まるものには、頭に ' を付ける。 */
-export function csvCell(value: string | number) {
+function csvCell(value: string | number) {
   let text = String(value);
   if (/^[=+\-@]/.test(text)) text = `'${text}`;
   return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+}
+
+/**
+ * 表を CSV にして、ブラウザーに保存させる。ファイルの名前は、`name` と今日の日付（その人の時刻で）。
+ * 表計算ソフトが文字コードを取り違えないよう、頭に BOM を付ける。
+ */
+export function saveCsv(name: string, lines: (string | number)[][]) {
+  const csv = lines.map((line) => line.map(csvCell).join(",")).join("\r\n");
+  const now = new Date();
+  const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
+    .map((part) => String(part).padStart(2, "0"))
+    .join("-");
+  const url = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${name}-${day}.csv`;
+  link.click();
+  URL.revokeObjectURL(url);
 }

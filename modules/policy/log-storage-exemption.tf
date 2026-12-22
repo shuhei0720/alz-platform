@@ -52,8 +52,3 @@ resource "azapi_resource" "log_storage_exemption" {
     error_message_regex = concat(local.retry.error_message_regex, ["PolicyAssignmentNotFound"])
   })
 }
-
-moved {
-  from = azapi_resource.log_storage_exemption[0]
-  to   = azapi_resource.log_storage_exemption["logs"]
-}

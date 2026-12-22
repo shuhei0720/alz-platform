@@ -2,8 +2,8 @@
 id: ADR-0028
 title: Split the pipeline in two by who makes the change
 status: approved
-updated: 2026-12-18
-source_hash: "82ede69f6eb9"
+updated: 2026-12-22
+source_hash: "e2e5e046ff1c"
 ---
 
 # ADR-0028: Split the pipeline in two by who makes the change
@@ -42,8 +42,8 @@ Split the pipeline in two by who makes the change.
   [ADR-0038](ADR-0038-teams-in-entra.en.md)) go to the vending pipeline; everything else goes to the platform pipeline.
   A request does not start the platform pipeline.
 - Static checks and unit tests (`ci.yaml`) run for every change. Definitions are validated there.
-- In both pipelines, the vending stack runs with the latest content of the branch (for a pull request, the pull
-  request's content).
+- In both pipelines, the stacks whose definitions requests change (teams, vending, purchases of reservations) run
+  with the latest content of the branch (for a pull request, the pull request's content).
   Other stacks run with the commit that started the pipeline.
 
 ### Platform pipeline
@@ -95,15 +95,18 @@ Split the pipeline in two by who makes the change.
 - The number of workflows does not increase (the always-on part's workflow is removed, and the vending workflow is
   added).
 
-- The platform pipeline is long. Even if a request is merged while it runs, the final application to the vendings is
-  done with the latest content, which includes that request.
+- The platform pipeline is long. Even if a request is merged while it runs, the final application to the teams,
+  vendings and purchases is done with the latest content, which includes that request.
   Running with the old definitions from when the pipeline started would roll back requests that had just been
-  applied (removing an exemption that was added, or recreating a vending that was cancelled).
+  applied (removing an exemption that was added, recreating a vending that was cancelled, or deleting an application
+  that was just registered).
+  A purchase cannot be removed, so the plan check would refuse a reservation that was just bought and is missing
+  from the definition, and the platform pipeline would fail.
 
 ## Consequences
 
-- If another platform change is merged while the platform pipeline runs, the final application to the vendings uses
-  the newer content and runs before the newer platform change.
+- If another platform change is merged while the platform pipeline runs, the final application to the teams,
+  vendings and purchases uses the newer content and runs before the newer platform change.
   A vending that depends on the newer platform change fails, but it is applied again and fixed at the end of the
   newer run that follows right after.
 - Changes to the vending mechanism (`stacks/landing-zones`) have no canary copy. They are applied to all vendings at

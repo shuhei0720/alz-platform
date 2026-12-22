@@ -10,6 +10,8 @@ from alzkit import models
 from alzkit.arm import ArmClient
 from alzkit.config import AgentModel, Price
 
+from .conftest import FakeCredential
+
 TODAY = datetime.date(2026, 12, 19)
 PRICE = Price(input=159.095, cached_input=7.95475, cache_write=198.86875, output=795.475)
 TERRA = AgentModel(name="gpt-6.1-terra", version="2026-10-26", capacity=100, price=PRICE)
@@ -21,16 +23,6 @@ RETAIL = {
         "output": {795.475},
     }
 }
-
-
-class Token:
-    token = "token"
-    expires_on = 2**62
-
-
-class Credential:
-    def get_token(self, *scopes: str) -> Token:
-        return Token()
 
 
 def offered(name: str, version: str, *, retires: str = "2027-10-26", ga: bool = True):
@@ -223,7 +215,7 @@ def test_the_catalog_keeps_one_entry_per_version_on_global_standard() -> None:
         ]
         return httpx.Response(200, json={"value": value})
 
-    with ArmClient(Credential(), transport=httpx.MockTransport(handle)) as arm:
+    with ArmClient(FakeCredential(), transport=httpx.MockTransport(handle)) as arm:
         found = models.offered(arm, "00000000-0000-0000-0000-000000000000", "japaneast")
 
     assert found == [

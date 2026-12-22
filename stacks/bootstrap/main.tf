@@ -56,7 +56,7 @@ resource "azapi_resource" "identity" {
 
   type      = "Microsoft.ManagedIdentity/userAssignedIdentities@2024-11-30"
   parent_id = local.control.resource_group_id
-  name      = "id-${module.config.root_id}-cicd-${each.key}"
+  name      = "${basename(local.control.cicd_identity_id_prefix)}${each.key}"
   location  = local.control.location
   tags      = local.tags
 

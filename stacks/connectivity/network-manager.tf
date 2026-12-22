@@ -7,9 +7,6 @@
 locals {
   # 構成を反映するリージョン。
   target_locations = keys(local.regions)
-  # ハブのゲートウェイを、スポークから使わせるか。
-  use_hub_gateway = local.toggles.expressroute_gateway || local.toggles.vpn_gateway
-
   # 同じ親を持つプールを同時に作ると、片方が「前提条件に合わない」で断られる。待ってやり直す。
   retry_pool_busy = ["PreconditionFailed"]
 
@@ -177,8 +174,9 @@ resource "azapi_resource" "hub_and_spoke" {
       appliesToGroups = [{
         networkGroupId    = azapi_resource.spoke_group["${each.key}/corp"].id
         groupConnectivity = "None"
-        useHubGateway     = local.use_hub_gateway ? "True" : "False"
-        isGlobal          = "False"
+        # ハブにゲートウェイがあれば、スポークから使わせる。
+        useHubGateway = local.gateway ? "True" : "False"
+        isGlobal      = "False"
       }]
       isGlobal              = "False"
       deleteExistingPeering = "True"

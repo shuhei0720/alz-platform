@@ -7,6 +7,7 @@
   設定やスキーマから生成する。手で書いた内容が設定とずれるのを防ぐ。
 - コードの抜き出し（コードブロックの直後に、元のファイルと行番号を書いたもの）は、
   そのファイルのその行と同じであることを確かめる。コードを変えて、抜き出しが古くなるのを防ぐ。
+  申請で書き換わるファイル（設定、払い出しとチームの定義）は、行番号で指さない。
 - 正本は日本語。英語版は同じ場所に `<名前>.en.md` で置き、訳したときの日本語の本文のハッシュ
   （`source_hash`）を見出し情報に書く。訳がない文書は問題に、訳が古い文書は注意にする（ADR-0048）。
 """
@@ -36,7 +37,6 @@ DIRECTORY_BY_PREFIX = {
     "GUIDE": "guide",
     "LRN": "learn",
 }
-LANGUAGES = ("ja", "en")
 STATUS_LABEL = {
     "ja": {"draft": "作成中", "approved": "承認済み", "superseded": "廃止"},
     "en": {"draft": "Draft", "approved": "Approved", "superseded": "Superseded"},
@@ -66,6 +66,13 @@ EXCERPT_SOURCE = re.compile(
 
 日本語は `（[名前](パス) の 3〜11 行目）`、英語は `(Lines 3 to 11 of [名前](パス))`。
 後ろに注記を足してよい。
+"""
+REQUEST_WRITTEN = ("config/settings.yaml", "config/landing-zones/", "config/teams/")
+"""申請（ポータルが作る PR）が書き換えるファイル。
+
+行がずれても、申請の PR は文書を一緒に直せないので、ここからの抜き出しは、行番号で指さない
+（`（[名前](パス) から）` と書く。中身は、書いたときの見本として読む）。
+ポータルが変えてよい範囲（.github/workflows/ci.yaml の「Limit what the portal may change」）と同じ。
 """
 REQUIREMENT_ROW = re.compile(r"^\|\s*((?:FR|NFR)-[A-Z]+-[0-9]{2,})\s*\|", re.MULTILINE)
 GENERATED = re.compile(
@@ -464,6 +471,19 @@ def _check_excerpts(paths: RepoPaths, path: Path) -> list[Problem]:
         resolved = (path.parent / item.target).resolve()
         if not resolved.is_file():
             continue  # リンク切れは _check_links が出す
+        if resolved.is_relative_to(paths.root) and paths.relative(resolved).startswith(
+            REQUEST_WRITTEN
+        ):
+            problems.append(
+                Problem(
+                    source,
+                    "",
+                    f"{item.line} 行目のコードの抜き出しは、申請で書き換わるファイル"
+                    f"（{item.target}）を行番号で指しています。"
+                    "行番号を書かずに「から」と書いてください",
+                )
+            )
+            continue
         code = resolved.read_text(encoding="utf-8").splitlines()
         if code[item.first - 1 : item.last] == item.code:
             continue

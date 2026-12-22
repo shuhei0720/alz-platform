@@ -1,7 +1,7 @@
 # Documents
 
 The requirements, design and operations procedures of the platform, and the guides for users, are managed here.
-The same content can also be read in the self-service portal (phase 6).
+The same content can also be read in the self-service portal ("Documents" and "Learn").
 
 ## List of documents
 
@@ -20,7 +20,7 @@ The same content can also be read in the self-service portal (phase 6).
 | ADR-0010 | [Authenticate with managed identities and OIDC, and keep no secrets](adr/ADR-0010-no-secrets.en.md) | Approved | 2026-12-17 |
 | ADR-0011 | [Enforce what agents can read with Azure permissions and filtering in the portal](adr/ADR-0011-agent-read-scope.en.md) | Approved | 2026-12-19 |
 | ADR-0012 | [Place AI workloads in the existing management group hierarchy](adr/ADR-0012-ai-workloads.en.md) | Approved | 2026-12-20 |
-| ADR-0013 | [Keep documents in the repository and show them in the portal](adr/ADR-0013-documentation.en.md) | Approved | 2026-12-17 |
+| ADR-0013 | [Keep documents in the repository and show them in the portal](adr/ADR-0013-documentation.en.md) | Approved | 2026-12-22 |
 | ADR-0014 | [Keep the always-on part outside the platform, so that the platform can be created and destroyed](adr/ADR-0014-control-plane-outside-landing-zone.en.md) | Approved | 2026-12-17 |
 | ADR-0015 | [Allocate the platform cost in proportion to each user's cost](adr/ADR-0015-platform-cost-allocation.en.md) | Approved | 2026-12-18 |
 | ADR-0016 | [Terraform sets the Defender for Cloud plans and notification contacts, and exemptions are managed with requests and pull requests](adr/ADR-0016-defender-for-cloud.en.md) | Approved | 2026-12-20 |
@@ -35,7 +35,7 @@ The same content can also be read in the self-service portal (phase 6).
 | ADR-0025 | [One repository corresponds to one platform. To deploy to another environment, fork it](adr/ADR-0025-one-repository-per-platform.en.md) | Approved | 2026-12-18 |
 | ADR-0026 | [Vending runs one stack, once for each landing zone](adr/ADR-0026-one-run-per-landing-zone.en.md) | Approved | 2026-12-18 |
 | ADR-0027 | [Platform changes go through the canary hierarchy before they reach production](adr/ADR-0027-canary-first.en.md) | Approved | 2026-12-18 |
-| ADR-0028 | [Split the pipeline in two by who makes the change](adr/ADR-0028-pipelines-by-who-changes.en.md) | Approved | 2026-12-18 |
+| ADR-0028 | [Split the pipeline in two by who makes the change](adr/ADR-0028-pipelines-by-who-changes.en.md) | Approved | 2026-12-22 |
 | ADR-0029 | [Terraform places the per-subscription settings, instead of policy remediation](adr/ADR-0029-subscription-settings-by-terraform.en.md) | Approved | 2026-12-20 |
 | ADR-0030 | [Enforce the service guardrails in both profiles](adr/ADR-0030-service-guardrails.en.md) | Approved | 2026-12-19 |
 | ADR-0031 | [The portal puts a Python API and React screens in one container, on Container Apps](adr/ADR-0031-portal-on-container-apps.en.md) | Approved | 2026-12-18 |
@@ -56,32 +56,32 @@ The same content can also be read in the self-service portal (phase 6).
 | ADR-0046 | [Let IPAM choose subnet ranges, and let vended VNets be enlarged through a request](adr/ADR-0046-vnet-growth.en.md) | Approved | 2026-12-21 |
 | ADR-0047 | [Before removing costly parts, the side that uses them lets go first](adr/ADR-0047-detach-before-removal.en.md) | Approved | 2026-12-20 |
 | ADR-0048 | [Provide the documents and the portal in two languages, Japanese and English](adr/ADR-0048-bilingual-documents-and-portal.en.md) | Approved | 2026-12-20 |
-| ADR-0049 | [Change the firewall SKU by creating the policy again](adr/ADR-0049-firewall-sku-change.en.md) | Approved | 2026-12-21 |
-| DES-001 | [Architecture (overall design)](design/DES-001-architecture.en.md) | Approved | 2026-12-21 |
-| DES-002 | [Detailed design (base of the always-on part)](design/DES-002-control-plane.en.md) | Approved | 2026-12-21 |
+| ADR-0049 | [Change the firewall SKU by creating the policy again](adr/ADR-0049-firewall-sku-change.en.md) | Approved | 2026-12-22 |
+| DES-001 | [Architecture (overall design)](design/DES-001-architecture.en.md) | Approved | 2026-12-22 |
+| DES-002 | [Detailed design (base of the always-on part)](design/DES-002-control-plane.en.md) | Approved | 2026-12-22 |
 | DES-003 | [Detailed design (management groups and policies)](design/DES-003-governance.en.md) | Approved | 2026-12-21 |
-| DES-004 | [Detailed design (log platform, notifications, budgets)](design/DES-004-management.en.md) | Approved | 2026-12-20 |
-| DES-005 | [Detailed design (network)](design/DES-005-network.en.md) | Approved | 2026-12-21 |
-| DES-006 | [Detailed design (vending)](design/DES-006-vending.en.md) | Approved | 2026-12-21 |
-| DES-007 | [Detailed design (portal)](design/DES-007-portal.en.md) | Approved | 2026-12-21 |
+| DES-004 | [Detailed design (log platform, notifications, budgets)](design/DES-004-management.en.md) | Approved | 2026-12-22 |
+| DES-005 | [Detailed design (network)](design/DES-005-network.en.md) | Approved | 2026-12-22 |
+| DES-006 | [Detailed design (vending)](design/DES-006-vending.en.md) | Approved | 2026-12-22 |
+| DES-007 | [Detailed design (portal)](design/DES-007-portal.en.md) | Approved | 2026-12-22 |
 | DES-008 | [Detailed design (teams and app registrations)](design/DES-008-teams.en.md) | Approved | 2026-12-19 |
 | GUIDE-001 | [Using the portal](guide/GUIDE-001-portal.en.md) | Approved | 2026-12-21 |
 | GUIDE-002 | [Platform rules (guardrails) and exemptions](guide/GUIDE-002-guardrails.en.md) | Approved | 2026-12-21 |
 | LRN-001 | [Overview and philosophy](learn/LRN-001-overview.en.md) | Approved | 2026-12-21 |
 | LRN-002 | [Management groups and policy](learn/LRN-002-management-groups-and-policy.en.md) | Approved | 2026-12-22 |
-| LRN-003 | [Logs and security](learn/LRN-003-logs-and-security.en.md) | Approved | 2026-12-20 |
+| LRN-003 | [Logs and security](learn/LRN-003-logs-and-security.en.md) | Approved | 2026-12-22 |
 | LRN-004 | [Network](learn/LRN-004-network.en.md) | Approved | 2026-12-22 |
-| LRN-005 | [Vending and teams](learn/LRN-005-vending-and-teams.en.md) | Approved | 2026-12-20 |
-| LRN-006 | [Pipelines and identities](learn/LRN-006-pipelines-and-identities.en.md) | Approved | 2026-12-21 |
+| LRN-005 | [Vending and teams](learn/LRN-005-vending-and-teams.en.md) | Approved | 2026-12-22 |
+| LRN-006 | [Pipelines and identities](learn/LRN-006-pipelines-and-identities.en.md) | Approved | 2026-12-22 |
 | LRN-007 | [Finding your way around the code](learn/LRN-007-code-walkthrough.en.md) | Approved | 2026-12-22 |
-| LRN-008 | [Operations](learn/LRN-008-operations.en.md) | Approved | 2026-12-20 |
+| LRN-008 | [Operations](learn/LRN-008-operations.en.md) | Approved | 2026-12-22 |
 | LRN-009 | [Using the portal](learn/LRN-009-portal-operations.en.md) | Approved | 2026-12-21 |
-| OPS-001 | [Initial setup procedure (seeding)](operations/OPS-001-initial-setup.en.md) | Approved | 2026-12-21 |
-| OPS-002 | [Deploying and destroying the platform](operations/OPS-002-landing-zone-lifecycle.en.md) | Approved | 2026-12-21 |
-| OPS-003 | [Operations design](operations/OPS-003-operations.en.md) | Approved | 2026-12-20 |
+| OPS-001 | [Initial setup procedure (seeding)](operations/OPS-001-initial-setup.en.md) | Approved | 2026-12-22 |
+| OPS-002 | [Deploying and destroying the platform](operations/OPS-002-landing-zone-lifecycle.en.md) | Approved | 2026-12-22 |
+| OPS-003 | [Operations design](operations/OPS-003-operations.en.md) | Approved | 2026-12-22 |
 | OPS-004 | [Vending procedures](operations/OPS-004-vending.en.md) | Approved | 2026-12-21 |
 | OPS-005 | [End-to-end check (mock users and a sample app)](operations/OPS-005-end-to-end-check.en.md) | Approved | 2026-12-20 |
-| REQ-001 | [Requirements](requirements/REQ-001-requirements.en.md) | Approved | 2026-12-21 |
+| REQ-001 | [Requirements](requirements/REQ-001-requirements.en.md) | Approved | 2026-12-22 |
 <!-- generated:index:end -->
 
 ## Kinds of documents and where they are kept
@@ -111,7 +111,16 @@ The same content can also be read in the self-service portal (phase 6).
 
 - **File names are `<ID>-<name>.md`.** IDs are sequential numbers per kind, and missing numbers are not reused.
 - **Superseded documents are not deleted.** Set `status: superseded` and write the ID of the successor in `superseded_by`.
-- **Design decisions are recorded in ADRs.** To change a decision, write a new ADR and mark the old one as superseded.
+- **Design decisions are recorded in ADRs.** To replace a decision, write a new ADR and mark the old one as superseded.
+  To add details or verified results without changing the decision, add to the same ADR (and change its update date).
+- **Write in Japanese, and keep an English version next to it.** The English version is `<name>.en.md`. When you change
+  the Japanese version, fix the English one too and run `uv run alzkit docs translated <English file>` (it records the
+  hash of the Japanese body at the time of translation;
+  [ADR-0048](adr/ADR-0048-bilingual-documents-and-portal.en.md)).
+- **Name the source of a code excerpt.** Write `(Lines 3 to 11 of [name](path))` right after the code block, and the
+  check compares it with those lines. For files that requests rewrite (`config/settings.yaml`, landing zone and team
+  definitions), write `(From [name](path))` without line numbers, because a request's pull request cannot fix
+  documents along with it.
 - **Content determined by the settings is not written by hand.** The list of documents above and the table of toggles in the architecture document
   are generated from the settings and schemas. Do not edit the parts enclosed in `<!-- generated:... -->` directly.
 - **Requirements have IDs.** Tests show the corresponding requirement IDs with `@pytest.mark.req("...")`.
@@ -126,6 +135,14 @@ uv run alzkit docs check
 uv run alzkit docs generate
 ```
 
+```bash
+uv run alzkit docs translations
+```
+
 `check` validates the front matter, the correspondence of IDs, file names and locations, broken relative links,
-and whether the generated parts are up to date. CI runs the same validation.
+whether the generated parts are up to date, whether code excerpts match their source, and whether the English
+versions have the same number of headings and the same excerpt sources as the Japanese ones.
+CI runs the same validation.
 `generate` rewrites the generated parts.
+`translations` lists documents without an English version and documents whose Japanese version changed after the
+translation (the weekly check runs it too).

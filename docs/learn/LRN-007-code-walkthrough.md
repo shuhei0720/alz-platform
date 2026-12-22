@@ -139,9 +139,10 @@ module "config" {
 
 | コマンド | すること |
 |:--|:--|
-| `ci env`、`ci client-id`、`ci backend`、`ci state-exists` | サインインの設定、ID のクライアント ID、state の置き場所 |
+| `ci env`、`ci client-id`、`ci backend`、`ci state-exists`、`ci platform-deployed` | サインインの設定、ID のクライアント ID、state の置き場所、基盤がデプロイ済みか |
 | `ci landing-zone-mode`、`ci vending-mode` | 今回の実行で何をするか |
 | `ci landing-zones [--changed-from]` | 扱う払い出しの名前 |
+| `ci annotate-terraform` | Terraform の出力のエラーを、GitHub Actions の注釈にする |
 | `ci release build` / `upload` / `evaluation`、`ci portal-url`、`ci agents-changed` | ポータルの配布物、URL、エージェントの評価 |
 | `policy remediate`、`policy exemptions` | ポリシーの修復、期限が近いか過ぎた適用除外 |
 | `amba cleanup`、`vm-monitoring cleanup`、`detach <側>` | 部品を外すときの後片付けと、手放す手順（[ADR-0047](../adr/ADR-0047-detach-before-removal.md)） |
@@ -301,7 +302,7 @@ exemptions:
         return ledger.dns(principal)
 ```
 
-（[src/alzportal/app.py](../../src/alzportal/app.py) の 521〜524 行目）
+（[src/alzportal/app.py](../../src/alzportal/app.py) の 538〜541 行目）
 
 ![台帳（サブスクリプション、権限、DNS、ファイアウォール、適用除外）](../../portal/public/media/ledger.gif)
 

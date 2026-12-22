@@ -2,7 +2,7 @@
 id: DES-004
 title: 詳細設計書（ログ基盤、通知、予算）
 status: approved
-updated: 2026-12-20
+updated: 2026-12-22
 ---
 
 # 詳細設計書（ログ基盤、通知、予算）
@@ -215,6 +215,8 @@ Defender ポータルでの接続）は、[OPS-001](../operations/OPS-001-initia
 どのサブスクリプションにも、同じ設定を 1 つずつ置く（`modules/subscription-settings`）。
 置くのは、そのサブスクリプションを受け持つスタック。このスタックは、管理用とセキュリティ用に置く。
 接続用は `connectivity` スタック、払い出したサブスクリプションは `landing-zones` スタックが置く。
+ID 用のサブスクリプション（省略できる）には、どのスタックも、まだ置かない。使うときは、このスタックの対象に足し、
+このスタックの ID に、ID 用のサブスクリプションの共同作成者を与える必要がある。
 ポリシーの修復には任せない（[ADR-0029](../adr/ADR-0029-subscription-settings-by-terraform.md)）。
 プロファイルによる違いがあるのは、Defender for Cloud のプランと、AMBA のアラートだけ。
 

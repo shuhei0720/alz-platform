@@ -250,7 +250,7 @@ export function TeamsPage() {
       </header>
       {teams.isPending ? (
         <Loading label={text.loading} />
-      ) : teams.isError ? (
+      ) : teams.isLoadingError ? (
         <ErrorState error={teams.error} onRetry={() => teams.refetch()} />
       ) : teams.data.length === 0 ? (
         <Empty title={text.noTeams}>
@@ -304,7 +304,7 @@ export function TeamPage() {
   const team = useTeam(name);
 
   if (team.isPending) return <Loading label={text.loading} />;
-  if (team.isError) {
+  if (team.isLoadingError) {
     if (team.error instanceof ApiError && team.error.status === 404) {
       return (
         <Empty title={text.notFound}>
@@ -354,11 +354,11 @@ export function TeamPage() {
         </div>
         {found.manageable && (
           <p className="entry__foot">
-            <Link to={`/requests/new/team_change?team=${found.name}`}>
+            <Link to={`/requests/new/team_change?team=${encodeURIComponent(found.name)}`}>
               <PenLine size={13} aria-hidden="true" style={{ verticalAlign: "-2px" }} />{" "}
               {text.requestChange}
             </Link>
-            <Link to={`/requests/new/application?team=${found.name}`}>
+            <Link to={`/requests/new/application?team=${encodeURIComponent(found.name)}`}>
               <PenLine size={13} aria-hidden="true" style={{ verticalAlign: "-2px" }} />{" "}
               {text.requestApplication}
             </Link>
@@ -513,7 +513,7 @@ function AddMember({ team, onAdded }: { team: Team; onAdded: (team: Team) => voi
       {searched &&
         (candidates.isPending ? (
           <p className="muted">{words.searching}</p>
-        ) : candidates.isError ? (
+        ) : candidates.isLoadingError ? (
           <p role="alert" className="form__error">
             {candidates.error.message}
           </p>
@@ -548,7 +548,9 @@ function AddMember({ team, onAdded }: { team: Team; onAdded: (team: Team) => voi
         ))}
       <p className="muted">
         {words.account(
-          <Link to={`/requests/new/account?team=${team.name}`}>{words.accountLink}</Link>,
+          <Link to={`/requests/new/account?team=${encodeURIComponent(team.name)}`}>
+            {words.accountLink}
+          </Link>,
         )}
       </p>
     </search>

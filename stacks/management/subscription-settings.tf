@@ -3,6 +3,7 @@
 #
 # 設定は、そのサブスクリプションを受け持つスタックが行う。接続用は connectivity スタック、
 # 払い出したサブスクリプションは landing-zones スタック。
+# ID 用のサブスクリプション（省略できる）には、まだ置いていない（docs/design/DES-004-management.md の 6 章）。
 
 locals {
   subscriptions = {

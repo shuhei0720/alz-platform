@@ -2,10 +2,10 @@
 id: LRN-005
 title: Vending and teams
 status: approved
-updated: 2026-12-20
+updated: 2026-12-22
 summary: From landing zone and team definitions to subscriptions, VNets and access
 minutes: 40
-source_hash: "6322de88bdd2"
+source_hash: "81f72f0faa15"
 ---
 
 # Vending and teams
@@ -175,19 +175,23 @@ what was changed by hand to match the definitions.
 
 ### 3.3 Always run on the branch's latest content
 
-Only the vending stack runs on the latest content of the branch, not on the commit that started the workflow.
-
-From [.github/workflows/terraform.yaml](../../.github/workflows/terraform.yaml).
+Only the stacks whose definitions requests change (teams, vending, purchases of reservations) run on the latest content of the branch, not on the commit that started the workflow.
 
 ```yaml
-  # The vending stack always runs on the latest content of the branch (in a PR, the PR's content).
+  # Stacks that requests change (the ones both the platform and the vending pipeline apply)
+  # always run on the latest content of the branch (in a PR, the PR's content).
   # So that a request merged after the run started is not rolled back by the old definition from when it started.
   # Other stacks use the commit that started the workflow (an empty value does that).
-  CHECKOUT_REF: ${{ inputs.stack == 'landing-zones' && github.event_name != 'pull_request' && github.ref || '' }}
+  CHECKOUT_REF: >-
+    ${{ contains(fromJSON('["entra", "landing-zones", "purchases"]'), inputs.stack)
+    && github.event_name != 'pull_request' && github.ref || '' }}
 ```
+
+(Lines 56 to 62 of [.github/workflows/terraform.yaml](../../.github/workflows/terraform.yaml). The comments are in Japanese in the file.)
 
 For example, suppose a landing zone's request is merged after the daily run has started. If the daily run applied that landing zone with
 the definition from the commit it started on, it would undo the change that was just merged. Running on the latest content prevents this.
+The same would happen with a team's definition (an application that was just registered) and with the purchases of reservations, so they are handled the same way.
 
 ### 3.4 Plan and apply
 
@@ -532,11 +536,11 @@ From the table in [OPS-004](../operations/OPS-004-vending.en.md), the common one
 ```
 
 ```quiz
-? A landing zone request was merged while the daily run was in progress. Why does the vending stack run on the latest content of the branch?
+? A landing zone request was merged while the daily run was in progress. Why do the stacks whose definitions requests change run on the latest content of the branch?
 - Because the plan is faster on the latest content
 - To behave the same as the other stacks
 + Because applying with the old definition from when the run started would undo the request that was just merged
-> As the comment on CHECKOUT_REF in terraform.yaml says. Only the vending stack runs on the latest content of the branch. The other stacks run on the commit that started the run, so it is not about matching them.
+> As the comment on CHECKOUT_REF in terraform.yaml says. Only the stacks whose definitions requests change (teams, vending, purchases of reservations) run on the latest content of the branch. The other stacks run on the commit that started the run, so it is not about matching them.
 ```
 
 ```quiz

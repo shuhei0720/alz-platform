@@ -27,11 +27,10 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from alzkit import naming
+from alzkit.api_versions import MANAGEMENT_GROUP_API, RESOURCE_GROUP_API
 from alzkit.arm import ArmWriter
 from alzkit.config import Platform
 
-GROUP_API = "2023-04-01"
-RESOURCE_GROUP_API = "2025-04-01"
 STATES_API = "2019-10-01"
 REMEDIATION_API = "2021-10-01"
 GROUP_TYPE = "microsoft.management/managementgroups"
@@ -76,7 +75,7 @@ def subscriptions(arm: ArmWriter, platform: Platform) -> list[str]:
     top = naming.management_group_resource_id(naming.management_group_ids(platform)["root"])
     return sorted(
         item["name"]
-        for item in arm.list(f"{top}/descendants", GROUP_API)
+        for item in arm.list(f"{top}/descendants", MANAGEMENT_GROUP_API)
         if item["type"].lower() != GROUP_TYPE
     )
 

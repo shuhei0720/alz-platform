@@ -38,6 +38,24 @@ class TokenCredential(Protocol):
     def get_token(self, *scopes: str) -> AccessToken: ...
 
 
+class Bearer:
+    """1 つの宛先（スコープ）のトークン。呼ぶと、Authorization に入れる文字列を返す。
+
+    取ったトークンは、期限の 5 分前まで使い回す。Azure、Graph、テーブル、キーコンテナーなどの
+    クライアントが、それぞれ 1 つずつ持つ。
+    """
+
+    def __init__(self, credential: TokenCredential, scope: str) -> None:
+        self._credential = credential
+        self._scope = scope
+        self._token: AccessToken | None = None
+
+    def __call__(self) -> str:
+        if self._token is None or self._token.expires_on - time.time() < 300:
+            self._token = self._credential.get_token(self._scope)
+        return f"Bearer {self._token.token}"
+
+
 class ArmError(Exception):
     def __init__(self, response: httpx.Response) -> None:
         self.status_code = response.status_code
@@ -74,12 +92,11 @@ class ArmClient:
         その言語で返る。
         Resource Graph の検索結果は、いつも英語。
         """
-        self._credential = credential
+        self._bearer = Bearer(credential, ARM_SCOPE)
         self._http = httpx.Client(base_url=ARM_ENDPOINT, transport=transport, timeout=60)
         self._language = language
         self._max_attempts = max_attempts
         self._sleep = sleep
-        self._token: AccessToken | None = None
 
     def speaking(self, language: str) -> ArmClient:
         """同じサインインと接続のまま、Azure に頼む文の言語だけを変えたクライアント。
@@ -235,14 +252,8 @@ class ArmClient:
 
     # --- 内部 ---------------------------------------------------------------
 
-    def _bearer(self) -> str:
-        # 期限の 5 分前に取り直す。
-        if self._token is None or self._token.expires_on - time.time() < 300:
-            self._token = self._credential.get_token(ARM_SCOPE)
-        return self._token.token
-
     def _headers(self) -> dict[str, str]:
-        headers = {"Authorization": f"Bearer {self._bearer()}"}
+        headers = {"Authorization": self._bearer()}
         if self._language:
             headers["Accept-Language"] = self._language
         return headers
@@ -396,6 +407,13 @@ class ArmWriter(ArmClient):
             delay = min(delay or self._poll_interval, self._poll_interval)
             self._sleep(delay)
             waited += delay
+
+
+def writer(arm: ArmClient) -> ArmWriter:
+    """変更できるクライアントであることを確かめて返す。読むだけのもの（dry-run）なら、断る。"""
+    if not isinstance(arm, ArmWriter):
+        raise TypeError("変更には ArmWriter が要ります（--dry-run では実行しない）")
+    return arm
 
 
 class ArmOperationFailed(Exception):

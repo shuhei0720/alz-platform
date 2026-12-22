@@ -33,10 +33,7 @@ locals {
 
   # 作ったばかりのリソースグループや、登録したばかりのリソースプロバイダーは、
   # 反映されるまで少し時間がかかる。その間のエラーは、待ってやり直す。
-  retry_not_ready = [
-    "MissingSubscriptionRegistration",
-    "ResourceGroupNotFound",
-  ]
+  retry_not_ready = module.config.retry.not_ready
 }
 
 # --- リソースプロバイダー -------------------------------------------------------

@@ -13,7 +13,7 @@ import {
 import { Badge } from "../components/Badge";
 import { Empty, ErrorState, Loading } from "../components/States";
 import { defineText, useText } from "../i18n";
-import { Finding, LevelBadge, Lines } from "./SubscriptionFindings";
+import { Finding, Lines, SeverityBadge } from "./SubscriptionFindings";
 
 const TEXT = defineText(
   {
@@ -145,7 +145,7 @@ export function AdminRecommendations({ session }: { session: Session }) {
         </Empty>
       ) : found.isPending ? (
         <Loading label={text.loading} rows={4} />
-      ) : found.isError ? (
+      ) : found.isLoadingError ? (
         <ErrorState error={found.error} onRetry={() => found.refetch()} />
       ) : (
         <>
@@ -173,7 +173,7 @@ function Recommendations({ items }: { items: PlatformRecommendation[] }) {
             {items.map((item) => (
               <Finding
                 key={item.key}
-                badge={<LevelBadge what={text.severity} level={item.severity} />}
+                badge={<SeverityBadge what={text.severity} level={item.severity} />}
                 title={item.title}
                 meta={text.counts(item.subscriptions.length, item.resources)}
               >
@@ -190,7 +190,10 @@ function Recommendations({ items }: { items: PlatformRecommendation[] }) {
                 </ul>
                 <p>
                   {item.mcsb ? (
-                    <Link className="button" to={`/requests/new/benchmark?mcsb=${item.mcsb}`}>
+                    <Link
+                      className="button"
+                      to={`/requests/new/benchmark?mcsb=${encodeURIComponent(item.mcsb)}`}
+                    >
                       <ShieldOff size={15} aria-hidden="true" />
                       {text.exempt}
                     </Link>

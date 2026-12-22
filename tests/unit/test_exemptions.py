@@ -58,6 +58,8 @@ def test_exemptions_near_or_past_their_expiry_are_reported() -> None:
         },
         "portal": {"exemptions": [_item("last-day", "2027-03-01")]},
         "plain": {},
+        # 廃止した払い出しには、適用除外を作らない。知らせもしない。
+        "closed": {"decommissioned": True, "exemptions": [_item("gone", "2027-02-01")]},
     }
 
     found = exemptions.due(definitions, TODAY)

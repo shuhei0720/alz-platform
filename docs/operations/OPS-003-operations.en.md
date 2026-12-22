@@ -2,8 +2,8 @@
 id: OPS-003
 title: Operations design
 status: approved
-updated: 2026-12-20
-source_hash: "8719ead313c1"
+updated: 2026-12-22
+source_hash: "aeb84f0b894d"
 ---
 
 # Operations design
@@ -67,18 +67,19 @@ guides you through recreating it (step 6 of [OPS-001](OPS-001-initial-setup.en.m
 
 ## 3. What runs automatically
 
-"Status" is as of when this document was updated. "Planned" means it does not run yet.
+"Status" is as of when this document was updated.
 
 | Trigger | What runs | How the result is reported | Status |
 |:--|:--|:--|:--|
 | Pull request | Static checks, unit tests, plan, plan checks | Results of the pull request checks | Running |
 | Merge to `main` (other than landing zone definitions) | Apply to the always-on part. If the platform is deployed, apply to all stacks (in the order: always-on part, canary hierarchy, production, all vendings), and live specs | An issue on failure | Running |
 | Merge to `main` (landing zone definitions) | If the platform is deployed, apply only to the vendings whose definitions changed, and live specs | An issue on failure | Running |
+| Merge to `main` (changes that concern the portal: the portal, documents, settings and so on) | Screen tests, building and deploying the portal release, screen tests of the deployed portal | An issue on failure | Running |
 | After apply of `policy` | Remediation of policies with automatic remediation | Same as above | Running |
 | Daily (03:37) | Drift detection (always-on part, platform, all vendings). Differences are put back to the settings by apply | An issue if there are differences | Running |
 | Daily (same run) | Remediation of policies with automatic remediation | An issue on failure | Running (vended subscriptions are included) |
 | Daily (same run) | Live specs | An issue on failure | Running |
-| Weekly (Monday 09:00) | Dependency updates (GitHub Actions, Python packages, Terraform providers) | Update pull requests (Dependabot) | Running |
+| Weekly (Monday 09:00) | Dependency updates (GitHub Actions, Python packages, npm packages of the portal screens, Terraform providers) | Update pull requests (Dependabot) | Running |
 | Weekly (Monday 09:17) | Update checks (Azure APIs, ALZ and AMBA libraries, Terraform, uv, TFLint) | An issue if there is a difference | Running |
 | Weekly (same run) | Checks of the agents' models (new versions, successor models, models with less than 90 days until retirement, differences between unit prices and retail prices) | An issue if any | Running |
 | Weekly (same run) | Checks of the English documents (documents without an English version, and documents whose Japanese version changed after translation) | An issue if any | Running |
@@ -93,11 +94,13 @@ guides you through recreating it (step 6 of [OPS-001](OPS-001-initial-setup.en.m
 Times are Japan time. While the platform is not deployed, the daily run changes nothing.
 
 An issue is open only while there is something to report. There is one per kind; its body is rewritten when the situation changes, and it is closed automatically when resolved.
+A run that was cancelled does not close an issue (it did not check everything).
 Issue notifications are received through GitHub's notification settings (Watch on the repository).
 
 | Label | Meaning |
 |:--|:--|
 | `landing-zone-failure` | In the platform pipeline, apply, remediation or the live specs failed |
+| `portal-failure` | In the portal pipeline, the deployment to `main` or the screen tests of the deployed portal failed. Closed by the next successful run |
 | `vending-failure` | In the vending pipeline (users' requests), apply or the live specs failed. Closed by the next successful vending run. A vending that is not fixed is applied again by the daily run, or reported with `landing-zone-failure` |
 | `landing-zone-drift` | The scheduled run found differences between the settings and the live environment, and put them back |
 | `updates` | There is a new version |
@@ -110,14 +113,15 @@ Issue notifications are received through GitHub's notification settings (Watch o
 
 | Target | What checks it | How to update |
 |:--|:--|:--|
-| GitHub Actions, Python packages, Terraform providers | Dependabot | Merge the update pull requests |
+| GitHub Actions, Python packages, npm packages of the portal screens, Terraform providers | Dependabot | Merge the update pull requests |
 | Azure API versions (written in `.tf`) | `alzkit versions check`. Compares with the latest stable version known to the pinned azapi | Run `uv run alzkit versions update` and create a pull request |
 | ALZ and AMBA libraries, Terraform, uv, TFLint | Same as above. Compares with the latest tag on GitHub | Same as above. When a library is upgraded, the plan checks that the assignment names in `config/policy.yaml` exist in the library |
 
 - Preview API versions are not used. The only exceptions are types without a stable version, and types whose reason is written in `src/alzkit/versions.py`.
 - The API versions used when Python reads Azure (seeding, live specs) are not covered by the checks.
   For the same types as in `.tf`, they are matched to the same version by hand.
-- The Python version (`.python-version`) is not covered by the checks.
+- The Python version (`.python-version`) and the Node.js version (`portal/.node-version`) are not covered by the
+  checks.
 - No plan is created on Dependabot pull requests (so that they cannot use the identity that reads Azure).
   To see the differences before merging a provider update, start the platform workflow manually on that branch (`plan`).
 - GitHub stops scheduled runs when there is no activity in the repository for 60 days. If they stop, enable them again on the Actions page.

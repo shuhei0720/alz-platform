@@ -77,6 +77,45 @@ def test_setup_goes_from_nothing_to_installed(
     assert github.status(fresh=True).state == "installed"
 
 
+@pytest.mark.req("FR-PRT-26")
+def test_token_of_an_app_that_was_made_again_is_not_used(
+    github: GitHubApp, hub: demo.DemoGitHub
+) -> None:
+    """App を作り直すと、覚えているトークンは使えない（401）。取り直して、やり直す。"""
+    github.complete(demo.DemoGitHub.CODE)
+    hub.installed = True
+    github.request("GET", "/git/ref/heads/main")
+    assert github._token is not None
+
+    # ほかのレプリカが App を作り直した。このレプリカは、古いトークンを覚えたまま。
+    github._token = (github._token[0], "old")
+    assert github.request("GET", "/git/ref/heads/main") == {"object": {"sha": "main"}}
+
+    # この場で作り直したら、すぐに捨てる。
+    github._token = (github._token[0], "old")
+    github.complete(demo.DemoGitHub.CODE)
+    assert github._token is None
+
+
+@pytest.mark.req("FR-PRT-26")
+def test_setup_with_an_answer_of_another_shape_is_refused(
+    github: GitHubApp, hub: demo.DemoGitHub
+) -> None:
+    """GitHub の答えに、要る項目がない。素の 500 にしないで、やり直してもらう。"""
+    inner = github._http._transport
+
+    def odd(request: httpx.Request) -> httpx.Response:
+        if "/app-manifests/" in request.url.path:
+            return httpx.Response(201, json={"id": 1})
+        return inner.handle_request(request)
+
+    github._http._transport = httpx.MockTransport(odd)
+
+    with pytest.raises(SetupError) as refused:
+        github.complete(demo.DemoGitHub.CODE)
+    assert str(refused.value) == "github"
+
+
 @pytest.mark.req("FR-PRT-26", "NFR-SEC-05")
 def test_status_tells_whether_main_is_protected(
     github: GitHubApp, hub: demo.DemoGitHub, platform: Platform

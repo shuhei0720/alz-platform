@@ -5,7 +5,7 @@ status: approved
 updated: 2026-12-22
 summary: AVNM and IPAM, hub and spoke, DNS, production parts, VNet growth, and detaching before removing parts
 minutes: 40
-source_hash: "854cb30e752b"
+source_hash: "83a690efaac0"
 ---
 
 # Network
@@ -96,7 +96,7 @@ The scope that AVNM manages is the top management group of the production hierar
   }
 ```
 
-(Lines 33 to 39 of [stacks/connectivity/network-manager.tf](../../stacks/connectivity/network-manager.tf). The `description` value is in Japanese in the file.)
+(Lines 30 to 36 of [stacks/connectivity/network-manager.tf](../../stacks/connectivity/network-manager.tf). The `description` value is in Japanese in the file.)
 
 - `Routing` is included in both profiles. It costs nothing, and it saves changing the AVNM itself every time a toggle changes.
 - To use a management group as the scope, `Microsoft.Network` must be registered on that management group. Seeding registers it.
@@ -142,7 +142,7 @@ The side that creates a VNet writes only the pool and the size. The hub takes 1,
   }
 ```
 
-(Lines 83 to 92 of [stacks/connectivity/main.tf](../../stacks/connectivity/main.tf))
+(Lines 80 to 89 of [stacks/connectivity/main.tf](../../stacks/connectivity/main.tf))
 
 The range of a region is not changed after deployment. A pool cannot shrink while it still has allocations, and the portal requests do not allow the change either.
 
@@ -196,14 +196,15 @@ The connectivity configuration `cc-<root_id>-hub-and-spoke-<short name>` connect
       appliesToGroups = [{
         networkGroupId    = azapi_resource.spoke_group["${each.key}/corp"].id
         groupConnectivity = "None"
-        useHubGateway     = local.use_hub_gateway ? "True" : "False"
-        isGlobal          = "False"
+        # If the hub has a gateway, let the spokes use it.
+        useHubGateway = local.gateway ? "True" : "False"
+        isGlobal      = "False"
       }]
       isGlobal              = "False"
       deleteExistingPeering = "True"
 ```
 
-(Lines 172 to 184 of [stacks/connectivity/network-manager.tf](../../stacks/connectivity/network-manager.tf))
+(Lines 169 to 182 of [stacks/connectivity/network-manager.tf](../../stacks/connectivity/network-manager.tf). The comment is in Japanese in the file.)
 
 - Spokes are not connected to each other directly (`groupConnectivity = "None"`). They are not connected to the hubs of other regions either.
 - When there is a gateway, spokes use the hub's gateway (`useHubGateway`).
@@ -227,7 +228,7 @@ Connections from the internet to management ports are denied in all spokes. Thes
   }
 ```
 
-(Lines 16 to 23 of [stacks/connectivity/network-manager.tf](../../stacks/connectivity/network-manager.tf))
+(Lines 13 to 20 of [stacks/connectivity/network-manager.tf](../../stacks/connectivity/network-manager.tf))
 
 The rule names are `deny-<key>-from-internet`. Priorities start at 100 in the alphabetical order of the keys (Terraform `keys` returns names in sorted order). All of them are deny rules, so the order does not change the result. They are not applied to the hubs.
 
@@ -437,7 +438,7 @@ There is one firewall (`afw-<root_id>-<short name>`) and one policy (`afwp-<root
 (Lines 236 to 250 of [stacks/connectivity/hub.tf](../../stacks/connectivity/hub.tf))
 
 - The SKU is `Standard` or `Premium`. `Basic` cannot be chosen because it has no DNS proxy.
-- The name of the policy carries the SKU, because a policy of a higher SKU cannot be attached to a firewall of a lower SKU. When the SKU changes, the policy of the new SKU is created first, the firewall is switched, and then the old policy is deleted. The rules of each landing zone are deleted together with the old policy and are created again by the vending stack in the same run, so they stop in the meantime (a few minutes to about 20 minutes) ([ADR-0049](../adr/ADR-0049-firewall-sku-change.en.md)).
+- The name of the policy carries the SKU, because a policy of a higher SKU cannot be attached to a firewall of a lower SKU. When the SKU changes, the policy of the new SKU is created first, the firewall is switched, and then the old policy is deleted. The rules of each landing zone are deleted together with the old policy and are created again by the vending stack in the same run, so they stop in the meantime (up to about 35 minutes) ([ADR-0049](../adr/ADR-0049-firewall-sku-change.en.md)).
 - No zones are written. In regions with zones, Azure picks the available zones and places it zone-redundant. Writing zones makes creation fail in regions with capacity limits (it was denied in Japan East).
 - The management NIC can be enabled only at creation, so it is attached from the start. It is needed to point the default route at on-premises (forced tunneling).
 - The private IP is the fifth address of `AzureFirewallSubnet` (Azure reserves the first four; `10.10.0.4` in the Japan East example). The vending stack derives it with the same formula, without reading the firewall, because in the plan of the change that adds the firewall, the firewall does not exist yet. If the IP of the created firewall differs, a `postcondition` stops the apply.

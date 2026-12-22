@@ -31,7 +31,8 @@ import { Badge } from "../components/Badge";
 import { Callout } from "../components/Callout";
 import { Confirm } from "../components/Confirm";
 import { ErrorState, Loading } from "../components/States";
-import { defineText, locale, useText } from "../i18n";
+import { timeName } from "../format";
+import { defineText, useText } from "../i18n";
 import { isKnownStack, STACK_NAMES } from "../stacks";
 
 const TEXT = defineText(
@@ -223,13 +224,6 @@ const STATES: Record<
   skipped: { tone: "neutral", icon: Minus },
 };
 
-/** 日時を、日付と時刻で。 */
-function when(value: string) {
-  return new Intl.DateTimeFormat(locale(), { dateStyle: "medium", timeStyle: "short" }).format(
-    new Date(value),
-  );
-}
-
 function StateBadge({ state }: { state: RunState }) {
   const text = useText(TEXT);
   const { tone, icon } = STATES[state];
@@ -282,7 +276,7 @@ function Operations({ platform }: { platform: Session["platform"] }) {
   }, [active, client]);
 
   if (pipeline.isPending) return <Loading label={text.checking} rows={2} />;
-  if (pipeline.isError) {
+  if (pipeline.isLoadingError) {
     return <ErrorState error={pipeline.error} onRetry={() => pipeline.refetch()} />;
   }
 
@@ -389,7 +383,7 @@ function Progress({ run, steps }: { run: Run; steps: Step[] }) {
       <p className="progress__meta">
         {startedBy(run, text)}
         {text.dot}
-        <time dateTime={run.started}>{when(run.started)}</time>
+        <time dateTime={run.started}>{timeName(run.started)}</time>
         {run.url && (
           <>
             {text.dot}
@@ -473,7 +467,7 @@ function History({ runs }: { runs: Run[] }) {
           {runs.map((run) => (
             <tr key={run.id || run.started}>
               <th scope="row">
-                <time dateTime={run.started}>{when(run.started)}</time>
+                <time dateTime={run.started}>{timeName(run.started)}</time>
               </th>
               <td data-label={text.what}>
                 {run.url ? (

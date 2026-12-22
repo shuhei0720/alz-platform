@@ -16,7 +16,8 @@ import { type RequestItem, type RequestState, type Session, useRequests } from "
 import { Badge } from "../components/Badge";
 import { Callout } from "../components/Callout";
 import { Empty, ErrorState, Loading } from "../components/States";
-import { defineText, locale, textOf, useText } from "../i18n";
+import { timeName } from "../format";
+import { defineText, textOf, useText } from "../i18n";
 
 const STATES: Record<
   RequestState,
@@ -139,17 +140,9 @@ export const UNFINISHED: RequestState[] = [
   "open",
 ];
 
-// 日時の書き方。言語ごとに 1 つ作って、使い回す。
-const WHEN = new Map<string, Intl.DateTimeFormat>();
-
+/** 日時。読み上げや機械が読めるよう、`time` で囲む。 */
 export function when(at: string) {
-  const key = locale();
-  let format = WHEN.get(key);
-  if (!format) {
-    format = new Intl.DateTimeFormat(key, { dateStyle: "medium", timeStyle: "short" });
-    WHEN.set(key, format);
-  }
-  return <time dateTime={at}>{format.format(new Date(at))}</time>;
+  return <time dateTime={at}>{timeName(at)}</time>;
 }
 
 export function RequestBadge({ state }: { state: RequestState }) {
@@ -217,7 +210,7 @@ export function Requests({ session }: { session: Session }) {
 
       {requests.isPending ? (
         <Loading label={text.loading} />
-      ) : requests.isError ? (
+      ) : requests.isLoadingError ? (
         <ErrorState error={requests.error} onRetry={() => requests.refetch()} />
       ) : (
         <Lists items={requests.data} admin={user.admin} />

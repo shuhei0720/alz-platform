@@ -106,7 +106,10 @@ jobs:
     name: ${{ matrix.name }}
     needs: [settings, entra]
     # チームの定義が変わっていなければ、entra は動かない（skipped）。それでも進む。
-    if: ${{ !cancelled() && !failure() && needs.settings.outputs.landing_zones != '[]' }}
+    # 条件を自分で決めるので、settings が動いたことも条件にする（フォークと Dependabot の PR では飛ぶ）。
+    if: >-
+      ${{ !cancelled() && !failure() && needs.settings.result == 'success' &&
+          needs.settings.outputs.landing_zones != '[]' }}
     strategy:
       fail-fast: false
       matrix:
@@ -127,7 +130,9 @@ jobs:
     name: purchases (${{ matrix.name }})
     needs: [settings, landing-zones]
     # 前の entra が動かなかった（skipped）ときも進む。GitHub は、既定では、それより前のジョブも見る。
-    if: ${{ !cancelled() && !failure() && needs.settings.outputs.purchases != '[]' }}
+    if: >-
+      ${{ !cancelled() && !failure() && needs.settings.result == 'success' &&
+          needs.settings.outputs.purchases != '[]' }}
     strategy:
       fail-fast: false
       matrix:

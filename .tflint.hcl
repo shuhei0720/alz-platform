@@ -13,7 +13,8 @@ plugin "terraform" {
   preset  = "all"
 }
 
-# スタックは変数と出力を持たない（設定は config/ から読み、スタックの間は命名規則でつなぐ）。
+# スタックは、ほとんど変数と出力を持たない（設定は config/ から読み、スタックの間は命名規則でつなぐ）。
+# 持つのは、パイプラインが値を渡すスタックだけ（landing-zones、purchases、portal）。
 # 空の variables.tf と outputs.tf を求める規則は使わない。
 rule "terraform_standard_module_structure" {
   enabled = false

@@ -2,10 +2,10 @@
 id: LRN-008
 title: Operations
 status: approved
-updated: 2026-12-20
+updated: 2026-12-22
 summary: What runs by itself and what people decide, notifications, deploy and destroy, keeping current
 minutes: 40
-source_hash: "8d28c13ee202"
+source_hash: "f52d4394b671"
 ---
 
 # Operations
@@ -63,7 +63,8 @@ Apart from these, there is no work to do on fixed days.
 |:--|:--|:--|
 | PR | Static checks, unit tests, plan, plan checks | `ci.yaml`, `landing-zone.yaml`, `vending.yaml`, `portal.yaml` |
 | Merge into `main` (landing zone and team definitions) | Apply to the landing zones whose definitions changed, and live specs | `vending.yaml` |
-| Merge into `main` (anything else) | Apply to the always-on part. If the platform is deployed, apply to all stacks, remediation and live specs | `landing-zone.yaml` |
+| Merge into `main` (changes that concern the platform: stacks, settings, the validation tool, workflows and so on) | Apply to the always-on part. If the platform is deployed, apply to all stacks, remediation and live specs | `landing-zone.yaml` |
+| Merge into `main` (changes that concern the portal: screens, API, documents, settings and so on) | Screen tests, building and deploying a release, checking the deployed portal | `portal.yaml` |
 | Daily at 03:37 | Drift detection with an apply that puts things back to the configuration, remediation, live specs, checking exemption expiry | `landing-zone.yaml` |
 | Mondays at 09:00 | Dependency update PRs (GitHub Actions, Python and npm packages, Terraform providers) | Dependabot (`.github/dependabot.yml`) |
 | Mondays at 09:17 | Version checks, agent model checks, English document checks | `updates.yaml` |
@@ -150,6 +151,7 @@ The body of a failure Issue contains the failed jobs, the run log, and a pointer
 |:--|:--|:--|
 | `landing-zone-failure` | In the platform pipeline, an apply, a remediation or a live spec failed | Read the run log. If it is a temporary failure, rerun the failed job. If the configuration is wrong, fix it with a PR |
 | `vending-failure` | In the vending pipeline, an apply or a live spec failed | The same. A landing zone that is still broken is applied again by the daily run |
+| `portal-failure` | In the portal pipeline, the deployment to `main` or the check of the deployed portal failed | Read the run log. If it is a temporary failure, rerun the failed job. If a screen test failed, fix it with a PR |
 | `landing-zone-drift` | The daily run found a difference between the configuration and Azure, and put it back | Check in the plan what had changed. Tell whoever changed it by hand to change it with a PR. If the same drift appears every day, it is a change on the Azure side, so adjust the configuration |
 | `updates` | A pinned version has a newer version | Run `uv run alzkit versions update` and open a PR |
 | `agent-models` | A model has a new version or a successor, retirement is near, or the unit price differs | Open a PR that fixes `config/agents.yaml` |

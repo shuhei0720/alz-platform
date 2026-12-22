@@ -2,7 +2,7 @@
 id: DES-001
 title: 基本設計書（全体方式）
 status: approved
-updated: 2026-12-21
+updated: 2026-12-22
 ---
 
 # 基本設計書（全体方式）
@@ -63,7 +63,10 @@ flowchart TB
 | `config/` | 入力のすべて。`platform.yaml`、`settings.yaml`、`profiles/`、スタックの一覧、管理グループの階層、ポリシーの設定とロールの一覧、払い出しの定義、チームの定義 |
 | `schemas/` | 入力と文書の見出し情報の JSON Schema。ポータルのフォームもここから作る |
 | `modules/config/` | 設定を読み、命名規則からリソースの名前と ID を組み立てる Terraform モジュール。全スタックが使う |
+| `modules/management-groups/` | 管理グループの階層。本番と検証用のスタックが、同じものを使う |
 | `modules/policy/` | ポリシーの定義、割り当て、ロール割り当て。本番と検証用のスタックが、同じものを使う |
+| `modules/subscription-settings/` | サブスクリプションごとの設定（Defender for Cloud、アクティビティログの送信、サービス正常性の通知、AMBA のアラートの置き場所）。基盤用と、払い出したサブスクリプションが、同じものを使う |
+| `modules/firewall-rules/` | ファイアウォールのルールを、ルールのまとまりに直す。共通のルール（接続のスタック）と、払い出しごとのルール（払い出しのスタック）が、同じものを使う |
 | `stacks/` | Terraform のスタック。一覧は `config/stacks.yaml` |
 | `lib/` | `alz` プロバイダーが読むライブラリ。ALZ ライブラリの版の指定、階層の定義（設定から生成）、この基盤だけのポリシー |
 | `src/alzkit/` | Python のツール。設定と文書の検証、種まき、plan の検査、パイプラインの補助、実環境テスト用のクライアント |
@@ -72,10 +75,12 @@ flowchart TB
 | `tests/plan/` | plan の検査 |
 | `tests/spec/` | 実環境テスト |
 | `tests/e2e/` | ポータルの、画面を通したテスト |
+| `tests/agents/` | エージェントの評価（質問と、期待する答えの条件） |
 | `portal/` | セルフサービスポータルの画面（TypeScript、React） |
 | `samples/` | 通しの確認に使うサンプルアプリ。基盤の一部ではない |
 | `docs/` | 文書 |
-| `.github/workflows/` | 静的検査の CI、基盤のパイプライン、払い出しのパイプライン、ポータルのパイプライン |
+| `.github/workflows/` | 静的検査の CI（`ci.yaml`）、基盤のパイプライン（`landing-zone.yaml`）、払い出しのパイプライン（`vending.yaml`）、ポータルのパイプライン（`portal.yaml`）、1 つのスタックを扱う共通の部品（`terraform.yaml`）、週次の確認（`updates.yaml`）、エージェントの評価（`agents.yaml`）、見本のアプリ（`samples.yaml`） |
+| `.github/actions/` | ワークフローが共通で使う手順（道具の準備、結果を Issue にする） |
 
 ### 単純に保つための決まり
 
@@ -106,7 +111,7 @@ flowchart TB
 | 項目 | キー | free | production | 説明 | 費用がかかるもの |
 |:--|:--|:--|:--|:--|:--|
 | Azure Firewall | `firewall` | 無効 | 有効 | ハブに Azure Firewall を置く。無効のときは、corp のスポークはインターネットへの出口を持たない。 | Azure Firewall の時間料金と、通したデータの量 |
-| Azure Firewall の SKU | `firewall_sku` | Standard | Premium | firewall が有効なときに使う SKU。Premium は、侵入の検知と防止（拒否）も行う。Basic は DNS プロキシがない（スポークの名前解決に使う）ため選べない。SKU を変えると、その SKU のファイアウォールのポリシーを作り直す。同じ実行の中で払い出しごとのルールも作り直すので、その間（数分〜20 分ほど）払い出しごとのルールで許した通信が止まる。 | SKU ごとに、Azure Firewall の時間料金が違う |
+| Azure Firewall の SKU | `firewall_sku` | Standard | Premium | firewall が有効なときに使う SKU。Premium は、侵入の検知と防止（拒否）も行う。Basic は DNS プロキシがない（スポークの名前解決に使う）ため選べない。SKU を変えると、その SKU のファイアウォールのポリシーを作り直す。同じ実行の中で払い出しごとのルールも作り直すので、その間（最長で 35 分ほど）払い出しごとのルールで許した通信が止まる。 | SKU ごとに、Azure Firewall の時間料金が違う |
 | Azure Bastion | `bastion` | 無効 | 有効 | ハブに Azure Bastion を置く。 | Azure Bastion の時間料金 |
 | Azure Bastion の SKU | `bastion_sku` | Standard | Premium | bastion が有効なときに使う SKU。Developer はピアリング先に届かないため選べない。 | SKU ごとに、Azure Bastion の時間料金が違う |
 | DNS Private Resolver | `dns_private_resolver` | 無効 | 有効 | オンプレミスとの名前解決と、Foundry Agent Service を閉域で使う払い出しに必要。firewall と一緒に使う（ファイアウォールがないと、ハブが Private DNS ゾーンにリンクされず、払い出しの VNet も転送ルールを使えない）。 | エンドポイントごとの月額 |

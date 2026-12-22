@@ -289,7 +289,8 @@ def build(
 
     def services(credential: Any, **more: Any) -> Services:
         """Azure と GitHub に、本当につなぐ。`credential` は、Azure へのサインイン。"""
-        arm = ArmClient(credential, language=LANGUAGE)
+        # 画面は待てない。繰り返しは 3 回まで（既定の 5 回だと、応答がないとき、5 分を超えて待つ）。
+        arm = ArmClient(credential, language=LANGUAGE, max_attempts=3)
         directory = Directory(platform, arm, landing_zones)
         github = GitHubApp(
             platform, SigningKey(portal.vault_uri, credential), portal_url=portal_url

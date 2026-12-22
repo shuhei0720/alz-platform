@@ -2,8 +2,8 @@
 id: ADR-0013
 title: Keep documents in the repository and show them in the portal
 status: approved
-updated: 2026-12-17
-source_hash: "bb135ee75d43"
+updated: 2026-12-22
+source_hash: "43ba91d0c2ce"
 ---
 
 # ADR-0013: Keep documents in the repository and show them in the portal
@@ -24,8 +24,9 @@ to the documents.
   that IDs match file names, and broken links.
 - Content that follows from the configuration (the document list, the table of toggles) is generated from the
   configuration and the schemas. CI also checks that the generated content is up to date.
-- Design decisions are recorded in this format (ADR). To change one, write a new record and mark the old one as
-  Superseded.
+- Design decisions are recorded in this format (ADR). To replace a decision, write a new record and mark the old one
+  as Superseded.
+  To add details or verified results without changing the decision, add to the same record.
 - The portal shows the documents on `main`. Documents whose audience is "user" are listed at the entrance for users.
 - The questions agent answers by referring to the same documents.
 

@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import argparse
+import json
 import os
+import re
 import subprocess
 from fnmatch import fnmatchcase
 from pathlib import Path
@@ -9,15 +12,13 @@ import httpx
 import pytest
 import yaml
 
+from alzkit import __main__ as cli
 from alzkit import ci, config, naming
 from alzkit.__main__ import main
 from alzkit.arm import ArmClient
 from alzkit.paths import RepoPaths
 
-
-class FakeCredential:
-    def get_token(self, *scopes: str):
-        return type("Token", (), {"token": "t", "expires_on": 2**62})()
+from .conftest import FakeCredential
 
 
 @pytest.fixture
@@ -669,20 +670,37 @@ def test_portal_workflow_deploys_what_the_screen_tests_checked(repo: RepoPaths) 
 
 
 @pytest.mark.req("FR-CICD-10", "FR-CICD-11")
-def test_landing_zones_are_always_handled_at_the_newest_commit(repo: RepoPaths) -> None:
-    """払い出しのスタックは、PR のほかでは、ブランチの最新の内容で実行すること。
+def test_requested_stacks_are_always_handled_at_the_newest_commit(repo: RepoPaths) -> None:
+    """申請で変わるスタックは、PR のほかでは、ブランチの最新の内容で実行すること。
 
     基盤のパイプラインが動いている間にマージされた申請を、起動したときの古い定義で巻き戻さない。
+    申請で変わるスタックは、払い出しのパイプラインが適用するもの（チーム、払い出し、予約の購入）。
     """
     workflow = _workflow(repo, "terraform.yaml")
+    vending = _terraform_calls(_workflow(repo, "vending.yaml")["jobs"])
+    requested = sorted(job["with"]["stack"] for job in vending.values())
 
     assert workflow["env"]["CHECKOUT_REF"] == (
-        "${{ inputs.stack == 'landing-zones' && github.event_name != 'pull_request'"
-        " && github.ref || '' }}"
+        f"${{{{ contains(fromJSON('{json.dumps(requested)}'), inputs.stack)"
+        " && github.event_name != 'pull_request' && github.ref || '' }}"
     )
     for name, job in workflow["jobs"].items():
         checkouts = [step for step in job["steps"] if "actions/checkout@" in step.get("uses", "")]
         assert [step["with"]["ref"] for step in checkouts] == ["${{ env.CHECKOUT_REF }}"], name
+
+
+@pytest.mark.req("NFR-OPS-08")
+def test_difference_of_one_landing_zone_is_not_hidden_by_another(repo: RepoPaths) -> None:
+    """払い出しごとに呼ぶと、呼んだ側に見える出力は、値を入れた最後の 1 つだけ（GitHub の決まり）。
+
+    差分がないときに false を入れると、差分のあった払い出しを、後から終わった払い出しが隠す。
+    """
+    outputs = _workflow(repo, "terraform.yaml")[True]["workflow_call"]["outputs"]
+
+    assert outputs["changed"]["value"] == (
+        "${{ jobs.plan.outputs.changes == 'true' && jobs.plan.outputs.deployed == 'true'"
+        " && 'true' || '' }}"
+    )
 
 
 @pytest.mark.req("FR-CICD-12")
@@ -715,7 +733,8 @@ def test_users_of_a_part_detach_it_before_the_connectivity_apply(repo: RepoPaths
     assert jobs["detach-landing-zones"]["environment"] == stacks["landing-zones"]
     assert _needs(jobs["detach-landing-zones"]) == ["plan", "detach-policy"]
     assert _needs(jobs["apply"]) == ["plan", "detach-policy", "detach-landing-zones"]
-    for name in ("detach-landing-zones", "apply"):
+    # 実環境テストも、手放すのに失敗したら動かさない（apply を飛ばしたので、設定どおりではない）。
+    for name in ("detach-landing-zones", "apply", "spec"):
         assert jobs[name]["if"].startswith("!cancelled() && !failure() &&"), name
     commands = {
         name: [step.get("run", "") for step in jobs[name]["steps"]]
@@ -840,6 +859,64 @@ def test_failed_requests_are_reported(repo: RepoPaths) -> None:
 
     assert set(_needs(jobs["report"])) == set(_terraform_calls(jobs)) | {"settings"}
     assert jobs["report"]["if"].startswith("always()")
+
+
+@pytest.mark.req("NFR-OPS-08")
+def test_failed_portal_deploys_are_reported(repo: RepoPaths) -> None:
+    """main へのポータルのデプロイが落ちたら、Issue で知らせること（PR は、検査の結果で分かる）。"""
+    jobs = _workflow(repo, "portal.yaml")["jobs"]
+
+    # エージェントの評価は、自分で Issue を開く（agents.yaml）。
+    assert set(_needs(jobs["report"])) == set(jobs) - {"report", "agents", "changes"}
+    assert jobs["report"]["if"] == "always() && github.event_name != 'pull_request'"
+    assert jobs["report"]["permissions"]["issues"] == "write"
+
+
+@pytest.mark.req("NFR-OPS-08")
+@pytest.mark.parametrize(
+    ("results", "failure", "unsettled"),
+    [
+        # 失敗があれば、知らせる。
+        ({"policy": "failure", "entra": "skipped"}, "失敗したジョブ: policy", False),
+        ({"policy": "failure", "entra": "cancelled"}, "失敗したジョブ: policy", False),
+        # 全部うまくいけば、開いている Issue を閉じる（知らせる中身がない）。
+        ({"policy": "success", "entra": "skipped"}, None, False),
+        # 取り消された実行は、最後まで確かめていない。開いている Issue を、そのままにする。
+        ({"policy": "success", "entra": "cancelled"}, None, True),
+    ],
+)
+def test_cancelled_run_does_not_close_the_failure_issue(
+    repo: RepoPaths, tmp_path: Path, results: dict[str, str], failure: str | None, unsettled: bool
+) -> None:
+    action = yaml.safe_load(
+        (repo.root / ".github/actions/report/action.yaml").read_text(encoding="utf-8")
+    )
+    summarise, report, _ = action["runs"]["steps"]
+    output = tmp_path / "output"
+    jobs = {name: {"result": result, "outputs": {}} for name, result in results.items()}
+    subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", summarise["run"]],
+        check=True,
+        env={
+            **os.environ,
+            "JOBS": json.dumps(jobs),
+            "RUN_URL": "https://example.com/run",
+            "RUNNER_TEMP": str(tmp_path),
+            "GITHUB_OUTPUT": str(output),
+        },
+    )
+
+    written = tmp_path / "failure.md"
+    if failure is None:
+        assert not written.exists()
+    else:
+        assert written.read_text(encoding="utf-8").startswith(failure)
+    told = output.read_text(encoding="utf-8") if output.exists() else ""
+    assert ("unsettled=true" in told) is unsettled
+    assert (summarise["id"], report["if"]) == (
+        "summary",
+        "steps.summary.outputs.unsettled != 'true'",
+    )
 
 
 @pytest.mark.req("NFR-SEC-05")
@@ -985,6 +1062,58 @@ def test_identities_that_change_azure_are_used_only_by_the_apply_job(repo: RepoP
             assert name == "apply"
 
 
+OWN_PULL_REQUEST = (
+    "github.event_name != 'pull_request' || "
+    "(github.event.pull_request.head.repo.full_name == github.repository && "
+    "github.actor != 'dependabot[bot]')"
+)
+"""フォークと Dependabot の PR では、偽になる条件。"""
+
+
+def _kept_from_other_pull_requests(jobs: dict, name: str) -> bool:
+    """このジョブが、フォークと Dependabot の PR で動かないか。"""
+    job = jobs[name]
+    condition = " ".join(str(job.get("if", "")).split())
+    if OWN_PULL_REQUEST in condition or "github.event_name != 'pull_request' &&" in condition:
+        return True
+    # 状態の関数（always() など）を書かない条件には、success() が付く。依存先が飛ぶと、飛ぶ。
+    stated = any(word in condition for word in ("always()", "cancelled()", "failure()"))
+
+    def ran(need: str) -> bool:
+        """条件が、依存先が動いたことを求めているか（成功した、または、空でない出力を出した）。"""
+        return f"needs.{need}.result == 'success'" in condition or bool(
+            re.search(rf"needs\.{re.escape(need)}\.outputs\.\w+ == '[^']+'", condition)
+        )
+
+    return any(
+        _kept_from_other_pull_requests(jobs, need) and (not stated or ran(need))
+        for need in _needs(job)
+    )
+
+
+@pytest.mark.req("NFR-SEC-02")
+def test_identities_are_not_lent_to_pull_requests_from_outside(repo: RepoPaths) -> None:
+    """フォークと Dependabot の PR では、Azure にサインインするジョブが、1 つも動かないこと。
+
+    PR の中身（更新された依存や、外の人の変更）が、基盤を読む ID を使えてしまう。
+    条件を自分で決めているジョブ（`!cancelled()` など）は、守りのあるジョブが動いたことも
+    条件にする。そうしないと、守りのあるジョブが飛ばされても動く。
+    """
+    for path in sorted((repo.root / ".github" / "workflows").glob("*.yaml")):
+        workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
+        # YAML は、`on` を真偽値（True）と読む。
+        if "pull_request" not in (workflow.get("on") or workflow.get(True) or {}):
+            continue
+        jobs = workflow["jobs"]
+        lent = [
+            name
+            for name, job in jobs.items()
+            if (job.get("permissions") or {}).get("id-token") == "write"
+            and not _kept_from_other_pull_requests(jobs, name)
+        ]
+        assert not lent, f"{path.name}: {lent}"
+
+
 @pytest.mark.req("FR-CICD-12")
 def test_jobs_after_a_job_that_may_be_skipped_state_their_condition(repo: RepoPaths) -> None:
     """依存の先（その先も含む）に、飛ばされうるジョブがあるジョブは、実行する条件を明示すること。
@@ -1036,3 +1165,23 @@ def test_agents_are_evaluated_only_when_their_behaviour_may_change(tmp_path: Pat
     _git(tmp_path, "commit", "--quiet", "-am", "model")
     assert ci.agents_changed(tmp_path, docs) is True
     assert ci.agents_changed(tmp_path, base) is True
+
+
+def test_every_command_is_listed_at_the_top_of_the_module() -> None:
+    """コマンドを足したら、`alzkit/__main__.py` の先頭の一覧にも足すこと（学習の文書が指す）。"""
+
+    def leaves(parser: argparse.ArgumentParser, prefix: tuple[str, ...]) -> list[str]:
+        nested = [
+            action for action in parser._actions if isinstance(action, argparse._SubParsersAction)
+        ]
+        if not nested:
+            return [" ".join(prefix)]
+        return [
+            leaf
+            for name, child in nested[0].choices.items()
+            for leaf in leaves(child, (*prefix, name))
+        ]
+
+    listed = cli.__doc__
+    missing = [command for command in leaves(cli._parser(), ()) if command not in listed]
+    assert not missing, f"先頭の一覧にないコマンド: {missing}"

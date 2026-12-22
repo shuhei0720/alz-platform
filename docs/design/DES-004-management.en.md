@@ -2,8 +2,8 @@
 id: DES-004
 title: Detailed design (log platform, notifications, budgets)
 status: approved
-updated: 2026-12-20
-source_hash: "6704557fdb6f"
+updated: 2026-12-22
+source_hash: "be924bcf1f22"
 ---
 
 # Detailed design (log platform, notifications, budgets)
@@ -216,6 +216,8 @@ The recipient of all of them is `contacts.platform_alerts` in `config/settings.y
 The same settings are placed once in every subscription (`modules/subscription-settings`).
 They are placed by the stack responsible for the subscription. This stack places them in the management and security subscriptions.
 The `connectivity` stack places them in the connectivity subscription, and the `landing-zones` stack in vended subscriptions.
+No stack places them in the identity subscription (which can be omitted) yet. To use one, it has to be added to the targets of this stack,
+and the identity of this stack needs Contributor on the identity subscription.
 They are not left to policy remediation ([ADR-0029](../adr/ADR-0029-subscription-settings-by-terraform.en.md)).
 The only differences by profile are the Defender for Cloud plans and the AMBA alerts.
 
