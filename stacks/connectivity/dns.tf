@@ -136,5 +136,7 @@ resource "azapi_resource" "custom_dns_role" {
   replace_triggers_refs = ["properties.principalId"]
 
   # 作ったばかりのリソースグループが、ロール割り当て側からまだ見えないことがある。
-  retry = { error_message_regex = ["PrincipalNotFound", "ResourceGroupNotFound", "RoleDefinitionDoesNotExist"] }
+  retry = {
+    error_message_regex = ["PrincipalNotFound", "${module.config.retry.on_write}ResourceGroupNotFound", "RoleDefinitionDoesNotExist"]
+  }
 }

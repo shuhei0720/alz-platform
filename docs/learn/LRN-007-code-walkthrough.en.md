@@ -5,7 +5,7 @@ status: approved
 updated: 2026-12-22
 summary: A map of the repository, how settings connect to deployment, the test layers, and examples of changes
 minutes: 40
-source_hash: "e2ee2ecd79a2"
+source_hash: "7ece00fc2d46"
 ---
 
 # Finding your way around the code
@@ -104,7 +104,7 @@ Resources are `azapi_resource`, with the Azure Resource Manager type and API ver
   Values decided at run time, such as the firewall's private IP, are read from the live environment.
 - **`for_each` keys are values known at plan time.** If an ID that is unknown until the resource is created is used as a key, the plan cannot be made.
   Names built from the naming rules are known even before the resource exists.
-- **Temporary failures are absorbed by `azapi` retries.** For example, `retry_not_ready` in the connectivity stack waits and retries on the error where a just-created resource group cannot be seen yet.
+- **Temporary failures are absorbed by `azapi` retries.** For example, `retry_not_ready` in the connectivity stack waits and retries on the error where a just-created resource group cannot be seen yet. It waits only on writes. If it also waited on reads, the plan would keep waiting for something that was deleted by hand, fail, and never recreate it.
   This is to finish in one apply.
 
 The stacks and the resource types they may handle are written in [config/stacks.yaml](../../config/stacks.yaml). When you add a new resource type, add it here too.
