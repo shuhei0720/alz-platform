@@ -162,12 +162,13 @@ locals {
   role_assignment_namespace = "5b0d2c0a-7c0e-4b53-9a50-5e1f2f0c8d37"
 
   # 管理グループを作った直後は、権限や定義がまだ見えないことがある。
+  # 定義が見つからないエラーを待つのは、書き込みだけ（読み取りでも待つと、手で消された定義を作り直せない）。
   retry = {
     error_message_regex = [
       "AuthorizationFailed",
       "ManagementGroupNotFound",
-      "PolicyDefinitionNotFound",
-      "PolicySetDefinitionNotFound",
+      "${module.config.retry.on_write}PolicyDefinitionNotFound",
+      "${module.config.retry.on_write}PolicySetDefinitionNotFound",
       "PrincipalNotFound",
     ]
     interval_seconds     = 15

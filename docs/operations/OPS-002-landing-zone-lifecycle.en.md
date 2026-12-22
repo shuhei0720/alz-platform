@@ -3,7 +3,7 @@ id: OPS-002
 title: Deploying and destroying the platform
 status: approved
 updated: 2026-12-22
-source_hash: "12ddc71fa14f"
+source_hash: "06c263c8c116"
 ---
 
 # Deploying and destroying the platform
@@ -119,6 +119,15 @@ During that time, the test waits (up to 35 minutes). Even if you deploy again ri
 The log export destination is not deleted by the pipeline. To delete it, for example when cleaning up a verification environment, a person deletes it in the Azure portal or with the CLI.
 If the retention policies are not locked, you can delete the retention policy of each container and then delete the storage. If they are locked,
 neither the containers nor the storage can be deleted until the period of every blob has passed and the blobs are gone ([ADR-0042](../adr/ADR-0042-log-archive.en.md)).
+The deleted storage is recreated by the next deployment.
+
+If the plan waits for 5 minutes and fails with `context deadline exceeded, last retryable error: GET … ResourceGroupNotFound`,
+a resource group that the platform created has been deleted by hand. Create an empty resource group with the same name, and run it again
+(the contents are recreated by the next apply; checked on 2026-12-22 with the resource group of the export destination).
+
+```bash
+az group create --subscription <subscription ID> --name <resource group name> --location <region>
+```
 
 If the confirmation input does not match, the portal refuses to start. When started from GitHub, if `confirm` does not match,
 or if it is run from a branch other than `main`, it stops in the first job and deletes nothing.

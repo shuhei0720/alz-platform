@@ -227,11 +227,24 @@ output "hub_gateway" {
   value       = local.toggles.expressroute_gateway || local.toggles.vpn_gateway
 }
 
+locals {
+  retry_on_write = "(?s)^(PUT|POST|PATCH) .*"
+}
+
 output "retry" {
   description = "待ってやり直すエラー（azapi の retry.error_message_regex）のうち、スタックの間で同じものを使うもの。"
   value = {
+    # 「見つからない」を待つのは、書き込み（PUT、POST、PATCH）のときだけにする、正規表現の前置き。
+    # エラーの文面は、メソッドで始まる（例: `PUT https://management.azure.com/…`）。
+    # 読み取り（GET）でも待つと、手で消されたものを、plan が時間切れ（5 分）まで待って失敗し、
+    # 作り直せない（実環境で確認）。作った直後の読み取りは、azapi が自分で待つ。
+    # plan の読み取りは、state に保存済みの設定を使う。ここを変えても、効くのは次の apply の後から。
+    # ないものを読んだときに返るコードのうち、ResourceGroupNotFound、PolicyDefinitionNotFound、
+    # PolicySetDefinitionNotFound は、必ずこれを前に付ける（tests/unit/test_terraform_retry.py が確かめる）。
+    # Private DNS ゾーンの ResourceNotFound だけは、付けない（作成の完了を待つ途中の読み取りで要る）。
+    on_write = local.retry_on_write
     # 作ったばかりのリソースグループや、登録したばかりのリソースプロバイダーは、反映されるまで少し時間がかかる。
-    not_ready = ["MissingSubscriptionRegistration", "ResourceGroupNotFound"]
+    not_ready = ["MissingSubscriptionRegistration", "${local.retry_on_write}ResourceGroupNotFound"]
     # ファイアウォールのポリシーとルールのまとまりは、同時に 1 つしか変えられない（接続のスタックと、払い出しごとのルール）。
     policy_busy = ["FirewallPolicyUpdateNotAllowed", "FirewallPolicyRuleCollectionGroupUpdateNotAllowed", "AnotherOperationInProgress"]
   }
