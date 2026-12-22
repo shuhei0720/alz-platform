@@ -48,9 +48,6 @@ ai_models:
 tags:
   deployed_by: terraform
 profile: free
-toggles:
-  firewall: true
-  firewall_sku: Standard
 firewall_rules:
 - name: azure-monitor
   description: Azure Monitor エージェントが、ログと性能のデータを送る
