@@ -57,7 +57,7 @@ gh workflow run landing-zone.yaml --ref main -f action=deploy
   Issue（`landing-zone-failure`）が開くので、原因を直す PR を出す。
 - 実行中に続けてマージすると、待っている実行は、いちばん新しい 1 つだけになる（古い待ちは取り消される）。
   どの実行も、その時点の `main` の内容をまとめて適用するので、取り消された分は、次の実行が適用する。
-- Azure Firewall の SKU（`firewall_sku`）を変えると、同じ実行の中で、払い出しごとのルールで許した通信が、数分〜20 分ほど止まる（ポリシーを作り直すため。[ADR-0049](../adr/ADR-0049-firewall-sku-change.md)）。利用の少ない時間にマージする。
+- Azure Firewall の SKU（`firewall_sku`）を変えると、同じ実行の中で、払い出しごとのルールで許した通信が、最長で 35 分ほど止まる（ポリシーを作り直すため。[ADR-0049](../adr/ADR-0049-firewall-sku-change.md)）。利用の少ない時間にマージする。
 
 ## 削除する
 

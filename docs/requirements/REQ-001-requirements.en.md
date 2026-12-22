@@ -3,7 +3,7 @@ id: REQ-001
 title: Requirements
 status: approved
 updated: 2026-12-22
-source_hash: "893ef4cc7606"
+source_hash: "450c4bae3ba6"
 ---
 
 # Requirements
@@ -91,7 +91,7 @@ Users submit requests in the portal, and can check and improve the cost, securit
 | FR-NET-09 | Create only one set of Private DNS zones for Private Link. The list of zones is the same as the zones where policy registers Private Endpoint records. Link them to the VNets that do name resolution (the hub if there is a firewall, otherwise the spokes), and enable fallback to the internet on the links |
 | FR-NET-10 | In regions with a firewall, point the DNS of the spokes to the DNS proxy of the firewall. In regions without one, use the Azure default DNS |
 | FR-NET-11 | Deploy DNS Private Resolver for name resolution with on-premises and for vendings that use Foundry Agent Service privately |
-| FR-NET-12 | Azure Firewall, Bastion, DNS Private Resolver, the ExpressRoute gateway and the VPN gateway can be turned on and off with toggles. The Azure Firewall SKU can be switched in one run (in the meantime, the traffic allowed by the rules of each landing zone stops for a few minutes to about 20 minutes) |
+| FR-NET-12 | Azure Firewall, Bastion, DNS Private Resolver, the ExpressRoute gateway and the VPN gateway can be turned on and off with toggles. The Azure Firewall SKU can be switched in one run (in the meantime, the traffic allowed by the rules of each landing zone stops for up to about 35 minutes) |
 | FR-NET-13 | Collect VNet flow logs for every VNet (hubs and vended spokes), regardless of profile. In `production`, analyze them with Traffic Analytics |
 | FR-NET-14 | `corp` spokes in regions without a firewall are a closed network with no exit to the internet. The request screen shows this |
 | FR-NET-15 | In user subscriptions, deny with policy all Private DNS zones other than those that services create per cluster or server (AKS, PostgreSQL, MySQL). Zones for the name of a whole service are also denied |

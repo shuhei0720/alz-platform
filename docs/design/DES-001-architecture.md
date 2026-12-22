@@ -111,7 +111,7 @@ flowchart TB
 | 項目 | キー | free | production | 説明 | 費用がかかるもの |
 |:--|:--|:--|:--|:--|:--|
 | Azure Firewall | `firewall` | 無効 | 有効 | ハブに Azure Firewall を置く。無効のときは、corp のスポークはインターネットへの出口を持たない。 | Azure Firewall の時間料金と、通したデータの量 |
-| Azure Firewall の SKU | `firewall_sku` | Standard | Premium | firewall が有効なときに使う SKU。Premium は、侵入の検知と防止（拒否）も行う。Basic は DNS プロキシがない（スポークの名前解決に使う）ため選べない。SKU を変えると、その SKU のファイアウォールのポリシーを作り直す。同じ実行の中で払い出しごとのルールも作り直すので、その間（数分〜20 分ほど）払い出しごとのルールで許した通信が止まる。 | SKU ごとに、Azure Firewall の時間料金が違う |
+| Azure Firewall の SKU | `firewall_sku` | Standard | Premium | firewall が有効なときに使う SKU。Premium は、侵入の検知と防止（拒否）も行う。Basic は DNS プロキシがない（スポークの名前解決に使う）ため選べない。SKU を変えると、その SKU のファイアウォールのポリシーを作り直す。同じ実行の中で払い出しごとのルールも作り直すので、その間（最長で 35 分ほど）払い出しごとのルールで許した通信が止まる。 | SKU ごとに、Azure Firewall の時間料金が違う |
 | Azure Bastion | `bastion` | 無効 | 有効 | ハブに Azure Bastion を置く。 | Azure Bastion の時間料金 |
 | Azure Bastion の SKU | `bastion_sku` | Standard | Premium | bastion が有効なときに使う SKU。Developer はピアリング先に届かないため選べない。 | SKU ごとに、Azure Bastion の時間料金が違う |
 | DNS Private Resolver | `dns_private_resolver` | 無効 | 有効 | オンプレミスとの名前解決と、Foundry Agent Service を閉域で使う払い出しに必要。firewall と一緒に使う（ファイアウォールがないと、ハブが Private DNS ゾーンにリンクされず、払い出しの VNet も転送ルールを使えない）。 | エンドポイントごとの月額 |

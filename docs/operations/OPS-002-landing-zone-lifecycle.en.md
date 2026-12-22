@@ -3,7 +3,7 @@ id: OPS-002
 title: Deploying and destroying the platform
 status: approved
 updated: 2026-12-22
-source_hash: "5d66387967bf"
+source_hash: "12ddc71fa14f"
 ---
 
 # Deploying and destroying the platform
@@ -60,7 +60,7 @@ Changes to settings and code are made with a PR merged into `main`.
 - If you merge several times while a run is in progress, only the newest run waits (older waiting runs are cancelled).
   Every run applies the whole content of `main` at that time, so what a cancelled run would have applied is applied by
   the next one.
-- When the Azure Firewall SKU (`firewall_sku`) changes, the traffic allowed by the rules of each landing zone stops for a few minutes to about 20 minutes within the same run (because the policy is created again; [ADR-0049](../adr/ADR-0049-firewall-sku-change.en.md)). Merge at a time of little use.
+- When the Azure Firewall SKU (`firewall_sku`) changes, the traffic allowed by the rules of each landing zone stops for up to about 35 minutes within the same run (because the policy is created again; [ADR-0049](../adr/ADR-0049-firewall-sku-change.en.md)). Merge at a time of little use.
 
 ## Destroy
 

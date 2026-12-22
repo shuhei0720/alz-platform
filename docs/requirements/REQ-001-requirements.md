@@ -90,7 +90,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-NET-09 | Private Link 用の Private DNS ゾーンは 1 組だけ作る。ゾーンの一覧は、ポリシーが Private Endpoint のレコードを登録する先と同じにする。名前解決をする VNet（ファイアウォールがあればハブ、なければスポーク）にリンクし、リンクではインターネットへのフォールバックを有効にする |
 | FR-NET-10 | ファイアウォールがあるリージョンでは、スポークの DNS をファイアウォールの DNS プロキシに向ける。ないリージョンでは、Azure の既定の DNS を使う |
 | FR-NET-11 | DNS Private Resolver は、オンプレミスとの名前解決と、Foundry Agent Service を閉域で使う払い出しのために置く |
-| FR-NET-12 | Azure Firewall、Bastion、DNS Private Resolver、ExpressRoute ゲートウェイ、VPN ゲートウェイは、切り替え項目で有効・無効を切り替えられる。Azure Firewall の SKU は、1 回の実行で切り替えられる（その間、払い出しごとのルールで許した通信は、数分〜20 分ほど止まる） |
+| FR-NET-12 | Azure Firewall、Bastion、DNS Private Resolver、ExpressRoute ゲートウェイ、VPN ゲートウェイは、切り替え項目で有効・無効を切り替えられる。Azure Firewall の SKU は、1 回の実行で切り替えられる（その間、払い出しごとのルールで許した通信は、最長で 35 分ほど止まる） |
 | FR-NET-13 | VNet フローログを、すべての VNet（ハブと払い出したスポーク）で、プロファイルによらず取得する。`production` では Traffic Analytics で分析する |
 | FR-NET-14 | ファイアウォールのないリージョンの `corp` のスポークは、インターネットへの出口を持たない閉じたネットワークにする。申請の画面で、そのことを示す |
 | FR-NET-15 | 利用者のサブスクリプションでは、サービスがクラスターやサーバーごとに作る Private DNS ゾーン（AKS、PostgreSQL、MySQL）以外を、ポリシーで拒否する。サービス全体の名前のゾーンも拒否する |

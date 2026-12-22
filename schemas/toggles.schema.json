@@ -22,11 +22,11 @@
     },
     "firewall_sku": {
       "title": "Azure Firewall の SKU",
-      "description": "firewall が有効なときに使う SKU。Premium は、侵入の検知と防止（拒否）も行う。Basic は DNS プロキシがない（スポークの名前解決に使う）ため選べない。SKU を変えると、その SKU のファイアウォールのポリシーを作り直す。同じ実行の中で払い出しごとのルールも作り直すので、その間（数分〜20 分ほど）払い出しごとのルールで許した通信が止まる。",
+      "description": "firewall が有効なときに使う SKU。Premium は、侵入の検知と防止（拒否）も行う。Basic は DNS プロキシがない（スポークの名前解決に使う）ため選べない。SKU を変えると、その SKU のファイアウォールのポリシーを作り直す。同じ実行の中で払い出しごとのルールも作り直すので、その間（最長で 35 分ほど）払い出しごとのルールで許した通信が止まる。",
       "x-cost": "SKU ごとに、Azure Firewall の時間料金が違う",
       "x-en": {
         "title": "Azure Firewall SKU",
-        "description": "SKU used when firewall is enabled. Premium also does intrusion detection and prevention (deny). Basic cannot be chosen because it has no DNS proxy (used for name resolution in the spokes). Changing the SKU recreates the firewall policy for that SKU. The same run also recreates the rules of each landing zone, so the traffic those rules allow stops in the meantime (a few minutes to about 20 minutes).",
+        "description": "SKU used when firewall is enabled. Premium also does intrusion detection and prevention (deny). Basic cannot be chosen because it has no DNS proxy (used for name resolution in the spokes). Changing the SKU recreates the firewall policy for that SKU. The same run also recreates the rules of each landing zone, so the traffic those rules allow stops in the meantime (up to about 35 minutes).",
         "x-cost": "The hourly charge of Azure Firewall differs by SKU"
       },
       "enum": [
