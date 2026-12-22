@@ -2,7 +2,7 @@
 id: LRN-001
 title: 全体像と思想
 status: approved
-updated: 2026-12-20
+updated: 2026-12-21
 summary: この基盤が何で、なぜこの形なのか。常設部分、スタック、プロファイル、原則
 minutes: 30
 ---
@@ -211,13 +211,17 @@ plan にそれ以外があれば、plan の検査が失敗します（[ADR-0023]
       "title": "Azure Firewall",
       "description": "ハブに Azure Firewall を置く。無効のときは、corp のスポークはインターネットへの出口を持たない。",
       "x-cost": "Azure Firewall の時間料金と、通したデータの量",
+      "x-en": {
+        "description": "Places Azure Firewall in the hub. When disabled, corp spokes have no outbound path to the internet.",
+        "x-cost": "Hourly charge of Azure Firewall and the amount of data processed"
+      },
       "type": "boolean"
     },
 ```
 
-（[schemas/toggles.schema.json](../../schemas/toggles.schema.json) の 9〜14 行目）
+（[schemas/toggles.schema.json](../../schemas/toggles.schema.json) の 13〜22 行目）
 
-`x-cost` は、その項目で何に費用がかかるかを書く欄です。ポータルの「基盤の構成」の画面にも出ます。
+`x-cost` は、その項目で何に費用がかかるかを書く欄です。ポータルの「基盤の構成」の画面にも出ます。`x-en` は、英語の画面に出す文です（[ADR-0048](../adr/ADR-0048-bilingual-documents-and-portal.md)）。
 
 切り替え項目の値の組を、**プロファイル**と呼びます。`config/profiles/` に 2 つあります。
 

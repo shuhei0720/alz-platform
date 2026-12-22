@@ -2,10 +2,10 @@
 id: LRN-006
 title: Pipelines and identities
 status: approved
-updated: 2026-12-20
+updated: 2026-12-21
 summary: How a change reaches Azure. Workflows, plan and apply, CI identities, and seeding
 minutes: 40
-source_hash: "1e14857add51"
+source_hash: "2bc072c498fe"
 ---
 
 # Pipelines and identities
@@ -93,7 +93,7 @@ The decision is made by `landing_zone_mode` in [src/alzkit/ci.py](../../src/alzk
         raise Refused(f"デプロイと削除は main からだけ実行できます（今のブランチ: {ref}）")
 ```
 
-(lines 281 to 291 of [src/alzkit/ci.py](../../src/alzkit/ci.py))
+(lines 295 to 305 of [src/alzkit/ci.py](../../src/alzkit/ci.py))
 
 | Started by | Platform stacks | Always-on part (`bootstrap`) |
 |:--|:--|:--|
@@ -448,7 +448,7 @@ In case the portal is taken over, CI checks the files changed by PRs that the Ap
             exit 1
 ```
 
-(lines 52 to 58 of [.github/workflows/ci.yaml](../../.github/workflows/ci.yaml))
+(lines 53 to 59 of [.github/workflows/ci.yaml](../../.github/workflows/ci.yaml))
 
 This check is written directly in the first step, before any of the repository's code runs. It takes effect if any of the PR's author, the person who ran it (`actor`), or the person who re-ran it (`triggering_actor`)
 is a `[bot]` (except Dependabot).

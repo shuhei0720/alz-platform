@@ -3,7 +3,7 @@ id: DES-005
 title: Detailed design (network)
 status: approved
 updated: 2026-12-21
-source_hash: "1806772888fa"
+source_hash: "9344d4aa2a49"
 ---
 
 # Detailed design (network)
@@ -478,14 +478,16 @@ Toggle `ddos_protection`.
 
 ### 8.9 Verification in the live environment
 
-The parts of `production` are expensive (more than USD 1,800 per month for the firewall alone; chapter 11). They are not placed in the live environment all the time, and are verified as follows.
+The parts of `production` are expensive (more than USD 1,800 per month for the firewall alone; chapter 11). They are not placed in the live environment all the time, and were verified as follows.
 
 - With a local plan (empty state, `production`), that the form of every part matches the Azure API definitions (azapi validation).
 - With policy pre-evaluation, that the hub subnets and parts are not denied by the guardrails.
 - The firewall policy and rule collection groups were created and deleted in the live environment, to check their form and the error when they are changed at the same time.
+- The `production` configuration was placed in the live environment for a few hours (2026-12-20). The firewall, the DDoS protection plan and the other parts were created in the hubs,
+  the sample application was checked end to end ([OPS-005](../operations/OPS-005-end-to-end-check.en.md)), and the platform was returned to `free` ([ADR-0047](../adr/ADR-0047-detach-before-removal.en.md)).
 
-In Japan East, as of December 2026, new deployments of Azure Firewall are blocked (Azure Firewall known issues).
-To use `production` in Japan East, first check that it is not blocked ([OPS-003](../operations/OPS-003-operations.en.md)).
+In Japan East, new deployments of Azure Firewall that name zones are refused (Azure Firewall known issues; naming zones 1 to 3 was refused on 2026-12-20).
+Without zones, the firewall can be created (8.2). Before switching to `production`, check that the regions in use have no limit on new deployments ([OPS-003](../operations/OPS-003-operations.en.md)).
 
 ## 9. Differences by profile
 

@@ -67,13 +67,13 @@ The same content can also be read in the self-service portal (phase 6).
 | DES-008 | [Detailed design (teams and app registrations)](design/DES-008-teams.en.md) | Approved | 2026-12-19 |
 | GUIDE-001 | [Using the portal](guide/GUIDE-001-portal.en.md) | Approved | 2026-12-21 |
 | GUIDE-002 | [Platform rules (guardrails) and exemptions](guide/GUIDE-002-guardrails.en.md) | Approved | 2026-12-21 |
-| LRN-001 | [Overview and philosophy](learn/LRN-001-overview.en.md) | Approved | 2026-12-20 |
+| LRN-001 | [Overview and philosophy](learn/LRN-001-overview.en.md) | Approved | 2026-12-21 |
 | LRN-002 | [Management groups and policy](learn/LRN-002-management-groups-and-policy.en.md) | Approved | 2026-12-21 |
 | LRN-003 | [Logs and security](learn/LRN-003-logs-and-security.en.md) | Approved | 2026-12-20 |
 | LRN-004 | [Network](learn/LRN-004-network.en.md) | Approved | 2026-12-21 |
 | LRN-005 | [Vending and teams](learn/LRN-005-vending-and-teams.en.md) | Approved | 2026-12-20 |
-| LRN-006 | [Pipelines and identities](learn/LRN-006-pipelines-and-identities.en.md) | Approved | 2026-12-20 |
-| LRN-007 | [Finding your way around the code](learn/LRN-007-code-walkthrough.en.md) | Approved | 2026-12-21 |
+| LRN-006 | [Pipelines and identities](learn/LRN-006-pipelines-and-identities.en.md) | Approved | 2026-12-21 |
+| LRN-007 | [Finding your way around the code](learn/LRN-007-code-walkthrough.en.md) | Approved | 2026-12-22 |
 | LRN-008 | [Operations](learn/LRN-008-operations.en.md) | Approved | 2026-12-20 |
 | LRN-009 | [Using the portal](learn/LRN-009-portal-operations.en.md) | Approved | 2026-12-21 |
 | OPS-001 | [Initial setup procedure (seeding)](operations/OPS-001-initial-setup.en.md) | Approved | 2026-12-21 |

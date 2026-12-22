@@ -5,6 +5,8 @@
 - テストの `@pytest.mark.req` が、要件定義書にある要件 ID を指していることを検証する。
 - `<!-- generated:名前:start -->` と `<!-- generated:名前:end -->` で囲んだ部分は、
   設定やスキーマから生成する。手で書いた内容が設定とずれるのを防ぐ。
+- コードの抜き出し（コードブロックの直後に、元のファイルと行番号を書いたもの）は、
+  そのファイルのその行と同じであることを確かめる。コードを変えて、抜き出しが古くなるのを防ぐ。
 - 正本は日本語。英語版は同じ場所に `<名前>.en.md` で置き、訳したときの日本語の本文のハッシュ
   （`source_hash`）を見出し情報に書く。訳がない文書は問題に、訳が古い文書は注意にする（ADR-0048）。
 """
@@ -54,6 +56,17 @@ QUIZ = re.compile(r"^```quiz\n(.*?)^```\s*$", re.DOTALL | re.MULTILINE)
 """学習資料（LRN）の確かめの問題。`? 問い`、`- 選択肢`、`+ 正しい選択肢`、`> 説明` の行で書く。"""
 MEDIA = ("portal", "public", "media")
 """画面の GIF と静止画の置き場所。英語の文書からは、英語の画面のもの（`<名前>.en.gif`）を使う。"""
+EXCERPT_SOURCE = re.compile(
+    r"^（\[[^\]]+\]\((?P<ja>[^)\s]+)\)"
+    r" の (?P<ja_first>[0-9]+)(?:〜(?P<ja_last>[0-9]+))? 行目(?:。.*)?）$"
+    r"|^\([Ll]ines? (?P<en_first>[0-9]+)(?:(?: to |-|–)(?P<en_last>[0-9]+))?"
+    r" of \[[^\]]+\]\((?P<en>[^)\s]+)\)(?:\. .*)?\)$"
+)
+"""コードの抜き出しの元（コードブロックの直後の行）。
+
+日本語は `（[名前](パス) の 3〜11 行目）`、英語は `(Lines 3 to 11 of [名前](パス))`。
+後ろに注記を足してよい。
+"""
 REQUIREMENT_ROW = re.compile(r"^\|\s*((?:FR|NFR)-[A-Z]+-[0-9]{2,})\s*\|", re.MULTILINE)
 GENERATED = re.compile(
     r"(<!-- generated:(?P<name>[a-z-]+):start -->\n)"
@@ -179,6 +192,7 @@ def check_documents(paths: RepoPaths) -> list[Problem]:
         if path.is_file():
             problems += _check_links(paths, path)
             problems += _check_quizzes(paths, path)
+            problems += _check_excerpts(paths, path)
     problems += _check_requirements(paths)
     problems += _check_generated(paths)
     return problems
@@ -393,6 +407,106 @@ def _check_quizzes(paths: RepoPaths, path: Path) -> list[Problem]:
                 )
             )
     return problems
+
+
+@dataclass(frozen=True)
+class Excerpt:
+    """コードの抜き出し。line は、元を書いた行（1 から数える）。"""
+
+    line: int
+    target: str
+    first: int
+    last: int
+    code: list[str]
+
+
+def excerpts(path: Path) -> list[Excerpt]:
+    """文書にあるコードの抜き出し（コードブロックの直後に、元を書いたもの）。"""
+    lines = path.read_text(encoding="utf-8").splitlines()
+    found: list[Excerpt] = []
+    for number, line in enumerate(lines):
+        match = EXCERPT_SOURCE.match(line)
+        code = _code_block_before(lines, number)
+        if match is None or code is None:
+            continue
+        first = int(match["ja_first"] or match["en_first"])
+        last = int(match["ja_last"] or match["en_last"] or first)
+        found.append(Excerpt(number + 1, match["ja"] or match["en"], first, last, code))
+    return found
+
+
+def _check_excerpts(paths: RepoPaths, path: Path) -> list[Problem]:
+    """コードの抜き出しが、書いた元のファイルの、その行と同じか。
+
+    元の行と違えば、同じ内容がいまある行を添える（行がずれただけなら、行番号を直せばよい）。
+    英語版は、コードのコメントを訳すので、中身は比べない。元と行番号が日本語版と同じかを見る
+    （日本語版が正本。ADR-0048）。
+    """
+    source = paths.relative(path)
+    if is_translation(path):
+        original = source_path(path)
+        if not original.is_file():
+            return []
+        expected = [(item.target, item.first, item.last) for item in excerpts(original)]
+        actual = [(item.target, item.first, item.last) for item in excerpts(path)]
+        if actual == expected:
+            return []
+        return [
+            Problem(
+                source,
+                "",
+                "コードの抜き出しの元（ファイルと行番号）を、日本語版と同じにしてください"
+                f"（日本語版: {_describe(expected)}、英語版: {_describe(actual)}）",
+            )
+        ]
+    problems: list[Problem] = []
+    for item in excerpts(path):
+        resolved = (path.parent / item.target).resolve()
+        if not resolved.is_file():
+            continue  # リンク切れは _check_links が出す
+        code = resolved.read_text(encoding="utf-8").splitlines()
+        if code[item.first - 1 : item.last] == item.code:
+            continue
+        size = len(item.code)
+        found = next(
+            (
+                start + 1
+                for start in range(len(code) - size + 1)
+                if code[start : start + size] == item.code
+            ),
+            None,
+        )
+        where = (
+            f"いまは {found}〜{found + size - 1} 行目にある" if found else "同じ内容が見つからない"
+        )
+        problems.append(
+            Problem(
+                source,
+                "",
+                f"{item.line} 行目のコードの抜き出しが、{item.target} の"
+                f" {item.first}〜{item.last} 行目と違います（{where}）",
+            )
+        )
+    return problems
+
+
+def _describe(items: list[tuple[str, int, int]]) -> str:
+    return "、".join(f"{target} の {first}〜{last} 行目" for target, first, last in items) or "なし"
+
+
+def _code_block_before(lines: list[str], number: int) -> list[str] | None:
+    """`number` 行目の直前（空行は飛ばす）で閉じるコードブロックの中身。なければ None。"""
+    end = number - 1
+    while end >= 0 and not lines[end].strip():
+        end -= 1
+    if end < 0 or not lines[end].startswith("```"):
+        return None
+    start = end - 1
+    while start >= 0 and not lines[start].startswith("```"):
+        start -= 1
+    if start < 0:
+        return None
+    return lines[start + 1 : end]
 
 
 # --- 要件とテストの対応 -----------------------------------------------------

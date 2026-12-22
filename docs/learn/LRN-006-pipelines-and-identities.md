@@ -2,7 +2,7 @@
 id: LRN-006
 title: パイプラインと ID
 status: approved
-updated: 2026-12-20
+updated: 2026-12-21
 summary: 変更が Azure に届くまで。ワークフロー、plan と apply、CI 用の ID、種まき
 minutes: 40
 ---
@@ -92,7 +92,7 @@ minutes: 40
         raise Refused(f"デプロイと削除は main からだけ実行できます（今のブランチ: {ref}）")
 ```
 
-（[src/alzkit/ci.py](../../src/alzkit/ci.py) の 281〜291 行目）
+（[src/alzkit/ci.py](../../src/alzkit/ci.py) の 295〜305 行目）
 
 | きっかけ | 基盤のスタック | 常設部分（`bootstrap`） |
 |:--|:--|:--|
@@ -447,7 +447,7 @@ sequenceDiagram
             exit 1
 ```
 
-（[.github/workflows/ci.yaml](../../.github/workflows/ci.yaml) の 52〜58 行目）
+（[.github/workflows/ci.yaml](../../.github/workflows/ci.yaml) の 53〜59 行目）
 
 この検査は、リポジトリのコードを動かす前の、最初の手順に直接書いてあります。PR の作者、実行した人（`actor`）、起動し直した人（`triggering_actor`）の
 どれかが `[bot]` なら（Dependabot は除く）効きます。

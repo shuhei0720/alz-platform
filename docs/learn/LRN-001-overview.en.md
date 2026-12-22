@@ -2,10 +2,10 @@
 id: LRN-001
 title: Overview and philosophy
 status: approved
-updated: 2026-12-20
+updated: 2026-12-21
 summary: What this platform is, and why it has this shape. The always-on part, stacks, profiles, and principles
 minutes: 30
-source_hash: "c2c4ae274a8c"
+source_hash: "4e17db77c5c7"
 ---
 
 # Overview and philosophy
@@ -212,13 +212,17 @@ There are 19 of them now, and they are defined only in [schemas/toggles.schema.j
       "title": "Azure Firewall",
       "description": "ハブに Azure Firewall を置く。無効のときは、corp のスポークはインターネットへの出口を持たない。",
       "x-cost": "Azure Firewall の時間料金と、通したデータの量",
+      "x-en": {
+        "description": "Places Azure Firewall in the hub. When disabled, corp spokes have no outbound path to the internet.",
+        "x-cost": "Hourly charge of Azure Firewall and the amount of data processed"
+      },
       "type": "boolean"
     },
 ```
 
-(lines 9 to 14 of [schemas/toggles.schema.json](../../schemas/toggles.schema.json))
+(lines 13 to 22 of [schemas/toggles.schema.json](../../schemas/toggles.schema.json))
 
-`x-cost` is the field that says what costs money for that item. It is also shown on the portal's "Platform configuration" screen.
+`x-cost` is the field that says what costs money for that item. It is also shown on the portal's "Platform configuration" screen. `x-en` holds the text shown on the English screens ([ADR-0048](../adr/ADR-0048-bilingual-documents-and-portal.en.md)).
 
 A set of toggle values is called a **profile**. There are two in `config/profiles/`.
 

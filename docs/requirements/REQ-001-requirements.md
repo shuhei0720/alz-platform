@@ -298,7 +298,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 
 ## 6. 制約
 
-- 東日本では、Azure Firewall の新規デプロイが全ゾーンで停止している（Microsoft の既知の問題、2026-12-03 更新）。`production` は、解除されるまで東日本では完了しない。
+- 東日本では、ゾーンを指定した Azure Firewall の新規デプロイが断られる（Microsoft の既知の問題。2026-12-20 に、ゾーン 1〜3 を書いて拒否された）。ゾーンを書かずに置けば作れる（同じ日に、`production` の構成で作れた。[DES-005](../design/DES-005-network.md) の 8.2）。
 - Entra ID のアプリ登録とグループは Azure Resource Manager では作れない。ポータルのサインイン用のアプリ登録は種まきで Microsoft Graph を呼んで作り、チームのグループとアプリの登録は `msgraph` プロバイダーで作る（ADR-0038）。
 - Microsoft Graph は、グループの所有者を作るときにしか付けられない（作った後の `owners@odata.bind` は断られる）。消したアプリの登録は 30 日間、削除済みの項目に残り、その間は同じ一意な名前で作れない（8 章）。
 - ユーザーのサインインには、Entra ID のアプリ登録が 1 つ必要。マネージド ID では代替できない。
@@ -329,28 +329,28 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 
 ## 8. 未確認の事項
 
-設計に影響しうるが、公式文書または実環境でまだ確認できていない事項。各フェーズの最初に確認する。
+設計に影響しうるが、公式文書または実環境でまだ確認できていない事項と、いまの扱い。
 
-| 事項 | 確認するフェーズ |
+| 事項 | いまの扱い |
 |:--|:--|
-| 条件つきのロール割り当て権限で、サブスクリプションを管理グループ間で移動できるか | 2 |
-| 管理グループを作った ID に自動で付く所有者ロールが、子の管理グループの作成でも付くか | 2 |
-| 管理グループとポリシーを削除した直後に、同じ名前で作り直せるか | 2 |
-| 論理削除されたワークスペースと同じ名前での作り直し | 3 |
-| 西日本での Azure Firewall のデプロイ可否とゾーンの挙動 | 4 |
-| AVNM が管理するルートテーブルが、タグやポリシーと衝突しないか | 4 |
-| Private DNS のポリシーを、リージョン別（西日本の Backup 用ゾーン）に当て分ける方法 | 4 |
-| OpenAI 向けガードレール（外向き通信の制限）と、MCP ツールの呼び出しの両立 | 6 |
-| Container Apps の環境管理料金がかかる条件 | 6 |
-| Azure Policy の API で作った適用除外が、Defender for Cloud の推奨事項とスコアに反映されるか | 6 |
-| 模擬利用者のサインインに、セキュリティの既定値群（多要素認証の登録）がどう影響するか | 7 |
-| 節約プランを、払い出しのサブスクリプションを請求先にして買えるか。購入の事前確認（`Microsoft.BillingBenefits/validate`）が、節約プランの購入者のロールを直接付けても `InvalidSubscriptionId` を返す（2026-12-19、実環境。予約は買える）。買えると分かるまで、申請にしない | 5 |
-| EA の課金アカウントでのサブスクリプションの新規作成（確かめられる環境がない。実装はするが、確認は EA の環境を持つ人に頼る） | 5 |
+| リージョンの名前が入る Private DNS ゾーン（西日本の Backup 用など）を、リージョンごとに分けること | 主リージョンの分だけを作る（ポリシーと同じ規則。[DES-005](../design/DES-005-network.md)）。もう一方のリージョンでの、これらのサービスのプライベート エンドポイントの名前解決は、確かめていない |
+| 払い出しの中の Foundry で、OpenAI 向けのガードレール（外向き通信の制限）と、MCP ツールの呼び出しが両立するか | ポータルのエージェントは、常設部分のサブスクリプション（階層の外。ガードレールが効かない）にあるので、関係しない。ARM と Learn の MCP の呼び出しは、実環境で動いた（2026-12-20）。払い出しの中では確かめていない |
+| Container Apps の環境管理料金がかかる条件 | 従量課金のプロファイルだけを使い、プライベート エンドポイントを付けない（使っていないときに費用がかからない作り）。請求での確認はしていない |
+| 節約プランを、払い出しのサブスクリプションを請求先にして買えるか。購入の事前確認（`Microsoft.BillingBenefits/validate`）が、節約プランの購入者のロールを直接付けても `InvalidSubscriptionId` を返す（2026-12-19、実環境。予約は買える） | 買えると分かるまで、申請にしない |
+| EA の課金アカウントでのサブスクリプションの新規作成 | 確かめられる環境がない。実装はするが、確認は EA の環境を持つ人に頼る |
 
 確認が済んだ事項。
 
 | 事項 | 結果 |
 |:--|:--|
+| 条件つきのロール割り当て権限で、サブスクリプションを管理グループ間で移動できるか | 移動できない（`Microsoft.Authorization/roleAssignments` の書き込みと削除の権限が要ると断られる）。移動は、`alz` のユーザー アクセス管理者（条件なし）を持つ bootstrap の ID が行う（2026-12-17、実環境。[ADR-0021](../adr/ADR-0021-hierarchy-is-built-by-bootstrap.md)） |
+| 管理グループを作った ID に自動で付く所有者ロールが、子の管理グループの作成でも付くか | 付く。作った ID は、その管理グループの所有者になる（反映まで少し時間がかかる）（2026-12-17、実環境。[ADR-0021](../adr/ADR-0021-hierarchy-is-built-by-bootstrap.md)） |
+| 管理グループとポリシーを削除した直後に、同じ名前で作り直せるか | 作り直せる。削除の直後に管理グループを作り直すと、作成者へのロール割り当てが一時的に失敗することがあるので、やり直す（2026-12-17、実環境）。基盤の削除とデプロイを、続けて通した（2026-12-20） |
+| 論理削除されたワークスペースと同じ名前での作り直し | 作り直せる。基盤の削除はワークスペースを完全には消さず、続くデプロイが、同じ名前で作り直して通った（2026-12-20、実環境）。削除の前のログが戻るかは、確かめていない |
+| 西日本での Azure Firewall のデプロイ可否とゾーンの挙動 | 作れる。ゾーンを書くと、東日本では容量の制限で断られる。作った後は、ゾーンを変えられない。ゾーンを書かずに Azure に選ばせると、両方のリージョンで作れた（2026-12-20、実環境。[DES-005](../design/DES-005-network.md) の 8.2） |
+| AVNM が管理するルートテーブルが、タグやポリシーと衝突しないか | 衝突しない作りにした。AVNM は、サブネットに付いた基盤の経路表に、既定の経路を書き足す。経路表のないサブネットには、AVNM が自分の経路表（`AVNM_Managed_…`）を作るので、基盤の経路表を、プロファイルによらず作って付け続ける（2026-12-20、実環境。[DES-006](../design/DES-006-vending.md)） |
+| Azure Policy の API で作った適用除外が、Defender for Cloud の推奨事項とスコアに反映されるか | 反映される。対象の評価は「該当なし」（理由は適用除外）になり、スコアの計算から外れる（2026-12-20、実環境。[ADR-0016](../adr/ADR-0016-defender-for-cloud.md)） |
+| 模擬利用者のサインインに、セキュリティの既定値群（多要素認証の登録）がどう影響するか | 人の模擬利用者は作らないことにした。Azure の管理操作には多要素認証が要り、自動にできない。模擬利用者は、フェデレーション資格情報を持つチームのアプリにした（[ADR-0019](../adr/ADR-0019-mock-users-and-sample-apps.md)） |
 | plan 用の ID を読み取り専用にしたときの、state のロックの扱い | ロックは Blob のリースで行われ、書き込み権限が要る。plan 用の ID は読み取り専用のままにし、PR の plan はロックを取らずに実行する |
 | ロール割り当ての条件で、ポリシー用の ID が割り当てられるロールをどこまで絞れるか | 割り当て先の種類（サービスプリンシパル）とロールの一覧で絞れる。ALZ のライブラリ 2026.12.1 が要求するロールは 39 種類で、所有者とユーザー アクセス管理者を含む |
 | ロール割り当ての照会が、グループ経由の権限を含むか | 含む。サブスクリプションの範囲で、利用者を指定して照会すると、所属するグループへの割り当ても返る（人の権限で照会して確認。ポータルのマネージド ID での照会は、デプロイの後に確かめる） |
@@ -405,7 +405,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-CICD-10 | `tests/unit/test_ci.py::test_landing_zones_are_always_handled_at_the_newest_commit`, `tests/unit/test_ci.py::test_request_pipeline_finds_the_definitions_a_change_touched`, `tests/unit/test_ci.py::test_request_pipeline_leaves_other_landing_zones_alone`, `tests/unit/test_ci.py::test_request_pipeline_runs_only_the_landing_zone_stacks`, `tests/unit/test_ci.py::test_request_pipeline_runs_the_team_stack_only_for_team_changes`, `tests/unit/test_ci.py::test_requests_and_platform_changes_start_different_pipelines`, `tests/unit/test_ci.py::test_requests_are_applied_only_while_the_platform_is_deployed` |
 | FR-CICD-11 | `tests/unit/test_ci.py::test_control_plane_is_applied_first_and_never_destroyed`, `tests/unit/test_ci.py::test_control_plane_is_applied_whether_or_not_the_platform_is_deployed`, `tests/unit/test_ci.py::test_landing_zone_workflow_follows_the_stack_list`, `tests/unit/test_ci.py::test_landing_zones_are_always_handled_at_the_newest_commit` |
 | FR-CICD-12 | `tests/e2e/test_deployed.py`, `tests/unit/test_ci.py::test_jobs_after_a_job_that_may_be_skipped_state_their_condition`, `tests/unit/test_ci.py::test_portal_changes_do_not_start_the_other_pipelines`, `tests/unit/test_ci.py::test_portal_workflow_deploys_what_the_screen_tests_checked`, `tests/unit/test_ci.py::test_release_is_put_in_storage_before_apply`, `tests/unit/test_release.py` |
-| FR-DOC-02 | `tests/unit/test_docs.py::test_repository_documents_pass` |
+| FR-DOC-02 | `tests/unit/test_docs.py::test_code_excerpts_must_match_the_lines_they_name`, `tests/unit/test_docs.py::test_repository_documents_pass` |
 | FR-DOC-03 | `tests/unit/test_docs.py::test_generated_toggles_table_follows_schema_and_profiles` |
 | FR-GOV-01 | `tests/spec/hierarchy_checks.py::test_groups_carry_their_display_names`, `tests/spec/hierarchy_checks.py::test_hierarchy_is_exactly_what_the_config_says`, `tests/spec/test_management_groups.py::test_no_resource_sits_directly_in_groups_that_only_group_others`, `tests/spec/test_management_groups.py::test_platform_subscriptions_sit_in_their_groups`, `tests/unit/test_config.py::test_repository_hierarchy_follows_the_alz_architecture`, `tests/unit/test_library.py::test_architecture_lists_every_group_under_the_existing_top_group`, `tests/unit/test_library.py::test_assignment_names_fit_the_management_group_limit`, `tests/unit/test_naming.py::test_both_hierarchies_have_the_same_shape`, `tests/unit/test_validate.py::test_every_platform_subscription_is_placed_exactly_once`, `tests/unit/test_validate.py::test_identity_subscription_is_optional_but_needs_a_place_and_a_budget` |
 | FR-GOV-02 | `tests/plan/test_policy.py::test_policy_assignments_carry_no_placeholder_values`, `tests/spec/policy_checks.py::test_assignments_carry_no_placeholder_values`, `tests/spec/policy_checks.py::test_assignments_point_at_the_platform_resources`, `tests/spec/policy_checks.py::test_custom_definitions_live_at_the_top_group`, `tests/spec/policy_checks.py::test_expected_assignments_are_in_place`, `tests/spec/test_policy.py::test_platform_resources_pass_the_enforced_guardrails`, `tests/unit/test_library.py::test_alz_library_version_is_pinned`, `tests/unit/test_library.py::test_custom_definitions_count_only_inside_the_array_they_walk`, `tests/unit/test_plan.py::test_placeholder_values_in_policy_assignments_are_reported`, `tests/unit/test_plan.py::test_wording_marker_left_in_a_message_is_reported` |

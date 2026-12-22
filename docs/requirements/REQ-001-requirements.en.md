@@ -3,7 +3,7 @@ id: REQ-001
 title: Requirements
 status: approved
 updated: 2026-12-21
-source_hash: "e05c68dcef04"
+source_hash: "893ef4cc7606"
 ---
 
 # Requirements
@@ -299,7 +299,7 @@ Users submit requests in the portal, and can check and improve the cost, securit
 
 ## 6. Constraints
 
-- In Japan East, new deployments of Azure Firewall are stopped in all zones (a known issue from Microsoft, updated 2026-12-03). `production` does not complete in Japan East until this is lifted.
+- In Japan East, new deployments of Azure Firewall that name zones are refused (a known issue from Microsoft; naming zones 1 to 3 was refused on 2026-12-20). Without zones, the firewall can be created (it was created on the same day with the `production` configuration; 8.2 of [DES-005](../design/DES-005-network.en.md)).
 - Entra ID app registrations and groups cannot be created with Azure Resource Manager. The app registration for signing in to the portal is created by seeding, which calls Microsoft Graph, and team groups and app registrations are created with the `msgraph` provider (ADR-0038).
 - Microsoft Graph can set the owners of a group only when creating it (`owners@odata.bind` after creation is refused). A deleted app registration stays in deleted items for 30 days, and during that time one with the same unique name cannot be created (chapter 8).
 - User sign-in needs one Entra ID app registration. A managed identity cannot replace it.
@@ -330,28 +330,28 @@ Users submit requests in the portal, and can check and improve the cost, securit
 
 ## 8. Unconfirmed items
 
-Items that can affect the design but have not yet been confirmed in the official documentation or the live environment. Each is confirmed at the start of its phase.
+Items that can affect the design but have not yet been confirmed in the official documentation or the live environment, and how they are handled now.
 
-| Item | Phase in which it is confirmed |
+| Item | How it is handled now |
 |:--|:--|
-| Whether subscriptions can be moved between management groups with a conditioned role assignment permission | 2 |
-| Whether the Owner role given automatically to the identity that created a management group is also given when it creates child management groups | 2 |
-| Whether management groups and policies can be recreated with the same names right after they are deleted | 2 |
-| Recreating a workspace with the same name as a soft-deleted one | 3 |
-| Whether Azure Firewall can be deployed in Japan West, and how zones behave | 4 |
-| Whether the route tables managed by AVNM conflict with tags or policies | 4 |
-| How to assign the Private DNS policies differently per region (the Backup zone for Japan West) | 4 |
-| Whether the guardrails for OpenAI (restricting outbound traffic) and calling MCP tools can coexist | 6 |
-| The conditions under which the Container Apps environment management charge applies | 6 |
-| Whether exemptions created with the Azure Policy API are reflected in Defender for Cloud recommendations and score | 6 |
-| How security defaults (multifactor authentication registration) affect the sign-in of mock users | 7 |
-| Whether savings plans can be bought with a vended subscription as the billing subscription. The purchase validation (`Microsoft.BillingBenefits/validate`) returns `InvalidSubscriptionId` even when the Savings plan purchaser role is assigned directly (2026-12-19, live environment; reservations can be bought). It is not offered as a request until it is known that they can be bought | 5 |
-| Creating new subscriptions in an EA billing account (there is no environment to check it in; it is implemented, but checking it relies on people who have an EA environment) | 5 |
+| Splitting the Private DNS zones whose names contain a region (such as the Backup zone for Japan West) per region | Only the zones for the primary region are created (the same rule as the policy; [DES-005](../design/DES-005-network.en.md)). Name resolution of private endpoints of these services in the other region has not been checked |
+| Whether the guardrails for OpenAI (restricting outbound traffic) and calling MCP tools can coexist for Foundry inside a landing zone | Not relevant to the portal's agents, which are in the control plane subscription (outside the hierarchy, where the guardrails do not apply). Calling the ARM and Learn MCP servers worked in the live environment (2026-12-20). Not checked inside a landing zone |
+| The conditions under which the Container Apps environment management charge applies | Only the consumption profile is used, with no private endpoint (built so that nothing is charged while unused). Not checked on the bill |
+| Whether savings plans can be bought with a vended subscription as the billing subscription. The purchase validation (`Microsoft.BillingBenefits/validate`) returns `InvalidSubscriptionId` even when the savings plan purchaser role is assigned directly (2026-12-19, live environment; reservations can be bought) | Not offered as a request until it is known that they can be bought |
+| Creating new subscriptions in an EA billing account | There is no environment to check it in. It is implemented, but checking it relies on people who have an EA environment |
 
 Items that have been confirmed:
 
 | Item | Result |
 |:--|:--|
+| Whether subscriptions can be moved between management groups with a conditioned role assignment permission | They cannot (refused with a message that permission to write and delete `Microsoft.Authorization/roleAssignments` is required). The bootstrap identity, which has User Access Administrator on `alz` (no condition), moves them (2026-12-17, live environment; [ADR-0021](../adr/ADR-0021-hierarchy-is-built-by-bootstrap.en.md)) |
+| Whether the Owner role given automatically to the identity that created a management group is also given when it creates child management groups | It is. The identity that creates a management group becomes its Owner (it takes a little time to take effect) (2026-12-17, live environment; [ADR-0021](../adr/ADR-0021-hierarchy-is-built-by-bootstrap.en.md)) |
+| Whether management groups and policies can be recreated with the same names right after they are deleted | They can. Recreating a management group right after deleting it can make the role assignment for its creator fail for a while, so it is retried (2026-12-17, live environment). The platform was destroyed and deployed again in succession (2026-12-20) |
+| Recreating a workspace with the same name as a soft-deleted one | It can be recreated. Destroying the platform does not purge the workspace, and the following deploy recreated it with the same name (2026-12-20, live environment). Whether the logs from before the destroy come back has not been checked |
+| Whether Azure Firewall can be deployed in Japan West, and how zones behave | It can. When zones are named, Japan East refuses because of a capacity limit. Zones cannot be changed after creation. Without zones, letting Azure choose, the firewall was created in both regions (2026-12-20, live environment; 8.2 of [DES-005](../design/DES-005-network.en.md)) |
+| Whether the route tables managed by AVNM conflict with tags or policies | The design avoids it. AVNM adds the default route to the platform's route table attached to a subnet. For a subnet without a route table, AVNM creates its own route table (`AVNM_Managed_…`), so the platform's route table is created whatever the profile and kept attached (2026-12-20, live environment; [DES-006](../design/DES-006-vending.en.md)) |
+| Whether exemptions created with the Azure Policy API are reflected in Defender for Cloud recommendations and score | They are. The assessments of the targets become "Not applicable" (the reason is the exemption) and drop out of the score calculation (2026-12-20, live environment; [ADR-0016](../adr/ADR-0016-defender-for-cloud.en.md)) |
+| How security defaults (multifactor authentication registration) affect the sign-in of mock users | No human mock users are made. Azure management operations need multifactor authentication, which cannot be automated. The mock users are team apps with federated credentials ([ADR-0019](../adr/ADR-0019-mock-users-and-sample-apps.en.md)) |
 | How state locks are handled when the plan identity is read-only | Locks use Blob leases and need write permission. The plan identity stays read-only, and pull request plans run without taking a lock |
 | How far role assignment conditions can narrow the roles the policy identity can assign | They can be narrowed by the assignee type (service principal) and a list of roles. The ALZ library 2026.12.1 requires 39 roles, including Owner and User Access Administrator |
 | Whether role assignment queries include permissions through groups | They do. Querying at subscription scope for a given user also returns assignments to the groups they belong to (confirmed by querying with a person's permissions; querying with the portal's managed identity is checked after deployment) |
@@ -406,7 +406,7 @@ Requirements covered by tests: 142 / 170
 | FR-CICD-10 | `tests/unit/test_ci.py::test_landing_zones_are_always_handled_at_the_newest_commit`, `tests/unit/test_ci.py::test_request_pipeline_finds_the_definitions_a_change_touched`, `tests/unit/test_ci.py::test_request_pipeline_leaves_other_landing_zones_alone`, `tests/unit/test_ci.py::test_request_pipeline_runs_only_the_landing_zone_stacks`, `tests/unit/test_ci.py::test_request_pipeline_runs_the_team_stack_only_for_team_changes`, `tests/unit/test_ci.py::test_requests_and_platform_changes_start_different_pipelines`, `tests/unit/test_ci.py::test_requests_are_applied_only_while_the_platform_is_deployed` |
 | FR-CICD-11 | `tests/unit/test_ci.py::test_control_plane_is_applied_first_and_never_destroyed`, `tests/unit/test_ci.py::test_control_plane_is_applied_whether_or_not_the_platform_is_deployed`, `tests/unit/test_ci.py::test_landing_zone_workflow_follows_the_stack_list`, `tests/unit/test_ci.py::test_landing_zones_are_always_handled_at_the_newest_commit` |
 | FR-CICD-12 | `tests/e2e/test_deployed.py`, `tests/unit/test_ci.py::test_jobs_after_a_job_that_may_be_skipped_state_their_condition`, `tests/unit/test_ci.py::test_portal_changes_do_not_start_the_other_pipelines`, `tests/unit/test_ci.py::test_portal_workflow_deploys_what_the_screen_tests_checked`, `tests/unit/test_ci.py::test_release_is_put_in_storage_before_apply`, `tests/unit/test_release.py` |
-| FR-DOC-02 | `tests/unit/test_docs.py::test_repository_documents_pass` |
+| FR-DOC-02 | `tests/unit/test_docs.py::test_code_excerpts_must_match_the_lines_they_name`, `tests/unit/test_docs.py::test_repository_documents_pass` |
 | FR-DOC-03 | `tests/unit/test_docs.py::test_generated_toggles_table_follows_schema_and_profiles` |
 | FR-GOV-01 | `tests/spec/hierarchy_checks.py::test_groups_carry_their_display_names`, `tests/spec/hierarchy_checks.py::test_hierarchy_is_exactly_what_the_config_says`, `tests/spec/test_management_groups.py::test_no_resource_sits_directly_in_groups_that_only_group_others`, `tests/spec/test_management_groups.py::test_platform_subscriptions_sit_in_their_groups`, `tests/unit/test_config.py::test_repository_hierarchy_follows_the_alz_architecture`, `tests/unit/test_library.py::test_architecture_lists_every_group_under_the_existing_top_group`, `tests/unit/test_library.py::test_assignment_names_fit_the_management_group_limit`, `tests/unit/test_naming.py::test_both_hierarchies_have_the_same_shape`, `tests/unit/test_validate.py::test_every_platform_subscription_is_placed_exactly_once`, `tests/unit/test_validate.py::test_identity_subscription_is_optional_but_needs_a_place_and_a_budget` |
 | FR-GOV-02 | `tests/plan/test_policy.py::test_policy_assignments_carry_no_placeholder_values`, `tests/spec/policy_checks.py::test_assignments_carry_no_placeholder_values`, `tests/spec/policy_checks.py::test_assignments_point_at_the_platform_resources`, `tests/spec/policy_checks.py::test_custom_definitions_live_at_the_top_group`, `tests/spec/policy_checks.py::test_expected_assignments_are_in_place`, `tests/spec/test_policy.py::test_platform_resources_pass_the_enforced_guardrails`, `tests/unit/test_library.py::test_alz_library_version_is_pinned`, `tests/unit/test_library.py::test_custom_definitions_count_only_inside_the_array_they_walk`, `tests/unit/test_plan.py::test_placeholder_values_in_policy_assignments_are_reported`, `tests/unit/test_plan.py::test_wording_marker_left_in_a_message_is_reported` |

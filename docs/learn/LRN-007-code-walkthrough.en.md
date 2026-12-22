@@ -2,10 +2,10 @@
 id: LRN-007
 title: Finding your way around the code
 status: approved
-updated: 2026-12-21
+updated: 2026-12-22
 summary: A map of the repository, how settings connect to deployment, the test layers, and examples of changes
 minutes: 40
-source_hash: "ca57f672e3dd"
+source_hash: "68d0edaedfe7"
 ---
 
 # Finding your way around the code
@@ -95,7 +95,7 @@ module "config" {
 }
 ```
 
-(lines 14 to 17 of [stacks/connectivity/main.tf](../../stacks/connectivity/main.tf))
+(lines 15 to 18 of [stacks/connectivity/main.tf](../../stacks/connectivity/main.tf))
 
 After that, toggles such as `local.toggles.firewall` decide whether to place a part.
 Resources are `azapi_resource`, with the Azure Resource Manager type and API version written as they are ([ADR-0002](../adr/ADR-0002-azapi-only.en.md)).
@@ -126,7 +126,7 @@ The list of commands is in [src/alzkit/__main__.py](../../src/alzkit/__main__.py
 | Command | What it does | Connects to |
 |:--|:--|:--|
 | `validate [--strict]` | Validates the settings with the schemas, and with rules the schemas cannot express. `--strict` fails on placeholder values | Nothing |
-| `docs check` | Validates the documents' front matter, IDs and file names, links, the format of the quizzes, translations, and generated blocks | Nothing |
+| `docs check` | Validates the documents' front matter, IDs and file names, links, the format of the quizzes, code excerpts, translations, and generated blocks | Nothing |
 | `docs generate` | Rewrites the generated blocks (the list of documents, the table of toggles, the mapping of requirements to tests) | Nothing |
 | `docs translations` | Lists the documents that have no English version, and those whose translation is outdated | Nothing |
 | `docs translated <file>` | Writes the hash of the current Japanese body into an English version whose translation was fixed | Nothing |
@@ -258,19 +258,16 @@ Exemptions for each landing zone are written in `exemptions` of that landing zon
 
 ```yaml
 exemptions:
-  # Encrypt the virtual machine disks with keys managed by Azure, not customer-managed keys.
-  - name: disks-without-customer-key
-    # The target assignment. <management group>/<assignment name>.
-    assignment: landingzones/Enforce-Encrypt-CMK0
-    # Only this policy within the assignment (if omitted, the whole assignment).
-    policies:
-      - Deny-OsAndDataDisk-Cmk
-    # waiver: accepted knowingly. mitigated: met by another means.
-    category: waiver
-    reason: 模擬の営業ポータルは検証用で、守るべきデータを置かない。ディスクは、Azure が管理する鍵で暗号化する。
+- name: disks-without-customer-key
+  assignment: landingzones/Enforce-Encrypt-CMK0
+  policies:
+  - Deny-OsAndDataDisk-Cmk
+  category: waiver
+  reason: 模擬の営業ポータルは検証用で、守るべきデータを置かない。ディスクは、Azure が管理する鍵で暗号化する。
+  expires: '2027-06-30'
 ```
 
-(lines 29 to 39 of [config/landing-zones/sales-portal.yaml](../../config/landing-zones/sales-portal.yaml))
+(lines 29 to 36 of [config/landing-zones/sales-portal.yaml](../../config/landing-zones/sales-portal.yaml))
 
 - The meaning of the fields is in `exemption` of [schemas/landing-zone.schema.json](../../schemas/landing-zone.schema.json). `expires` is optional.
 - `uv run alzkit validate` stops entries that name a management group that does not cover that landing zone.
@@ -305,7 +302,7 @@ Using the "Private DNS zones" ledger as an example, we follow the path from the 
         return ledger.dns(principal)
 ```
 
-(lines 442 to 445 of [src/alzportal/app.py](../../src/alzportal/app.py))
+(lines 521 to 524 of [src/alzportal/app.py](../../src/alzportal/app.py))
 
 ![The ledgers (subscriptions, permissions, DNS, firewall, exemptions)](../../portal/public/media/ledger.en.gif)
 
@@ -343,6 +340,7 @@ This gives one source for each document, and keeps reviews and history with the 
 | Generated blocks | The parts between `<!-- generated:NAME:start -->` and `end`. Do not fix them by hand; use `uv run alzkit docs generate` |
 | Design decisions | Recorded in ADRs. To change one, write a new ADR and mark the old one as superseded |
 | Quizzes | The ```` ```quiz ```` blocks of the course. Lines of `? question`, `- choice`, `+ correct choice` (one), `> explanation` |
+| Code excerpts | Writing `(Lines 3 to 11 of [name](path))` right after a code block makes the validation check that it is the same as those lines of that file. When the code changes and the lines move, it tells you the current line numbers. English versions may translate the comments, so only the source and line numbers are compared with the Japanese version |
 
 ### The Japanese source, and the English versions
 
