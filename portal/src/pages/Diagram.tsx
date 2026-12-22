@@ -57,7 +57,7 @@ import { Callout } from "../components/Callout";
 import { ErrorState, Loading } from "../components/States";
 import { money } from "../format";
 import { defineText, locale, useText } from "../i18n";
-import { STACKS } from "../stacks";
+import { stackLabel } from "../stacks";
 import { when } from "./Requests";
 
 type Known = Exclude<ElementState, "">;
@@ -293,7 +293,7 @@ function grow(view: DiagramView, elements: Map<string, DiagramElement>): Tree[] 
 }
 
 function nameOf(element: DiagramElement) {
-  return element.kind === "stack" ? (STACKS[element.name] ?? element.name) : element.name;
+  return element.kind === "stack" ? stackLabel(element.name) : element.name;
 }
 
 function kindOf(text: Words, element: DiagramElement) {
@@ -401,7 +401,7 @@ export function Diagram({ session }: { session: Session }) {
   };
 
   const frame = (
-    <div className="dg-frame">
+    <div>
       <nav className="tabs" aria-label={text.views}>
         {data.views.map((found) => (
           <Link
@@ -707,7 +707,6 @@ function Rows({
   );
 }
 
-/** 選んだ要素の情報。図を動かしても、画面の下に残る。 */
 /** サブスクリプションの、費用、スコア、件数。 */
 function Numbers({ insight }: { insight: Insight }) {
   const text = useText(TEXT);
@@ -735,6 +734,7 @@ function Numbers({ insight }: { insight: Insight }) {
   );
 }
 
+/** 選んだ要素の情報。図を動かしても、画面の下に残る。 */
 function Sheet({
   element,
   admin,
@@ -745,7 +745,7 @@ function Sheet({
   close: () => void;
 }) {
   const text = useText(TEXT);
-  const stack = element.stack && (STACKS[element.stack] ?? element.stack);
+  const stack = element.stack && stackLabel(element.stack);
   // サブスクリプションなら、費用、スコア、件数も出す（見られるものだけ。基盤がない間は、ない）。
   const subscription = /^\/subscriptions\/([^/]+)$/.exec(element.id)?.[1] ?? "";
   const insight = useInsights().data?.[subscription];

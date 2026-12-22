@@ -30,14 +30,14 @@ from dataclasses import dataclass
 from typing import Any
 
 from alzkit import naming
+from alzkit.api_versions import POLICY_ASSIGNMENT_API, ROLE_ASSIGNMENT_API
 from alzkit.arm import ArmClient, ArmError, ArmWriter
+from alzkit.arm import writer as arm_writer
 from alzkit.config import Platform
 
 # Terraform と同じ API バージョン（tests/unit/test_detach.py が確かめる）。
 NETWORK_API = "2026-03-01"
 FORWARDING_API = "2025-05-01"
-ASSIGNMENT_API = "2026-07-01"
-ROLE_ASSIGNMENT_API = "2022-04-01"
 
 # VNet を DDoS 保護プランに関連付ける割り当て
 # （modules/policy/settings.tf の ddos_join_assignment_names）。
@@ -105,13 +105,13 @@ def _closed_steps(arm: ArmClient, platform: Platform, closed: Sequence[str]) -> 
     )
     steps: list[Step] = []
     for row in arm.graph(query, management_groups=[platform.root_id]):
-        found = arm.get(row["id"], ASSIGNMENT_API)
+        found = arm.get(row["id"], POLICY_ASSIGNMENT_API)
         body = _not_enforced(found)
         if body is not None:
             steps.append(
                 Step(
                     f"外す割り当てを強制しない: {row['id']}",
-                    _put(arm, row["id"], ASSIGNMENT_API, body),
+                    _put(arm, row["id"], POLICY_ASSIGNMENT_API, body),
                 )
             )
     return steps
@@ -132,13 +132,13 @@ def _ddos_policy_steps(arm: ArmClient, platform: Platform) -> list[Step]:
 
     steps: list[Step] = []
     for assignment_id in _ddos_assignments(arm, platform):
-        found = arm.get(assignment_id, ASSIGNMENT_API)
+        found = arm.get(assignment_id, POLICY_ASSIGNMENT_API)
         body = _released_assignment(found)
         if body is not None:
             steps.append(
                 Step(
                     f"プランに関連付ける効果を止める: {assignment_id}",
-                    _put(arm, assignment_id, ASSIGNMENT_API, body),
+                    _put(arm, assignment_id, POLICY_ASSIGNMENT_API, body),
                 )
             )
     for role_assignment in arm.list(
@@ -346,9 +346,9 @@ def _gateway_steps(
     existing = [config_id for config_id, config in found.items() if config is not None]
 
     def run() -> None:
-        writer = _writer(arm)
+        writer = arm_writer(arm)
         for config_id in using:
-            config = found[config_id] or {}
+            config = found[config_id]
             properties = {
                 key: value
                 for key, value in config["properties"].items()
@@ -433,7 +433,7 @@ def _detach_network(
     timeout: float,
 ) -> Step:
     def run() -> None:
-        writer = _writer(arm)
+        writer = arm_writer(arm)
         waited = 0.0
         while True:
             found = writer.get(network_id, NETWORK_API)
@@ -470,19 +470,13 @@ def _protected(network: dict[str, Any]) -> bool:
 
 def _put(arm: ArmClient, path: str, api_version: str, body: dict[str, Any]) -> Callable[[], None]:
     def run() -> None:
-        _writer(arm).put(path, api_version, body)
+        arm_writer(arm).put(path, api_version, body)
 
     return run
 
 
 def _delete(arm: ArmClient, path: str, api_version: str) -> Callable[[], None]:
     def run() -> None:
-        _writer(arm).delete(path, api_version)
+        arm_writer(arm).delete(path, api_version)
 
     return run
-
-
-def _writer(arm: ArmClient) -> ArmWriter:
-    if not isinstance(arm, ArmWriter):
-        raise TypeError("変更には ArmWriter が要ります（--dry-run では実行しない）")
-    return arm

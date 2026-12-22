@@ -451,7 +451,7 @@ function Subscriptions({ admin, open }: { admin: boolean; open: boolean }) {
   // 費用やスコアが読めなくても、一覧は出す。
   const insights = useInsights();
   if (subscriptions.isPending) return <Loading label={text.loading} />;
-  if (subscriptions.isError) {
+  if (subscriptions.isLoadingError) {
     return <ErrorState error={subscriptions.error} onRetry={() => subscriptions.refetch()} />;
   }
   if (subscriptions.data.length === 0) {
@@ -550,7 +550,7 @@ function SubscriptionCard({
         <LevelBadge level={subscription.level} />
         {insight && <Link to={`/subscriptions/${subscription.id}`}>{text.details}</Link>}
         {requestable && (
-          <Link to={`/requests/new?landing_zone=${subscription.landing_zone}`}>
+          <Link to={`/requests/new?landing_zone=${encodeURIComponent(subscription.landing_zone)}`}>
             <PenLine size={14} aria-hidden="true" style={{ verticalAlign: "-2px" }} />{" "}
             {text.request}
           </Link>

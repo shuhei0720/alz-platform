@@ -380,6 +380,23 @@ def _check_agent_models(data: Mapping[str, Any], source: str) -> list[Problem]:
     return problems
 
 
+def _group_parents(paths: RepoPaths) -> dict[str, str | None]:
+    """管理グループの名前から、親の名前。ほかの規則が、置き場所を確かめるのに使う。
+
+    階層の定義（config/management-groups.yaml）を確かめるのは `_check_hierarchy`。
+    ここは、定義がなくても、スキーマに合っていなくても、読めた分だけを返す
+    （階層の誤りで、ほかの規則まで落ちないようにする）。
+    """
+    path = paths.config / "management-groups.yaml"
+    data = config.read_yaml(path) if path.is_file() else None
+    groups = data.get("management_groups") if isinstance(data, Mapping) else None
+    return {
+        group["name"]: group.get("parent")
+        for group in (groups if isinstance(groups, list) else [])
+        if isinstance(group, Mapping) and isinstance(group.get("name"), str)
+    }
+
+
 def _check_hierarchy(paths: RepoPaths, platform: Mapping[str, Any]) -> list[Problem]:
     """管理グループの階層（config/management-groups.yaml）と、そこから生成した lib/ の定義。"""
     path = paths.config / "management-groups.yaml"
@@ -401,6 +418,20 @@ def _check_hierarchy(paths: RepoPaths, platform: Mapping[str, Any]) -> list[Prob
                     "/management_groups",
                     f"名前 '{name}' が重複しています",
                     english=f"The name '{name}' is duplicated",
+                )
+            )
+    for name in naming.FIXED_GROUPS:
+        if name not in names:
+            problems.append(
+                Problem(
+                    source,
+                    "/management_groups",
+                    f"管理グループ '{name}' がありません。基盤が、この名前で指します"
+                    "（消すことも、名前を変えることもできない）",
+                    english=(
+                        f"The management group '{name}' is missing. The platform refers to it "
+                        "by this name (it cannot be removed or renamed)"
+                    ),
                 )
             )
     for index, group in enumerate(hierarchy.groups):
@@ -486,7 +517,7 @@ def _check_benchmark_exemptions(
     確かめるときの、config/policy.yaml。
     """
     # root は、最上位の管理グループ。
-    groups = {"root", *(group.name for group in config.load_hierarchy(paths.config).groups)}
+    groups = {naming.ROOT_GROUP, *_group_parents(paths)}
     problems = []
     names = Counter(item["name"] for item in (*taken, *items))
     for name in dict.fromkeys(item["name"] for item in items):
@@ -545,7 +576,8 @@ def _check_exemptions(
     # 払い出し先の管理グループと、その上の管理グループ。掛かるのは、ここにある割り当てだけ。
     above = [naming.ROOT_GROUP]
     group: str | None = definition["management_group"]
-    while group is not None:
+    # 親をたどって元に戻る定義（階層の検査が断る）でも、止まるようにする。
+    while group is not None and group not in above:
         above.append(group)
         group = parents.get(group)
 
@@ -653,11 +685,7 @@ def _check_landing_zones(
     `teams` は、定義のあるチーム（名前から、そのチームのアプリの名前）。
     """
     problems: list[Problem] = []
-    hierarchy_path = paths.config / "management-groups.yaml"
-    hierarchy = config.read_yaml(hierarchy_path) if hierarchy_path.is_file() else {}
-    parents = {
-        group.get("name"): group.get("parent") for group in hierarchy.get("management_groups", [])
-    }
+    parents = _group_parents(paths)
     reserved = {*platform["subscriptions"].values(), platform["control_plane"]["subscription_id"]}
     owners: dict[str, str] = {}
     # ファイアウォールのルールを書いた払い出し。ポリシー 1 つに置ける数を、最後に確かめる。
@@ -793,7 +821,7 @@ def _check_landing_zones(
                 )
             )
         if rules := definition.get("firewall_rules", []):
-            if definition["management_group"] != "corp" or not networks:
+            if definition["management_group"] != naming.HUB_CONNECTED_GROUP or not networks:
                 problems.append(
                     Problem(
                         source,
@@ -819,7 +847,7 @@ def _check_landing_zones(
                 for index, rule in enumerate(rules)
                 if rule.get("name") in fixed
             ]
-        if rules or (ai and definition["management_group"] == "corp"):
+        if rules or (ai and definition["management_group"] == naming.HUB_CONNECTED_GROUP):
             ruled[path.stem] = definition
             sources[path.stem] = source
         if definition.get("private_dns_zones") and definition["management_group"] == "sandbox":
@@ -880,7 +908,7 @@ def _check_ai_network(
     サブネットの収まりは、基盤が作るサブネットを先に並べて、ほかの VNet と同じ検査で確かめる。
     """
     problems: list[Problem] = []
-    if definition["management_group"] != "corp":
+    if definition["management_group"] != naming.HUB_CONNECTED_GROUP:
         problems.append(
             Problem(
                 source,
@@ -1162,7 +1190,7 @@ def _check_reservations(platform: Mapping[str, Any], source: str) -> list[Proble
 def _check_subscriptions(platform: Mapping[str, Any], source: str) -> list[Problem]:
     values = [*platform["subscriptions"].values(), platform["control_plane"]["subscription_id"]]
     real_ids = Counter(value for value in values if value != PLACEHOLDER_GUID)
-    problems = [
+    return [
         Problem(
             source,
             "/subscriptions",
@@ -1172,7 +1200,6 @@ def _check_subscriptions(platform: Mapping[str, Any], source: str) -> list[Probl
         for value, count in real_ids.items()
         if count > 1
     ]
-    return problems
 
 
 def _check_profile(toggles: Mapping[str, Any], keys: Iterable[str], source: str) -> list[Problem]:
@@ -1278,6 +1305,22 @@ def _check_toggles(
                 english=(
                     "log_replication and vm_insights cannot be used together "
                     "(the replica workspace does not support VM Insights)"
+                ),
+            )
+        )
+    # 複製先は、セカンダリのリージョン。なければ、ワークスペースを作れない。
+    if toggles.get("log_replication") and not any(
+        region.get("role") == "secondary" for region in settings.get("regions", {}).values()
+    ):
+        problems.append(
+            Problem(
+                source,
+                where("log_replication"),
+                "log_replication は、セカンダリのリージョン（regions の role: secondary）が"
+                "あるときに使います（複製先がない）",
+                english=(
+                    "log_replication needs a secondary region (role: secondary in regions); "
+                    "there is nowhere to replicate to"
                 ),
             )
         )

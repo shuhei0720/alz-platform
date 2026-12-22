@@ -44,14 +44,3 @@ export function stackLabel(name: string): string {
   const names: Record<string, string> = textOf(STACK_NAMES);
   return isKnownStack(name) ? (names[name] ?? name) : name;
 }
-
-/**
- * これまでの形（名前 → 呼び方）。読むたびに、いまの言語の呼び方を返す。
- * 新しく書くところでは、`stackLabel` か `useText(STACK_NAMES)` を使う。
- */
-export const STACKS: Record<string, string> = new Proxy(STACK_NAMES.ja as Record<string, string>, {
-  get: (target, name) =>
-    typeof name === "string" && Object.hasOwn(target, name)
-      ? (textOf(STACK_NAMES) as Record<string, string>)[name]
-      : undefined,
-});

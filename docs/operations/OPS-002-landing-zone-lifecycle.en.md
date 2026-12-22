@@ -56,12 +56,18 @@ Changes to settings and code are made with a PR merged into `main`.
 - On merge, apply runs **only when the platform is deployed**. Newly added stacks are also deployed at this time.
   While the platform is not deployed, nothing changes.
 - Apply proceeds in the same order as deploy. If the apply to the canary hierarchy or its live specs fail, production does not change.
-- When the Azure Firewall SKU (`firewall_sku`) changes, the traffic allowed by the rules of each landing zone stops for a few minutes to about 20 minutes within the same run (because the policy is created again; [ADR-0049](../adr/ADR-0049-firewall-sku-change.en.md)). Merge at a time of little use.
   An Issue (`landing-zone-failure`) is opened, so submit a PR that fixes the cause.
+- If you merge several times while a run is in progress, only the newest run waits (older waiting runs are cancelled).
+  Every run applies the whole content of `main` at that time, so what a cancelled run would have applied is applied by
+  the next one.
+- When the Azure Firewall SKU (`firewall_sku`) changes, the traffic allowed by the rules of each landing zone stops for a few minutes to about 20 minutes within the same run (because the policy is created again; [ADR-0049](../adr/ADR-0049-firewall-sku-change.en.md)). Merge at a time of little use.
 
 ## Destroy
 
-1. Do not merge vending PRs until the destroy is finished.
+1. Do not merge pull requests until the destroy is finished (vending PRs or any other).
+   Only one run of this workflow runs at a time, and only one can wait (a GitHub rule).
+   If you start a destroy while a run is in progress and merge another pull request while it waits, the newer run
+   takes the waiting place and the waiting destroy is cancelled. If it was cancelled, press the button again.
 2. Open "Administration" in the portal and press "Destroy the platform".
 3. Check the explanation that appears and the list of user resources in the network resource groups of the vended subscriptions (see after the table below),
    enter the top-level management group ID (`root_id` in `config/platform.yaml`), and

@@ -94,8 +94,9 @@ def test_requester_receives_the_account_and_its_password_once(
     with pytest.raises(Refused, match="申請した人だけ"):
         requests.receive(TANAKA, found.id)
 
-    done, password = requests.receive(SATO, found.id)
+    done, upn, password = requests.receive(SATO, found.id)
 
+    assert upn == "kimura@example.com"
     assert (done.state, done.joined) == (DONE, True)
     assert re.fullmatch(r"[A-Za-z0-9]{4}(-[A-Za-z0-9]{4}){3}", password)
     person = object_id("user", "kimura@example.com")
@@ -142,6 +143,31 @@ def test_someone_took_the_name_before_it_was_received(
     assert requests.get(SATO, found.id).state == APPLY_FAILED
 
 
+def test_the_password_is_handed_over_even_when_what_follows_fails(
+    requests: Requests, graph: demo.DemoGraph, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """パスワードは、作ったときにしか分からない。チームに入れるのと、記録に失敗しても、渡す。"""
+    found = requests.submit(SATO, "account", "sales-portal", KIMURA, REASON)
+    requests.approve(TANAKA, found.id)
+
+    def broken(*args: object) -> bool:
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(requests, "_enroll", broken)
+    merge = requests._records.merge
+    monkeypatch.setattr(
+        requests._records,
+        "merge",
+        lambda table, key, fields: broken() if "PersonId" in fields else merge(table, key, fields),
+    )
+
+    done, upn, password = requests.receive(SATO, found.id)
+
+    assert (upn, bool(password)) == ("kimura@example.com", True)
+    assert (done.state, done.joined) == (DONE, False)
+    assert any(person["userPrincipalName"] == "kimura@example.com" for person in graph.people)
+
+
 def test_new_person_joins_the_team_once_entra_finds_them(
     requests: Requests, graph: demo.DemoGraph
 ) -> None:
@@ -150,7 +176,7 @@ def test_new_person_joins_the_team_once_entra_finds_them(
     requests.approve(TANAKA, found.id)
     graph.lag = 2
 
-    done, _ = requests.receive(SATO, found.id)
+    done, _, _ = requests.receive(SATO, found.id)
 
     assert done.joined is True
     assert object_id("user", "kimura@example.com") in graph.team_members("sales-portal")

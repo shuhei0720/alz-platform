@@ -1,5 +1,8 @@
 # alz-platform
 
+[![CI](https://github.com/shuhei0720/alz-platform/actions/workflows/ci.yaml/badge.svg)](https://github.com/shuhei0720/alz-platform/actions/workflows/ci.yaml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 [English](README.md) | 日本語
 
 Azure の基盤（管理グループ、ポリシー、共有ネットワーク、ログ基盤）を Terraform で構築・運用し、
@@ -16,6 +19,21 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
   <img src="portal/public/media/consult.gif" width="49%" alt="構成の相談: 作りたいものを伝えると、エージェントが推奨の構成と月額の目安を出す">
   <img src="portal/public/media/request.gif" width="49%" alt="申請と承認: 利用者が申請し、基盤管理者が承認すると、パイプラインが Azure に反映する">
 </p>
+
+## 特長
+
+- **Terraform と Microsoft 製のプロバイダーだけ**: `azapi`、`alz`、`msgraph`。外部のモジュールは使わない。
+- **2 つのプロファイル**: `free` は、費用のかかる部品を外す。費用のかからない設定（ポリシーの強制を含む）は、
+  `production` と同じ。部品は、1 つずつ切り替えることもできる。
+- **検証用の階層を先に通す**: 管理グループの階層とポリシーの変更は、検証用の階層に適用し、
+  その実環境テストを通ってから、本番に届く。
+- **シークレットを使わない**: Azure には、マネージド ID と GitHub の OIDC でつなぐ。
+  Azure を変更できる ID は、`main` の内容で動くジョブだけを信頼する。
+- **セルフサービスポータル**: 申請は PR になり、承認でマージされ、パイプラインが適用する。
+  台帳、費用・セキュリティ・準拠のダッシュボード、IP アドレスの管理、通知、3 つのエージェント
+  （構成の相談、問い合わせ、管理者の調査）がある。
+- **どの層にもテスト**: 単体テスト、Terraform の plan の検査、Azure を直接読む実環境テスト、
+  ポータルの画面のテスト、エージェントの評価。
 
 ## いまの状態
 
@@ -37,7 +55,9 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 
 ## 文書
 
-要件、設計、設計判断の理由は [docs/](docs/README.md) にある。最初に読むなら次の 5 つ。
+要件、設計、設計判断の理由は [docs/](docs/README.md) にある。文書は日本語で書き、同じ場所に英語版（`*.en.md`）を置く。
+日本語版より古くなった英語版は、ポータルに印が出て、毎週の確認で知らされる（[CONTRIBUTING.md](CONTRIBUTING.md#documents)）。
+最初に読むなら次の 5 つ。
 
 - [要件定義書](docs/requirements/REQ-001-requirements.md)
 - [基本設計書](docs/design/DES-001-architecture.md)
@@ -48,6 +68,18 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 ## 構成
 
 ディレクトリごとの内容は、[基本設計書の 2 章](docs/design/DES-001-architecture.md)にある。
+
+| ディレクトリ | 内容 |
+|:--|:--|
+| `stacks/` | Terraform のルートモジュール。信頼の境界（state と ID）ごとに 1 つ |
+| `modules/` | 共通の Terraform モジュール |
+| `lib/` | Azure Landing Zones のライブラリへの上書きと、カスタムのポリシー |
+| `config/` | 基盤全体への入力と、払い出し・チームごとの定義 |
+| `schemas/` | 設定の JSON スキーマ |
+| `src/alzkit/` | Python の道具（種まき、検証、パイプラインの補助、文書の管理） |
+| `src/alzportal/`、`portal/` | セルフサービスポータル。API（FastAPI）と画面（React） |
+| `tests/` | 単体テスト、plan の検査、実環境テスト、画面のテスト、エージェントの評価 |
+| `docs/` | 要件、設計、ADR、運用、利用者ガイド |
 
 ## 設定
 
@@ -168,3 +200,13 @@ API の単体テスト（`tests/unit/portal/`）は、`uv run pytest` に含ま�
 パイプライン（`.github/workflows/portal.yaml`）は、PR ごとに同じコマンドを実行する。`main` へのマージで、
 確かめた画面を入れた配布物を作り、Azure（Container Apps）にデプロイして、デプロイしたポータルを同じように確かめる。
 コンテナーイメージは作らない（[ADR-0032](docs/adr/ADR-0032-portal-release-without-registry.md)）。
+
+## コントリビュート
+
+Issue と PR を歓迎する。[CONTRIBUTING.md](CONTRIBUTING.md) と[行動規範](CODE_OF_CONDUCT.md)を見てほしい。
+リポジトリを最新に保つ方法は [MAINTAINING.md](MAINTAINING.md) にある。
+セキュリティの問題は、[SECURITY.md](SECURITY.md) の方法で、公開せずに知らせてほしい。
+
+## ライセンス
+
+[MIT](LICENSE)

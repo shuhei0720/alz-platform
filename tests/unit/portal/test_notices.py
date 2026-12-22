@@ -296,6 +296,40 @@ def test_run_started_from_the_screen_is_recorded_as_manual(
     assert notices.runs()[0]["trigger"] == "schedule"
 
 
+def test_run_is_not_started_twice_while_the_job_is_starting(
+    notices: Notices, records: Records
+) -> None:
+    """ジョブが動き出すまでの 1 分ほどは、実行の記録がない。その間に押しても、2 回は始めない。"""
+    started: list[bool] = []
+    notices._start = lambda: started.append(True)
+
+    notices.start(TANAKA)
+    with pytest.raises(StillRunning, match="始めているところ"):
+        notices.start(TANAKA)
+    assert started == [True]
+
+    # ジョブが頼みを受け取って、終われば、また始められる。
+    notices.run("schedule")
+    notices.start(TANAKA)
+    assert started == [True, True]
+
+
+def test_run_that_could_not_be_started_can_be_started_again(
+    notices: Notices, records: Records
+) -> None:
+    def broken() -> None:
+        raise RuntimeError("down")
+
+    notices._start = broken
+    with pytest.raises(RuntimeError):
+        notices.start(TANAKA)
+
+    started: list[bool] = []
+    notices._start = lambda: started.append(True)
+    notices.start(TANAKA)
+    assert started == [True]
+
+
 def test_old_request_left_by_a_job_that_never_started_is_ignored(
     notices: Notices, records: Records
 ) -> None:

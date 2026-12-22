@@ -122,6 +122,24 @@ const ITEMS: {
   { to: "/admin", item: "admin", admin: true },
 ];
 
+/**
+ * タブと履歴の題名を、画面の見出しと、いまの言語のサイト名にする。ホームは、サイト名だけ。
+ * 見出しは、読み込みが終わってから出る画面が多いので、本文の変化を見て合わせる。
+ */
+function useTitle(site: string, home: boolean) {
+  useEffect(() => {
+    const set = () => {
+      const heading = home ? "" : document.querySelector("main h1")?.textContent?.trim();
+      const title = heading ? `${heading} | ${site}` : site;
+      if (document.title !== title) document.title = title;
+    };
+    set();
+    const observer = new MutationObserver(set);
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    return () => observer.disconnect();
+  }, [site, home]);
+}
+
 export function Shell({ session, children }: { session: Session; children: ReactNode }) {
   const text = useText(TEXT);
   const [open, setOpen] = useState(false);
@@ -129,6 +147,7 @@ export function Shell({ session, children }: { session: Session; children: React
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const location = useLocation();
   const navigate = useNavigate();
+  useTitle(text.title, location.pathname === "/");
 
   const navigation = useNavigationType();
 
@@ -136,7 +155,7 @@ export function Shell({ session, children }: { session: Session; children: React
   // biome-ignore lint/correctness/useExhaustiveDependencies: 場所が変わったときにだけ閉じる
   useEffect(() => setOpen(false), [location.pathname]);
 
-  // 画面を移ったら、先頭から見せる。戻る・進むでは、ブラウザーが前の位置に戻す。
+  // 画面を移ったら、先頭から見せる。戻る・進むでは、読んでいた位置に戻す（arrival.ts）。
   // 文書の中の見出しへのリンク（#）では、その見出しへ移る。同じ画面の中の切り替え（タブなど）では、動かさない。
   // biome-ignore lint/correctness/useExhaustiveDependencies: 画面が変わったときにだけ動かす
   useEffect(() => {

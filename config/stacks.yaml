@@ -95,8 +95,6 @@ stacks:
       - Microsoft.Insights/activityLogAlerts
       - Microsoft.Insights/dataCollectionRules
       - Microsoft.Insights/diagnosticSettings
-      - Microsoft.Insights/metricAlerts
-      - Microsoft.Insights/scheduledQueryRules
       - Microsoft.ManagedIdentity/userAssignedIdentities
       - Microsoft.OperationalInsights/workspaces
       - Microsoft.OperationalInsights/workspaces/dataExports

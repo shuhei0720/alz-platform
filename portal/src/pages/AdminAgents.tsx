@@ -159,7 +159,7 @@ export function AgentStatsSection() {
       <div className="entry__body">
         {stats.isPending ? (
           <Loading label={text.loading} rows={2} />
-        ) : stats.isError ? (
+        ) : stats.isLoadingError ? (
           <ErrorState error={stats.error} onRetry={() => stats.refetch()} />
         ) : (
           <Stats stats={stats.data} />

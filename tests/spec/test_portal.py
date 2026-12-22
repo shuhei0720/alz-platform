@@ -80,7 +80,8 @@ def test_portal_costs_nothing_while_unused(
 
     # アクセスがなければ、0 まで縮小する。従量課金だけ。
     assert template["scale"]["minReplicas"] == 0
-    assert template["scale"]["maxReplicas"] == 2
+    # レプリカは 1 つまで（起動の重なりを防ぐロックを、プロセスの中に持つ）。
+    assert template["scale"]["maxReplicas"] == 1
     assert app["properties"]["workloadProfileName"] == "Consumption"
     assert [
         profile["workloadProfileType"] for profile in environment["properties"]["workloadProfiles"]

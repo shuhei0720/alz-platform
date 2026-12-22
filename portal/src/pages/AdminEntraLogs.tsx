@@ -6,8 +6,8 @@ import { Link } from "react-router";
 import { useEntraLogs } from "../api";
 import { Callout } from "../components/Callout";
 import { ErrorState, Loading } from "../components/States";
-import { count } from "../format";
-import { defineText, locale, useText } from "../i18n";
+import { count, timeName } from "../format";
+import { defineText, useText } from "../i18n";
 
 const TEXT = defineText(
   {
@@ -64,13 +64,6 @@ const TEXT = defineText(
   },
 );
 
-/** 日時を、日付と時刻で。 */
-function when(value: string) {
-  return new Intl.DateTimeFormat(locale(), { dateStyle: "medium", timeStyle: "short" }).format(
-    new Date(value),
-  );
-}
-
 export function EntraLogsSection({ deployed }: { deployed: boolean }) {
   const text = useText(TEXT);
   return (
@@ -88,7 +81,7 @@ function EntraLogs() {
   const text = useText(TEXT);
   const logs = useEntraLogs();
   if (logs.isPending) return <Loading rows={2} />;
-  if (logs.isError) return <ErrorState error={logs.error} onRetry={() => logs.refetch()} />;
+  if (logs.isLoadingError) return <ErrorState error={logs.error} onRetry={() => logs.refetch()} />;
   const { days, logs: items } = logs.data;
   return (
     <>
@@ -117,7 +110,7 @@ function EntraLogs() {
                 <code>{item.table}</code>
               </td>
               <td className="num">{text.rows(item.rows)}</td>
-              <td>{item.last ? when(item.last) : text.never}</td>
+              <td>{item.last ? timeName(item.last) : text.never}</td>
             </tr>
           ))}
         </tbody>

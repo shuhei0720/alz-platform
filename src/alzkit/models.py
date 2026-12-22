@@ -215,7 +215,9 @@ def _get(http: httpx.Client, url: str, params: dict[str, str] | None) -> dict[st
         response = http.get(url, params=params)
         if response.status_code != 429 or attempt == 2:
             break
-        time.sleep(float(response.headers.get("Retry-After", "10")))
+        wait = response.headers.get("Retry-After", "")
+        # 秒数でないもの（日時）は、既定の秒数にする。
+        time.sleep(float(wait) if wait.isdigit() else 10.0)
     response.raise_for_status()
     return response.json()
 

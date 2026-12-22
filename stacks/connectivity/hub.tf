@@ -17,7 +17,7 @@
 # ExpressRoute、VPN、Bastion の順に、depends_on で並べる。
 
 locals {
-  gateway = local.toggles.expressroute_gateway || local.toggles.vpn_gateway
+  gateway = module.config.hub_gateway
 
   # サブネットを置くか。位置は module.config の hub_network。
   hub_subnet_enabled = {
@@ -120,7 +120,7 @@ locals {
   }
 
   # ファイアウォールのポリシーとルールのまとまりは、同時に 1 つしか変えられない。待ってやり直す。
-  retry_policy_busy = ["FirewallPolicyUpdateNotAllowed", "FirewallPolicyRuleCollectionGroupUpdateNotAllowed", "AnotherOperationInProgress"]
+  retry_policy_busy = module.config.retry.policy_busy
 }
 
 data "azapi_resource_action" "locations" {
@@ -477,7 +477,7 @@ resource "azapi_resource" "forwarding_ruleset" {
 
   type      = "Microsoft.Network/dnsForwardingRulesets@2025-05-01"
   parent_id = azapi_resource.network_group[each.key].id
-  name      = "dnsfrs-${local.root_id}-${each.value}"
+  name      = basename(local.regions[each.key].forwarding_ruleset_id)
   location  = each.key
   tags      = local.tags
 
@@ -554,8 +554,10 @@ resource "azapi_resource" "bastion" {
 
   retry = { error_message_regex = ["AnotherOperationInProgress", "InUseSubnetCannotBeUpdated"] }
 
+  # SKU を上げるのは、その場の更新になる。作るのと同じくらいかかる。
   timeouts {
     create = "60m"
+    update = "60m"
     delete = "60m"
   }
 

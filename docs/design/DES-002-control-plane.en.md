@@ -155,7 +155,7 @@ job_workflow_ref: <owner>/<repository>/.github/workflows/terraform.yaml@refs/hea
 | connectivity | Storage Blob Data Contributor | `tfstate-connectivity` | |
 | vending | Management Group Contributor | `alz` | To move subscriptions between management groups |
 | vending | `alz-policy-exemption` (a role this stack creates) | `alz` | 3 operations. Reads policy assignments and initiatives, and specifies an assignment as the target of an exemption (3.8 of [DES-003](DES-003-governance.en.md)) |
-| vending | `alz-vending-network` (a role this stack creates) | Connectivity subscription | 29 operations. Allocation from pools, membership in network groups, DNS links (Private DNS zones and forwarding rulesets), making the hub VNet the other side of a link, firewall routes and rules, joining the DDoS protection plan (chapter 10 of [DES-006](DES-006-vending.en.md)) |
+| vending | `alz-vending-network` (a role this stack creates) | Connectivity subscription | 31 operations. Allocation from pools, membership in network groups, DNS links (Private DNS zones and forwarding rulesets), making the hub VNet the other side of a link, syncing hub-side peerings, firewall routes and rules, joining the DDoS protection plan (chapter 10 of [DES-006](DES-006-vending.en.md)) |
 | vending | `alz-vending-dns` (a role this stack creates) | The place for custom Private DNS zones (`rg-alz-dns-custom-jpe`) | 9 operations. Creating, changing and deleting zones and links. Granted by connectivity (6.2 of [DES-005](DES-005-network.en.md)) |
 | vending | Role Based Access Control Administrator | Same as above | Can assign only `alz-dns-records` and Reader (condition). Lets the people who use it register records in their own zones. Granted by connectivity |
 | vending | `alz-log-destination` (a role this stack creates) | Management subscription | Same as above |
@@ -285,6 +285,11 @@ The list of stacks is in `config/stacks.yaml`. Stacks are deployed from the top 
 | `terraform.yaml` | Plan, apply and live specs of one stack. Called from other workflows |
 | `landing-zone.yaml` | The platform pipeline. In the order: always-on part, canary hierarchy, production platform, all vendings. Plan on pull requests. On merge to `main`, apply to the always-on part, and also to the platform if it is deployed. Manual deploy and destroy of the whole (chapter 4 of [DES-003](DES-003-governance.en.md)). The always-on part is not destroyed |
 | `vending.yaml` | The vending pipeline. Applies a user's request (a change to a landing zone definition or a team definition), that one only (chapter 3 of [DES-006](DES-006-vending.en.md)) |
+| `portal.yaml` | The portal pipeline. Screen tests and plan on pull requests. On a merge to `main`, it builds and deploys a release and checks the deployed portal ([DES-007](DES-007-portal.en.md)) |
+| `ci.yaml` | Static checks and unit tests. Runs on every pull request. Also checks what a pull request from the portal may change |
+| `updates.yaml` | Weekly checks (versions, agent models, English versions of the documents). Opens an issue when something differs |
+| `agents.yaml` | Agent evaluations. Runs weekly, and on merges that change the agents (before they are deployed) |
+| `samples.yaml` | Deploys and checks the sample app as a user (team). Started by hand |
 
 The flow of one stack:
 

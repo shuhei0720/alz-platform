@@ -2,8 +2,11 @@
 version: 2
 
 updates:
+  # ワークフローと、共通の手順（.github/actions）。`/` だけでは、共通の手順の中を見ない。
   - package-ecosystem: github-actions
-    directory: /
+    directories:
+      - /
+      - /.github/actions/*
     schedule:
       interval: weekly
       day: monday

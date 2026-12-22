@@ -39,6 +39,19 @@ what belongs to the original environment.
 
 - `config/seed.yaml` (the result of seeding in the original environment; seeding recreates it)
 - The landing zone definitions in `config/landing-zones/` (subscriptions of the original environment)
+- The team definitions in `config/teams/` (people of the original environment, and app registrations that trust the
+  original repository)
+
+To run the sample app (`samples/`), rewrite the application ID in `samples/sales-portal/app.yaml` with that of the
+app recreated in your environment ([samples/README.md](../../samples/README.en.md)).
+
+The following links point to the original repository and to the portal of the original environment. They do not
+affect how things work, but rewrite them if you publish your fork.
+
+- `README.md` and `README.ja.md` (the CI badge, the link to the introduction page)
+- `SECURITY.md`, `SECURITY.ja.md` and `.github/ISSUE_TEMPLATE/config.yml` (where to report vulnerabilities)
+- `REPOSITORY` in `portal/src/pages/Intro.tsx` (the link from the introduction page to the repository; the same
+  value is in `tests/unit/test_intro.py`)
 
 Decide the primary region (`role: primary`) and its short name before seeding. They go into the location and the
 names of the always-on part (the portal, the state storage), so they cannot be changed after seeding (validation

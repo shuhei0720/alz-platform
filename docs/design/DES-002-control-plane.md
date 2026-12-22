@@ -154,7 +154,7 @@ job_workflow_ref: <所有者>/<リポジトリ>/.github/workflows/terraform.yaml
 | connectivity | ストレージ BLOB データ共同作成者 | `tfstate-connectivity` | |
 | vending | 管理グループ共同作成者 | `alz` | サブスクリプションを、管理グループの間で動かすため |
 | vending | `alz-policy-exemption`（このスタックが作るロール） | `alz` | 操作は 3 個。ポリシーの割り当てとイニシアティブを読み、割り当てを適用除外の対象に指定する（[DES-003](DES-003-governance.md) の 3.8） |
-| vending | `alz-vending-network`（このスタックが作るロール） | 接続用のサブスクリプション | 操作は 29 個。プールからの割り当て、ネットワークグループの所属、DNS のリンク（Private DNS ゾーンと転送ルールセット）、ハブの VNet をリンクの相手にする、ファイアウォールの経路とルール、DDoS 保護プランへの参加（[DES-006](DES-006-vending.md) の 10 章） |
+| vending | `alz-vending-network`（このスタックが作るロール） | 接続用のサブスクリプション | 操作は 31 個。プールからの割り当て、ネットワークグループの所属、DNS のリンク（Private DNS ゾーンと転送ルールセット）、ハブの VNet をリンクの相手にする、ハブ側のピアリングの同期、ファイアウォールの経路とルール、DDoS 保護プランへの参加（[DES-006](DES-006-vending.md) の 10 章） |
 | vending | `alz-vending-dns`（このスタックが作るロール） | カスタムの Private DNS ゾーンの置き場所（`rg-alz-dns-custom-jpe`） | 操作は 9 個。ゾーンとリンクの作成・変更・削除。connectivity が与える（[DES-005](DES-005-network.md) の 6.2） |
 | vending | ロールベースのアクセス制御の管理者 | 同上 | 割り当てられるのは `alz-dns-records` と閲覧者だけ（条件）。使う人に、自分のゾーンのレコードを登録させるため。connectivity が与える |
 | vending | `alz-log-destination`（このスタックが作るロール） | 管理用のサブスクリプション | 同上 |
@@ -284,6 +284,11 @@ governance がロールを割り当て・削除できるのは、次をすべて
 | `terraform.yaml` | 1 つのスタックの plan、apply、実環境テスト。ほかのワークフローから呼び出す |
 | `landing-zone.yaml` | 基盤のパイプライン。常設部分、検証用の階層、本番の基盤、すべての払い出しの順。PR で plan。`main` へのマージで、常設部分に apply し、基盤がデプロイ済みなら基盤にも apply する。手動で全体のデプロイと削除（[DES-003](DES-003-governance.md) の 4 章）。常設部分は削除しない |
 | `vending.yaml` | 払い出しのパイプライン。利用者の申請（払い出しの定義とチームの定義の変更）を、その 1 件だけ適用する（[DES-006](DES-006-vending.md) の 3 章） |
+| `portal.yaml` | ポータルのパイプライン。PR で画面のテストと plan。`main` へのマージで、配布物を作ってデプロイし、デプロイしたポータルを確かめる（[DES-007](DES-007-portal.md)） |
+| `ci.yaml` | 静的検査と単体テスト。どの PR でも動く。ポータルの PR が変えてよい範囲も、ここで確かめる |
+| `updates.yaml` | 週次の確認（版、エージェントのモデル、英語版の文書）。差があれば Issue |
+| `agents.yaml` | エージェントの評価。週次と、エージェントを変えたマージ（配る前）に動く |
+| `samples.yaml` | 見本のアプリを、利用者（チーム）の立場でデプロイして確かめる。手で起動する |
 
 1 つのスタックの流れ。
 

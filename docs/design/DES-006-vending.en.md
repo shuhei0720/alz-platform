@@ -593,11 +593,12 @@ The permissions held by the vending identity (vending). The `bootstrap` stack gi
   management group before and after the move.
   Even with a custom role, only delete could be removed, and the protection would hardly change.
 
-`alz-vending-network` has the following 29 operations. The first 6 are for linking AI workload VNets to forwarding
+`alz-vending-network` has the following 31 operations. The first 6 are for linking AI workload VNets to forwarding
 rulesets (7.2).
 The next 13 are for the configuration with a firewall (7.1). Of the 9 after that, the first 8 were verified live to
 allow creation, change and deletion.
 The 9th is for linking custom Private DNS zones to hub VNets.
+The 2 after that are for syncing the hub-side peering of an expanded VNet (chapter 7).
 The last one is for the configuration with a DDoS protection plan. A policy (Modify) attaches the plan to VNets being
 created, and
 Azure checks joining the attached plan with the permissions of the identity that creates the VNet.

@@ -191,6 +191,8 @@ const ACCOUNT_TEXT = defineText(
       "本人に、直接か、別々の経路で渡してください（チャットやメールに、サインインの名前と一緒に残さない）。本人は、はじめのサインインで、パスワードを変えます。",
     copied: "コピーしました",
     copy: "パスワードをコピー",
+    copyFailed: "コピーできませんでした。上のパスワードを選んで、コピーしてください。",
+    leave: "この画面を離れると、パスワードは二度と出ません。離れますか？",
   },
   {
     teamPage: "the team page",
@@ -220,6 +222,8 @@ const ACCOUNT_TEXT = defineText(
       "Give it to the person directly, or through a separate channel (do not leave it in chat or e-mail together with the sign-in name). The person changes the password at the first sign-in.",
     copied: "Copied",
     copy: "Copy the password",
+    copyFailed: "Could not copy. Select the password above and copy it.",
+    leave: "Once you leave this page, the password is never shown again. Leave?",
   },
 );
 
@@ -346,7 +350,9 @@ export function RequestDetail({ session }: { session: Session }) {
   const request = useRequest(id);
   const client = useQueryClient();
   // 受け取ったアカウント。この画面にいる間だけ持つ（読み込み直すと、消える）。
-  const [received, setReceived] = useState<{ upn: string; password: string } | null>(null);
+  // どの申請のものかも持つ。画面の中のリンクで、ほかの申請に移っても、そちらには出さない。
+  const [kept, setKept] = useState<{ id: string; upn: string; password: string } | null>(null);
+  const received = kept && kept.id === id ? kept : null;
 
   // 適用が終わったら、サブスクリプションを読み直す（権限や、新しい払い出しが、変わっている）。
   const state = request.data?.state;
@@ -360,7 +366,7 @@ export function RequestDetail({ session }: { session: Session }) {
   }, [state, client]);
 
   if (request.isPending) return <Loading label={text.loading} />;
-  if (request.isError) {
+  if (request.isLoadingError) {
     if (request.error instanceof ApiError && request.error.status === 404) {
       return (
         <Empty title={text.notFound}>
@@ -384,8 +390,8 @@ export function RequestDetail({ session }: { session: Session }) {
   };
   const receive = async () => {
     // パスワードは、問い合わせの結果（キャッシュ）には入れない。
-    const { password, ...next } = await post<Received>(`/api/requests/${item.id}/account`, {});
-    setReceived({ upn: upnOf(next), password });
+    const { upn, password, ...next } = await post<Received>(`/api/requests/${item.id}/account`, {});
+    setKept({ id: item.id, upn, password });
     changed(next);
   };
   return (
@@ -438,7 +444,7 @@ export function RequestDetail({ session }: { session: Session }) {
           </dl>
           {item.kind !== "inquiry" && <Track item={item} />}
           {received ? (
-            <Password {...received} />
+            <Password upn={received.upn} password={received.password} />
           ) : (
             <Guide item={item} admin={session.user.admin} onReceive={receive} />
           )}
@@ -529,7 +535,7 @@ function Track({ item }: { item: RequestItem }) {
                 index + 1
               )}
             </span>
-            <span className="track__label">
+            <span>
               {label}
               <span className="visually-hidden">
                 {step === "done"
@@ -755,16 +761,34 @@ function AccountGuide({
 /** 受け取ったアカウント。この画面を離れると、パスワードは二度と出ない。 */
 function Password({ upn, password }: { upn: string; password: string }) {
   const text = useText(ACCOUNT_TEXT);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"yes" | "failed" | null>(null);
   useEffect(() => {
     // 閉じる、読み込み直す前に、確かめる。
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    // 画面の中のリンクで離れる前にも、確かめる（React が受け取る前に、止める）。
+    const leave = (event: MouseEvent) => {
+      const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+      if (!link || link.getAttribute("target") === "_blank") return;
+      if (!window.confirm(text.leave)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
     window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, []);
+    document.addEventListener("click", leave, true);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      document.removeEventListener("click", leave, true);
+    };
+  }, [text.leave]);
   const copy = async () => {
-    await navigator.clipboard.writeText(password);
-    setCopied(true);
+    try {
+      await navigator.clipboard.writeText(password);
+      setCopied("yes");
+    } catch {
+      // ブラウザーが、クリップボードへの書き込みを断った。
+      setCopied("failed");
+    }
   };
   return (
     <Callout tone="warn" title={text.passwordTitle}>
@@ -778,17 +802,12 @@ function Password({ upn, password }: { upn: string; password: string }) {
       <p>
         <button type="button" className="button button--ghost" onClick={copy}>
           <Copy size={15} aria-hidden="true" />
-          {copied ? text.copied : text.copy}
+          {copied === "yes" ? text.copied : text.copy}
         </button>
       </p>
+      {copied === "failed" && <p role="alert">{text.copyFailed}</p>}
     </Callout>
   );
-}
-
-/** アカウントの申請の、作るサインインの名前。項目の名前は、申請したときの言語で残っている。 */
-function upnOf(item: RequestItem) {
-  const labels = [ACCOUNT_TEXT.ja.signInName, ACCOUNT_TEXT.en.signInName];
-  return item.changes.find((change) => labels.includes(change.label))?.after ?? "";
 }
 
 // --- 決める ----------------------------------------------------------------
@@ -938,7 +957,7 @@ function Changes({ item }: { item: RequestItem }) {
                 <th scope="row" className="plain__wrap">
                   {change.label}
                 </th>
-                <td data-label={text.now} className="diff diff--before">
+                <td data-label={text.now} className="diff">
                   {change.before || <span className="diff__none">{text.none}</span>}
                 </td>
                 <td data-label={text.requested} className="diff diff--after">

@@ -63,7 +63,10 @@ flowchart TB
 | `config/` | 入力のすべて。`platform.yaml`、`settings.yaml`、`profiles/`、スタックの一覧、管理グループの階層、ポリシーの設定とロールの一覧、払い出しの定義、チームの定義 |
 | `schemas/` | 入力と文書の見出し情報の JSON Schema。ポータルのフォームもここから作る |
 | `modules/config/` | 設定を読み、命名規則からリソースの名前と ID を組み立てる Terraform モジュール。全スタックが使う |
+| `modules/management-groups/` | 管理グループの階層。本番と検証用のスタックが、同じものを使う |
 | `modules/policy/` | ポリシーの定義、割り当て、ロール割り当て。本番と検証用のスタックが、同じものを使う |
+| `modules/subscription-settings/` | サブスクリプションごとの設定（Defender for Cloud、アクティビティログの送信、サービス正常性の通知、AMBA のアラートの置き場所）。基盤用と、払い出したサブスクリプションが、同じものを使う |
+| `modules/firewall-rules/` | ファイアウォールのルールを、ルールのまとまりに直す。共通のルール（接続のスタック）と、払い出しごとのルール（払い出しのスタック）が、同じものを使う |
 | `stacks/` | Terraform のスタック。一覧は `config/stacks.yaml` |
 | `lib/` | `alz` プロバイダーが読むライブラリ。ALZ ライブラリの版の指定、階層の定義（設定から生成）、この基盤だけのポリシー |
 | `src/alzkit/` | Python のツール。設定と文書の検証、種まき、plan の検査、パイプラインの補助、実環境テスト用のクライアント |
@@ -72,10 +75,12 @@ flowchart TB
 | `tests/plan/` | plan の検査 |
 | `tests/spec/` | 実環境テスト |
 | `tests/e2e/` | ポータルの、画面を通したテスト |
+| `tests/agents/` | エージェントの評価（質問と、期待する答えの条件） |
 | `portal/` | セルフサービスポータルの画面（TypeScript、React） |
 | `samples/` | 通しの確認に使うサンプルアプリ。基盤の一部ではない |
 | `docs/` | 文書 |
-| `.github/workflows/` | 静的検査の CI、基盤のパイプライン、払い出しのパイプライン、ポータルのパイプライン |
+| `.github/workflows/` | 静的検査の CI（`ci.yaml`）、基盤のパイプライン（`landing-zone.yaml`）、払い出しのパイプライン（`vending.yaml`）、ポータルのパイプライン（`portal.yaml`）、1 つのスタックを扱う共通の部品（`terraform.yaml`）、週次の確認（`updates.yaml`）、エージェントの評価（`agents.yaml`）、見本のアプリ（`samples.yaml`） |
+| `.github/actions/` | ワークフローが共通で使う手順（道具の準備、結果を Issue にする） |
 
 ### 単純に保つための決まり
 

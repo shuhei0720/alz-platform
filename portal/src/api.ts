@@ -1,6 +1,6 @@
 // API との通信。画面は Azure や GitHub を直接呼ばない。すべて、ポータルの API から受け取る。
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { currentLanguage, defineText, textOf } from "./i18n";
 
 export type Session = {
@@ -187,7 +187,8 @@ export type RequestItem = {
 };
 
 /** 受け取ったアカウント。パスワードは、この応答にだけ載る。 */
-export type Received = RequestItem & { password: string };
+/** 受け取ったアカウント。サインインの名前とパスワードは、この応答にだけ載る。 */
+export type Received = RequestItem & { upn: string; password: string };
 
 /** 予約の購入の概算（小売価格から。期間の全体の総額）。 */
 export type Estimate = {
@@ -723,8 +724,8 @@ export function useInsights() {
   });
 }
 
-/** 内訳の 1 行。 */
-export type CostRow = { name: string; cost: number };
+/** 内訳の 1 行。`folded` は、残りをまとめた行（その他）。 */
+export type CostRow = { name: string; cost: number; folded?: boolean };
 
 /** 基盤の費用のうち、このサブスクリプションが負担する分。 */
 export type Share =
@@ -1173,6 +1174,18 @@ export type NotificationSettings = {
  * 定期通知の設定と、実行の記録（基盤管理者）。動いている間と、`since`（画面から始めた時刻）より
  * 新しい実行が終わるまでは、5 秒おきに聞き直す。
  */
+/** 頼んでから、実行の記録が出るまで待つ時間の上限（ミリ秒）。裏側（notices.py の STARTING）と同じ。 */
+const NOTIFY_STARTING = 10 * 60_000;
+
+/**
+ * 画面から頼んだ実行（`since` は、頼んだ 1 分前の時刻）が、まだ記録に出ていなくて、待っているか。
+ * 上限を過ぎたら、待たない（ジョブを起動できていない）。
+ */
+export function notifyWaiting(since: string | null, runs: NotificationSettings["runs"]) {
+  if (since === null || runs.some((run) => run.at >= since)) return false;
+  return Date.now() - Date.parse(`${since}Z`) < NOTIFY_STARTING + 60_000;
+}
+
 export function useNotifications(since: string | null) {
   return useQuery({
     queryKey: ["notifications"],
@@ -1180,8 +1193,7 @@ export function useNotifications(since: string | null) {
     refetchInterval: (query) => {
       const runs = query.state.data?.runs ?? [];
       const running = runs.some((run) => run.state === "running");
-      const waiting = since !== null && !runs.some((run) => run.at >= since);
-      return running || waiting ? 5000 : false;
+      return running || notifyWaiting(since, runs) ? 5000 : false;
     },
   });
 }
@@ -1284,6 +1296,8 @@ export type Turn = {
   blocked: boolean;
   proposal: Proposal | null;
   feedback: "" | "good" | "bad";
+  /** この回答にかかった費用の概算（円）。 */
+  yen: number;
   model: string;
   seconds: number;
 };
@@ -1305,7 +1319,8 @@ export type Conversation = {
 export function useConversations(agent: AgentKind) {
   return useQuery({
     queryKey: ["agents", "conversations", agent],
-    queryFn: () => get<ConversationSummary[]>(`/api/agents/conversations?agent=${agent}`),
+    queryFn: () =>
+      get<ConversationSummary[]>(`/api/agents/conversations?agent=${encodeURIComponent(agent)}`),
   });
 }
 
@@ -1448,8 +1463,19 @@ export function useTeam(name: string) {
 }
 
 /** メンバーに足せる人を、名前の頭で探す。2 文字から。 */
+/** 値が、`wait` ミリ秒のあいだ変わらなかったら、その値にする。 */
+function useSettled<T>(value: T, wait: number) {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSettled(value), wait);
+    return () => window.clearTimeout(timer);
+  }, [value, wait]);
+  return settled;
+}
+
 export function useCandidates(team: string, text: string) {
-  const query = text.trim();
+  // 打っている途中の 1 文字ごとには、探さない（テナントの検索を、呼びすぎない）。
+  const query = useSettled(text.trim(), 300);
   return useQuery({
     queryKey: ["teams", team, "candidates", query],
     queryFn: () =>

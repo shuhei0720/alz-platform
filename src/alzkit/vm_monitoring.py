@@ -19,7 +19,8 @@ cleanup。management スタックの ID で実行する。本番の階層に、�
 from __future__ import annotations
 
 from alzkit import naming
-from alzkit.arm import ArmClient, ArmWriter
+from alzkit.arm import ArmClient
+from alzkit.arm import writer as arm_writer
 from alzkit.config import Platform
 
 # 切り替え項目と、その機能が使う基盤のデータ収集ルール
@@ -62,7 +63,6 @@ def leftovers(arm: ArmClient, platform: Platform, *, destroy: bool = False) -> l
 
 
 def delete(arm: ArmClient, found: list[str]) -> None:
-    if not isinstance(arm, ArmWriter):
-        raise TypeError("消すには、ArmWriter が要る（dry-run では消さない）")
+    writer = arm_writer(arm)
     for association_id in found:
-        arm.delete(association_id, ASSOCIATION_API)
+        writer.delete(association_id, ASSOCIATION_API)

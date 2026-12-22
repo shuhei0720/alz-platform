@@ -6,7 +6,7 @@ import { Ranked, Tile } from "../components/Charts";
 import { ErrorState, Loading } from "../components/States";
 import { money, monthName, percent } from "../format";
 import { defineText, useText } from "../i18n";
-import { CostNotReady, FOLDED, Months } from "./SubscriptionCosts";
+import { CostNotReady, Months } from "./SubscriptionCosts";
 
 type Ready = Extract<Allocation, { state: "ready" }>;
 
@@ -109,7 +109,7 @@ export function AllocationPage({ session }: { session: Session }) {
         </Callout>
       ) : allocation.isPending ? (
         <Loading label={text.loading} />
-      ) : allocation.isError ? (
+      ) : allocation.isLoadingError ? (
         <ErrorState error={allocation.error} onRetry={() => allocation.refetch()} />
       ) : allocation.data.state !== "ready" ? (
         <CostNotReady state={allocation.data.state} />
@@ -229,7 +229,7 @@ function Shares({ view, admin }: { view: Ready; admin: boolean }) {
                   key: row.name,
                   name: row.name,
                   value: row.cost,
-                  quiet: FOLDED.test(row.name),
+                  quiet: Boolean(row.folded),
                 }))}
                 format={format}
               />

@@ -737,7 +737,14 @@ def _messages() -> dict[str, str]:
         "maximum": t("大きすぎます", "Too large"),
         "minLength": t("短すぎます", "Too short"),
         "maxLength": t("長すぎます", "Too long"),
+        "exclusiveMinimum": t("小さすぎます", "Too small"),
+        "exclusiveMaximum": t("大きすぎます", "Too large"),
         "minItems": t("1 つ以上、入れてください", "Enter at least one"),
+        "maxItems": t("多すぎます", "Too many"),
+        "minProperties": t("1 つ以上、入れてください", "Enter at least one"),
+        "maxProperties": t("多すぎます", "Too many"),
+        "propertyNames": t("名前の形が合っていません", "A name is not valid"),
+        "const": t("選べない値です", "This value cannot be chosen"),
         "uniqueItems": t("同じものが重なっています", "Contains duplicates"),
         "additionalProperties": t(
             "ここに書けない項目があります", "Contains an item not allowed here"
@@ -783,9 +790,11 @@ def _form_problems(form: Mapping[str, Any], value: Any) -> list[dict[str, str]]:
                 if name not in error.instance
             ]
         else:
-            message = _messages().get(str(error.validator), error.message)
+            # 知らない種類は、決まった文にする（検査の部品の文は英語で、入力の中身も入る）。
+            message = _messages().get(str(error.validator), _messages()["type"])
             problems.append({"location": location, "message": message})
-    return problems
+    # 抜けている項目が N 個あると、検査の部品は N 個の問題を返す。どれも同じ項目の一覧を持つ。
+    return list({(found["location"], found["message"]): found for found in problems}.values())
 
 
 def _one_of(choices: list[list[str]]) -> str:
@@ -862,7 +871,7 @@ def _resolved(schemas: Mapping[str, Mapping[str, Any]], name: str) -> dict[str, 
 
 
 def _pruned(value: Any) -> Any:
-    """空のまま送られた欄（空文字、空の一覧、空のまとまり）を、書かなかったことにする。
+    """空のまま送られた欄（空文字、空白だけ、空の一覧、空のまとまり）を、書かなかったことにする。
 
     いちばん上の項目の、空の一覧は残す（残すかどうかは、項目ごとに、呼び出した側が決める）。
     """
@@ -873,7 +882,8 @@ def _pruned(value: Any) -> Any:
             return {key: item for key, item in items.items() if item not in (None, "", [], {})}
         if isinstance(node, list):
             return [prune(item) for item in node]
-        return node
+        # 前後の空白と改行は、落とす。スキーマのパターン（^…$）は、末尾の改行を通してしまう。
+        return node.strip() if isinstance(node, str) else node
 
     # 「しない」（false）は、書かないのと同じ。
     return {

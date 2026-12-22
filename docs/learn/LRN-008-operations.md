@@ -61,7 +61,8 @@ minutes: 40
 |:--|:--|:--|
 | PR | 静的検査、単体テスト、plan、plan の検査 | `ci.yaml`、`landing-zone.yaml`、`vending.yaml`、`portal.yaml` |
 | `main` へのマージ（払い出しとチームの定義） | 定義が変わった払い出しへの apply と実環境テスト | `vending.yaml` |
-| `main` へのマージ（それ以外） | 常設部分への apply。基盤がデプロイ済みなら、すべてのスタックへの apply、修復、実環境テスト | `landing-zone.yaml` |
+| `main` へのマージ（基盤にかかわる変更。スタック、設定、検証ツール、ワークフローなど） | 常設部分への apply。基盤がデプロイ済みなら、すべてのスタックへの apply、修復、実環境テスト | `landing-zone.yaml` |
+| `main` へのマージ（ポータルにかかわる変更。画面、API、文書、設定など） | 画面のテスト、配布物の作成とデプロイ、デプロイしたポータルの確認 | `portal.yaml` |
 | 毎日 03:37 | 差分の検知と、設定どおりに戻す apply、修復、実環境テスト、適用除外の期限の確認 | `landing-zone.yaml` |
 | 毎週月曜 09:00 | 依存の更新の PR（GitHub Actions、Python と npm のパッケージ、Terraform のプロバイダー） | Dependabot（`.github/dependabot.yml`） |
 | 毎週月曜 09:17 | 版の確認、エージェントのモデルの確認、英語版の文書の確認 | `updates.yaml` |
@@ -148,6 +149,7 @@ Dependabot が見るもの（パッケージとプロバイダー）は、Depend
 |:--|:--|:--|
 | `landing-zone-failure` | 基盤のパイプラインで、apply、修復、実環境テストのどれかが失敗した | 実行の記録を読む。一時的な失敗なら、失敗したジョブをやり直す。設定の誤りなら、PR で直す |
 | `vending-failure` | 払い出しのパイプラインで、apply か実環境テストが失敗した | 同上。直っていない払い出しは、毎日の実行がもう一度適用する |
+| `portal-failure` | ポータルのパイプラインで、`main` へのデプロイか、デプロイしたポータルの確認が失敗した | 実行の記録を読む。一時的な失敗なら、失敗したジョブをやり直す。画面のテストの失敗なら、PR で直す |
 | `landing-zone-drift` | 毎日の実行が、設定と Azure の差分を見つけて、戻した | plan で何が変わっていたかを確かめる。手で変えた人には、PR で変えるよう伝える。毎日同じ差分なら、Azure の側の変化なので、設定を合わせる |
 | `updates` | 固定している版に、新しい版がある | `uv run alzkit versions update` を実行して PR を出す |
 | `agent-models` | モデルに新しい版か後継がある、廃止が近い、単価が違う | `config/agents.yaml` を直す PR を出す |

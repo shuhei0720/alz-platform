@@ -140,9 +140,10 @@ The list of commands is in [src/alzkit/__main__.py](../../src/alzkit/__main__.py
 
 | Command | What it does |
 |:--|:--|
-| `ci env`, `ci client-id`, `ci backend`, `ci state-exists` | Sign-in settings, the identities' client IDs, the state location |
+| `ci env`, `ci client-id`, `ci backend`, `ci state-exists`, `ci platform-deployed` | Sign-in settings, the identities' client IDs, the state location, whether the platform is deployed |
 | `ci landing-zone-mode`, `ci vending-mode` | What this run does |
 | `ci landing-zones [--changed-from]` | The names of the landing zones to handle |
+| `ci annotate-terraform` | Turns the errors in Terraform's output into GitHub Actions annotations |
 | `ci release build` / `upload` / `evaluation`, `ci portal-url`, `ci agents-changed` | The portal's release, URL, and the evaluation of the agents |
 | `policy remediate`, `policy exemptions` | Policy remediation, exemptions that are close to or past expiry |
 | `amba cleanup`, `vm-monitoring cleanup`, `detach <side>` | Cleanup when a part is removed, and the steps that let go of it ([ADR-0047](../adr/ADR-0047-detach-before-removal.en.md)) |

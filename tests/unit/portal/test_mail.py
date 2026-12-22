@@ -120,6 +120,29 @@ def test_limit_past_the_deadline_is_an_error() -> None:
     assert clock.waits == []
 
 
+def test_limit_without_a_deadline_gives_up_after_a_few_tries() -> None:
+    """期限のない送信が、上限に当たり続けても、終わる。待ち時間が日時で返っても、落ちない。"""
+    clock, sent = Clock(), []
+    date = {"retry-after": "Wed, 23 Dec 2026 00:00:00 GMT"}
+    mail = _mail([httpx.Response(429, headers=date) for _ in range(10)], sent, clock)
+
+    with pytest.raises(MailError, match="上限"):
+        mail.send(MESSAGE)
+
+    assert len(sent) == 5
+    assert set(clock.waits) == {60.0}
+
+
+def test_a_service_that_cannot_be_reached_is_a_mail_error() -> None:
+    def unreachable(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused", request=request)
+
+    mail = Mail(ENDPOINT, SENDER, demo.DemoCredential(), transport=httpx.MockTransport(unreachable))
+
+    with pytest.raises(MailError, match="つなげませんでした"):
+        mail.send(MESSAGE)
+
+
 def test_failure_names_the_status_and_the_code_but_not_the_recipient() -> None:
     clock, sent = Clock(), []
     refused = httpx.Response(403, json={"error": {"code": "Forbidden", "message": "x@y"}})

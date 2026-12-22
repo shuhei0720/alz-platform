@@ -22,6 +22,7 @@ from alzportal.requests import (
     ANSWERED,
     APPLY_FAILED,
     APPLYING,
+    APPROVED,
     CHECK_FAILED,
     CHECKING,
     DONE,
@@ -89,6 +90,12 @@ def later(hub: demo.DemoGitHub) -> Any:
 
 def _grow(requests: Requests) -> str:
     return requests.submit(SATO, "network", "sales-portal", GROWN, REASON).id
+
+
+def _row(table: demo.DemoTable, number: str) -> dict[str, Any]:
+    """申請の記録（テーブルの行）。"""
+    (row,) = [row for row in table.rows if row["RowKey"] == number]
+    return row
 
 
 @pytest.mark.req("FR-PRT-03")
@@ -274,6 +281,46 @@ def test_failed_apply_is_shown_with_the_run(
     again = requests.get(SATO, number)
     assert again is not None
     assert again.state == DONE
+
+
+def test_platform_change_overtaken_by_a_later_merge_is_not_shown_as_failed(
+    requests: Requests, hub: demo.DemoGitHub, later: Any
+) -> None:
+    """続けてマージすると、待っていた前の実行は、取り消される。あとの実行が、まとめて適用する。"""
+    form = requests.form("settings")["value"]
+    wanted = {**form, "tags": {**form["tags"], "cost_center": "it-001"}}
+    number = requests.submit(TANAKA, "settings", "", wanted, REASON).id
+    later(5)
+    requests.approve(TANAKA, number)
+    later(5)
+    inner = hub._actions
+    newer: list[dict[str, Any]] = []
+
+    def overtaken(request: httpx.Request, path: str) -> httpx.Response:
+        if path != "/workflows/landing-zone.yaml/runs":
+            return inner(request, path)
+        if request.url.params.get("head_sha"):
+            (run,) = json.loads(inner(request, path).content)["workflow_runs"]
+            return httpx.Response(200, json={"workflow_runs": [{**run, "conclusion": "cancelled"}]})
+        return httpx.Response(200, json={"workflow_runs": newer})
+
+    hub._actions = overtaken  # type: ignore[method-assign]
+
+    def state() -> str:
+        requests.forget()
+        found = requests.get(TANAKA, number)
+        assert found is not None
+        return found.state
+
+    # あとの実行がなければ、適用されていない。
+    assert state() == APPLY_FAILED
+    run = {"id": 9, "event": "push", "created_at": "2099-01-01T00:00:00Z", "html_url": ""}
+    newer.append({**run, "status": "in_progress", "conclusion": None})
+    assert state() == APPLYING
+    newer[0] = {**run, "status": "completed", "conclusion": "failure"}
+    assert state() == APPLY_FAILED
+    newer[0] = {**run, "status": "completed", "conclusion": "success"}
+    assert state() == DONE
 
 
 @pytest.mark.req("FR-PRT-05", "FR-PRT-06")
@@ -548,6 +595,88 @@ def test_nothing_is_kept_when_github_cannot_be_read(
         _grow(requests)
 
     assert table.rows == []
+
+
+def test_approval_is_kept_when_only_the_answer_of_the_merge_was_lost(
+    requests: Requests, hub: demo.DemoGitHub, table: demo.DemoTable, later: Any
+) -> None:
+    """GitHub はマージしたのに、応答を受け取れなかった。承認を消すと、申請が宙に浮く。"""
+    number = _grow(requests)
+    later(5)
+    inner = hub._repo
+
+    def lost(request: httpx.Request, path: str) -> httpx.Response:
+        response = inner(request, path)
+        if path.endswith("/merge"):
+            raise httpx.ReadTimeout("timed out", request=request)
+        return response
+
+    hub._repo = lost  # type: ignore[method-assign]
+
+    found = requests.approve(TANAKA, number)
+
+    assert (found.state, found.decided_by) == (APPLYING, TANAKA.name)
+    assert hub.definitions()["sales-portal"]["networks"] == GROWN["networks"]
+
+
+def test_approval_is_undone_when_github_did_not_merge(
+    requests: Requests, hub: demo.DemoGitHub, later: Any
+) -> None:
+    number = _grow(requests)
+    later(5)
+    inner = hub._repo
+
+    def down(request: httpx.Request, path: str) -> httpx.Response:
+        if path.endswith("/merge"):
+            raise httpx.ConnectError("refused", request=request)
+        return inner(request, path)
+
+    hub._repo = down  # type: ignore[method-assign]
+
+    with pytest.raises(GitHubError):
+        requests.approve(TANAKA, number)
+
+    hub._repo = inner  # type: ignore[method-assign]
+    found = requests.get(TANAKA, number)
+    assert found is not None
+    assert (found.state, found.decided_by) == (WAITING, "")
+    # 直ったら、承認し直せる。
+    assert requests.approve(TANAKA, number).state == APPLYING
+
+
+def test_a_pull_request_merged_on_github_counts_as_approved(
+    requests: Requests, hub: demo.DemoGitHub, table: demo.DemoTable, later: Any
+) -> None:
+    """ポータルを通さずにマージされた申請。決定が空のままだと、次の申請を断り続ける。"""
+    number = _grow(requests)
+    later(5)
+    (pull,) = hub.pulls.values()
+    hub.files.update(pull["changed"])
+    pull.update(state="closed", merged=True, at=hub.clock(), by="octocat")
+
+    # マージ済みの申請は、差し戻せない。取り下げられない。
+    with pytest.raises(Refused, match="すでに決まっています"):
+        requests.reject(TANAKA, number, "ほかの変更と重なりました。")
+    with pytest.raises(Refused, match="すでに決まっています"):
+        requests.withdraw(SATO, number)
+
+    found = requests.get(TANAKA, number)
+    assert found is not None
+    assert (found.state, found.decided_by) == (APPLYING, "octocat")
+    row = _row(table, number)
+    assert row["Decision"] == APPROVED and row["DecidedAt"].endswith("+00:00")
+    # 台帳の履歴に出る。
+    assert [item["id"] for item in requests.approved(TANAKA)["sales-portal"]] == [number]
+
+
+def test_a_finished_request_without_a_decision_does_not_block_the_next_one(
+    requests: Requests, table: demo.DemoTable
+) -> None:
+    """マージ済みなのに、決定が空で残った古い記録。適用まで済んでいれば、進行中ではない。"""
+    number = _grow(requests)
+    _row(table, number)["Result"] = DONE
+
+    assert _grow(requests) != number
 
 
 def test_approval_that_cannot_merge_changes_nothing(

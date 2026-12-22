@@ -18,7 +18,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from alzkit.arm import ArmClient, ArmWriter
+from alzkit.arm import ArmClient
+from alzkit.arm import writer as arm_writer
 from alzkit.config import Platform
 
 # AMBA のポリシーが、作るルールに付けるタグ。
@@ -68,19 +69,6 @@ def leftovers(
 
 def delete(arm: ArmClient, found: list[tuple[str, str]]) -> None:
     """ルールを消す。"""
-    writer = _writer(arm)
+    writer = arm_writer(arm)
     for rule_id, rule_type in found:
         writer.delete(rule_id, RULE_APIS[rule_type])
-
-
-def cleanup(arm: ArmWriter, platform: Platform, *, destroy: bool = False) -> list[str]:
-    """消すルールを探して消す。消したルールの ID を返す。"""
-    found = leftovers(arm, platform, destroy=destroy)
-    delete(arm, found)
-    return [rule_id for rule_id, _ in found]
-
-
-def _writer(arm: ArmClient) -> ArmWriter:
-    if not isinstance(arm, ArmWriter):
-        raise TypeError("消すには、ArmWriter が要る（dry-run では消さない）")
-    return arm

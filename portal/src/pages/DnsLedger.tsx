@@ -7,7 +7,7 @@ import { type DnsCategory, type DnsZone, type Session, useDnsLedger } from "../a
 import { Badge } from "../components/Badge";
 import { Tile } from "../components/Charts";
 import { Empty, ErrorState, Loading } from "../components/States";
-import { count, csvCell } from "../format";
+import { count, saveCsv } from "../format";
 import { defineText, textOf, useText } from "../i18n";
 import { closedReason } from "./Requests";
 
@@ -189,7 +189,8 @@ export function DnsLedger({ session }: { session: Session }) {
   const open = closedReason(session.platform) === "";
 
   if (ledger.isPending) return <Loading label={text.loading} />;
-  if (ledger.isError) return <ErrorState error={ledger.error} onRetry={() => ledger.refetch()} />;
+  if (ledger.isLoadingError)
+    return <ErrorState error={ledger.error} onRetry={() => ledger.refetch()} />;
   const { suffixes, regions } = ledger.data;
   return (
     <section className="entry" aria-labelledby="dns-title">
@@ -508,11 +509,5 @@ function save(rows: DnsZone[]) {
     zone.links.map((link) => link.network).join(" / "),
     zone.missing_hubs.join(" / "),
   ]);
-  const csv = [head, ...body].map((line) => line.map(csvCell).join(",")).join("\r\n");
-  const url = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `private-dns-zones-${new Date().toISOString().slice(0, 10)}.csv`;
-  link.click();
-  URL.revokeObjectURL(url);
+  saveCsv("private-dns-zones", [head, ...body]);
 }

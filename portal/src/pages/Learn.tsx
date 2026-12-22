@@ -3,9 +3,10 @@
 // 進み具合（読み終えた章と、正解した確かめの問題）は、このブラウザーに、章の ID ごとに覚えておく。
 // ID ごとなので、言語を変えても同じ進み具合になる。
 import { Circle, CircleCheck } from "lucide-react";
-import { useEffect, useSyncExternalStore } from "react";
-import { Link, Navigate, useLocation, useParams } from "react-router";
+import { useSyncExternalStore } from "react";
+import { Link, Navigate, useParams } from "react-router";
 import { type DocumentSummary, type Session, useDocument, useDocuments } from "../api";
+import { useArrival } from "../arrival";
 import { Badge } from "../components/Badge";
 import { Module, Side } from "../components/Frame";
 import { documentPath, Markdown } from "../components/Markdown";
@@ -153,7 +154,7 @@ export function Learn({ session }: { session: Session }) {
   const text = useText(TEXT);
 
   if (documents.isPending) return <Loading label={text.loading} />;
-  if (documents.isError) {
+  if (documents.isLoadingError) {
     return <ErrorState error={documents.error} onRetry={() => documents.refetch()} />;
   }
   const chapters = documents.data.filter((document) => document.kind === "learn");
@@ -289,20 +290,11 @@ function Chapter({
   const text = useText(TEXT);
   const chapter = useDocument(id);
   const progress = useProgress();
-  const { hash } = useLocation();
-  const markdown = chapter.data?.markdown;
-
   // 章を開いたら先頭へ、見出しを指定していればその位置へ（文書の画面と同じ）。
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 本文が表示されてから動かす
-  useEffect(() => {
-    if (!markdown) return;
-    const target = hash ? window.document.getElementById(decodeURIComponent(hash.slice(1))) : null;
-    if (target) target.scrollIntoView();
-    else window.scrollTo({ top: 0 });
-  }, [id, hash, markdown]);
+  useArrival(id, Boolean(chapter.data?.markdown));
 
   if (chapter.isPending) return <Loading label={text.loadingChapter} rows={2} />;
-  if (chapter.isError) {
+  if (chapter.isLoadingError) {
     return <ErrorState error={chapter.error} onRetry={() => chapter.refetch()} />;
   }
   const current = chapter.data;

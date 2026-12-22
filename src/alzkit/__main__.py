@@ -3,6 +3,8 @@
 uv run alzkit validate [--strict]   設定を検証する
 uv run alzkit docs check            文書を検証する
 uv run alzkit docs generate         文書の自動生成ブロックを更新する
+uv run alzkit docs translations     英語版がない文書と、訳が古い文書を表示する
+uv run alzkit docs translated <ファイル>  訳を直した英語版に、いまの日本語の本文のハッシュを書く
 uv run alzkit terraform check       Terraform の静的検査（書式、構文、tflint）
 uv run alzkit lib generate          lib/ のアーキテクチャ定義を、設定から作り直す
 uv run alzkit versions check        固定しているバージョンと、最新版の差を表示する
@@ -15,13 +17,23 @@ uv run alzkit vm-monitoring cleanup VM Insights と変更履歴の関連付け�
 uv run alzkit detach <対象>         費用のかかる部品を外す前に、使っている側から手放す
 uv run alzkit seed plan             種まきで何が変わるかを表示する（読み取りだけ）
 uv run alzkit seed apply            種まきを実行する
-uv run alzkit ci env                パイプライン用: Azure へのサインインに使う環境変数
-uv run alzkit ci client-id <ID 名>  パイプライン用: CI 用の ID のクライアント ID を Azure から読む
-uv run alzkit ci backend <スタック> パイプライン用: state の置き場所（terraform init に渡す）
-uv run alzkit ci state-exists <スタック>  パイプライン用: state がもう置かれているか
-uv run alzkit ci landing-zones           パイプライン用: 扱う払い出しの名前
-uv run alzkit ci agents-changed --changed-from <コミット>  パイプライン用: エージェントを評価するか
-uv run alzkit ci release evaluation <ファイル>  パイプライン用: エージェントの評価の結果を置く
+
+パイプライン用（uv run alzkit ci ...）:
+
+ci env                              Azure へのサインインに使う環境変数
+ci client-id <ID 名>                CI 用の ID のクライアント ID を Azure から読む
+ci backend <スタック>               state の置き場所（terraform init に渡す）
+ci state-exists <スタック>          state がもう置かれているか
+ci platform-deployed                基盤（払い出しの直前のスタックまで）がデプロイ済みか
+ci landing-zone-mode                基盤のパイプラインが、今回の実行で何をするか
+ci vending-mode                     払い出しのパイプラインが、今回の実行で何をするか
+ci landing-zones                    扱う払い出しの名前
+ci annotate-terraform               Terraform の出力のエラーを、GitHub Actions の注釈にする
+ci portal-url                       ポータルの URL
+ci agents-changed --changed-from <コミット>  エージェントを評価するか
+ci release build <ファイル>         ポータルの配布物を作る
+ci release upload <ファイル>        ポータルの配布物をストレージに置く
+ci release evaluation <ファイル>    エージェントの評価の結果を置く
 """
 
 from __future__ import annotations
@@ -31,6 +43,7 @@ import json
 import os
 import sys
 from pathlib import Path
+from typing import Any
 
 from alzkit import annotations, ci, config, docs, exemptions, library, seed, terraform, versions
 from alzkit.paths import RepoPaths, find_repo_root
@@ -224,40 +237,25 @@ def _remediate(paths: RepoPaths, *, skip_evaluation: bool) -> int:
     return 1 if failed else 0
 
 
-def _amba_cleanup(paths: RepoPaths, args: argparse.Namespace) -> int:
-    from alzkit import amba
+def _cleanup(paths: RepoPaths, args: argparse.Namespace, module: Any, noun: str) -> int:
+    """ポリシーが作ったもののうち、Terraform が持っていないものを消す。
+
+    `module` は、amba か vm_monitoring。dry-run（plan のジョブ）では、消すものを探して表示するだけ。
+    """
     from alzkit.arm import ArmClient, ArmWriter
     from alzkit.credential import default_credential
 
     platform = config.load(paths.config)
     client = ArmClient if args.dry_run else ArmWriter
     with client(default_credential(platform.tenant_id)) as arm:
-        found = amba.leftovers(arm, platform, destroy=args.destroy)
-        for rule_id, _ in found:
-            print(f"- {rule_id}")
+        found = module.leftovers(arm, platform, destroy=args.destroy)
+        for item in found:
+            # AMBA のルールは、ID と種類の組。関連付けは、ID だけ。
+            print(f"- {item if isinstance(item, str) else item[0]}")
         if not args.dry_run:
-            amba.delete(arm, found)
-    verb = "消すルール" if args.dry_run else "消したルール"
-    print(f"{verb}: {len(found)} 件" if found else "消す AMBA のルールは、ありません")
-    _github_output(args, needed=bool(found))
-    return 0
-
-
-def _vm_monitoring_cleanup(paths: RepoPaths, args: argparse.Namespace) -> int:
-    from alzkit import vm_monitoring
-    from alzkit.arm import ArmClient, ArmWriter
-    from alzkit.credential import default_credential
-
-    platform = config.load(paths.config)
-    client = ArmClient if args.dry_run else ArmWriter
-    with client(default_credential(platform.tenant_id)) as arm:
-        found = vm_monitoring.leftovers(arm, platform, destroy=args.destroy)
-        for association_id in found:
-            print(f"- {association_id}")
-        if not args.dry_run:
-            vm_monitoring.delete(arm, found)
-    verb = "消す関連付け" if args.dry_run else "消した関連付け"
-    print(f"{verb}: {len(found)} 件" if found else "消す関連付けは、ありません")
+            module.delete(arm, found)
+    verb = f"消す{noun}" if args.dry_run else f"消した{noun}"
+    print(f"{verb}: {len(found)} 件" if found else f"消す{noun}は、ありません")
     _github_output(args, needed=bool(found))
     return 0
 
@@ -389,7 +387,8 @@ def _report(problems: list[Problem], ok_message: str) -> int:
     return 0
 
 
-def main(argv: list[str] | None = None) -> int:
+def _parser() -> argparse.ArgumentParser:
+    """コマンドと引数の定義。足したら、このファイルの先頭の一覧にも足す（テストが確かめる）。"""
     parser = argparse.ArgumentParser(prog="alzkit", description=__doc__.splitlines()[0])
     parser.add_argument("--root", type=Path, help="リポジトリのルート（既定は自動検出）")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -565,7 +564,11 @@ def main(argv: list[str] | None = None) -> int:
         help="このコミットから後に定義が変わった払い出しだけにする（払い出しのパイプライン用）",
     )
 
-    args = parser.parse_args(argv)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
     paths = RepoPaths(args.root.resolve() if args.root else find_repo_root())
 
     if args.command == "validate":
@@ -600,9 +603,13 @@ def main(argv: list[str] | None = None) -> int:
         return _remediate(paths, skip_evaluation=args.skip_evaluation)
 
     if args.command == "amba":
-        return _amba_cleanup(paths, args)
+        from alzkit import amba
+
+        return _cleanup(paths, args, amba, "ルール")
     if args.command == "vm-monitoring":
-        return _vm_monitoring_cleanup(paths, args)
+        from alzkit import vm_monitoring
+
+        return _cleanup(paths, args, vm_monitoring, "関連付け")
 
     if args.command == "detach":
         return _detach(paths, args)
@@ -614,7 +621,8 @@ def main(argv: list[str] | None = None) -> int:
         changed, problems = docs.write_generated(paths)
         for path in changed:
             print(f"更新: {paths.relative(path)}")
-        return _report(problems, "自動生成ブロックは最新です")
+        done = "自動生成ブロックを更新しました" if changed else "自動生成ブロックは最新です"
+        return _report(problems, done)
 
     if args.docs_command == "translations":
         return _translations(paths)

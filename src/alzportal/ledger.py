@@ -263,7 +263,7 @@ class Ledger:
                 status = REMOVING
             rows.append(
                 {
-                    **self._zone(principal, category, owner, definition, mine),
+                    **self._zone(category, owner, definition, mine),
                     "id": zone["id"],
                     "name": zone["name"],
                     "subscription_id": zone["subscription_id"],
@@ -282,7 +282,7 @@ class Ledger:
                     continue
                 rows.append(
                     {
-                        **self._zone(principal, CUSTOM, owner, definition, mine),
+                        **self._zone(CUSTOM, owner, definition, mine),
                         "id": "",
                         "name": name,
                         "subscription_id": self._platform.subscriptions["connectivity"],
@@ -559,7 +559,6 @@ class Ledger:
 
     @staticmethod
     def _zone(
-        principal: Principal,
         category: str,
         owner: str,
         definition: Mapping[str, Any],

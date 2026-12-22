@@ -54,7 +54,14 @@ export function Confirm({
   };
 
   return (
-    <dialog ref={dialog} className="dialog" aria-labelledby="confirm-title" onClose={onClose}>
+    <dialog
+      ref={dialog}
+      className="dialog"
+      aria-labelledby="confirm-title"
+      // 送っている間は、閉じない（Esc でも）。閉じても止まらないので、やめたように見えてしまう。
+      onCancel={(event) => busy && event.preventDefault()}
+      onClose={onClose}
+    >
       <form onSubmit={start}>
         <h3 className="dialog__title" id="confirm-title">
           {title}
@@ -73,7 +80,7 @@ export function Confirm({
           >
             {busy ? (busyLabel ?? text.busy) : submit}
           </button>
-          <button type="button" className="button button--ghost" onClick={onClose}>
+          <button type="button" className="button button--ghost" disabled={busy} onClick={onClose}>
             {text.cancel}
           </button>
         </p>

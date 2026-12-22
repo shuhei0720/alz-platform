@@ -1042,7 +1042,7 @@ function useHead(title: string, description: string) {
 
 /**
  * 開いたときは、先頭から見せる（ポータルの奥付から移ってきたときも）。節へのリンク（#）で開いたときは、その節へ。
- * 戻る・進むでは、ブラウザーが前の位置に戻す。
+ * 戻る・進むでは、読んでいた位置に戻す（arrival.ts）。
  */
 function useScrollOnArrival() {
   const location = useLocation();
@@ -1154,7 +1154,7 @@ function Problems() {
   return (
     <section id="problems" className="intro-section intro-wrap" aria-labelledby="problems-title">
       <Heading id="problems" title={text.title} lead={text.lead} />
-      <ul className="intro-cards intro-cards--four">
+      <ul className="intro-cards">
         {PROBLEMS.map(({ key, icon: Icon }) => (
           <li key={key} className="intro-card">
             <Icon className="intro-card__icon" size={22} aria-hidden="true" />

@@ -17,7 +17,7 @@ from typing import Any
 
 import httpx
 
-from alzkit.arm import AccessToken, TokenCredential
+from alzkit.arm import Bearer, TokenCredential
 
 log = logging.getLogger("alzportal")
 
@@ -129,11 +129,10 @@ class Foundry:
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
-        self._credential = credential
+        self._bearer = Bearer(credential, FOUNDRY_SCOPE)
         self._http = httpx.Client(base_url=endpoint, transport=transport, timeout=TIMEOUT)
         self._clock = clock
         self._sleep = sleep
-        self._token: AccessToken | None = None
         self._versions: dict[tuple[str, str, str], str] = {}
         self._lock = threading.Lock()
 
@@ -345,16 +344,13 @@ class Foundry:
             left = deadline - self._clock()
             if left <= 0:
                 raise FoundryError("時間内に答えが出ませんでした", status=504)
-            # 期限の 5 分前に取り直す。
-            if self._token is None or self._token.expires_on - time.time() < 300:
-                self._token = self._credential.get_token(FOUNDRY_SCOPE)
             try:
                 response = self._http.request(
                     method,
                     path,
                     params={**_api_version(path), **(params or {})},
                     json=body,
-                    headers={"Authorization": f"Bearer {self._token.token}"},
+                    headers={"Authorization": self._bearer()},
                     timeout=left,
                 )
             except httpx.TimeoutException:

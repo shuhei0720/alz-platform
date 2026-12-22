@@ -262,7 +262,7 @@ function KindPicker({
       )}
       {kinds.isPending ? (
         <Loading label={text.loadingKinds} />
-      ) : kinds.isError ? (
+      ) : kinds.isLoadingError ? (
         <ErrorState error={kinds.error} onRetry={() => kinds.refetch()} />
       ) : (
         <ul className="kinds">
@@ -311,7 +311,8 @@ function Definition({
   const text = useText(TEXT);
   const kinds = useRequestKinds();
   if (kinds.isPending) return <Loading label={text.loadingKinds} />;
-  if (kinds.isError) return <ErrorState error={kinds.error} onRetry={() => kinds.refetch()} />;
+  if (kinds.isLoadingError)
+    return <ErrorState error={kinds.error} onRetry={() => kinds.refetch()} />;
   const kind = kinds.data.find((item) => item.key === kindKey);
   if (!kind) {
     return (
@@ -364,7 +365,7 @@ function Target({ kind, chosen: asked }: { kind: RequestKind; chosen: string }) 
   }, [chosen, only, setParams]);
 
   if (subscriptions.isPending) return <Loading label={text.loadingSubscriptions} />;
-  if (subscriptions.isError) {
+  if (subscriptions.isLoadingError) {
     return <ErrorState error={subscriptions.error} onRetry={() => subscriptions.refetch()} />;
   }
   if (targets.length === 0) {
@@ -418,7 +419,8 @@ function TeamTarget({ kind, chosen: asked }: { kind: RequestKind; chosen: string
   }, [chosen, only, setParams]);
 
   if (teams.isPending) return <Loading label={text.loadingTeams} />;
-  if (teams.isError) return <ErrorState error={teams.error} onRetry={() => teams.refetch()} />;
+  if (teams.isLoadingError)
+    return <ErrorState error={teams.error} onRetry={() => teams.refetch()} />;
   if (targets.length === 0) {
     return (
       <Empty title={text.noTeams}>
@@ -474,10 +476,10 @@ function Loaded({
   if (form.isPending || (proposalId && proposal.isPending)) {
     return <Loading label={text.loadingForm} />;
   }
-  if (form.isError) return <ErrorState error={form.error} onRetry={() => form.refetch()} />;
+  if (form.isLoadingError) return <ErrorState error={form.error} onRetry={() => form.refetch()} />;
   return (
     <>
-      {proposal.isError && (
+      {proposal.isLoadingError && (
         <Callout tone="warn" title={text.proposalFailed}>
           <p>
             {proposal.error.message} {text.emptyForm}

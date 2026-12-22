@@ -28,8 +28,8 @@ What the portal does is shown with real screen recordings on the
 - **Terraform with Microsoft providers only**: `azapi`, `alz` and `msgraph`. No third-party modules.
 - **Two profiles**: `free` leaves out the costly parts but keeps every no-cost setting (policy
   enforcement included) the same as `production`. Each part can also be switched on its own.
-- **Canary first**: every change is applied to a canary management group hierarchy and its live specs
-  before it reaches production.
+- **Canary first**: changes to the management group hierarchy and to policies are applied to a canary
+  hierarchy and pass its live specs before they reach production.
 - **No secrets**: Azure is reached with managed identities and GitHub OIDC; identities that can change
   Azure only trust jobs that run the content of `main`.
 - **Self-service portal**: requests become pull requests, approvals merge them, the pipeline applies

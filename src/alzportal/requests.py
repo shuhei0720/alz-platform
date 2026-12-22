@@ -253,7 +253,7 @@ class Requests:
         kind = _kind(kind_key)
         if kind.account:
             self._existing(kind, target)
-            self._can_create(kind)
+            self._can_create()
             return {"schema": self._forms.schema(kind), "value": {}}
         current = {} if kind.new else self._existing(kind, target)[0]
         value = self._forms.initial(kind, current)
@@ -346,7 +346,10 @@ class Requests:
             name = "" if kind.platform else target
             current, sha = self._existing(kind, name)
         if any(
-            _subject(row) == (kind.target, name) and not row.get("Decision")
+            _subject(row) == (kind.target, name)
+            and not row.get("Decision")
+            # 適用まで済んだ記録は、進行中ではない（マージ済みなのに、決定が空で残った古い記録）。
+            and row.get("Result") != DONE
             for row in self._records.rows(REQUEST)
         ):
             target_name = _targets()[kind.target]
@@ -594,17 +597,23 @@ class Requests:
                 or kind.target != "landing_zone"
                 or kind.account
                 or row.get("LandingZone") == name
-                or not _open(row)
+                or not self._unfinished(row)
             ):
                 continue
-            if row.get("Decision") == APPROVED and row.get("Pull"):
-                try:
-                    if self._progress(row)[0] in (DONE, APPLY_FAILED, REJECTED):
-                        continue
-                except GitHubError as error:
-                    log.warning("申請 %s の進み具合を読めませんでした: %s", row["RowKey"], error)
             rows.append(row)
         return sorted(rows, key=lambda row: row.get("At", ""))
+
+    def _unfinished(self, row: dict[str, Any]) -> bool:
+        """申請が、まだ進んでいるか。承認されたものは、適用が終わったか（ポータルの記録か GitHub）
+        で見分ける。分からなければ、進行中として数える。"""
+        if not _open(row):
+            return False
+        if row.get("Decision") == APPROVED and row.get("Pull"):
+            try:
+                return self._progress(row)[0] not in (DONE, APPLY_FAILED, REJECTED)
+            except GitHubError as error:
+                log.warning("申請 %s の進み具合を読めませんでした: %s", row["RowKey"], error)
+        return True
 
     def _subnets(
         self, name: str, current: Mapping[str, Any] | None, definition: Mapping[str, Any]
@@ -735,8 +744,9 @@ class Requests:
             if (
                 kind_of is None
                 or kind_of.target != "landing_zone"
-                or not _open(row)
                 or row["LandingZone"] == name
+                # 適用に失敗した申請は、名前を押さえない（main に入った分は、上で数えている）。
+                or not self._unfinished(row)
             ):
                 continue
             was = set((json.loads(row["Before"]) or {}).get("private_dns_zones", []))
@@ -1138,7 +1148,7 @@ class Requests:
     ) -> Request:
         """アカウントの作成。記録だけに置く。"""
         self._existing(kind, team)
-        accounts = self._can_create(kind)
+        accounts = self._can_create()
         upn = f"{value['name']}@{self._forms.domain}"
         if accounts.taken(upn):
             message = t(
@@ -1158,7 +1168,7 @@ class Requests:
         row = self._record(who, kind.key, team, reason, None, after)
         return self._describe(row, detail=True)
 
-    def _can_create(self, kind: Kind) -> Accounts:
+    def _can_create(self) -> Accounts:
         if self._accounts is None:
             raise Refused(
                 t(
@@ -1368,6 +1378,16 @@ class Requests:
         pull = self._github.request("GET", f"/pulls/{row['Pull']}")
         url = pull["html_url"]
         if pull.get("merged"):
+            if not row.get("Decision"):
+                # ポータルを通さずにマージされたか、マージの応答を受け取れなかった。承認として
+                # 記録する（空のままだと、台帳の履歴に出ず、この対象の次の申請を断り続ける）。
+                fields = {
+                    "Decision": APPROVED,
+                    "DecidedBy": (pull.get("merged_by") or {}).get("login", ""),
+                    "DecidedAt": self._moment(pull.get("merged_at")),
+                }
+                self._records.merge(REQUEST, number, fields)
+                row.update(fields)
             workflow = PLATFORM if _KINDS[row["Kind"]].platform else VENDING
             runs = self._github.request(
                 "GET",
@@ -1377,7 +1397,12 @@ class Requests:
             if not runs or runs[0]["status"] != "completed":
                 return APPLYING, [], url
             if runs[0]["conclusion"] != "success":
-                return APPLY_FAILED, [], runs[0]["html_url"]
+                # 基盤のパイプラインは、あとの実行が、この変更も適用する。
+                carried = self._carried(runs[0]) if workflow == PLATFORM else None
+                if carried is None:
+                    return APPLY_FAILED, [], runs[0]["html_url"]
+                if carried == APPLYING:
+                    return APPLYING, [], url
             # もう変わらない。次からは、GitHub に聞かない。
             self._records.merge(REQUEST, number, {"Result": DONE, "Url": url})
             return DONE, [], url
@@ -1396,6 +1421,37 @@ class Requests:
         if not checks or any(check.state == "running" for check in checks):
             return CHECKING, checks, url
         return WAITING, checks, url
+
+    def _carried(self, run: Mapping[str, Any]) -> str | None:
+        """成功しなかった基盤の実行の変更が、あとの実行で適用されたか（DONE）、されるところか
+        （APPLYING）。どちらでもなければ None。
+
+        基盤のパイプラインは、`main` で 1 つずつ動く。続けてマージすると、待っていた前の実行を、
+        GitHub が取り消す。あとの実行は、`main` の内容をまとめて適用するので、成功していれば、
+        この変更も入っている。払い出しのパイプラインは、マージごとに別に動くので、当てはまらない。
+        """
+        found = self._github.request(
+            "GET",
+            f"/actions/workflows/{PLATFORM}/runs",
+            params={
+                "branch": "main",
+                "event": "push",
+                "created": f">{run['created_at']}",
+                "per_page": "30",
+            },
+        )["workflow_runs"]
+        later = [
+            item
+            for item in found
+            if item.get("event") == "push"
+            and item["id"] != run["id"]
+            and item.get("created_at", "") > run["created_at"]
+        ]
+        if any(item["status"] == "completed" and item["conclusion"] == "success" for item in later):
+            return DONE
+        if any(item["status"] != "completed" for item in later):
+            return APPLYING
+        return None
 
     def _check(self, run: dict[str, Any]) -> Check:
         state = _check_state(run)
@@ -1464,8 +1520,13 @@ class Requests:
                 },
             )
         except GitHubError as error:
-            self._records.merge(REQUEST, number, {"Decision": "", "DecidedBy": "", "DecidedAt": ""})
-            if error.status in (405, 409, 422):
+            refused = error.status in (405, 409, 422)
+            # 応答を受け取れなかっただけで、マージは済んでいることがある。そのときは、承認を残す。
+            if refused or not self._merged(row["Pull"]):
+                empty = {"Decision": "", "DecidedBy": "", "DecidedAt": ""}
+                self._records.merge(REQUEST, number, empty)
+                if not refused:
+                    raise
                 raise Refused(
                     t(
                         "PR をマージできませんでした。ほかの変更と重なっている可能性があります。"
@@ -1474,7 +1535,6 @@ class Requests:
                         "Reject it and ask for it to be submitted again.",
                     )
                 ) from None
-            raise
         self._tidy(number, close=False)
         return self._after(who, number)
 
@@ -1517,7 +1577,7 @@ class Requests:
                 )
             )
 
-    def receive(self, who: Principal, number: str) -> tuple[Request, str]:
+    def receive(self, who: Principal, number: str) -> tuple[Request, str, str]:
         """承認されたアカウントを作り、はじめのパスワードを返す。パスワードは、どこにも残さない。
 
         受け取れるのは、申請した人だけ。1 回しか受け取れない（作った後は、作り直せない）。
@@ -1550,9 +1610,7 @@ class Requests:
         self._records.merge(REQUEST, number, {"Creating": now})
         after = json.loads(row["After"])
         try:
-            person, password = self._can_create(_KINDS[ACCOUNT]).create(
-                after["display_name"], after["upn"]
-            )
+            person, password = self._can_create().create(after["display_name"], after["upn"])
         except GraphError as error:
             self._records.merge(REQUEST, number, {"Creating": 0})
             if not conflict(error):
@@ -1569,27 +1627,34 @@ class Requests:
                 REQUEST, number, {"Result": APPLY_FAILED, "Note": _written(_EXISTS)}
             )
             raise Refused(_notes()[_EXISTS]) from None
-        joined = self._enroll(who, row["Team"], person)
-        self._records.merge(
-            REQUEST,
-            number,
-            {"Result": DONE, "PersonId": person.id, "Joined": joined, "Creating": 0},
-        )
-        return self._after(who, number), password
+        # ここから先は、何が失敗しても、パスワードを返す。パスワードは、作ったときにしか分からない。
+        # 返せないと、アカウントだけが残り、基盤管理者がリセットするまで使えない。
+        joined = False
+        try:
+            joined = self._enroll(who, row["Team"], person)
+        except Exception:
+            log.exception("作った人を、チーム %s に入れられませんでした", row["Team"])
+        fields = {"Result": DONE, "PersonId": person.id, "Joined": joined, "Creating": 0}
+        try:
+            self._records.merge(REQUEST, number, fields)
+        except Exception:
+            log.exception("申請 %s のアカウントを作りましたが、記録を書けませんでした", number)
+        self._remembered.clear()
+        return self._describe({**row, **fields}, detail=True), after["upn"], password
 
     def reject(self, who: Principal, number: str, note: str) -> Request:
         """差し戻す。理由を記録して、PR を閉じる。"""
         if not 5 <= len(note.strip()) <= 1000:
             message = t("5〜1000 文字で書いてください", "Write 5 to 1000 characters")
             raise Invalid([{"location": "/note", "message": message}])
-        self._undecided(number)
+        self._undecided_at_github(number)
         self._decide(who, number, REJECTED, note.strip())
         self._tidy(number)
         return self._after(who, number)
 
     def withdraw(self, who: Principal, number: str) -> Request:
         """申請した人が、取り下げる。"""
-        row = self._undecided(number)
+        row = self._undecided_at_github(number)
         if row["WhoId"] != who.object_id:
             raise Refused(
                 t(
@@ -1626,9 +1691,42 @@ class Requests:
             )
         return row
 
+    def _undecided_at_github(self, number: str) -> dict[str, Any]:
+        """差し戻すか、取り下げられる申請。GitHub の側で、もう決まっていないかも確かめる。
+
+        記録が空でも、PR がマージされているか、閉じられていることがある（ポータルを通さずに
+        操作した、マージの応答を受け取れなかった）。マージ済みの申請を差し戻すと、適用された
+        変更が、差し戻しとして残る。
+        """
+        row = self._undecided(number)
+        self._remembered.clear()
+        if self._progress(row)[0] not in (CHECKING, CHECK_FAILED, WAITING):
+            raise Refused(
+                t(
+                    "この申請は、すでに決まっています。読み込み直してください。",
+                    "This request has already been decided. Reload the page.",
+                )
+            )
+        return row
+
+    def _merged(self, pull: Any) -> bool:
+        """PR が、もうマージされているか。読めなければ、されていないとみなす
+        （されていたら、次に読んだときに `_ask_github` が、承認として記録する）。"""
+        try:
+            return bool(self._github.request("GET", f"/pulls/{pull}").get("merged"))
+        except GitHubError:
+            return False
+
+    def _moment(self, at: str | None = None) -> str:
+        """記録に書く時刻。`at`（GitHub の時刻）がなければ、いま。"""
+        try:
+            moment = datetime.fromisoformat(at or "")
+        except ValueError:
+            moment = datetime.fromtimestamp(self._clock(), UTC)
+        return moment.astimezone(UTC).isoformat(timespec="seconds")
+
     def _decide(self, who: Principal, number: str, decision: str, note: str = "") -> None:
-        now = datetime.fromtimestamp(self._clock(), UTC).isoformat(timespec="seconds")
-        fields = {"Decision": decision, "DecidedBy": who.name, "DecidedAt": now}
+        fields = {"Decision": decision, "DecidedBy": who.name, "DecidedAt": self._moment()}
         self._records.merge(REQUEST, number, {**fields, **({"Note": note} if note else {})})
 
     def _tidy(self, number: str, *, close: bool = True) -> None:

@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Annotated, Any
 
 import httpx
+from azure.core.exceptions import AzureError
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -172,6 +173,22 @@ def create_app(services: Services) -> FastAPI:
                 "detail": t(
                     "Azure から読み取れませんでした。少し待って、もう一度試してください。",
                     "Could not read from Azure. Wait a moment and try again.",
+                )
+            },
+            status_code=502,
+        )
+
+    @app.exception_handler(httpx.HTTPError)
+    @app.exception_handler(AzureError)
+    async def unreachable(request: Request, error: Exception) -> JSONResponse:
+        # 相手（Azure、Entra ID、記録のテーブル）につながらない、時間切れ、サインインできない。
+        # 応答が返らないので、上の ArmError などにはならない。受けないと、素の 500 になる。
+        log.error("相手につなげませんでした: %s %r", request.url.path, error)
+        return JSONResponse(
+            {
+                "detail": t(
+                    "Azure につなげませんでした。少し待って、もう一度試してください。",
+                    "Could not reach Azure. Wait a moment and try again.",
                 )
             },
             status_code=502,
@@ -723,7 +740,7 @@ def create_app(services: Services) -> FastAPI:
                 "Could not read the retail prices. Wait a moment and try again.",
             )
             raise HTTPException(status_code=502, detail=detail) from None
-        return {**asdict(found), "over": found.over}
+        return asdict(found)
 
     @app.get("/api/requests/{number}")
     def get_request(principal: Signed, number: str) -> dict[str, Any]:
@@ -744,9 +761,9 @@ def create_app(services: Services) -> FastAPI:
     @app.post("/api/requests/{number}/account")
     def receive_account(principal: Signed, number: str, response: Response) -> dict[str, Any]:
         """承認されたアカウントを作り、はじめのパスワードを返す。この応答だけに載る。"""
-        found, password = services.requests.receive(principal, number)
+        found, upn, password = services.requests.receive(principal, number)
         response.headers["Cache-Control"] = "no-store"
-        return {**described(principal, found), "password": password}
+        return {**described(principal, found), "upn": upn, "password": password}
 
     @app.post("/api/requests/{number}/reject")
     def reject_request(principal: Admin, number: str, body: dict[str, str]) -> dict[str, Any]:

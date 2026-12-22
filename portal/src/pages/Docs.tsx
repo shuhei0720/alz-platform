@@ -8,6 +8,7 @@ import {
   useDocumentSearch,
   useDocuments,
 } from "../api";
+import { useArrival } from "../arrival";
 import { Badge } from "../components/Badge";
 import { Module, SearchText, Side } from "../components/Frame";
 import { documentPath, Markdown } from "../components/Markdown";
@@ -86,7 +87,7 @@ export function Docs({ session }: { session: Session }) {
   }
   if (text.trim()) return <Hits text={text.trim()} />;
   if (documents.isPending) return <Loading label={words.loading} />;
-  if (documents.isError) {
+  if (documents.isLoadingError) {
     return <ErrorState error={documents.error} onRetry={() => documents.refetch()} />;
   }
   return <Index documents={documents.data} />;
@@ -153,7 +154,7 @@ function Hits({ text }: { text: string }) {
       </h1>
       <p className="entry__note">{words.searched(text, hits?.length ?? 0)}</p>
       <div className="entry__body">
-        {search.isError ? (
+        {search.isLoadingError ? (
           <ErrorState error={search.error} onRetry={() => search.refetch()} />
         ) : !hits ? (
           <Loading label={words.searching} rows={2} />
@@ -210,16 +211,10 @@ function Reader({
   }, [markdown]);
 
   // 文書を開いたら先頭へ、見出しを指定していればその位置へ。
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 本文が表示されてから動かす
-  useEffect(() => {
-    if (!markdown) return;
-    const target = hash ? window.document.getElementById(decodeURIComponent(hash.slice(1))) : null;
-    if (target) target.scrollIntoView();
-    else window.scrollTo({ top: 0 });
-  }, [id, hash, markdown]);
+  useArrival(id, Boolean(markdown));
 
   if (document_.isPending) return <Loading label={text.loading} rows={2} />;
-  if (document_.isError) {
+  if (document_.isLoadingError) {
     return <ErrorState error={document_.error} onRetry={() => document_.refetch()} />;
   }
   const current = document_.data;

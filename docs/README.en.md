@@ -1,7 +1,7 @@
 # Documents
 
 The requirements, design and operations procedures of the platform, and the guides for users, are managed here.
-The same content can also be read in the self-service portal (phase 6).
+The same content can also be read in the self-service portal ("Documents" and "Learn").
 
 ## List of documents
 
@@ -111,7 +111,16 @@ The same content can also be read in the self-service portal (phase 6).
 
 - **File names are `<ID>-<name>.md`.** IDs are sequential numbers per kind, and missing numbers are not reused.
 - **Superseded documents are not deleted.** Set `status: superseded` and write the ID of the successor in `superseded_by`.
-- **Design decisions are recorded in ADRs.** To change a decision, write a new ADR and mark the old one as superseded.
+- **Design decisions are recorded in ADRs.** To replace a decision, write a new ADR and mark the old one as superseded.
+  To add details or verified results without changing the decision, add to the same ADR (and change its update date).
+- **Write in Japanese, and keep an English version next to it.** The English version is `<name>.en.md`. When you change
+  the Japanese version, fix the English one too and run `uv run alzkit docs translated <English file>` (it records the
+  hash of the Japanese body at the time of translation;
+  [ADR-0048](adr/ADR-0048-bilingual-documents-and-portal.en.md)).
+- **Name the source of a code excerpt.** Write `(Lines 3 to 11 of [name](path))` right after the code block, and the
+  check compares it with those lines. For files that requests rewrite (`config/settings.yaml`, landing zone and team
+  definitions), write `(From [name](path))` without line numbers, because a request's pull request cannot fix
+  documents along with it.
 - **Content determined by the settings is not written by hand.** The list of documents above and the table of toggles in the architecture document
   are generated from the settings and schemas. Do not edit the parts enclosed in `<!-- generated:... -->` directly.
 - **Requirements have IDs.** Tests show the corresponding requirement IDs with `@pytest.mark.req("...")`.
@@ -126,6 +135,14 @@ uv run alzkit docs check
 uv run alzkit docs generate
 ```
 
+```bash
+uv run alzkit docs translations
+```
+
 `check` validates the front matter, the correspondence of IDs, file names and locations, broken relative links,
-and whether the generated parts are up to date. CI runs the same validation.
+whether the generated parts are up to date, whether code excerpts match their source, and whether the English
+versions have the same number of headings and the same excerpt sources as the Japanese ones.
+CI runs the same validation.
 `generate` rewrites the generated parts.
+`translations` lists documents without an English version and documents whose Japanese version changed after the
+translation (the weekly check runs it too).

@@ -222,6 +222,21 @@ output "toggles" {
   value       = local.toggles
 }
 
+output "hub_gateway" {
+  description = "ハブにゲートウェイ（ExpressRoute か VPN）を置くか。スポークから使わせるかも、これで決まる。"
+  value       = local.toggles.expressroute_gateway || local.toggles.vpn_gateway
+}
+
+output "retry" {
+  description = "待ってやり直すエラー（azapi の retry.error_message_regex）のうち、スタックの間で同じものを使うもの。"
+  value = {
+    # 作ったばかりのリソースグループや、登録したばかりのリソースプロバイダーは、反映されるまで少し時間がかかる。
+    not_ready = ["MissingSubscriptionRegistration", "ResourceGroupNotFound"]
+    # ファイアウォールのポリシーとルールのまとまりは、同時に 1 つしか変えられない（接続のスタックと、払い出しごとのルール）。
+    policy_busy = ["FirewallPolicyUpdateNotAllowed", "FirewallPolicyRuleCollectionGroupUpdateNotAllowed", "AnotherOperationInProgress"]
+  }
+}
+
 output "budget_notifications" {
   description = "予算の通知の条件。基盤用と常設部分のサブスクリプションの予算で同じものを使う。"
   value = {

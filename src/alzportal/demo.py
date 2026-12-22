@@ -1347,7 +1347,8 @@ class DemoGitHub:
                 if pull["state"] != "open" or body["sha"] != f"head{number}":
                     return _json({"message": "Head branch was modified"}, 409)
                 self.files.update(pull["changed"])
-                pull.update(state="closed", merged=True, at=self.clock())
+                # マージするのは、ポータルの GitHub App。
+                pull.update(state="closed", merged=True, at=self.clock(), by="alz-portal[bot]")
             elif method == "PATCH":
                 pull["state"] = body["state"]
             return _json(self._pull(number))
@@ -1378,6 +1379,12 @@ class DemoGitHub:
             "state": pull["state"],
             "merged": pull["merged"],
             "merge_commit_sha": f"merge{number}" if pull["merged"] else None,
+            "merged_at": (
+                datetime.fromtimestamp(pull["at"], UTC).isoformat(timespec="seconds")
+                if pull["merged"]
+                else None
+            ),
+            "merged_by": {"login": pull["by"]} if pull["merged"] else None,
             "head": {"sha": f"head{number}"},
             "html_url": f"https://github.com/{self._repository.owner}"
             f"/{self._repository.repository}/pull/{number}",

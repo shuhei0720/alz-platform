@@ -14,10 +14,10 @@ from typing import Any
 import httpx
 
 from alzkit import config, naming
+from alzkit.api_versions import IDENTITY_API
 from alzkit.arm import ArmClient, TokenCredential
 from alzkit.config import Platform, Stack
 
-IDENTITY_API = "2024-11-30"
 STATE_KEY = "terraform.tfstate"
 STATE_SUFFIX = ".tfstate"
 STORAGE_SCOPE = "https://storage.azure.com/.default"

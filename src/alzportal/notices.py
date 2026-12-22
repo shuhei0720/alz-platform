@@ -57,6 +57,9 @@ HISTORY = 26
 SENDING_BUDGET = 3 * 3600
 # この時間を過ぎても終わっていない実行は、途中で止まったものとして扱う（秒）。
 STALE = 4 * 3600
+# 画面から頼んでから、ジョブが動き出して、実行の記録を書くまでにかかる時間の上限（秒）。
+# ふつうは 1 分ほど。この間は、実行の記録がまだないので、頼みの記録で、二重の開始を断る。
+STARTING = 10 * 60
 # 期限のある適用除外を先に（過ぎると、ポリシーがまた効き、デプロイが拒否されうる）。
 # 切り替えたあとの後片付けは、その次（費用がかかり続けるか、ログが届いていない）。
 _KIND_ORDER = {"exemption": 0, "followup": 1, "security": 2, "policy": 3}
@@ -105,12 +108,31 @@ class Notices:
             raise StillRunning(
                 t("前の実行が、まだ終わっていません。", "The last run has not finished yet.")
             )
+        if self._start is not None and self._asked():
+            raise StillRunning(
+                t(
+                    "実行を、始めているところです。少し待ってください。",
+                    "The run is being started. Wait a moment.",
+                )
+            )
         self._records.add_event(principal, "notify")
         if self._start is None:
             self.run("manual", principal.name)
             return
         self._records.put(*REQUEST, {"At": _iso(self._clock()), "Who": principal.name})
-        self._start()
+        try:
+            self._start()
+        except Exception:
+            # 起動できなかった。頼みを残すと、しばらく始め直せず、次の定期の実行が手動と記録される。
+            self._records.merge(*REQUEST, {"Taken": True})
+            raise
+
+    def _asked(self) -> bool:
+        """画面からの頼みを、ジョブがまだ受け取っていないか（起動している途中）。"""
+        request = self._records.get(*REQUEST)
+        if not request or request.get("Taken"):
+            return False
+        return self._clock() - datetime.fromisoformat(request["At"]).timestamp() < STARTING
 
     def run(self, trigger: str = "schedule", who: str = "") -> dict[str, Any]:
         """リスクの高い項目を集め、お知らせとスコアを書き、設定でオンならメールを送る。

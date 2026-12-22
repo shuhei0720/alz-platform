@@ -286,7 +286,7 @@ def test_api_offers_skus_and_estimates_to_those_who_may_request(client: TestClie
     assert skus.json() == ["openai_provisioned_managed_global"]
     assert estimate.status_code == 200
     assert estimate.json()["total"] == _price(PTU["sku"], "P1M") * 5
-    assert estimate.json()["over"] is False
+    assert estimate.json()["total"] <= estimate.json()["limit"]
     assert wrong.status_code == 422
     # 申請できない人には、出さない（山田さんは、営業ポータルの権限を持たない）。
     sign_in(client, "yamada")

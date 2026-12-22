@@ -145,13 +145,10 @@ def portal(platform: Platform) -> Portal:
     vault_name = f"kv{root}pt{suffix}"
     signing_role_name = f"{root}-portal-signing"
     mail_role_name = f"{root}-portal-mail"
-    mail_role_guid = uuid.uuid5(uuid.NAMESPACE_URL, f"{resource_group_id}/{mail_role_name}")
     notify_job_name = f"caj-{root}-notify"
     communication = f"{resource_group_id}/providers/Microsoft.Communication"
     email_service_name = f"ecs-{root}-portal"
     communication_name = f"acs-{root}-portal-{suffix}"
-    # ロール定義の ID。置き場所と名前から決まるので、種まきと Terraform が同じ ID を使える。
-    signing_role_guid = uuid.uuid5(uuid.NAMESPACE_URL, f"{resource_group_id}/{signing_role_name}")
     # エージェントの置き場所（Foundry のリソース）。名前は接続先のホスト名になるので、
     # 全世界で一意にする。
     foundry_name = f"aif-{root}-portal-{suffix}"
@@ -159,6 +156,7 @@ def portal(platform: Platform) -> Portal:
     agent_models_role_name = f"{root}-agent-models"
 
     def role_id(name: str) -> str:
+        # ロール定義の ID。置き場所と名前から決まるので、種まきと Terraform が同じ ID を使える。
         guid = uuid.uuid5(uuid.NAMESPACE_URL, f"{resource_group_id}/{name}")
         return (
             f"/subscriptions/{control.subscription_id}/providers/Microsoft.Authorization/"
@@ -196,16 +194,10 @@ def portal(platform: Platform) -> Portal:
         vault_uri=f"https://{vault_name}.vault.azure.net",
         # 上の鍵の取り込みと署名だけができるロール。種まきが、常設部分のサブスクリプションに作る。
         signing_role_name=signing_role_name,
-        signing_role_id=(
-            f"/subscriptions/{control.subscription_id}/providers/Microsoft.Authorization/"
-            f"roleDefinitions/{signing_role_guid}"
-        ),
+        signing_role_id=role_id(signing_role_name),
         # 定期通知のメールを送るだけのロール。種まきが、常設部分のサブスクリプションに作る。
         mail_role_name=mail_role_name,
-        mail_role_id=(
-            f"/subscriptions/{control.subscription_id}/providers/Microsoft.Authorization/"
-            f"roleDefinitions/{mail_role_guid}"
-        ),
+        mail_role_id=role_id(mail_role_name),
         # 定期通知のジョブ（Container Apps のジョブ）。
         notify_job_name=notify_job_name,
         notify_job_id=f"{resource_group_id}/providers/Microsoft.App/jobs/{notify_job_name}",
@@ -393,6 +385,19 @@ def hierarchies(platform: Platform, hierarchy: Hierarchy) -> dict[str, dict[str,
         }
     return result
 
+
+# 基盤が、名前で指す管理グループ。階層の定義（config/management-groups.yaml）から、消すことも、
+# 名前を変えることもできない。platform、management、landingzones は、ポリシーの設定と適用除外
+# （modules/policy）が指す。残りは、払い出し先（schemas/landing-zone.schema.json）と、廃止の移し先。
+FIXED_GROUPS = (
+    "platform",
+    "management",
+    "landingzones",
+    "corp",
+    "online",
+    "sandbox",
+    "decommissioned",
+)
 
 # スポークの VNet を入れるネットワークグループ。払い出し先の管理グループごとに分ける。
 # corp はハブにつなぐ。online はつながない。組織共通の拒否ルールは、どちらにも掛ける。
@@ -770,7 +775,7 @@ def landing_zone(
                 [(item["name"], item["assignment"])]
                 if "mcsb" not in item
                 else [
-                    (f"{item['name']}-{version}", f"{ROOT_GROUP}/{benchmark}")
+                    (benchmark_exemption_name(item["name"], version), f"{ROOT_GROUP}/{benchmark}")
                     for version, (benchmark, _) in BENCHMARK.items()
                 ]
             )
@@ -789,6 +794,14 @@ BENCHMARK: Mapping[str, tuple[str, str]] = {
     "v1": ("Deploy-ASC-Monitoring", "1f3afdf9-d0c9-4c3d-847f-89da613e70a8"),
     "v2": ("Deploy-MCSB2-Monitoring", "e3ec7e09-768c-4b64-882c-fcada3772047"),
 }
+
+
+def benchmark_exemption_name(name: str, version: str) -> str:
+    """MCSB の適用除外（mcsb を書いたもの）の、Azure での名前。版ごとに 1 つ作る。
+
+    Terraform（stacks/landing-zones/exemptions.tf と modules/policy）と同じ形。
+    """
+    return f"{name}-{version}"
 
 
 def benchmark_initiative_id(version: str) -> str:

@@ -1,9 +1,13 @@
 [project]
 name = "alzkit"
 version = "0.1.0"
-description = "alz-platform の設定検証・文書管理・テスト補助ツール"
+description = "alz-platform の道具（設定の検証、文書の管理、種まき、パイプラインの補助）と、セルフサービスポータルの API"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
+  "azure-core>=1.32",
   "azure-identity>=1.19",
   "httpx>=0.27",
   "jsonschema>=4.23",
@@ -14,6 +18,8 @@ dependencies = [
 [project.optional-dependencies]
 # セルフサービスポータルの API（src/alzportal）。alzkit だけを使うときは要らない。
 portal = [
+  # GitHub App の鍵（Key Vault に入れる秘密鍵）を読む。
+  "cryptography>=43",
   "fastapi>=0.115",
   "uvicorn>=0.32",
 ]

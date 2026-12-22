@@ -54,8 +54,6 @@ CONTENT_FILTER = "agents"
 JUDGE_PROJECT = naming.ADMIN_PROJECT
 """採点を聞くプロジェクト。ツールを使わないので、どのプロジェクトでもよい。"""
 JUDGE_OUTPUT_TOKENS = 4000
-RESULT = "evaluation.json"
-"""結果を置く BLOB の名前（配布物のコンテナー）。管理の画面が読む。"""
 
 _CASE_KEYS = {
     "id",

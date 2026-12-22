@@ -11,17 +11,9 @@ from alzkit import amba, config
 from alzkit.arm import ArmClient, ArmWriter
 from alzkit.paths import RepoPaths
 
+from .conftest import FakeCredential
+
 RULE = "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/rg-app/providers"
-
-
-class Token:
-    token = "token"
-    expires_on = 2**62
-
-
-class Credential:
-    def get_token(self, *scopes: str) -> Token:
-        return Token()
 
 
 class FakeAzure:
@@ -65,10 +57,11 @@ def test_cleanup_deletes_every_amba_rule_under_the_top_group(repo: RepoPaths) ->
     ]
     fake = FakeAzure(rows)
 
-    with ArmWriter(Credential(), transport=httpx.MockTransport(fake.handler)) as arm:
-        removed = amba.cleanup(arm, platform)
+    with ArmWriter(FakeCredential(), transport=httpx.MockTransport(fake.handler)) as arm:
+        found = amba.leftovers(arm, platform)
+        amba.delete(arm, found)
 
-    assert removed == [row["id"] for row in rows]
+    assert [rule_id for rule_id, _ in found] == [row["id"] for row in rows]
     assert fake.deleted == [
         (rows[0]["id"], "2026-01-01"),
         (rows[1]["id"], "2026-03-01"),
@@ -91,10 +84,10 @@ def test_cleanup_keeps_the_rules_while_amba_is_enabled(repo: RepoPaths) -> None:
     }
     fake = FakeAzure([rule])
 
-    with ArmWriter(Credential(), transport=httpx.MockTransport(fake.handler)) as arm:
-        assert amba.cleanup(arm, platform) == []
+    with ArmWriter(FakeCredential(), transport=httpx.MockTransport(fake.handler)) as arm:
+        assert amba.leftovers(arm, platform) == []
         assert fake.queries == []
-        assert amba.cleanup(arm, platform, destroy=True) == [rule["id"]]
+        assert amba.leftovers(arm, platform, destroy=True) == [(rule["id"], rule["type"])]
 
 
 def test_cleanup_reads_only_in_a_dry_run(repo: RepoPaths) -> None:
@@ -106,7 +99,7 @@ def test_cleanup_reads_only_in_a_dry_run(repo: RepoPaths) -> None:
     }
     fake = FakeAzure([rule])
 
-    with ArmClient(Credential(), transport=httpx.MockTransport(fake.handler)) as arm:
+    with ArmClient(FakeCredential(), transport=httpx.MockTransport(fake.handler)) as arm:
         found = amba.leftovers(arm, platform)
         assert found == [(rule["id"], rule["type"])]
         with pytest.raises(TypeError):

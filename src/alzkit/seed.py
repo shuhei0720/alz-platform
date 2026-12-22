@@ -42,19 +42,21 @@ from pathlib import Path
 from typing import Any
 
 from alzkit import naming, roles
+from alzkit.api_versions import (
+    IDENTITY_API,
+    MANAGEMENT_GROUP_API,
+    POLICY_ASSIGNMENT_API,
+    RESOURCE_GROUP_API,
+    ROLE_ASSIGNMENT_API,
+)
 from alzkit.arm import PROVIDER_API_VERSION, ArmError, ArmWriter
 from alzkit.config import Platform
 from alzkit.graph import GRAPH_BETA, GraphClient, GraphError
 
-RESOURCE_GROUP_API = "2025-04-01"
 STORAGE_API = "2026-09-01"
-IDENTITY_API = "2024-11-30"
 # 柔軟なフェデレーション資格情報（claimsMatchingExpression）は、プレビュー版にしかない。
 FEDERATED_CREDENTIAL_API = "2025-05-31-preview"
-MANAGEMENT_GROUP_API = "2023-04-01"
-ROLE_ASSIGNMENT_API = "2022-04-01"
 POLICY_DEFINITION_API = "2026-07-01"
-POLICY_ASSIGNMENT_API = "2026-07-01"
 # Defender for Cloud が、サブスクリプションに自動で置く MCSB の割り当ての名前。
 DEFAULT_BENCHMARK = "SecurityCenterBuiltIn"
 CONTAINER_APPS_API = "2026-07-01"
@@ -518,26 +520,12 @@ def portal_mail_role(platform: Platform) -> Resource:
     割り当てられる範囲は、ポータルのリソースグループだけにする。
     """
     portal = naming.portal(platform)
-    return Resource(
-        title=f"ロール {portal.mail_role_name}",
-        path=portal.mail_role_id,
-        api_version=ROLE_DEFINITION_API,
-        body={
-            "properties": {
-                "roleName": portal.mail_role_name,
-                "description": "定期通知のメールを、Communication Services で送る操作だけを持つ。",
-                "type": "CustomRole",
-                "assignableScopes": [portal.resource_group_id],
-                "permissions": [
-                    {
-                        "actions": list(MAIL_ACTIONS),
-                        "notActions": [],
-                        "dataActions": [],
-                        "notDataActions": [],
-                    }
-                ],
-            }
-        },
+    return _portal_role(
+        platform,
+        portal.mail_role_name,
+        portal.mail_role_id,
+        "定期通知のメールを、Communication Services で送る操作だけを持つ。",
+        MAIL_ACTIONS,
     )
 
 
@@ -827,7 +815,7 @@ def management_groups(platform: Platform) -> list[Resource]:
     ids = naming.management_group_ids(platform)
     display_names = {
         ids["root"]: platform.root_display_name,
-        ids["canary"]: f"{platform.root_display_name} (canary)",
+        ids["canary"]: naming.management_group_display_name("canary", platform.root_display_name),
     }
     return [
         Resource(

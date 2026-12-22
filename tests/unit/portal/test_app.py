@@ -201,6 +201,29 @@ def test_api_only_when_there_are_no_screens(services: Services) -> None:
     assert client.get("/").status_code == 404
 
 
+def test_azure_that_cannot_be_reached_is_reported_as_such(
+    services: Services, platform: Platform
+) -> None:
+    """つながらないときは、応答がない。素の 500 にしない。"""
+
+    def unreachable(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("内部のホスト名", request=request)
+
+    arm = ArmClient(
+        demo.DemoCredential(),
+        transport=httpx.MockTransport(unreachable),
+        sleep=lambda seconds: None,
+    )
+    broken = replace(services, directory=Directory(platform, arm, dict))
+    client = TestClient(create_app(broken), raise_server_exceptions=False)
+
+    response = client.get("/api/subscriptions")
+
+    assert response.status_code == 502
+    assert "内部のホスト名" not in response.text
+    assert "Azure につなげませんでした" in response.json()["detail"]
+
+
 def test_azure_failure_does_not_leak_details(services: Services, platform: Platform) -> None:
     def refuse(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
@@ -820,6 +843,7 @@ def test_password_is_answered_once_and_never_stored_by_the_browser(client: TestC
     assert received.headers["cache-control"] == "no-store"
     assert (received.json()["state"], received.json()["joined"]) == ("done", True)
     assert received.json()["password"]
+    assert received.json()["upn"] == "kimura@example.com"
     assert "password" not in client.get(f"/api/requests/{number}").json()
     assert client.post(f"/api/requests/{number}/account").status_code == 409
 

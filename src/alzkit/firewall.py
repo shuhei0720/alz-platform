@@ -11,6 +11,7 @@ import re
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
+from alzkit import naming
 from alzkit.problems import Problem
 
 APPLICATION_PROTOCOLS = frozenset({"Https", "Http"})
@@ -199,7 +200,7 @@ def rule_collection_groups(landing_zones: Mapping[str, Mapping[str, Any]]) -> di
     """
     found: dict[str, list[str]] = {}
     for name, definition in landing_zones.items():
-        if definition.get("management_group") != "corp":
+        if definition.get("management_group") != naming.HUB_CONNECTED_GROUP:
             continue
         for region, network in definition.get("networks", {}).items():
             if definition.get("firewall_rules") or network.get("ai"):

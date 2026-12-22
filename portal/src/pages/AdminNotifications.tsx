@@ -5,11 +5,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Ban, Check, CircleDashed, type LucideIcon, Mail, Play, X } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { Link } from "react-router";
-import { ApiError, type NotifyRun, post, useNotifications } from "../api";
+import { ApiError, type NotifyRun, notifyWaiting, post, useNotifications } from "../api";
 import { Badge } from "../components/Badge";
 import { Confirm } from "../components/Confirm";
 import { ErrorState, Loading } from "../components/States";
-import { defineText, locale, useText } from "../i18n";
+import { timeName } from "../format";
+import { defineText, useText } from "../i18n";
 
 const TEXT = defineText(
   {
@@ -44,6 +45,8 @@ const TEXT = defineText(
     notDeployed: "基盤がデプロイされると、実行できます。",
     started:
       "始めました。動き出すまで 1 分ほど、終わるまで数分かかります。結果は、下の「実行の記録」に出ます。",
+    notStarted:
+      "実行が、始まりませんでした。少し待って、もう一度試してください。続くときは、Azure ポータルで、定期通知のジョブを確かめてください。",
     confirm: "定期通知を、いますぐ実行しますか",
     run: "実行する",
     starting: "始めています",
@@ -106,6 +109,8 @@ const TEXT = defineText(
     notDeployed: "Can be run once the platform is deployed.",
     started:
       "Started. It takes about 1 minute to start and a few minutes to finish. The result appears in the run history below.",
+    notStarted:
+      "The run did not start. Wait a moment and try again. If it keeps happening, check the scheduled notification job in the Azure portal.",
     confirm: "Run scheduled notifications now?",
     run: "Run",
     starting: "Starting",
@@ -149,13 +154,6 @@ const STATES: Record<
   stopped: { tone: "warn", icon: Ban },
 };
 
-/** 日時を、日付と時刻で。 */
-function when(value: string) {
-  return new Intl.DateTimeFormat(locale(), { dateStyle: "medium", timeStyle: "short" }).format(
-    new Date(value),
-  );
-}
-
 export function NotificationsSection({ deployed }: { deployed: boolean }) {
   const text = useText(TEXT);
   return (
@@ -180,11 +178,13 @@ function Notifications({ deployed }: { deployed: boolean }) {
   const [asking, setAsking] = useState(false);
 
   if (settings.isPending) return <Loading label={text.loading} rows={2} />;
-  if (settings.isError) {
+  if (settings.isLoadingError) {
     return <ErrorState error={settings.error} onRetry={() => settings.refetch()} />;
   }
   const { frequency, policies, email, sender, runs } = settings.data;
   const running = runs.some((run) => run.state === "running");
+  // 頼んだ実行が、まだ記録に出ていない。上限を過ぎたら、待つのをやめる。
+  const waiting = notifyWaiting(since, runs);
 
   const run = async () => {
     await post("/api/platform/notifications/run", {});
@@ -232,8 +232,9 @@ function Notifications({ deployed }: { deployed: boolean }) {
         </Link>
       </p>
       {!deployed && <p>{text.notDeployed}</p>}
-      {since && (running || !runs.some((run) => run.at >= since)) && (
-        <p role="status">{text.started}</p>
+      {since && (running || waiting) && <p role="status">{text.started}</p>}
+      {since && !running && !waiting && !runs.some((run) => run.at >= since) && (
+        <p role="alert">{text.notStarted}</p>
       )}
       {asking && (
         <Confirm
@@ -335,7 +336,7 @@ function Runs({ runs }: { runs: NotifyRun[] }) {
             return (
               <tr key={run.at + run.trigger}>
                 <th scope="row">
-                  <time dateTime={run.at}>{when(run.at)}</time>
+                  <time dateTime={run.at}>{timeName(run.at)}</time>
                 </th>
                 <td data-label={text.trigger}>
                   {run.trigger === "manual" ? text.manual(run.who) : text.schedule}

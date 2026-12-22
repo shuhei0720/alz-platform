@@ -661,7 +661,7 @@ function UsageMeter({ usage }: { usage: AgentUsage }) {
       <ul className="usage__windows">
         {usage.windows.map((window) => (
           <li key={window.key} data-tone={tone(window.percent, usage.warn)}>
-            <span className="usage__name">{windowName(window, text)}</span>
+            <span>{windowName(window, text)}</span>
             <div
               className="meter"
               role="progressbar"
@@ -733,7 +733,7 @@ function History({ agent }: { agent: AgentKind }) {
       <div className="entry__body">
         {found.isPending ? (
           <Loading label={text.loadingHistory} rows={2} />
-        ) : found.isError ? (
+        ) : found.isLoadingError ? (
           <ErrorState error={found.error} onRetry={() => found.refetch()} />
         ) : found.data.length === 0 ? (
           <Empty title={text.noneYet} />
@@ -765,7 +765,7 @@ export function ConversationPage() {
   const { id } = useParams();
   const conversation = useConversation(id);
   if (conversation.isPending) return <Loading label={text.loadingConversation} />;
-  if (conversation.isError) {
+  if (conversation.isLoadingError) {
     return <ErrorState error={conversation.error} onRetry={() => conversation.refetch()} />;
   }
   return <ConversationView conversation={conversation.data} />;
@@ -890,7 +890,7 @@ function TurnView({ turn, conversation }: { turn: Turn; conversation: Conversati
   const functions = useText(FUNCTIONS);
   return (
     <li className="chat__turn">
-      <div className="chat__question">
+      <div>
         <p className="chat__who">{conversation.mine ? text.you : conversation.who}</p>
         <p className="quote">{turn.question}</p>
       </div>
@@ -973,6 +973,7 @@ const FUNCTIONS = defineText<Record<string, string>>(
     notices: "お知らせ",
     ip_addresses: "IP アドレス",
     cost_allocation: "基盤の費用の配賦",
+    retail_prices: "小売価格",
     submit_proposal: "推奨の構成",
     platform_settings: "基盤の設定",
     platform_security: "基盤全体の推奨事項",
@@ -994,6 +995,7 @@ const FUNCTIONS = defineText<Record<string, string>>(
     notices: "Notices",
     ip_addresses: "IP addresses",
     cost_allocation: "Platform cost allocation",
+    retail_prices: "Retail prices",
     submit_proposal: "Recommended configuration",
     platform_settings: "Platform settings",
     platform_security: "Platform-wide recommendations",
@@ -1266,7 +1268,10 @@ function ProposalCard({ proposal, mine }: { proposal: Proposal; mine: boolean })
       {mine && (
         <>
           <p className="steps__actions">
-            <Link className="button" to={`/requests/new/subscription?proposal=${proposal.id}`}>
+            <Link
+              className="button"
+              to={`/requests/new/subscription?proposal=${encodeURIComponent(proposal.id)}`}
+            >
               <FilePlus2 size={15} aria-hidden="true" />
               {text.request}
             </Link>

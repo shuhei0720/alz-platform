@@ -16,7 +16,7 @@ import {
 import { Badge } from "../components/Badge";
 import { Tile } from "../components/Charts";
 import { Empty, ErrorState, Loading } from "../components/States";
-import { count, csvCell, dateName, money, percent } from "../format";
+import { count, dateName, money, percent, saveCsv } from "../format";
 import { defineText, textOf, useText } from "../i18n";
 import { AccessLedger } from "./AccessLedger";
 import { DnsLedger } from "./DnsLedger";
@@ -453,7 +453,7 @@ function Subscriptions({ session }: { session: Session }) {
     <>
       {ledger.isPending ? (
         <Loading label={text.loading} />
-      ) : ledger.isError ? (
+      ) : ledger.isLoadingError ? (
         <ErrorState error={ledger.error} onRetry={() => ledger.refetch()} />
       ) : ledger.data.length === 0 ? (
         <Empty title={text.none}>
@@ -1030,11 +1030,5 @@ function save(rows: LedgerRow[], insights: Record<string, Insight>) {
       row.requests.map((item) => `#${item.id} ${item.title}`).join(" / "),
     ];
   });
-  const csv = [head, ...body].map((line) => line.map(csvCell).join(",")).join("\r\n");
-  const url = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `subscriptions-${new Date().toISOString().slice(0, 10)}.csv`;
-  link.click();
-  URL.revokeObjectURL(url);
+  saveCsv("subscriptions", [head, ...body]);
 }

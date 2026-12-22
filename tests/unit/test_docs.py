@@ -529,6 +529,41 @@ def test_code_excerpts_must_match_the_lines_they_name(scratch_repo: RepoPaths) -
     ]
 
 
+@pytest.mark.req("FR-DOC-02")
+@pytest.mark.parametrize(
+    "target",
+    ["config/settings.yaml", "config/landing-zones/sales-portal.yaml", "config/teams/sales.yaml"],
+)
+def test_files_that_requests_rewrite_are_not_named_by_line(
+    scratch_repo: RepoPaths, target: str
+) -> None:
+    """申請がファイルを書き換えると、行がずれる。申請の PR は、文書を一緒に直せない。"""
+    file = scratch_repo.root / target
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(CODE, encoding="utf-8")
+    block = "\n```yaml\n# 説明\nb = 2\n```\n\n"
+    _doc(
+        scratch_repo,
+        "learn/LRN-001-x.md",
+        "LRN-001",
+        f"{block}（[{target}](../../{target}) の 2〜3 行目）\n",
+    )
+    assert _messages(scratch_repo) == [
+        "[error] docs/learn/LRN-001-x.md: 15 行目のコードの抜き出しは、申請で書き換わるファイル"
+        f"（../../{target}）を行番号で指しています。行番号を書かずに「から」と書いてください"
+    ]
+
+    # 行番号を書かなければ、中身が変わっても、検査は通る。
+    _doc(
+        scratch_repo,
+        "learn/LRN-001-x.md",
+        "LRN-001",
+        f"{block}（[{target}](../../{target}) から）\n",
+    )
+    file.write_text("z = 0\n" + CODE.replace("b = 2", "b = 5"), encoding="utf-8")
+    assert _messages(scratch_repo) == []
+
+
 def test_code_block_without_a_source_line_is_not_an_excerpt(scratch_repo: RepoPaths) -> None:
     (scratch_repo.root / "x.tf").write_text(CODE, encoding="utf-8")
     body = "\n```hcl\nb = 9\n```\n\n[x.tf](../../x.tf) の 2〜3 行目を見る。\n"

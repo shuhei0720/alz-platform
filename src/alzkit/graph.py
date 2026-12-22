@@ -11,7 +11,7 @@ from typing import Any
 
 import httpx
 
-from alzkit.arm import TokenCredential
+from alzkit.arm import Bearer, TokenCredential
 
 GRAPH_ENDPOINT = "https://graph.microsoft.com/v1.0"
 # v1.0 にない設定だけ、beta で読み書きする（パスに、この URL を付けて渡す）。
@@ -39,7 +39,7 @@ class GraphClient:
     def __init__(
         self, credential: TokenCredential, *, transport: httpx.BaseTransport | None = None
     ) -> None:
-        self._credential = credential
+        self._bearer = Bearer(credential, GRAPH_SCOPE)
         self._http = httpx.Client(base_url=GRAPH_ENDPOINT, transport=transport, timeout=60)
 
     def close(self) -> None:
@@ -91,10 +91,7 @@ class GraphClient:
         self._request("DELETE", path)
 
     def _request(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
-        headers = {
-            "Authorization": f"Bearer {self._credential.get_token(GRAPH_SCOPE).token}",
-            **kwargs.pop("headers", {}),
-        }
+        headers = {"Authorization": self._bearer(), **kwargs.pop("headers", {})}
         response = self._http.request(method, url, headers=headers, **kwargs)
         if response.is_error:
             raise GraphError(response)

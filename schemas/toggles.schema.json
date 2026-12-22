@@ -2,10 +2,10 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "toggles.schema.json",
   "title": "切り替え項目",
-  "description": "高額な部品や任意の機能を有効・無効にする項目。項目の定義はこのファイルだけに置き、Terraform と Python の両方がここから読む。プロファイル（config/profiles/*.yaml）は、すべての項目に値を書く。x-cost は、有効にしたときに何に費用がかかるか。x-cost のない項目は費用がかからないので、free と production で同じ値にする。",
+  "description": "高額な部品や任意の機能を有効・無効にする項目。項目の定義はこのファイルだけに置く。プロファイル（config/profiles/*.yaml）は、すべての項目に値を書き、Terraform と Python の両方が、その値を読む。x-cost は、有効にしたときに何に費用がかかるか。x-cost のない項目は費用がかからないので、free と production で同じ値にする。",
   "x-en": {
     "title": "Toggles",
-    "description": "Toggles that enable or disable costly parts and optional features. The toggles are defined only in this file, and both Terraform and Python read them from here. Profiles (config/profiles/*.yaml) set a value for every toggle. x-cost tells what costs money when the toggle is enabled. Toggles without x-cost cost nothing, so they have the same value in free and production."
+    "description": "Toggles that enable or disable costly parts and optional features. The toggles are defined only in this file. Profiles (config/profiles/*.yaml) set a value for every toggle, and both Terraform and Python read those values. x-cost tells what costs money when the toggle is enabled. Toggles without x-cost cost nothing, so they have the same value in free and production."
   },
   "type": "object",
   "additionalProperties": false,

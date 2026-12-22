@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import json
 import re
+import shutil
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
+from jsonschema import Draft202012Validator
 
 from alzkit import config, schema
 from alzkit.paths import RepoPaths
@@ -134,3 +138,19 @@ def test_invalid_profile_is_rejected(repo: RepoPaths, change: dict, location: st
     profile["toggles"].update(change)
     problems = schema.validate(profile, "profile.schema.json", repo.schemas, "free.yaml")
     assert [problem.location for problem in problems] == [location]
+
+
+def test_schemas_are_read_again_when_their_content_changes(repo: RepoPaths, tmp_path: Path) -> None:
+    """検証器は使い回すが、スキーマの中身が変われば、作り直すこと。"""
+    shutil.copytree(repo.schemas, tmp_path / "schemas")
+    schemas = tmp_path / "schemas"
+    assert schema.validate({}, "seed.schema.json", schemas, "seed.yaml")
+
+    # 同じ場所の、同じ名前のスキーマを、何でも通すものに書き換える。
+    anything = {"$schema": Draft202012Validator.META_SCHEMA["$id"], "$id": "seed.schema.json"}
+    (schemas / "seed.schema.json").write_text(json.dumps(anything), encoding="utf-8")
+    assert schema.validate({}, "seed.schema.json", schemas, "seed.yaml") == []
+
+    # 読んだものを書き換えても、次に読むものには響かない。
+    schema.load_schemas(schemas)["seed.schema.json"]["type"] = "string"
+    assert schema.validate({}, "seed.schema.json", schemas, "seed.yaml") == []

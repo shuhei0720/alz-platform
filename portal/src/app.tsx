@@ -1,5 +1,6 @@
 import { Route, Routes, useLocation } from "react-router";
 import { useRefreshAfterAway, useSession } from "./api";
+import { useScrollMemory } from "./arrival";
 import { Shell } from "./components/Shell";
 import { ErrorState, Loading } from "./components/States";
 import { defineText, useText } from "./i18n";
@@ -31,6 +32,7 @@ const PUBLIC = new Set(["/intro", "/intro/"]);
 
 export function App() {
   const { pathname } = useLocation();
+  useScrollMemory();
   // サインインを確かめる前に出す。確かめると、サインインしていない人は、サインインの画面へ送られる。
   if (PUBLIC.has(pathname)) return <Intro />;
   return <Portal />;
@@ -50,7 +52,7 @@ function Portal() {
       </div>
     );
   }
-  if (session.isError) {
+  if (session.isLoadingError) {
     return (
       <div className="site">
         <div className="columns">

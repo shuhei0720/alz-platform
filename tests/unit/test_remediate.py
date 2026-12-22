@@ -10,6 +10,8 @@ from alzkit import config, naming, remediate
 from alzkit.arm import ArmWriter
 from alzkit.paths import RepoPaths
 
+from .conftest import FakeCredential
+
 SUBSCRIPTION = "11111111-1111-1111-1111-111111111111"
 ASSIGNMENT = (
     "/providers/microsoft.management/managementgroups/alz"
@@ -28,16 +30,6 @@ def _row(assignment: str, reference: str = "", timestamp: str = FRESH) -> dict[s
         "policyDefinitionReferenceId": reference,
         "timestamp": timestamp,
     }
-
-
-class Token:
-    token = "token"
-    expires_on = 2**62
-
-
-class Credential:
-    def get_token(self, *scopes: str) -> Token:
-        return Token()
 
 
 class FakePolicyInsights:
@@ -98,7 +90,7 @@ def _run(fake: FakePolicyInsights, platform: config.Platform, **options: Any) ->
 
 def _outcome(fake: FakePolicyInsights, platform: config.Platform, **options: Any) -> Any:
     with ArmWriter(
-        Credential(), transport=httpx.MockTransport(fake.handler), sleep=lambda _: None
+        FakeCredential(), transport=httpx.MockTransport(fake.handler), sleep=lambda _: None
     ) as arm:
         return remediate.run(arm, platform, **options)
 

@@ -49,7 +49,7 @@ No parts with fixed costs are used (NFR-CST-05).
 | Part | Configuration | Cost while not used |
 |:--|:--|:--|
 | Container Apps environment | Consumption only. Logs are not stored | 0 |
-| Container App | 0.5 vCPU, 1 GiB memory. 0 to 2 replicas | 0 (scales to 0) |
+| Container App | 0.5 vCPU, 1 GiB memory. 0 to 1 replica | 0 (scales to 0) |
 | Storage account | Standard, ZRS (so that request records are not lost in a zone failure). Tables (request records) and Blob (releases) | Only for the amount of data. A few MB, so less than JPY 1 a month |
 | Key Vault | Standard. One key (for the GitHub App, software-protected). After deletion it can be restored for 7 days, and during that time it cannot be fully deleted | 0 (about USD 0.03 per 10,000 operations) |
 | Entra ID app registration | One for sign-in. No secret | 0 |
@@ -58,7 +58,11 @@ No parts with fixed costs are used (NFR-CST-05).
 
 - While in use, Container Apps fits in the monthly free grant per subscription (180,000 vCPU-seconds, 360,000 GiB-seconds,
   2 million requests). Even running 0.5 vCPU continuously, up to 100 hours a month is within the free grant.
-- When there is no access, the replicas go to 0. The next first access waits for startup (ten-odd seconds).
+- When there is no access, the replica goes to 0. The next first access waits for startup (ten-odd seconds).
+- There is at most one replica. The portal keeps, inside its process, the lock that prevents starting a platform deployment
+  or deletion twice, the locks of agent conversations, and the remembered answers from GitHub and Azure. With two replicas,
+  each would hold its own, and the same operation could be started twice. One is enough for a screen used by
+  platform administrators and users.
 - Container output is not stored. While it runs, it can be seen in the log stream of the Azure portal.
   The record of operations (who requested or approved what, and when) is written to a table by the app.
 - The Foundry resource and projects for the agents (9.5) are created by the seeding and vending stacks

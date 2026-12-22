@@ -47,7 +47,7 @@ def names(item: Mapping[str, Any]) -> list[str]:
     """Azure に作るかもしれない適用除外の名前。mcsb を書いたものは、MCSB の版ごとに 1 つ。"""
     if "mcsb" not in item:
         return [item["name"]]
-    return [f"{item['name']}-{version}" for version in naming.BENCHMARK]
+    return [naming.benchmark_exemption_name(item["name"], version) for version in naming.BENCHMARK]
 
 
 def expanded(
@@ -76,7 +76,7 @@ def expanded(
             found.append(
                 {
                     **rest,
-                    "name": f"{item['name']}-{version}",
+                    "name": naming.benchmark_exemption_name(item["name"], version),
                     "assignment": f"{naming.ROOT_GROUP}/{assignment}",
                     "policies": references,
                 }
@@ -104,11 +104,12 @@ def due(
 ) -> list[Due]:
     """期限まで `within` 日以内か、期限を過ぎた適用除外。期限の早い順。
 
-    期限のないものは、含めない。
+    期限のないものと、廃止した払い出しのもの（`active` が作らない）は、含めない。
     """
     found = [
         Due(name, item["name"], last, (last - on).days)
         for name, definition in definitions.items()
+        if not definition.get("decommissioned", False)
         for item in definition.get("exemptions", [])
         if (last := expires(item)) is not None
     ]

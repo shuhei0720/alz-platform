@@ -425,7 +425,9 @@ def test_api_versions_and_names_match_the_stacks(repo: RepoPaths) -> None:
     assert 'name = "rcg-lz-${var.name}"' in text
     policy = (repo.root / "modules" / "policy").glob("*.tf")
     policy_text = "\n".join(path.read_text(encoding="utf-8") for path in policy)
-    assert f"Microsoft.Authorization/policyAssignments@{detach.ASSIGNMENT_API}" in policy_text
+    assert (
+        f"Microsoft.Authorization/policyAssignments@{detach.POLICY_ASSIGNMENT_API}" in policy_text
+    )
     assert f"Microsoft.Authorization/roleAssignments@{detach.ROLE_ASSIGNMENT_API}" in policy_text
 
 
@@ -512,9 +514,12 @@ def test_spokes_stop_using_the_hub_gateway_before_the_gateway_goes(repo: RepoPat
     assert (
         '"cc-${local.root_id}-hub-and-spoke-${module.config.regions[each.key].short_name}"' in text
     )
-    assert (
-        "use_hub_gateway = local.toggles.expressroute_gateway || local.toggles.vpn_gateway" in text
-    )
+    # スポークからゲートウェイを使わせる条件は、設定のモジュールにある。
+    assert 'useHubGateway = local.gateway ? "True" : "False"' in text
+    hub = (repo.root / "stacks" / "connectivity" / "hub.tf").read_text(encoding="utf-8")
+    assert "gateway = module.config.hub_gateway" in hub
+    outputs = (repo.root / "modules" / "config" / "outputs.tf").read_text(encoding="utf-8")
+    assert "local.toggles.expressroute_gateway || local.toggles.vpn_gateway" in outputs
     assert (
         "ids = [for name in sort(keys(local.regions)) : azapi_resource.hub_and_spoke[name].id]"
         in text

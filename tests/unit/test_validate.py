@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import datetime
+import json
+import re
 from collections.abc import Callable
 
 import pytest
 import yaml
 
-from alzkit import config, exemptions
+from alzkit import config, exemptions, naming
 from alzkit.paths import RepoPaths
 from alzkit.problems import has_errors
 from alzkit.validate import fits, is_placeholder_email, validate_config
@@ -347,6 +349,54 @@ def test_management_group_parent_comes_first(scratch_repo: RepoPaths) -> None:
     assert any("親 'nowhere' が、これより前にありません" in m for m in _messages(scratch_repo))
 
 
+def test_a_broken_hierarchy_is_reported_without_breaking_the_other_rules(
+    scratch_repo: RepoPaths,
+) -> None:
+    """階層の定義が誤っていても、ほかの規則は落ちずに、階層の誤りを報告する。"""
+
+    # 親をたどると元に戻る（landingzones の親を、その子の corp にする）。
+    def loop(groups: list) -> None:
+        next(group for group in groups if group["name"] == "landingzones")["parent"] = "corp"
+
+    _edit_hierarchy(scratch_repo, loop)
+    assert any("親 'corp' が、これより前にありません" in m for m in _messages(scratch_repo))
+
+    # 必須の項目がない。
+    _edit_hierarchy(scratch_repo, lambda groups: groups[0].pop("display_name"))
+    assert any(
+        "management-groups.yaml" in problem.source for problem in validate_config(scratch_repo)
+    )
+
+    # ファイルがない。
+    (scratch_repo.config / "management-groups.yaml").unlink()
+    validate_config(scratch_repo)
+
+
+def test_management_groups_the_platform_refers_to_by_name_must_exist(
+    repo: RepoPaths, scratch_repo: RepoPaths
+) -> None:
+    """基盤が名前で指す管理グループは、消すことも、名前を変えることもできない。"""
+
+    def rename(groups: list) -> None:
+        next(group for group in groups if group["name"] == "sandbox")["name"] = "playground"
+
+    _edit_hierarchy(scratch_repo, rename)
+    assert any("管理グループ 'sandbox' がありません" in m for m in _messages(scratch_repo))
+
+    # Terraform が名前で指すものと、払い出し先に選べるものは、どれも、その一覧にある。
+    text = "\n".join(
+        path.read_text(encoding="utf-8")
+        for folder in ("stacks", "modules")
+        for path in (repo.root / folder).rglob("*.tf")
+    )
+    referred = set(re.findall(r'groups\["([a-z]+)"\]', text))
+    assert referred and referred <= set(naming.FIXED_GROUPS)
+    landing_zone = json.loads(
+        (repo.schemas / "landing-zone.schema.json").read_text(encoding="utf-8")
+    )
+    assert set(landing_zone["properties"]["management_group"]["enum"]) <= set(naming.FIXED_GROUPS)
+
+
 def test_management_group_depth_is_limited(scratch_repo: RepoPaths) -> None:
     def deepen(groups: list) -> None:
         groups.append(_extra("teama", "corp"))
@@ -470,6 +520,21 @@ def test_log_replication_excludes_vm_insights(scratch_repo: RepoPaths) -> None:
     assert not any("併用できません" in message for message in _messages(scratch_repo))
 
 
+def test_log_replication_needs_a_secondary_region(scratch_repo: RepoPaths, edit_platform) -> None:
+    """複製先は、セカンダリのリージョン。ないのに有効にすると、ワークスペースを作れない。"""
+    edit_platform(lambda data: data.update(toggles={"log_replication": True}))
+    assert not any("複製先がない" in message for message in _messages(scratch_repo))
+
+    def primary_only(data: dict) -> None:
+        data["regions"] = {
+            name: region for name, region in data["regions"].items() if region["role"] == "primary"
+        }
+
+    edit_platform(primary_only)
+    found = [problem for problem in validate_config(scratch_repo) if "複製先がない" in str(problem)]
+    assert [problem.location for problem in found] == ["/toggles/log_replication"]
+
+
 def test_policy_gates_use_existing_toggles(scratch_repo: RepoPaths) -> None:
     path = scratch_repo.config / "policy.yaml"
     path.write_text(
@@ -523,7 +588,7 @@ def test_benchmark_exemptions_are_checked(scratch_repo: RepoPaths) -> None:
         for m in messages({"name": "roles", "toggle": "nothing", **item})
     )
     # ポリシーは、定義の名前（GUID）で書く。
-    assert messages({"name": "roles", **{**item, "policies": ["useRbacRulesMonitoring"]}})
+    assert messages({"name": "roles", **item, "policies": ["useRbacRulesMonitoring"]})
 
 
 @pytest.mark.req("FR-SEC-08")
