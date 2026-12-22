@@ -8,6 +8,8 @@ test_destroyed.py が確かめる。書き出しのルールは、test_managemen
 
 from __future__ import annotations
 
+import functools
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -72,16 +74,24 @@ def test_archive_storage_is_closed_and_copied_to_the_paired_region(
 
 @pytest.mark.req("FR-MGT-02")
 def test_every_exported_table_has_a_container_that_nobody_can_rewrite(
-    arm: ArmClient, platform: Platform, resources: dict[str, Any], logging: config.Logging
+    arm: ArmClient,
+    platform: Platform,
+    resources: dict[str, Any],
+    logging: config.Logging,
+    eventually: Callable[..., Any],
 ) -> None:
     """テーブルごとのコンテナーに、設定ファイルどおりの保持の設定がある。
 
     ロックは、書き出しが有効で、設定がロックを求めるときだけ。一度ロックしたものは、
     書き出しを無効にしてもロックのまま（取り消せない）。
+
+    保持の設定は、置いた直後は、読み取りが古い内容（設定なし = 0 日）を返すことがある
+    （ゼロからのデプロイで確認。数分後には、設定どおりに読めた）。そのあいだは待つ。
     """
     storage_id = resources["log_archive_storage_account_id"]
     settings = logging.immutable_export
-    for container in _containers(logging):
+
+    def check(container: str) -> None:
         policy = arm.get(
             f"{storage_id}/blobServices/default/containers/{container}/immutabilityPolicies/default",
             STORAGE_API,
@@ -94,6 +104,9 @@ def test_every_exported_table_has_a_container_that_nobody_can_rewrite(
         assert properties["allowProtectedAppendWrites"] is True
         if platform.toggles["log_immutable_export"] and settings.locked:
             assert properties["state"] == "Locked", container
+
+    for container in _containers(logging):
+        eventually(functools.partial(check, container))
 
 
 @pytest.mark.req("FR-MGT-02")
