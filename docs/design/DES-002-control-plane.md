@@ -189,7 +189,7 @@ Microsoft Graph の権限（アプリケーションの権限）は、種まき�
 | ID | Graph の権限 | 使い道 |
 |:--|:--|:--|
 | plan | `Application.Read.All`、`Group.ReadBasic.All`、`User.ReadBasic.All` | チームとアプリの登録の plan（読むだけ） |
-| directory | `Application.Read.All`、`Application.ReadWrite.OwnedBy`、`Group.Create`、`User.ReadBasic.All` | チームのグループとアプリの登録を作る。変えられるのは、自分が所有者のものだけ（[DES-008](DES-008-teams.md)） |
+| directory | `Application.Read.All`、`Application.ReadWrite.OwnedBy`、`Group.Create`、`Group.ReadBasic.All`、`User.ReadBasic.All` | チームのグループとアプリの登録を作る。変えられるのは、自分が所有者のものだけ。グループの名前と説明は、テナント全体で読む（手で消されたグループを見分ける。[DES-008](DES-008-teams.md)） |
 | vending | `Application.Read.All`、`Group.ReadBasic.All` | 払い出しの使う人に書いたチームの、グループの ID と、チームのアプリの、サービスプリンシパルの ID を読む |
 | ポータルの ID | `Application.Read.All`、`Group.Create`、`Group.ReadBasic.All`、`User.Create`、`User.ReadBasic.All` | チームのメンバーの足し引き（所有者のグループだけ）、アカウントの作成 |
 

@@ -45,7 +45,7 @@
 | ADR-0035 | [切り替え項目は、ポータルで項目ごとに変えられるようにする](adr/ADR-0035-toggles-can-be-changed-one-by-one.md) | 承認済み | 2026-12-19 |
 | ADR-0036 | [エージェントは、Foundry のプロジェクトを読む範囲の単位にし、定義とモデルをリポジトリで決める](adr/ADR-0036-agents-on-foundry-projects.md) | 承認済み | 2026-12-21 |
 | ADR-0037 | [予約の購入は、払い出しの定義に書き、承認の後に専用のスタックが買う](adr/ADR-0037-reservation-purchases.md) | 承認済み | 2026-12-19 |
-| ADR-0038 | [チームとアプリの登録は、定義から msgraph プロバイダーで作り、メンバーはチームの管理者がポータルで変える](adr/ADR-0038-teams-in-entra.md) | 承認済み | 2026-12-19 |
+| ADR-0038 | [チームとアプリの登録は、定義から msgraph プロバイダーで作り、メンバーはチームの管理者がポータルで変える](adr/ADR-0038-teams-in-entra.md) | 承認済み | 2026-12-22 |
 | ADR-0039 | [利用者のサブスクリプションには、サービスが作る Private DNS ゾーンだけを置き、ほかのゾーンは基盤が接続用サブスクリプションに作る](adr/ADR-0039-private-dns-zones-in-landing-zones.md) | 承認済み | 2026-12-19 |
 | ADR-0040 | [Microsoft Sentinel は、セキュリティ用サブスクリプションの専用のワークスペースで有効にし、費用の掛からないログと Entra ID のログだけを入れる](adr/ADR-0040-sentinel.md) | 承認済み | 2026-12-21 |
 | ADR-0041 | [VNet フローログは、すべての VNet で、プロファイルによらず取る。書き込み先は、運用ログのリソースグループに置く、リージョンごとのストレージ](adr/ADR-0041-flow-logs.md) | 承認済み | 2026-12-19 |
@@ -64,7 +64,7 @@
 | DES-005 | [詳細設計書（ネットワーク）](design/DES-005-network.md) | 承認済み | 2026-12-22 |
 | DES-006 | [詳細設計書（払い出し）](design/DES-006-vending.md) | 承認済み | 2026-12-22 |
 | DES-007 | [詳細設計書（ポータル）](design/DES-007-portal.md) | 承認済み | 2026-12-22 |
-| DES-008 | [詳細設計書（チームとアプリの登録）](design/DES-008-teams.md) | 承認済み | 2026-12-19 |
+| DES-008 | [詳細設計書（チームとアプリの登録）](design/DES-008-teams.md) | 承認済み | 2026-12-22 |
 | GUIDE-001 | [ポータルの使い方](guide/GUIDE-001-portal.md) | 承認済み | 2026-12-21 |
 | GUIDE-002 | [基盤の決まり（ガードレール）と適用除外](guide/GUIDE-002-guardrails.md) | 承認済み | 2026-12-21 |
 | LRN-001 | [全体像と思想](learn/LRN-001-overview.md) | 承認済み | 2026-12-21 |
@@ -79,7 +79,7 @@
 | OPS-001 | [初期構築の手順（種まき）](operations/OPS-001-initial-setup.md) | 承認済み | 2026-12-22 |
 | OPS-002 | [基盤のデプロイと削除の手順](operations/OPS-002-landing-zone-lifecycle.md) | 承認済み | 2026-12-22 |
 | OPS-003 | [運用設計](operations/OPS-003-operations.md) | 承認済み | 2026-12-22 |
-| OPS-004 | [払い出しの手順](operations/OPS-004-vending.md) | 承認済み | 2026-12-21 |
+| OPS-004 | [払い出しの手順](operations/OPS-004-vending.md) | 承認済み | 2026-12-22 |
 | OPS-005 | [通しの確認（模擬利用者とサンプルアプリ）](operations/OPS-005-end-to-end-check.md) | 承認済み | 2026-12-20 |
 | REQ-001 | [要件定義書](requirements/REQ-001-requirements.md) | 承認済み | 2026-12-22 |
 <!-- generated:index:end -->

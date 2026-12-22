@@ -3,7 +3,7 @@ id: REQ-001
 title: Requirements
 status: approved
 updated: 2026-12-22
-source_hash: "450c4bae3ba6"
+source_hash: "6c62676bc4d3"
 ---
 
 # Requirements
@@ -367,6 +367,7 @@ Items that have been confirmed:
 | Whether an identity can manage the Entra ID groups it created with application permissions | A group created with `Group.Create` can have its members changed if the identity writes itself as owner when creating it. Other groups cannot be changed. For about 30 seconds right after creation it returns 403, and for about 60 seconds right after adding a member, removing them returns 404 (2026-12-19, live environment) |
 | Whether the owners of a group can be changed after creation | Changing them with `owners@odata.bind` is refused with 400. Owners are set at creation (2026-12-19, live environment) |
 | Whether an app registration can be recreated with the same unique name as a deleted one | Not while it remains in deleted items for 30 days (`ObjectConflict`). After it is permanently deleted from deleted items, it can be created. Groups can be recreated (2026-12-19, live environment) |
+| What an identity gets when it reads a group it used to own after the group is gone | An identity without a permission to read groups (only `Group.Create`) gets 403 (`Authorization_RequestDenied`), not 404. An identity with `Group.ReadBasic.All` reads it as gone (2026-12-22, live environment) |
 | Whether federated credentials can be added to an app registration at the same time | Occasionally refused with "a property with the same value exists" (400). Retrying succeeds (2026-12-19, live environment) |
 | Whether users can be created with application permissions | They can be created with `User.Create` (they are made to change the password at the first sign-in). The same sign-in name is refused with 400, and weak passwords and domains not in the tenant are also refused with 400. Changing and deleting created users returns 403. Right after creation, searching by sign-in name does not find them, and adding them to a group returns 400 after about 1 second and succeeds after about 10 seconds (2026-12-19, live environment) |
 | Whether guests can be invited | In the verification tenant, invitations are refused with 403 (Guest invitations not allowed for your company) with `User.Invite.All`, the Guest Inviter role, or Global Administrator. Relaxing the invitation settings does not change this (2026-12-19, live environment; the settings were reverted) |
