@@ -2,10 +2,10 @@
 id: LRN-002
 title: Management groups and policy
 status: approved
-updated: 2026-12-21
+updated: 2026-12-22
 summary: The management group hierarchy, the ALZ library, guardrails, remediation, exemptions, and MCSB
 minutes: 35
-source_hash: "935f133a9fea"
+source_hash: "5e4b39a92224"
 ---
 
 # Management groups and policy
@@ -406,7 +406,7 @@ exemptions:
   expires: '2027-06-30'
 ```
 
-(Lines 29 to 36 of [config/landing-zones/sales-portal.yaml](../../config/landing-zones/sales-portal.yaml))
+(From [config/landing-zones/sales-portal.yaml](../../config/landing-zones/sales-portal.yaml). Requests rewrite this file, so it is not pinned to line numbers.)
 
 [stacks/landing-zones/exemptions.tf](../../stacks/landing-zones/exemptions.tf) creates them.
 

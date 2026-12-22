@@ -2,7 +2,7 @@
 id: LRN-002
 title: 管理グループとポリシー
 status: approved
-updated: 2026-12-21
+updated: 2026-12-22
 summary: 管理グループの階層、ALZ ライブラリ、ガードレール、修復、適用除外、MCSB の扱い
 minutes: 35
 ---
@@ -405,7 +405,7 @@ exemptions:
   expires: '2027-06-30'
 ```
 
-（[config/landing-zones/sales-portal.yaml](../../config/landing-zones/sales-portal.yaml) の 29〜36 行目）
+（[config/landing-zones/sales-portal.yaml](../../config/landing-zones/sales-portal.yaml) から。申請で書き換わるファイルなので、行番号では指しません）
 
 作るのは [stacks/landing-zones/exemptions.tf](../../stacks/landing-zones/exemptions.tf) です。
 

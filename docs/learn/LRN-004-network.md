@@ -2,7 +2,7 @@
 id: LRN-004
 title: ネットワーク
 status: approved
-updated: 2026-12-21
+updated: 2026-12-22
 summary: AVNM と IPAM、ハブとスポーク、DNS、production の部品、VNet の拡張、部品を外す前の切り離し
 minutes: 40
 ---
@@ -249,7 +249,7 @@ networks:
       size: 24
 ```
 
-（[config/landing-zones/sales-portal.yaml](../../config/landing-zones/sales-portal.yaml) の 12〜23 行目。この見本では、`japanwest` に AI ワークロード用の VNet もあります）
+（[config/landing-zones/sales-portal.yaml](../../config/landing-zones/sales-portal.yaml) から。申請で書き換わるファイルなので、行番号では指しません。この見本では、`japanwest` に AI ワークロード用の VNet もあります）
 
 | もの | 名前 | 作った後 |
 |:--|:--|:--|
@@ -465,7 +465,7 @@ firewall_rules:
   - '443'
 ```
 
-（[config/settings.yaml](../../config/settings.yaml) の 51〜60 行目）
+（[config/settings.yaml](../../config/settings.yaml) から。申請で書き換わるファイルなので、行番号では指しません）
 
 - ルールの形は、どちらも同じです（[schemas/firewall-rules.schema.json](../../schemas/firewall-rules.schema.json)）。`application`（名前で宛先を書く。HTTP、HTTPS）と `network`（アドレスか名前。TCP、UDP、ICMP）の 2 種類です。
 - Azure の形に直すのは、どちらも [modules/firewall-rules](../../modules/firewall-rules/main.tf) です。
