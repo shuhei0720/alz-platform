@@ -2,10 +2,10 @@
 id: LRN-004
 title: Network
 status: approved
-updated: 2026-12-21
+updated: 2026-12-22
 summary: AVNM and IPAM, hub and spoke, DNS, production parts, VNet growth, and detaching before removing parts
 minutes: 40
-source_hash: "d88ad26efa74"
+source_hash: "854cb30e752b"
 ---
 
 # Network
@@ -250,7 +250,7 @@ networks:
       size: 24
 ```
 
-(Lines 12 to 23 of [config/landing-zones/sales-portal.yaml](../../config/landing-zones/sales-portal.yaml). In this sample, `japanwest` also has a VNet for AI workloads.)
+(From [config/landing-zones/sales-portal.yaml](../../config/landing-zones/sales-portal.yaml). Requests rewrite this file, so it is not pinned to line numbers. In this sample, `japanwest` also has a VNet for AI workloads.)
 
 | Item | Name | After creation |
 |:--|:--|:--|
@@ -466,7 +466,7 @@ firewall_rules:
   - '443'
 ```
 
-(Lines 51 to 60 of [config/settings.yaml](../../config/settings.yaml). The `description` value is in Japanese in the file.)
+(From [config/settings.yaml](../../config/settings.yaml). Requests rewrite this file, so it is not pinned to line numbers. The `description` value is in Japanese in the file.)
 
 - Both use the same rule format ([schemas/firewall-rules.schema.json](../../schemas/firewall-rules.schema.json)). There are two types: `application` (destinations written as names; HTTP, HTTPS) and `network` (addresses or names; TCP, UDP, ICMP).
 - Both are converted to the Azure format by [modules/firewall-rules](../../modules/firewall-rules/main.tf).
