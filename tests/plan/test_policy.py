@@ -80,16 +80,20 @@ HUB_EXEMPTION = "hub-subnets-without-route-table"
 
 @pytest.mark.req("FR-GOV-10")
 def test_hub_subnets_are_exempted_once_for_the_whole_connectivity_subscription(
-    changes: list[plan.Change], stack: str | None
+    changes: list[plan.Change], stack: str | None, destroying: bool
 ) -> None:
     """ハブのサブネットの経路表の適用除外が、接続用サブスクリプション全体に 1 つだけあること。
 
     外すのは、Enforce-GR-Network0 の経路表のポリシー 1 本だけ。リソースグループごとの除外
     （前の作り）は、残らないこと。リージョンを足したとき、新しいハブのサブネットは、接続のスタックが
     このスタックより先に作るので、除外は、リソースグループより広い範囲に、先にある必要がある。
+
+    基盤の削除では、確かめない。適用除外も、ほかのものと一緒に消える（plan に、後の姿がない）。
     """
     if stack not in ("policy", "policy-canary"):
         pytest.skip("ポリシーのスタックの plan だけ")
+    if destroying:
+        pytest.skip("基盤の削除では、適用除外も削除する")
     connectivity = (
         f"/subscriptions/{config.load(REPO_ROOT / 'config').subscriptions['connectivity']}"
     )

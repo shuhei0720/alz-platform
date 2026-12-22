@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import datetime
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -595,3 +597,60 @@ def test_wording_marker_left_in_a_message_is_reported() -> None:
     assert [(item.address, item.path) for item in found] == [
         ("marked", "body.properties.nonComplianceMessages[0].message")
     ]
+
+
+# --- 基盤の削除の plan -----------------------------------------------------------
+
+_CONFIG = Path(__file__).resolve().parents[2] / "config"
+
+
+def _destroy_plan(stack: config.Stack) -> dict:
+    """基盤の削除の plan の形。スタックが持てる種類のリソースが、すべて消える（後の姿がない）。"""
+    return {
+        "resource_changes": [
+            _change(f"azapi_resource.resource_{index}", ["delete"], arm_type)
+            for index, arm_type in enumerate(stack.resource_types)
+        ]
+    }
+
+
+@pytest.mark.parametrize(
+    "stack",
+    [stack for stack in config.load_stacks(_CONFIG) if stack.removable],
+    ids=lambda stack: stack.name,
+)
+def test_plan_checks_pass_when_the_platform_is_destroyed(
+    stack: config.Stack, tmp_path: Path, repo: RepoPaths
+) -> None:
+    """基盤の削除の plan で、plan の検査（tests/plan）が、削除するどのスタックでも落ちないこと。
+
+    削除の plan では、すべてのリソースの「後の姿」が空になる。後の姿に何かがあることを求める検査は、
+    削除のモード（--destroy）では確かめない。そうしないと、基盤の削除が、その検査で止まる
+    （ハブのサブネットの適用除外の検査で、実際に止まった）。
+    """
+    path = tmp_path / "tfplan.json"
+    path.write_text(json.dumps(_destroy_plan(stack)), encoding="utf-8")
+    instance = sorted(config.read_landing_zone_files(repo.config))[0]
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "tests/plan",
+            "--plan-json",
+            str(path),
+            "--stack",
+            stack.name,
+            "--instance",
+            instance if stack.name == "landing-zones" else "",
+            "--destroy",
+            "-q",
+            "-p",
+            "no:cacheprovider",
+        ],
+        cwd=repo.root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout[-3000:]
