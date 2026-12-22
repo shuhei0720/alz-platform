@@ -48,7 +48,8 @@ def test_platform_state_is_read_from_azure(page: Page) -> None:
 
     state = page.get_by_role("region", name="基盤の状態")
     expect(state).to_contain_text(config.load(REPO / "config").profile)
-    expect(state).to_contain_text(re.compile("デプロイ済み|未デプロイ"))
+    # 基盤のデプロイや削除の最中に動くこともある。4 つの状態のどれでもよい。
+    expect(state).to_contain_text(re.compile("デプロイ済み|未デプロイ|デプロイ中|削除中"))
 
 
 @pytest.mark.req("FR-PRT-20", "FR-PRT-21", "FR-PRT-25")
