@@ -81,7 +81,10 @@ IDENTITIES = ("plan", "bootstrap", "directory")
 # ほかは外す。
 # - plan:      チームとアプリの登録の plan に、読むだけ
 # - directory: チームのグループとアプリの登録を作る。変えられるのは、自分が所有者のものだけ。
-#              読むのはテナント全体（削除済みの項目に、同じ名前のアプリが残っていないかを見る）
+#              読むのはテナント全体（削除済みの項目に、同じ名前のアプリが残っていないかを見る）。
+#              グループも、名前と説明をテナント全体で読む。読めないと、手で消されたグループが
+#              404 ではなく 403 になり、Terraform が「消えた」と分からず、apply が止まる
+#              （実環境で確認）
 # - ポータル:  チームのメンバーの足し引き（所有者のグループだけ）、アカウントの作成
 GRAPH_PERMISSIONS = {
     "plan": ("Application.Read.All", "Group.ReadBasic.All", "User.ReadBasic.All"),
@@ -89,6 +92,7 @@ GRAPH_PERMISSIONS = {
         "Application.Read.All",
         "Application.ReadWrite.OwnedBy",
         "Group.Create",
+        "Group.ReadBasic.All",
         "User.ReadBasic.All",
     ),
 }

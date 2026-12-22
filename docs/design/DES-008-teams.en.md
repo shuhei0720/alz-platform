@@ -2,8 +2,8 @@
 id: DES-008
 title: Detailed design (teams and app registrations)
 status: approved
-updated: 2026-12-19
-source_hash: "9aca1a0c8934"
+updated: 2026-12-22
+source_hash: "a80e3156284f"
 ---
 
 # Detailed design (teams and app registrations)
@@ -105,7 +105,7 @@ Graph permissions (application permissions) are granted by seeding (`src/alzkit/
 
 | Identity | Graph permissions | Where it is used |
 |:--|:--|:--|
-| directory | `Application.Read.All`, `Application.ReadWrite.OwnedBy`, `Group.Create`, `User.ReadBasic.All` | Apply of `entra`. It can create groups and app registrations. It can change only what it owns |
+| directory | `Application.Read.All`, `Application.ReadWrite.OwnedBy`, `Group.Create`, `Group.ReadBasic.All`, `User.ReadBasic.All` | Apply of `entra`. It can create groups and app registrations. It can change only what it owns. It reads the names and descriptions of groups across the tenant (so that a group deleted by hand reads as gone and the next apply recreates it; without this the read returns 403 and the apply stops) |
 | plan | `Application.Read.All`, `Group.ReadBasic.All`, `User.ReadBasic.All` | Plan of all stacks (read only) |
 | vending | `Application.Read.All`, `Group.ReadBasic.All` | Apply of `landing-zones`. It only reads the IDs of team groups and of the service principals of team apps |
 | Portal identity | `Application.Read.All`, `Group.Create`, `Group.ReadBasic.All`, `User.Create`, `User.ReadBasic.All` | Adding and removing members of team groups (only groups it owns). Creating accounts (it cannot change or delete the people it created) |

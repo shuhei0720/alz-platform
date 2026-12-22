@@ -45,7 +45,7 @@ The same content can also be read in the self-service portal ("Documents" and "L
 | ADR-0035 | [Let toggles be changed one by one in the portal](adr/ADR-0035-toggles-can-be-changed-one-by-one.en.md) | Approved | 2026-12-19 |
 | ADR-0036 | [Agents use Foundry projects as the unit of read scope, and their definitions and models are decided in the repository](adr/ADR-0036-agents-on-foundry-projects.en.md) | Approved | 2026-12-21 |
 | ADR-0037 | [Reservation purchases are written in the landing zone definition and bought by a dedicated stack after approval](adr/ADR-0037-reservation-purchases.en.md) | Approved | 2026-12-19 |
-| ADR-0038 | [Teams and app registrations are created from definitions with the msgraph provider, and team administrators change the members in the portal](adr/ADR-0038-teams-in-entra.en.md) | Approved | 2026-12-19 |
+| ADR-0038 | [Teams and app registrations are created from definitions with the msgraph provider, and team administrators change the members in the portal](adr/ADR-0038-teams-in-entra.en.md) | Approved | 2026-12-22 |
 | ADR-0039 | [Users' subscriptions hold only the Private DNS zones that services create; the platform creates other zones in the connectivity subscription](adr/ADR-0039-private-dns-zones-in-landing-zones.en.md) | Approved | 2026-12-19 |
 | ADR-0040 | [Enable Microsoft Sentinel on a dedicated workspace in the security subscription, and send it only free logs and Entra ID logs](adr/ADR-0040-sentinel.en.md) | Approved | 2026-12-21 |
 | ADR-0041 | [Collect VNet flow logs on every VNet, regardless of the profile. The destination is per-region storage in the operations log resource group](adr/ADR-0041-flow-logs.en.md) | Approved | 2026-12-19 |
@@ -64,7 +64,7 @@ The same content can also be read in the self-service portal ("Documents" and "L
 | DES-005 | [Detailed design (network)](design/DES-005-network.en.md) | Approved | 2026-12-22 |
 | DES-006 | [Detailed design (vending)](design/DES-006-vending.en.md) | Approved | 2026-12-22 |
 | DES-007 | [Detailed design (portal)](design/DES-007-portal.en.md) | Approved | 2026-12-22 |
-| DES-008 | [Detailed design (teams and app registrations)](design/DES-008-teams.en.md) | Approved | 2026-12-19 |
+| DES-008 | [Detailed design (teams and app registrations)](design/DES-008-teams.en.md) | Approved | 2026-12-22 |
 | GUIDE-001 | [Using the portal](guide/GUIDE-001-portal.en.md) | Approved | 2026-12-21 |
 | GUIDE-002 | [Platform rules (guardrails) and exemptions](guide/GUIDE-002-guardrails.en.md) | Approved | 2026-12-21 |
 | LRN-001 | [Overview and philosophy](learn/LRN-001-overview.en.md) | Approved | 2026-12-21 |
@@ -79,7 +79,7 @@ The same content can also be read in the self-service portal ("Documents" and "L
 | OPS-001 | [Initial setup procedure (seeding)](operations/OPS-001-initial-setup.en.md) | Approved | 2026-12-22 |
 | OPS-002 | [Deploying and destroying the platform](operations/OPS-002-landing-zone-lifecycle.en.md) | Approved | 2026-12-22 |
 | OPS-003 | [Operations design](operations/OPS-003-operations.en.md) | Approved | 2026-12-22 |
-| OPS-004 | [Vending procedures](operations/OPS-004-vending.en.md) | Approved | 2026-12-21 |
+| OPS-004 | [Vending procedures](operations/OPS-004-vending.en.md) | Approved | 2026-12-22 |
 | OPS-005 | [End-to-end check (mock users and a sample app)](operations/OPS-005-end-to-end-check.en.md) | Approved | 2026-12-20 |
 | REQ-001 | [Requirements](requirements/REQ-001-requirements.en.md) | Approved | 2026-12-22 |
 <!-- generated:index:end -->

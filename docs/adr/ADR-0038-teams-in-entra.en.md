@@ -2,8 +2,8 @@
 id: ADR-0038
 title: Teams and app registrations are created from definitions with the msgraph provider, and team administrators change the members in the portal
 status: approved
-updated: 2026-12-19
-source_hash: "3a80fbae7a8e"
+updated: 2026-12-22
+source_hash: "7cdcb94e599d"
 ---
 
 # ADR-0038: Teams and app registrations are created from definitions with the msgraph provider, and team administrators change the members in the portal
@@ -49,8 +49,9 @@ The following was confirmed in the live environment (2026-12-19; chapter 8 of th
 - **Owners of app registrations**: only the identity of this stack. People in the team cannot add secrets.
 - **Identity**: a dedicated identity (directory). Seeding creates it, and it trusts only the GitHub environment `directory` on `main`.
   Seeding grants the Graph permissions (`GRAPH_PERMISSIONS` in `src/alzkit/seed.py`).
-  - directory: `Application.Read.All`, `Application.ReadWrite.OwnedBy`, `Group.Create`, `User.ReadBasic.All`.
-    It can change only the groups and app registrations it owns.
+  - directory: `Application.Read.All`, `Application.ReadWrite.OwnedBy`, `Group.Create`, `Group.ReadBasic.All`, `User.ReadBasic.All`.
+    It can change only the groups and app registrations it owns. It reads the names and descriptions of groups across the tenant
+    (added on 2026-12-22. Without it, reading a group that was deleted by hand returns 403 instead of 404, and the apply stops).
   - plan: `Application.Read.All`, `Group.ReadBasic.All`, `User.ReadBasic.All` (read only).
   - vending: `Application.Read.All`, `Group.ReadBasic.All` (only to look up the IDs of team groups and of the service principals of team apps).
   - The identity of the portal: changing members, and creating accounts (`Group.Create`, `User.Create` and so on). Guests are not invited.

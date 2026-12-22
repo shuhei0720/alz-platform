@@ -2,7 +2,7 @@
 id: ADR-0038
 title: チームとアプリの登録は、定義から msgraph プロバイダーで作り、メンバーはチームの管理者がポータルで変える
 status: approved
-updated: 2026-12-19
+updated: 2026-12-22
 ---
 
 # ADR-0038: チームとアプリの登録は、定義から msgraph プロバイダーで作り、メンバーはチームの管理者がポータルで変える
@@ -48,8 +48,9 @@ updated: 2026-12-19
 - **アプリの登録の所有者**: このスタックの ID だけ。チームの人は、シークレットを足せない。
 - **ID**: 専用の ID（directory）。種まきが作り、`main` の GitHub の環境 `directory` だけを信頼する。
   Graph の権限は種まきが与える（`src/alzkit/seed.py` の `GRAPH_PERMISSIONS`）。
-  - directory: `Application.Read.All`、`Application.ReadWrite.OwnedBy`、`Group.Create`、`User.ReadBasic.All`。
-    変えられるのは、自分が所有者のグループとアプリの登録だけ。
+  - directory: `Application.Read.All`、`Application.ReadWrite.OwnedBy`、`Group.Create`、`Group.ReadBasic.All`、`User.ReadBasic.All`。
+    変えられるのは、自分が所有者のグループとアプリの登録だけ。グループの名前と説明は、テナント全体で読む
+    （2026-12-22 に足した。ないと、手で消されたグループを読んだときに、404 ではなく 403 が返り、apply が止まる）。
   - plan: `Application.Read.All`、`Group.ReadBasic.All`、`User.ReadBasic.All`（読むだけ）。
   - vending: `Application.Read.All`、`Group.ReadBasic.All`（チームのグループと、チームのアプリのサービスプリンシパルの ID を探すだけ）。
   - ポータルの ID: メンバーの変更と、アカウントの作成（`Group.Create`、`User.Create` など）。ゲストは招待しない。

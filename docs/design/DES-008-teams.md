@@ -2,7 +2,7 @@
 id: DES-008
 title: 詳細設計書（チームとアプリの登録）
 status: approved
-updated: 2026-12-19
+updated: 2026-12-22
 ---
 
 # 詳細設計書（チームとアプリの登録）
@@ -104,7 +104,7 @@ Graph の権限（アプリケーションの権限）は、種まきが与え�
 
 | ID | Graph の権限 | 使う場面 |
 |:--|:--|:--|
-| directory | `Application.Read.All`、`Application.ReadWrite.OwnedBy`、`Group.Create`、`User.ReadBasic.All` | `entra` の apply。作れるのはグループとアプリの登録。変えられるのは、自分が所有者のものだけ |
+| directory | `Application.Read.All`、`Application.ReadWrite.OwnedBy`、`Group.Create`、`Group.ReadBasic.All`、`User.ReadBasic.All` | `entra` の apply。作れるのはグループとアプリの登録。変えられるのは、自分が所有者のものだけ。グループの名前と説明は、テナント全体で読む（手で消されたグループを「消えた」と読み、次の apply で作り直すため。読めないと 403 になり、apply が止まる） |
 | plan | `Application.Read.All`、`Group.ReadBasic.All`、`User.ReadBasic.All` | すべてのスタックの plan（読むだけ） |
 | vending | `Application.Read.All`、`Group.ReadBasic.All` | `landing-zones` の apply。チームのグループと、チームのアプリのサービスプリンシパルの ID を読むだけ |
 | ポータルの ID | `Application.Read.All`、`Group.Create`、`Group.ReadBasic.All`、`User.Create`、`User.ReadBasic.All` | チームのグループのメンバーの足し引き（所有者のグループだけ）。アカウントの作成（作った人の変更と削除はできない） |

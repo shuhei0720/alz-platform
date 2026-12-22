@@ -3,7 +3,7 @@ id: DES-002
 title: Detailed design (base of the always-on part)
 status: approved
 updated: 2026-12-22
-source_hash: "105a792a6827"
+source_hash: "e61d9c474122"
 ---
 
 # Detailed design (base of the always-on part)
@@ -190,7 +190,7 @@ Microsoft Graph permissions (application permissions) are granted per identity b
 | Identity | Graph permissions | Use |
 |:--|:--|:--|
 | plan | `Application.Read.All`, `Group.ReadBasic.All`, `User.ReadBasic.All` | The plan of teams and app registrations (read only) |
-| directory | `Application.Read.All`, `Application.ReadWrite.OwnedBy`, `Group.Create`, `User.ReadBasic.All` | Creates team groups and app registrations. It can change only those it owns ([DES-008](DES-008-teams.en.md)) |
+| directory | `Application.Read.All`, `Application.ReadWrite.OwnedBy`, `Group.Create`, `Group.ReadBasic.All`, `User.ReadBasic.All` | Creates team groups and app registrations. It can change only those it owns. It reads the names and descriptions of groups across the tenant (to tell when a group was deleted by hand; [DES-008](DES-008-teams.en.md)) |
 | vending | `Application.Read.All`, `Group.ReadBasic.All` | Reads the group IDs of the teams written as the people who use a vending, and the service principal IDs of team apps |
 | The portal identity | `Application.Read.All`, `Group.Create`, `Group.ReadBasic.All`, `User.Create`, `User.ReadBasic.All` | Adding and removing team members (only in groups it owns), creating accounts |
 

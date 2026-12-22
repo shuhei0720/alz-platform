@@ -536,7 +536,7 @@ state のストレージの下には、スタックごとのコンテナーと�
                 },
 ```
 
-（[src/alzkit/seed.py](../../src/alzkit/seed.py) の 342〜356 行目）
+（[src/alzkit/seed.py](../../src/alzkit/seed.py) の 346〜360 行目）
 
 | もの | 名前 | 置き場所 |
 |:--|:--|:--|
