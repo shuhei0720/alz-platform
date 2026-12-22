@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from dataclasses import asdict
@@ -15,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from alzkit import config, dns, naming, seed
+from alzkit import config, dns, naming, roles, seed
 from alzkit.paths import RepoPaths
 
 TERRAFORM = shutil.which("terraform")
@@ -188,3 +189,33 @@ def test_terraform_and_python_resolve_the_same_values(
     assert from_terraform["private_dns_zone_names"] == dns.shared_zone_names(
         scratch_repo.config, from_python.primary_region.name
     )
+
+
+ROLE_ID = re.compile(
+    r'^\s*(\w+)\s*=\s*"([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})"', re.MULTILINE
+)
+
+
+@pytest.mark.req("NFR-TST-04")
+def test_built_in_role_ids_are_the_same_in_terraform_and_python(repo: RepoPaths) -> None:
+    """組み込みロールの ID は、スタックの何か所かと Python（alzkit.roles）に書いてある。
+
+    同じ名前のロールは、どこでも同じ ID であること（書き写しの誤りは、別のロールを割り当てる）。
+    """
+    known = {
+        name.lower(): value
+        for name, value in vars(roles).items()
+        if name.isupper() and isinstance(value, str)
+    }
+    written: dict[str, str] = {}
+    for directory in ("stacks", "modules"):
+        for path in sorted((repo.root / directory).rglob("*.tf")):
+            if ".terraform" in path.parts:
+                continue
+            for name, value in ROLE_ID.findall(path.read_text(encoding="utf-8")):
+                if name in known:
+                    written[f"{repo.relative(path)}: {name}"] = value
+
+    assert len(written) > 20
+    expected = {place: known[place.split(": ")[1]] for place in written}
+    assert written == expected

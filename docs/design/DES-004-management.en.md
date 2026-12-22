@@ -2,8 +2,8 @@
 id: DES-004
 title: Detailed design (log platform, notifications, budgets)
 status: approved
-updated: 2026-12-20
-source_hash: "6704557fdb6f"
+updated: 2026-12-22
+source_hash: "be924bcf1f22"
 ---
 
 # Detailed design (log platform, notifications, budgets)

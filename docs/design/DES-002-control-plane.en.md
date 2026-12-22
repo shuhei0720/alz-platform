@@ -2,8 +2,8 @@
 id: DES-002
 title: Detailed design (base of the always-on part)
 status: approved
-updated: 2026-12-21
-source_hash: "70168e97603c"
+updated: 2026-12-22
+source_hash: "105a792a6827"
 ---
 
 # Detailed design (base of the always-on part)

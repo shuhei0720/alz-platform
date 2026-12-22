@@ -95,7 +95,7 @@ AVNM が管理する範囲は、本番の階層の最上位の管理グループ
   }
 ```
 
-（[stacks/connectivity/network-manager.tf](../../stacks/connectivity/network-manager.tf) の 33〜39 行目）
+（[stacks/connectivity/network-manager.tf](../../stacks/connectivity/network-manager.tf) の 30〜36 行目）
 
 - `Routing` は、どちらのプロファイルでも入れます。費用はかからず、切り替えのたびに AVNM の本体を変えずに済むからです。
 - 管理グループを範囲にするには、その管理グループに `Microsoft.Network` が登録されている必要があります。登録は種まきが行います。
@@ -141,7 +141,7 @@ VNet を作る側は、プールと大きさだけを書きます。ハブは、
   }
 ```
 
-（[stacks/connectivity/main.tf](../../stacks/connectivity/main.tf) の 83〜92 行目）
+（[stacks/connectivity/main.tf](../../stacks/connectivity/main.tf) の 80〜89 行目）
 
 リージョンの範囲は、デプロイした後は変えません。プールに割り当てが残っている間は縮められず、ポータルの申請も変えさせません。
 
@@ -195,14 +195,15 @@ DDoS 保護プランへの関連付けは、ポリシーが行います。
       appliesToGroups = [{
         networkGroupId    = azapi_resource.spoke_group["${each.key}/corp"].id
         groupConnectivity = "None"
-        useHubGateway     = local.use_hub_gateway ? "True" : "False"
-        isGlobal          = "False"
+        # ハブにゲートウェイがあれば、スポークから使わせる。
+        useHubGateway = local.gateway ? "True" : "False"
+        isGlobal      = "False"
       }]
       isGlobal              = "False"
       deleteExistingPeering = "True"
 ```
 
-（[stacks/connectivity/network-manager.tf](../../stacks/connectivity/network-manager.tf) の 172〜184 行目）
+（[stacks/connectivity/network-manager.tf](../../stacks/connectivity/network-manager.tf) の 169〜182 行目）
 
 - スポークどうしは、直接はつなぎません（`groupConnectivity = "None"`）。ほかのリージョンのハブにも、つなぎません。
 - ゲートウェイがあると、スポークはハブのゲートウェイを使います（`useHubGateway`）。
@@ -226,7 +227,7 @@ DDoS 保護プランへの関連付けは、ポリシーが行います。
   }
 ```
 
-（[stacks/connectivity/network-manager.tf](../../stacks/connectivity/network-manager.tf) の 16〜23 行目）
+（[stacks/connectivity/network-manager.tf](../../stacks/connectivity/network-manager.tf) の 13〜20 行目）
 
 ルールの名前は `deny-<キー>-from-internet` です。優先度は 100 から、キーの名前の順に付きます（Terraform の `keys` は名前順に返します）。どれも拒否のルールなので、順番で結果は変わりません。ハブには掛けません。
 

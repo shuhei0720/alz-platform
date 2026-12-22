@@ -428,6 +428,8 @@ resource "azapi_resource" "resolver" {
     }
   }
 
+  retry = { error_message_regex = ["AnotherOperationInProgress"] }
+
   depends_on = [azapi_resource.hub_subnet]
 }
 
@@ -451,6 +453,9 @@ resource "azapi_resource" "resolver_inbound" {
   }
 
   response_export_values = ["properties.ipConfigurations"]
+
+  # ゲートウェイと並んで、ハブの VNet のサブネットを使う。VNet の操作が重なったら、やり直す。
+  retry = { error_message_regex = ["AnotherOperationInProgress", "InUseSubnetCannotBeUpdated"] }
 }
 
 # 送り口。転送ルールに当てはまる名前を、オンプレミスなどの DNS サーバーへ送る。
@@ -468,6 +473,8 @@ resource "azapi_resource" "resolver_outbound" {
       subnet = { id = azapi_resource.hub_subnet["${each.key}/snet-dns-out"].id }
     }
   }
+
+  retry = { error_message_regex = ["AnotherOperationInProgress", "InUseSubnetCannotBeUpdated"] }
 
   depends_on = [azapi_resource.resolver_inbound]
 }

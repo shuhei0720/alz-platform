@@ -2,7 +2,7 @@
 id: DES-001
 title: 基本設計書（全体方式）
 status: approved
-updated: 2026-12-21
+updated: 2026-12-22
 ---
 
 # 基本設計書（全体方式）

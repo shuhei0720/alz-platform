@@ -173,7 +173,6 @@ def _check_teams(paths: RepoPaths) -> tuple[dict[str, set[str]], list[Problem]]:
             continue
         applications = definition.get("applications", [])
         teams[path.stem] = {application["name"] for application in applications}
-        names = Counter(application["name"] for application in applications)
         problems += [
             Problem(
                 source,
@@ -181,13 +180,11 @@ def _check_teams(paths: RepoPaths) -> tuple[dict[str, set[str]], list[Problem]]:
                 f"アプリの名前 {name} が重複しています",
                 english=f"The application name {name} is duplicated",
             )
-            for name, count in names.items()
-            if count > 1
+            for name in _repeated(application["name"] for application in applications)
         ]
         for index, application in enumerate(applications):
             credentials = application.get("federated_credentials", [])
             pointer = f"/applications/{index}/federated_credentials"
-            names = Counter(credential["name"] for credential in credentials)
             problems += [
                 Problem(
                     source,
@@ -195,8 +192,7 @@ def _check_teams(paths: RepoPaths) -> tuple[dict[str, set[str]], list[Problem]]:
                     f"資格情報の名前 {name} が重複しています",
                     english=f"The credential name {name} is duplicated",
                 )
-                for name, count in names.items()
-                if count > 1
+                for name in _repeated(credential["name"] for credential in credentials)
             ]
             # Entra ID は、同じ発行元と subject の資格情報を、1 つのアプリに 2 つ置けない。
             trusted = Counter(
@@ -228,7 +224,6 @@ def _check_optional_files(paths: RepoPaths) -> list[Problem]:
         data = config.read_yaml(roles_path)
         found = schema.validate(data, "policy-roles.schema.json", paths.schemas, source)
         if not found:
-            ids = Counter(role["id"] for role in data["roles"])
             found = [
                 Problem(
                     source,
@@ -236,8 +231,7 @@ def _check_optional_files(paths: RepoPaths) -> list[Problem]:
                     f"ロール {role_id} が重複しています",
                     english=f"The role {role_id} is duplicated",
                 )
-                for role_id, count in ids.items()
-                if count > 1
+                for role_id in _repeated(role["id"] for role in data["roles"])
             ]
         problems += found
 
@@ -247,7 +241,6 @@ def _check_optional_files(paths: RepoPaths) -> list[Problem]:
         data = config.read_yaml(stacks_path)
         found = schema.validate(data, "stacks.schema.json", paths.schemas, source)
         if not found:
-            names = Counter(stack["name"] for stack in data["stacks"])
             found = [
                 Problem(
                     source,
@@ -255,8 +248,7 @@ def _check_optional_files(paths: RepoPaths) -> list[Problem]:
                     f"スタック {name} が重複しています",
                     english=f"The stack {name} is duplicated",
                 )
-                for name, count in names.items()
-                if count > 1
+                for name in _repeated(stack["name"] for stack in data["stacks"])
             ]
             # plan は読み取り専用の ID。apply には使わない。
             found += [
@@ -352,9 +344,13 @@ def _check_optional_files(paths: RepoPaths) -> list[Problem]:
     return problems
 
 
+def _repeated[T](values: Iterable[T]) -> list[T]:
+    """2 回以上出てくる値。はじめて出てきた順。"""
+    return [value for value, count in Counter(values).items() if count > 1]
+
+
 def _check_agent_models(data: Mapping[str, Any], source: str) -> list[Problem]:
     """エージェントと採点に使うモデルは、置くモデル（models）の中から選ぶ。"""
-    names = Counter(model["name"] for model in data["models"])
     problems = [
         Problem(
             source,
@@ -362,9 +358,9 @@ def _check_agent_models(data: Mapping[str, Any], source: str) -> list[Problem]:
             f"モデル {name} が重複しています",
             english=f"The model {name} is duplicated",
         )
-        for name, count in names.items()
-        if count > 1
+        for name in _repeated(model["name"] for model in data["models"])
     ]
+    names = {model["name"] for model in data["models"]}
     uses = {f"/agents/{kind}": name for kind, name in data["agents"].items()}
     uses["/judge"] = data["judge"]
     problems += [

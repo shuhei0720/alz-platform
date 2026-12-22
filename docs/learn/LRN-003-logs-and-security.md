@@ -2,7 +2,7 @@
 id: LRN-003
 title: ログとセキュリティ
 status: approved
-updated: 2026-12-20
+updated: 2026-12-22
 summary: ログの集め方、サブスクリプションごとの設定、Defender、Sentinel、AMBA、不変の書き出し、予算と通知
 minutes: 35
 ---
@@ -78,7 +78,7 @@ flowchart LR
         }
 ```
 
-（[stacks/management/main.tf](../../stacks/management/main.tf) の 75〜86 行目）
+（[stacks/management/main.tf](../../stacks/management/main.tf) の 72〜83 行目）
 
 | 設定 | 値 | 理由 |
 |:--|:--|:--|
@@ -345,7 +345,7 @@ resource "azapi_update_resource" "archive_retention" {
   }
 ```
 
-（[stacks/log-archive/main.tf](../../stacks/log-archive/main.tf) の 167〜179 行目）
+（[stacks/log-archive/main.tf](../../stacks/log-archive/main.tf) の 164〜176 行目）
 
 - `log-archive` スタックは、基盤を削除しても削除しません（[config/stacks.yaml](../../config/stacks.yaml) の `kept`）。書き出したログは期間が過ぎるまで消せないので、削除しようとすると失敗します。作り直した基盤も、同じ書き出し先を使い続けます。
 - 置く順は、`management-groups` の後、`management` の前です。書き出しのルールは、書き出し先がないと作れません。

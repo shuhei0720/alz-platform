@@ -5,7 +5,7 @@ status: approved
 updated: 2026-12-22
 summary: A map of the repository, how settings connect to deployment, the test layers, and examples of changes
 minutes: 40
-source_hash: "c29db71867f9"
+source_hash: "e2ee2ecd79a2"
 ---
 
 # Finding your way around the code
@@ -303,7 +303,7 @@ Using the "Private DNS zones" ledger as an example, we follow the path from the 
         return ledger.dns(principal)
 ```
 
-(lines 521 to 524 of [src/alzportal/app.py](../../src/alzportal/app.py))
+(lines 538 to 541 of [src/alzportal/app.py](../../src/alzportal/app.py))
 
 ![The ledgers (subscriptions, permissions, DNS, firewall, exemptions)](../../portal/public/media/ledger.en.gif)
 

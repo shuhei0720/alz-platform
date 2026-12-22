@@ -2,8 +2,8 @@
 id: ADR-0013
 title: Keep documents in the repository and show them in the portal
 status: approved
-updated: 2026-12-17
-source_hash: "bb135ee75d43"
+updated: 2026-12-22
+source_hash: "43ba91d0c2ce"
 ---
 
 # ADR-0013: Keep documents in the repository and show them in the portal

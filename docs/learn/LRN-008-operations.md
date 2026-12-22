@@ -2,7 +2,7 @@
 id: LRN-008
 title: 運用
 status: approved
-updated: 2026-12-20
+updated: 2026-12-22
 summary: 自動で動くものと人の判断、通知への対応、デプロイと削除、更新の保ち方
 minutes: 40
 ---

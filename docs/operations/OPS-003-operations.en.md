@@ -2,8 +2,8 @@
 id: OPS-003
 title: Operations design
 status: approved
-updated: 2026-12-20
-source_hash: "8719ead313c1"
+updated: 2026-12-22
+source_hash: "aeb84f0b894d"
 ---
 
 # Operations design

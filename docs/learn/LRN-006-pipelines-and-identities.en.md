@@ -2,10 +2,10 @@
 id: LRN-006
 title: Pipelines and identities
 status: approved
-updated: 2026-12-21
+updated: 2026-12-22
 summary: How a change reaches Azure. Workflows, plan and apply, CI identities, and seeding
 minutes: 40
-source_hash: "2bc072c498fe"
+source_hash: "362f1b297e48"
 ---
 
 # Pipelines and identities
@@ -219,9 +219,9 @@ The connectivity stack's identity has no permission to change policy assignments
 So each is let go of by the identity that created it. The jobs run with the policy identity (`detach-policy`) and the vending identity (`detach-landing-zones`).
 If there is nothing to let go of, neither job runs.
 
-### Only the vending stack runs on the latest content of the branch
+### Only the stacks that requests change run on the latest content of the branch
 
-`terraform.yaml` normally checks out the commit that started the workflow. Only the vending stack, except in PRs, checks out the latest content of the branch (`CHECKOUT_REF`).
+`terraform.yaml` normally checks out the commit that started the workflow. Only the stacks whose definitions requests change (teams, vending, purchases of reservations), except in PRs, check out the latest content of the branch (`CHECKOUT_REF`).
 This keeps a request merged after the run started from being rolled back by the old definition from when the run started.
 
 ## 4. CI identities

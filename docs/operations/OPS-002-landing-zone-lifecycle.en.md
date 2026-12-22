@@ -2,8 +2,8 @@
 id: OPS-002
 title: Deploying and destroying the platform
 status: approved
-updated: 2026-12-21
-source_hash: "f820d86d8487"
+updated: 2026-12-22
+source_hash: "5d66387967bf"
 ---
 
 # Deploying and destroying the platform

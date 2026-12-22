@@ -2,8 +2,8 @@
 id: DES-001
 title: Architecture (overall design)
 status: approved
-updated: 2026-12-21
-source_hash: "1d5a224f9949"
+updated: 2026-12-22
+source_hash: "c2ea3d870c05"
 ---
 
 # Architecture (overall design)

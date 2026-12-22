@@ -2,7 +2,7 @@
 id: DES-002
 title: 詳細設計書（常設部分の土台）
 status: approved
-updated: 2026-12-21
+updated: 2026-12-22
 ---
 
 # 詳細設計書（常設部分の土台）

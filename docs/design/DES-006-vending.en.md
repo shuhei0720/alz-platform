@@ -2,8 +2,8 @@
 id: DES-006
 title: Detailed design (vending)
 status: approved
-updated: 2026-12-21
-source_hash: "0221200f7db4"
+updated: 2026-12-22
+source_hash: "f22b7cd2c792"
 ---
 
 # Detailed design (vending)
@@ -201,6 +201,8 @@ There are two pipelines that run it ([ADR-0028](../adr/ADR-0028-pipelines-by-who
 - Both run with the latest content of the branch (for a pull request, the pull request's content). Requests merged
   while the platform pipeline is running
   are not rolled back by the final "all vendings" step with the old definitions from when the pipeline started.
+  The same holds for the stacks of teams (`entra`) and purchases of reservations (`purchases`)
+  ([ADR-0028](../adr/ADR-0028-pipelines-by-who-changes.en.md)).
 - While the platform is not deployed (including in the middle of a deployment, and after the policies have been
   removed during a destroy), the vending pipeline only plans.
   When the platform is deployed, they are all applied together at the end of the platform pipeline.

@@ -2,10 +2,10 @@
 id: LRN-008
 title: Operations
 status: approved
-updated: 2026-12-20
+updated: 2026-12-22
 summary: What runs by itself and what people decide, notifications, deploy and destroy, keeping current
 minutes: 40
-source_hash: "8d28c13ee202"
+source_hash: "f52d4394b671"
 ---
 
 # Operations

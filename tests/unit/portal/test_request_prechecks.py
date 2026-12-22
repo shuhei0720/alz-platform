@@ -341,7 +341,7 @@ def test_requests_in_progress_share_the_free_space(
         _new("app-one", 24, "aaaaaaaa-0000-4000-8000-000000000011"),
         REASON,
     )
-    requests.submit(
+    second = requests.submit(
         YAMADA,
         "subscription",
         "",
@@ -360,10 +360,12 @@ def test_requests_in_progress_share_the_free_space(
 
     (problem,) = caught.value.problems
     assert problem["location"] == "/networks/japaneast/size"
-    assert problem["message"].startswith(f"ほかの進行中の申請（{first.id}、")
-    assert problem["message"].endswith(
-        "）と合わせると、japaneast の空きが足りません。先の申請が終わってから、出し直してください"
-    )
+    start, end = "ほかの進行中の申請（", "）と合わせると、japaneast の空きが足りません。"
+    assert problem["message"].startswith(start)
+    assert problem["message"].endswith(f"{end}先の申請が終わってから、出し直してください")
+    # 同じ秒に出した申請は、番号の順に並ぶ（番号は毎回変わる）。並びではなく、中身を確かめる。
+    listed = problem["message"].removeprefix(start).split(end)[0].split("、")
+    assert sorted(listed) == sorted([first.id, second.id])
     assert len(hub.pulls) == 2
     # 先の申請を取り下げれば、空く。
     requests.withdraw(YAMADA, first.id)

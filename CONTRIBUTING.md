@@ -117,6 +117,8 @@ and run in the pipeline. See [ADR-0007](docs/adr/ADR-0007-testing.en.md).
 - When you show an excerpt of code, write `(Lines 3 to 11 of [name](path))` right after the code block.
   `uv run alzkit docs check` makes sure it matches those lines and, when they moved, tells you the
   current line numbers (English versions are compared with the Japanese one by source and lines only).
+  For files that requests rewrite (`config/settings.yaml`, `config/landing-zones/`, `config/teams/`), write
+  `(From [name](path))` without line numbers: a request's pull request cannot fix documents along with it.
 - Use the terms in the glossary of ADR-0048, in documents and in the portal.
 
 ## Keeping up to date
