@@ -3,7 +3,7 @@ id: DES-008
 title: Detailed design (teams and app registrations)
 status: approved
 updated: 2026-12-22
-source_hash: "a80e3156284f"
+source_hash: "5132487783cf"
 ---
 
 # Detailed design (teams and app registrations)
@@ -102,6 +102,9 @@ Repositories created on or after 2026-07-15 use a form that includes the owner a
 ## 5. Identities and permissions
 
 Graph permissions (application permissions) are granted by seeding (`src/alzkit/seed.py`). Other permissions are removed.
+An added permission takes about 30 minutes to work for that identity (chapter 8 of
+[REQ-001](../requirements/REQ-001-requirements.en.md)). For a change that adds a permission, run seeding, wait about
+30 minutes, and then merge.
 
 | Identity | Graph permissions | Where it is used |
 |:--|:--|:--|
