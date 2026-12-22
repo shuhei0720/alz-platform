@@ -238,6 +238,7 @@ output "retry" {
     # エラーの文面は、メソッドで始まる（例: `PUT https://management.azure.com/…`）。
     # 読み取り（GET）でも待つと、手で消されたものを、plan が時間切れ（5 分）まで待って失敗し、
     # 作り直せない（実環境で確認）。作った直後の読み取りは、azapi が自分で待つ。
+    # plan の読み取りは、state に保存済みの設定を使う。ここを変えても、効くのは次の apply の後から。
     # ないものを読んだときに返るコードのうち、ResourceGroupNotFound、PolicyDefinitionNotFound、
     # PolicySetDefinitionNotFound は、必ずこれを前に付ける（tests/unit/test_terraform_retry.py が確かめる）。
     # Private DNS ゾーンの ResourceNotFound だけは、付けない（作成の完了を待つ途中の読み取りで要る）。
