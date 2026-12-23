@@ -5,7 +5,7 @@ status: approved
 updated: 2026-12-22
 summary: The management group hierarchy, the ALZ library, guardrails, remediation, exemptions, and MCSB
 minutes: 35
-source_hash: "2e3ac8238c98"
+source_hash: "47ef37428910"
 ---
 
 # Management groups and policy
@@ -327,7 +327,9 @@ Resources that existed before the assignment (including the subscription itself)
 
 1. Re-run the policy evaluation in the subscriptions under the platform hierarchy
 2. Count the resources that are noncompliant with auto-remediating policies, per subscription and assignment
-3. Create a remediation task for each pair and wait until it finishes. If a task failed, fail the job
+3. Create a remediation task for each pair and wait until it finishes. Pairs that fix the same definition in the same
+   subscription are fixed one after the other (when two tasks write the same resource at the same time, the one that arrives
+   later is refused). A task that left resources unfixed is run once more; if it still cannot fix them, fail the job
 
 In step 2, only the fresh records written by the evaluation in step 1 are counted.
 Even after an assignment is removed or its effect is disabled, the old "noncompliant" records remain for about a day, and remediation tasks created for them fail.

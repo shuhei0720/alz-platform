@@ -3,7 +3,7 @@ id: DES-003
 title: Detailed design (management groups and policies)
 status: approved
 updated: 2026-12-21
-source_hash: "07c5c5912209"
+source_hash: "b881f9d5c2fe"
 ---
 
 # Detailed design (management groups and policies)
@@ -342,7 +342,12 @@ remediation.
 1. Re-evaluate policies in the subscriptions under the production hierarchy
 2. Count the resources that are non-compliant with automatic remediation policies, per subscription and assignment.
    Only records written by the evaluation in step 1 are counted
-3. Create a remediation task for each pair, and wait until it finishes. If any task fails, the job fails.
+3. Create a remediation task for each pair, and wait until it finishes. Pairs that fix the same definition in the same
+   subscription are not run at the same time; they are fixed one after the other (the definition that associates a VNet with
+   the DDoS protection plan is used by two assignments. When two tasks write the same VNet at the same time, the one that
+   arrives later is refused). A task that left resources unfixed is run once more, one at a time, after all the others have
+   finished (a remediation task ends as "Succeeded" even when it fails for some resources, so the number of unfixed
+   resources is checked as well as the state). If it still cannot fix them, the job fails.
    AMBA assignments, however, are not remediated in subscriptions that do not have the AMBA location
    (`rg-<root_id>-amba-<region>`) yet; they are left to the next run ([ADR-0044](../adr/ADR-0044-amba.en.md))
 
