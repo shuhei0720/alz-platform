@@ -3,7 +3,7 @@ id: ADR-0007
 title: Tests are written with pytest, and live specs are written first
 status: approved
 updated: 2026-12-17
-source_hash: "d1a72f9fe371"
+source_hash: "1d832b7238e4"
 ---
 
 # ADR-0007: Tests are written with pytest, and live specs are written first
@@ -29,6 +29,10 @@ Tests are divided into five kinds, and all are written with pytest.
 - Live specs do not use Terraform state or outputs; they read Azure Resource Manager directly.
 - A deny by policy is checked by an actual deny of a deployment that violates it.
 - Each test is marked with the ID of the requirement it covers, with `@pytest.mark.req`.
+- Unit tests are written so that they pass whichever profile is chosen in the platform settings
+  (`config/settings.yaml`). A test sets the toggles it assumes by itself. CI switches to the profiles that are not
+  chosen and runs the unit tests once more (`ci.yaml`). This keeps a pull request that changes the profile from
+  failing the tests and becoming impossible to merge.
 - There are no Terraform mock tests (`terraform test`; there were at first, but they were dropped). Stacks are
   checked by the static checks (`uv run alzkit terraform check`: formatting, `validate`, TFLint) and the plan checks.
   That the module that reads the settings (`modules/config`) produces the same values as Python is checked by a

@@ -28,6 +28,9 @@ Terraform のモックを使ったテストは、「コードが意図した pla
 - 実環境テストは Terraform の state や出力を使わず、Azure Resource Manager を直接読む。
 - ポリシーによる拒否は、違反するデプロイが実際に拒否されることで確かめる。
 - テストには、対応する要件の ID を `@pytest.mark.req` で付ける。
+- 単体テストは、基盤の設定（`config/settings.yaml`）で選んだプロファイルによらず通るように書く。前提にする
+  切り替え項目は、テストが自分で指定する。CI は、選んでいないプロファイルに替えて、単体テストをもう一度実行する
+  （`ci.yaml`）。プロファイルを替える PR が、テストで落ちてマージできなくなるのを防ぐ。
 - Terraform のモックテスト（`terraform test`）は置かない（はじめは置いていたが、やめた）。スタックは、静的検査
   （`uv run alzkit terraform check`。書式、`validate`、TFLint）と plan の検査で確かめる。設定を読むモジュール
   （`modules/config`）が Python と同じ値を出すことは、単体テスト（`tests/unit/test_terraform_parity.py`）が

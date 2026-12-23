@@ -84,6 +84,20 @@ jobs:
       - name: Unit tests
         run: uv run pytest
 
+      # 単体テストは、基盤の設定で選んだプロファイルによらず通ること（ADR-0007）。プロファイルを替える PR が、
+      # ここで落ちてマージできなくなるのを防ぐ。選んでいないプロファイルに替えて、もう一度実行する。
+      - name: Unit tests with the other profiles
+        run: |
+          trap 'git checkout -- config/settings.yaml' EXIT
+          chosen="$(sed -n 's/^profile: //p' config/settings.yaml)"
+          for file in config/profiles/*.yaml; do
+            profile="$(basename "$file" .yaml)"
+            if [ "$profile" = "$chosen" ]; then continue; fi
+            sed -i "s/^profile: .*/profile: ${profile}/" config/settings.yaml
+            grep -qx "profile: ${profile}" config/settings.yaml
+            uv run pytest
+          done
+
       # plan の検査と実環境テストは、ここでは実行しない（plan も Azure の資格情報もない）。
       # 読み込めることだけを確認する。すべてスキップになる。
       - name: Collect plan checks

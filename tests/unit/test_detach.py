@@ -120,18 +120,17 @@ class FakeNetwork:
         ]
 
 
-def _free(platform: Platform) -> Platform:
-    """production から free に戻すときの切り替え項目。"""
-    toggles = {
-        **platform.toggles,
-        "ddos_protection": "none",
-        "firewall": False,
-        "dns_private_resolver": False,
-    }
-    return dataclasses.replace(platform, toggles=toggles)
+def _free(repo: RepoPaths) -> Platform:
+    """production から free に戻すときの切り替え項目。
+
+    リポジトリの設定（`config/settings.yaml`）で選んだプロファイルと、変えた切り替え項目にはよらない。
+    """
+    return config.load(repo.config, profile="free")
 
 
-def _production(platform: Platform) -> Platform:
+def _production(repo: RepoPaths) -> Platform:
+    """ネットワークの部品を全部置いたときの切り替え項目。ほかは free のまま。"""
+    platform = _free(repo)
     toggles = {
         **platform.toggles,
         "ddos_protection": "network",
@@ -200,7 +199,7 @@ def test_policy_stops_the_ddos_modify_with_the_values_the_policy_stack_writes(
 
     ガードレールの値は、ポリシーのスタックが書く値と同じ。
     """
-    platform = _free(config.load(repo.config))
+    platform = _free(repo)
     fake = FakeNetwork(platform)
     fake.add(fake.plan, {"name": "ddos", "location": "japaneast"})
     enable, guardrail = _assignments(fake)
@@ -235,7 +234,7 @@ def test_policy_stops_enforcing_the_assignments_a_toggle_removes(repo: RepoPaths
 
     外すまでの間に、ポリシーが、各スタックの片付けたものを作り直さないため。外さない割り当てには触れない。
     """
-    platform = _free(config.load(repo.config))
+    platform = _free(repo)
     closed = config.closed_policy_assignments(platform, repo.config)
     assert "Deploy-AMBA-Connectivity" in closed
     fake = FakeNetwork(platform)
@@ -270,7 +269,7 @@ def test_policy_stops_enforcing_the_assignments_a_toggle_removes(repo: RepoPaths
 
 def test_nothing_is_detached_while_the_parts_stay(repo: RepoPaths) -> None:
     """部品を外さないとき（production のまま）は、何も手放さない。"""
-    platform = _production(config.load(repo.config))
+    platform = _production(repo)
     fake = FakeNetwork(platform)
     fake.add(fake.plan, {"name": "ddos", "location": "japaneast"})
     _assignments(fake)
@@ -285,7 +284,7 @@ def test_nothing_is_detached_while_the_parts_stay(repo: RepoPaths) -> None:
 
 def test_nothing_is_detached_once_the_plan_is_gone(repo: RepoPaths) -> None:
     """プランがもうなければ（free のまま）、何も手放さない。何度実行しても同じ。"""
-    platform = _free(config.load(repo.config))
+    platform = _free(repo)
     fake = FakeNetwork(platform)
     _assignments(fake)
 
@@ -303,7 +302,7 @@ def test_landing_zones_release_what_they_made_on_the_hub(repo: RepoPaths) -> Non
 
     ハブのもの（共通のルール、ハブのリンク、ハブの VNet）には触れない。
     """
-    platform = _free(config.load(repo.config))
+    platform = _free(repo)
     region = _region(platform)
     fake = FakeNetwork(platform)
     fake.add(fake.plan, {"name": "ddos", "location": "japaneast"})
@@ -341,7 +340,7 @@ def test_networks_are_detached_again_until_the_policy_change_reaches_them(
     repo: RepoPaths,
 ) -> None:
     """効果を止めた直後は、ポリシーがプランを付け直す。外れるまで、間隔をあけてやり直す。"""
-    platform = _free(config.load(repo.config))
+    platform = _free(repo)
     fake = FakeNetwork(platform)
     fake.add(fake.plan, {"name": "ddos", "location": "japaneast"})
     hub = _hub(platform)
@@ -361,7 +360,7 @@ def test_networks_are_detached_again_until_the_policy_change_reaches_them(
 
 def test_detaching_gives_up_after_the_timeout(repo: RepoPaths) -> None:
     """いつまでも付け直されるなら（効果を止め忘れたなど）、待つのをやめて失敗する。"""
-    platform = _free(config.load(repo.config))
+    platform = _free(repo)
     fake = FakeNetwork(platform)
     fake.add(fake.plan, {"name": "ddos", "location": "japaneast"})
     fake.network(_hub(platform))
@@ -376,7 +375,7 @@ def test_detaching_gives_up_after_the_timeout(repo: RepoPaths) -> None:
 @pytest.mark.req("NFR-OPS-01")
 def test_hubs_are_detached_on_destroy_and_other_networks_are_reported(repo: RepoPaths) -> None:
     """基盤の削除では、production のままでもハブを外す。ほかに残る VNet は、知らせるだけ。"""
-    platform = _production(config.load(repo.config))
+    platform = _production(repo)
     fake = FakeNetwork(platform)
     fake.add(fake.plan, {"name": "ddos", "location": "japaneast"})
     spoke = f"{SPOKE}/providers/Microsoft.Network/virtualNetworks/vnet-app-jpe"
@@ -394,7 +393,7 @@ def test_hubs_are_detached_on_destroy_and_other_networks_are_reported(repo: Repo
 
 def test_dry_run_reads_only(repo: RepoPaths) -> None:
     """--dry-run（読み取りの ID）では、手放すものを数えるだけで、変えない。"""
-    platform = _free(config.load(repo.config))
+    platform = _free(repo)
     fake = FakeNetwork(platform)
     fake.add(fake.plan, {"name": "ddos", "location": "japaneast"})
     fake.network(_hub(platform))
@@ -469,7 +468,7 @@ def test_spokes_stop_using_the_hub_gateway_before_the_gateway_goes(repo: RepoPat
 
     接続のスタックが後で書く値（useHubGateway を False）と、反映の中身（全リージョンの構成）は同じ。
     """
-    platform = _production(config.load(repo.config))
+    platform = _production(repo)
     toggles = {**platform.toggles, "expressroute_gateway": False, "vpn_gateway": False}
     platform = dataclasses.replace(platform, toggles=toggles)
     fake = FakeManager(platform)
@@ -528,7 +527,7 @@ def test_spokes_stop_using_the_hub_gateway_before_the_gateway_goes(repo: RepoPat
 
 def test_spokes_keep_the_hub_gateway_while_a_gateway_stays(repo: RepoPaths) -> None:
     """どちらかのゲートウェイが残るときと、もう使っていないときは、反映し直さない。"""
-    platform = _production(config.load(repo.config))
+    platform = _production(repo)
     fake = FakeManager(platform)
     for config_id in detach.hub_and_spoke_ids(platform):
         fake.add(config_id, {"properties": {"appliesToGroups": [{"useHubGateway": "True"}]}})
