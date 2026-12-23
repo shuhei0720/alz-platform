@@ -434,7 +434,7 @@ Private Endpoint の名前解決に使うゾーン（`privatelink.*` など）�
     )
 ```
 
-（[stacks/connectivity/hub.tf](../../stacks/connectivity/hub.tf) の 236〜250 行目）
+（[stacks/connectivity/hub.tf](../../stacks/connectivity/hub.tf) の 252〜266 行目）
 
 - SKU は `Standard` か `Premium` です。`Basic` は DNS プロキシがないので選べません。
 - ポリシーの名前に SKU が入ります。上の SKU のポリシーは、下の SKU のファイアウォールに付けられないからです。SKU を変えると、新しい SKU のポリシーを先に作り、ファイアウォールを切り替えてから、古いポリシーを消します。払い出しごとのルールは、古いポリシーと一緒に消え、同じ実行の払い出しのスタックが作り直すので、その間（最長で 35 分ほど）止まります（[ADR-0049](../adr/ADR-0049-firewall-sku-change.md)）。

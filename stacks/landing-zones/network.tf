@@ -249,6 +249,9 @@ resource "azapi_resource" "security_group" {
 
   body = {}
 
+  # 作ったばかりのリソースグループが、まだ見えないことがある。VNet と同じように、待ってやり直す。
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_not_ready) }
+
   # ルールは利用者が足す。タグは下の tags が持つ（本体を書き直すと、ルールが消える）。
   lifecycle {
     ignore_changes = [body, tags]
@@ -320,6 +323,9 @@ resource "azapi_resource" "route_table" {
       disableBgpRoutePropagation = true
     }
   }
+
+  # 作ったばかりのリソースグループが、まだ見えないことがある。VNet と同じように、待ってやり直す。
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_not_ready) }
 
   # 経路は、AVNM が書き足す。利用者が足してもよい（宛先が 0.0.0.0/0 の経路は書かない。DES-006）。
   # ここで本体を書き直すと、経路が消える。タグは下の tags が持つ。

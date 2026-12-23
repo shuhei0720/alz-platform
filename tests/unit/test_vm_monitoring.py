@@ -22,8 +22,10 @@ ASSOCIATION = f"{VM}/providers/Microsoft.Insights/dataCollectionRuleAssociations
 class FakeAzure:
     """Resource Graph と、関連付けの削除だけを持つ、メモリ上の Azure。"""
 
-    def __init__(self, rows: list[dict[str, str]]) -> None:
+    def __init__(self, rows: list[dict[str, str]], gone: tuple[str, ...] = ()) -> None:
         self.rows = rows
+        # Resource Graph にはまだ残っているが、仮想マシンごと消えているもの。
+        self.gone = gone
         self.queries: list[dict] = []
         self.deleted: list[tuple[str, str]] = []
 
@@ -33,6 +35,10 @@ class FakeAzure:
             self.queries.append(body)
             return httpx.Response(200, json={"data": self.rows})
         if request.method == "DELETE":
+            if request.url.path in self.gone:
+                return httpx.Response(
+                    404, json={"error": {"code": "ResourceNotFound", "message": "-"}}
+                )
             self.deleted.append((request.url.path, request.url.params["api-version"]))
             return httpx.Response(204)
         return httpx.Response(405)
@@ -61,6 +67,19 @@ def test_associations_of_switched_off_features_are_deleted(repo: RepoPaths) -> N
     assert repr(rules["vminsights"].lower()) in query
     assert rules["changetracking"].lower() not in query
     assert fake.deleted == [(ASSOCIATION, vm_monitoring.ASSOCIATION_API)]
+
+
+@pytest.mark.req("FR-MGT-05")
+def test_cleanup_goes_on_when_an_association_is_already_gone(repo: RepoPaths) -> None:
+    """消そうとした関連付けが、もうない（仮想マシンごと消えている）ときも、残りを消し切ること。"""
+    platform = _with(config.load(repo.config), vm_insights=True, change_tracking=True)
+    other = ASSOCIATION.replace("vm-app", "vm-batch")
+    fake = FakeAzure([{"id": ASSOCIATION}, {"id": other}], gone=(ASSOCIATION,))
+
+    with ArmWriter(FakeCredential(), transport=httpx.MockTransport(fake.handler)) as arm:
+        vm_monitoring.delete(arm, vm_monitoring.leftovers(arm, platform, destroy=True))
+
+    assert fake.deleted == [(other, vm_monitoring.ASSOCIATION_API)]
 
 
 @pytest.mark.req("FR-MGT-05")

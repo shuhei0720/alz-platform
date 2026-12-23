@@ -68,7 +68,11 @@ def leftovers(
 
 
 def delete(arm: ArmClient, found: list[tuple[str, str]]) -> None:
-    """ルールを消す。"""
+    """ルールを消す。もうないものは、消えたものとして進む。
+
+    基盤の削除では、接続のスタックと払い出しのスタックが、先にリソースグループごと消している。
+    そのルールが Resource Graph にまだ残っていると、消そうとしたときには、もうない。
+    """
     writer = arm_writer(arm)
     for rule_id, rule_type in found:
-        writer.delete(rule_id, RULE_APIS[rule_type])
+        writer.delete(rule_id, RULE_APIS[rule_type], missing_ok=True)

@@ -36,6 +36,10 @@ resource "azapi_resource_action" "sentinel_activity_log" {
     create = "10m"
     update = "10m"
   }
+
+  # 運用ログへ送る設定（activity-log.tf）の後に置く。ゼロからのデプロイでは、2 本を同じ apply で作る。
+  # 同じサブスクリプションへの設定を同時に書かないように、順に作る。
+  depends_on = [azapi_resource_action.activity_log]
 }
 
 resource "azapi_resource_action" "sentinel_activity_log_off" {

@@ -375,9 +375,19 @@ class ArmWriter(ArmClient):
         self._wait(response)
         return response.json() if response.content else {}
 
-    def delete(self, path: str, api_version: str) -> None:
-        """リソースを消し、終わるまで待つ。"""
-        response = self._request("DELETE", path, params={"api-version": api_version})
+    def delete(self, path: str, api_version: str, *, missing_ok: bool = False) -> None:
+        """リソースを消し、終わるまで待つ。
+
+        `missing_ok` のときは、もうないもの（404）を、消えたものとして扱う。
+        Resource Graph で探したものは、消えた後もしばらく結果に残るので、消す時点では、
+        リソースグループごとなくなっていることがある。
+        """
+        try:
+            response = self._request("DELETE", path, params={"api-version": api_version})
+        except ArmError as error:
+            if missing_ok and error.status_code == 404:
+                return
+            raise
         self._wait(response)
 
     def begin(self, path: str, api_version: str, body: dict[str, Any] | None = None) -> None:

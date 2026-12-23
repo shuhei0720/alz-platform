@@ -14,7 +14,8 @@
 # ほかのサブネットの範囲は動かない。
 #
 # 同じ VNet への操作は、Azure が 1 つずつしか受け付けない。サブネット、DNS Private Resolver、ファイアウォール、
-# ExpressRoute、VPN、Bastion の順に、depends_on で並べる。
+# ゲートウェイ（ExpressRoute と VPN は同時に作る）、Bastion の順に、depends_on で並べる。
+# 同時に作るものと、順番の外にあるもの（フローログなど）が重なったときは、retry でやり直す。
 
 locals {
   gateway = module.config.hub_gateway
@@ -121,6 +122,15 @@ locals {
 
   # ファイアウォールのポリシーとルールのまとまりは、同時に 1 つしか変えられない。待ってやり直す。
   retry_policy_busy = module.config.retry.policy_busy
+
+  # 同じ VNet を使う操作が重なったときに、Azure が返すコード。待ってやり直す。
+  # 3 つ目は、参照先（サブネットなど）を、ほかの操作が更新している途中のとき。参照先が失敗の状態（Failed）の
+  # ときは、待っても直らないので、やり直さない（文面の「in Updating state」まで見る）。
+  retry_vnet_busy = [
+    "AnotherOperationInProgress",
+    "InUseSubnetCannotBeUpdated",
+    "(?s)ReferencedResourceNotProvisioned.*in Updating state",
+  ]
 }
 
 data "azapi_resource_action" "locations" {
@@ -155,7 +165,7 @@ resource "azapi_resource" "hub_subnet" {
 
   # 同じ VNet への変更は、同時に 1 つだけ。
   locks = [azapi_resource.hub[each.value.region].id]
-  retry = { error_message_regex = concat(module.config.retry.transport, ["AnotherOperationInProgress", "InUseSubnetCannotBeUpdated"]) }
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_vnet_busy) }
 }
 
 # ハブのサブネットの NSG。DNS Private Resolver のサブネットは、既定の規則（VNet の中とピアリング先からは通す）だけでよい。
@@ -171,6 +181,8 @@ resource "azapi_resource" "hub_nsg" {
   body = {
     properties = { securityRules = each.value.kind == "bas" ? local.bastion_rules : [] }
   }
+
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_not_ready) }
 }
 
 # GatewaySubnet の経路表。オンプレミスからスポークへの通信を、ファイアウォールに通す。
@@ -190,6 +202,8 @@ resource "azapi_resource" "gateway_routes" {
       disableBgpRoutePropagation = false
     }
   }
+
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_not_ready) }
 
   # 経路は、払い出しのスタックが子として足す。ここで本体を書き直すと、経路が消える。
   # タグは、main.tf の hub_tags が持つ。
@@ -215,6 +229,8 @@ resource "azapi_resource" "public_ip" {
       local.toggles.ddos_protection == "ip" ? { ddosSettings = { protectionMode = "Enabled" } } : {},
     )
   })
+
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_not_ready) }
 }
 
 # --- Azure Firewall ---------------------------------------------------------------
@@ -325,7 +341,8 @@ resource "azapi_resource" "firewall" {
 
   response_export_values = ["properties.ipConfigurations"]
 
-  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_policy_busy, ["InUseSubnetCannotBeUpdated"]) }
+  # 2 つの一覧は、同じコードを含む。azapi は、同じ値が 2 つあると断るので、重なりを除く。
+  retry = { error_message_regex = distinct(concat(module.config.retry.transport, local.retry_policy_busy, local.retry_vnet_busy)) }
 
   lifecycle {
     # 作った直後は、Azure が IP をまだ返さないことがある（実環境で確かめた）。そのときは、次の plan で確かめる。
@@ -400,7 +417,7 @@ resource "azapi_resource" "gateway" {
     })
   }
 
-  retry = { error_message_regex = concat(module.config.retry.transport, ["AnotherOperationInProgress", "InUseSubnetCannotBeUpdated"]) }
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_vnet_busy) }
 
   timeouts {
     create = "120m"
@@ -455,7 +472,7 @@ resource "azapi_resource" "resolver_inbound" {
   response_export_values = ["properties.ipConfigurations"]
 
   # ゲートウェイと並んで、ハブの VNet のサブネットを使う。VNet の操作が重なったら、やり直す。
-  retry = { error_message_regex = concat(module.config.retry.transport, ["AnotherOperationInProgress", "InUseSubnetCannotBeUpdated"]) }
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_vnet_busy) }
 }
 
 # 送り口。転送ルールに当てはまる名前を、オンプレミスなどの DNS サーバーへ送る。
@@ -474,7 +491,7 @@ resource "azapi_resource" "resolver_outbound" {
     }
   }
 
-  retry = { error_message_regex = concat(module.config.retry.transport, ["AnotherOperationInProgress", "InUseSubnetCannotBeUpdated"]) }
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_vnet_busy) }
 
   depends_on = [azapi_resource.resolver_inbound]
 }
@@ -529,6 +546,9 @@ resource "azapi_resource" "forwarding_link" {
       virtualNetwork = { id = azapi_resource.hub[each.key].id }
     }
   }
+
+  # ファイアウォールの作成と並んで、ハブの VNet を使う。VNet の操作が重なったら、やり直す。
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_vnet_busy) }
 }
 
 # --- Azure Bastion ----------------------------------------------------------------
@@ -559,7 +579,7 @@ resource "azapi_resource" "bastion" {
     )
   }
 
-  retry = { error_message_regex = concat(module.config.retry.transport, ["AnotherOperationInProgress", "InUseSubnetCannotBeUpdated"]) }
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_vnet_busy) }
 
   # SKU を上げるのは、その場の更新になる。作るのと同じくらいかかる。
   timeouts {
@@ -585,4 +605,6 @@ resource "azapi_resource" "ddos_plan" {
   tags      = local.tags
 
   body = {}
+
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_not_ready) }
 }

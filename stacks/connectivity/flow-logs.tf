@@ -41,7 +41,8 @@ resource "azapi_resource" "hub_flow_log" {
   }
 
   response_export_values = []
+  # 最後のコードは、ハブの VNet のほかの操作（サブネットの作成など）と重なったとき。
   retry = {
-    error_message_regex = concat(module.config.retry.transport, local.retry_not_ready, ["ParentResourceNotFound"])
+    error_message_regex = concat(module.config.retry.transport, local.retry_not_ready, ["ParentResourceNotFound", "AnotherOperationInProgress"])
   }
 }

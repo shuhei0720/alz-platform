@@ -5,7 +5,7 @@ status: approved
 updated: 2026-12-22
 summary: AVNM and IPAM, hub and spoke, DNS, production parts, VNet growth, and detaching before removing parts
 minutes: 40
-source_hash: "83a690efaac0"
+source_hash: "aff3ecc503ce"
 ---
 
 # Network
@@ -435,7 +435,7 @@ There is one firewall (`afw-<root_id>-<short name>`) and one policy (`afwp-<root
     )
 ```
 
-(Lines 236 to 250 of [stacks/connectivity/hub.tf](../../stacks/connectivity/hub.tf))
+(Lines 252 to 266 of [stacks/connectivity/hub.tf](../../stacks/connectivity/hub.tf))
 
 - The SKU is `Standard` or `Premium`. `Basic` cannot be chosen because it has no DNS proxy.
 - The name of the policy carries the SKU, because a policy of a higher SKU cannot be attached to a firewall of a lower SKU. When the SKU changes, the policy of the new SKU is created first, the firewall is switched, and then the old policy is deleted. The rules of each landing zone are deleted together with the old policy and are created again by the vending stack in the same run, so they stop in the meantime (up to about 35 minutes) ([ADR-0049](../adr/ADR-0049-firewall-sku-change.en.md)).

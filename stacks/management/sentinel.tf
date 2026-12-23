@@ -100,6 +100,17 @@ resource "azapi_resource_action" "sentinel_solution_tags" {
     tags = local.tags
   }
 
+  # 有効にした直後で、Azure がソリューションを置き終えていないと、まだない（404）と断られる。
+  # 待つのは 10 分まで（それでもないなら、待っても現れない）。
+  retry = {
+    error_message_regex = concat(module.config.retry.transport, ["ResourceNotFound"])
+  }
+
+  timeouts {
+    create = "10m"
+    update = "10m"
+  }
+
   depends_on = [azapi_resource.sentinel]
 }
 
@@ -128,5 +139,7 @@ resource "azapi_resource" "management_group_sentinel_logs" {
     create = "10m"
   }
 
-  depends_on = [azapi_resource.sentinel]
+  # 同じ管理グループの、運用ログへ送る設定（diagnostics.tf）の後に置く。ゼロからのデプロイでは、
+  # 2 本を同じ apply で作る。同じ対象への設定を同時に書かないように、順に作る。
+  depends_on = [azapi_resource.sentinel, azapi_resource.management_group_logs]
 }
