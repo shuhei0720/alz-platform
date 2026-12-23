@@ -60,10 +60,16 @@ jobs:
       # azure/login と同じことを、Azure CLI だけで行う（チームのアプリには、シークレットがない）。
       - name: Sign in as the team's application
         run: |
-          token="$(curl -fsS -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+          token="$(curl -fsS --retry 5 --retry-all-errors \
+            -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
             "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=api://AzureADTokenExchange" | jq -r .value)"
-          az login --service-principal --username "$CLIENT_ID" --tenant "$TENANT_ID" \
-            --federated-token "$token" --output none
+          # つながらなかったときに備えて、3 回まで試す（トークンは、数分は使える）。
+          for attempt in 1 2 3; do
+            if az login --service-principal --username "$CLIENT_ID" --tenant "$TENANT_ID" \
+              --federated-token "$token" --output none; then break; fi
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            sleep 10
+          done
           az account set --subscription "$SUBSCRIPTION_ID"
 
       # SSH の鍵は、デプロイのたびに作って捨てる（だれもサインインしない）。

@@ -129,7 +129,7 @@ resource "azapi_resource" "placement" {
 
   body = {}
 
-  retry = { error_message_regex = concat(local.retry_not_ready, ["AuthorizationFailed"]) }
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_not_ready, ["AuthorizationFailed"]) }
 }
 
 # 払い出しの名前のタグ（landing_zone）。予約の購入のスタックとポータルが、新しく作ったサブスクリプションを、
@@ -145,7 +145,7 @@ resource "azapi_update_resource" "subscription_tag" {
     properties = { tags = { landing_zone = var.name } }
   }
 
-  retry = { error_message_regex = concat(local.retry_not_ready, ["AuthorizationFailed"]) }
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_not_ready, ["AuthorizationFailed"]) }
 }
 
 # --- リソースプロバイダー -------------------------------------------------------
@@ -162,7 +162,7 @@ resource "azapi_resource_action" "provider" {
   action      = "providers/${each.key}/register"
   method      = "POST"
 
-  retry = { error_message_regex = local.retry_not_ready }
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_not_ready) }
 
   # 機能は、登録した後のリソースプロバイダーの登録で行き渡る。
   depends_on = [azapi_resource_action.encryption_at_host]
@@ -180,7 +180,7 @@ resource "azapi_resource_action" "encryption_at_host" {
 
   body = { properties = {} }
 
-  retry = { error_message_regex = local.retry_not_ready }
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_not_ready) }
 }
 
 # --- 使う人 ---------------------------------------------------------------------
@@ -242,7 +242,7 @@ resource "azapi_resource" "access" {
   # 割り当て先は更新できない。
   replace_triggers_refs = ["properties.principalId"]
 
-  retry = { error_message_regex = concat(local.retry_not_ready, ["PrincipalNotFound"]) }
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_not_ready, ["PrincipalNotFound"]) }
 }
 
 # --- 予算 -----------------------------------------------------------------------
@@ -278,7 +278,7 @@ resource "azapi_resource" "budget" {
     }
   }
 
-  retry = { error_message_regex = local.retry_not_ready }
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_not_ready) }
 
   lifecycle {
     ignore_changes = [body.properties.timePeriod]

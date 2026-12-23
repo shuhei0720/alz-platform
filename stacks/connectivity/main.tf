@@ -90,7 +90,7 @@ resource "azapi_resource" "hub" {
 
   response_export_values = ["properties.addressSpace.addressPrefixes"]
 
-  retry = { error_message_regex = local.retry_not_ready }
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_not_ready) }
 
   # サブネット（hub.tf）は子として作る。VNet の本体を書き直すと、書いていないサブネットが消えるので、
   # 作ったあとは本体とタグを差分の対象にしない。DDoS 保護プランへの関連付けは、ポリシーが行う。
@@ -123,5 +123,5 @@ resource "azapi_update_resource" "hub_tags" {
 
   # 同じ VNet への操作は、1 つずつ（サブネットと同じ鍵）。
   locks = [azapi_resource.hub[each.value.region].id]
-  retry = { error_message_regex = ["AnotherOperationInProgress"] }
+  retry = { error_message_regex = concat(module.config.retry.transport, ["AnotherOperationInProgress"]) }
 }

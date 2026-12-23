@@ -79,5 +79,5 @@ resource "azapi_resource_action" "reservation" {
   response_export_values = ["properties.provisioningState", "properties.reservationOrderId"]
 
   # 購入用の ID のロールは、払い出しのスタックが付けた直後のことがある。Azure に反映されるまでは断られる。
-  retry = { error_message_regex = ["AuthorizationFailed"] }
+  retry = { error_message_regex = concat(module.config.retry.transport, ["AuthorizationFailed"]) }
 }

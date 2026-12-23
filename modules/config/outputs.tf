@@ -229,6 +229,19 @@ output "hub_gateway" {
 
 locals {
   retry_on_write = "(?s)^(PUT|POST|PATCH) .*"
+  # 通信のエラー（接続のリセット、切断、時間切れなど）の文面。
+  # 1 つ目は、応答が返る前に切れたとき。
+  # `Get "https://management.azure.com/…": read tcp …: read: connection reset by peer` の形になる。
+  # 2 つ目からは、応答の本文を受け取っている途中で切れたとき。Go の通信のエラーの文面が、そのまま出る
+  # （`read tcp …: read: connection reset by peer`、`unexpected EOF`、HTTP/2 のエラー）。
+  # どれも、応答が返ったときの文面（`GET https://…` で始まる）には、当たらない。
+  retry_transport = [
+    "(Delete|Get|Head|Patch|Post|Put) \"https://[^\"]+\": ",
+    "^(read|write) tcp [^ ]+: ",
+    "^unexpected EOF$",
+    "^http2: ",
+    "^stream error: ",
+  ]
 }
 
 output "retry" {
@@ -243,6 +256,16 @@ output "retry" {
     # PolicySetDefinitionNotFound は、必ずこれを前に付ける（tests/unit/test_terraform_retry.py が確かめる）。
     # Private DNS ゾーンの ResourceNotFound だけは、付けない（作成の完了を待つ途中の読み取りで要る）。
     on_write = local.retry_on_write
+    # 通信のエラーは、いつもやり直す。azapi の retry に書く error_message_regex には、必ずこれを入れる
+    # （tests/unit/test_terraform_retry.py が確かめる）。
+    # azapi は、retry を書いたリソースでは、ここに書いたエラーと、混雑の応答（408、429、5xx）しか
+    # やり直さない。retry を書かなければやり直す通信のエラーも、書くとやり直さなくなる
+    # （azapi 2.14.0 で確認。2026-12-23 に、plan の読み取りが接続のリセット 1 回で失敗した）。
+    # 待つのは、リソースの timeouts まで（読み取りは 5 分）。
+    # 本文の途中で切れたときにやり直せるのは、GET、PUT、DELETE だけ（POST と PATCH は、azapi が使う
+    # azcore が、やり直せないエラーとして扱う）。HTTP/2 の文面は、Go のソースから取った（手元では
+    # 再現していない）。
+    transport = local.retry_transport
     # 作ったばかりのリソースグループや、登録したばかりのリソースプロバイダーは、反映されるまで少し時間がかかる。
     not_ready = ["MissingSubscriptionRegistration", "${local.retry_on_write}ResourceGroupNotFound"]
     # ファイアウォールのポリシーとルールのまとまりは、同時に 1 つしか変えられない（接続のスタックと、払い出しごとのルール）。

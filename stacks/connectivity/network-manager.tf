@@ -36,7 +36,7 @@ resource "azapi_resource" "network_manager" {
   }
 
   # 消すとき、プールの削除が裏で終わるまでは「子が残っている」と断られる。待ってやり直す。
-  retry = { error_message_regex = concat(local.retry_not_ready, ["CannotDeleteResource"]) }
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_not_ready, ["CannotDeleteResource"]) }
 }
 
 # --- アドレスのプール -----------------------------------------------------------
@@ -76,7 +76,7 @@ resource "azapi_resource" "region_pool" {
     }
   }
 
-  retry = { error_message_regex = local.retry_pool_busy }
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_pool_busy) }
 }
 
 resource "azapi_resource" "purpose_pool" {
@@ -101,7 +101,7 @@ resource "azapi_resource" "purpose_pool" {
     }
   }
 
-  retry = { error_message_regex = local.retry_pool_busy }
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_pool_busy) }
 }
 
 # --- アドレスの予約 -------------------------------------------------------------
@@ -123,7 +123,7 @@ resource "azapi_resource" "reservation" {
     }
   }
 
-  retry = { error_message_regex = local.retry_pool_busy }
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_pool_busy) }
 
   # プールは、命名規則から組み立てた ID で指す。作る順と消す順を、ここで決める。
   depends_on = [azapi_resource.region_pool, azapi_resource.purpose_pool]

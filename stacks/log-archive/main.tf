@@ -113,7 +113,7 @@ resource "azapi_resource" "archive_storage" {
   }
 
   response_export_values = []
-  retry                  = { error_message_regex = local.retry_not_ready }
+  retry                  = { error_message_regex = concat(module.config.retry.transport, local.retry_not_ready) }
 
   depends_on = [azapi_resource_action.provider]
 }

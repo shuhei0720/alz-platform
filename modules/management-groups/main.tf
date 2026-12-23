@@ -39,7 +39,7 @@ locals {
 
   # 管理グループは、作成・削除の直後に、まわりの操作が一時的に失敗することがある。
   retry = {
-    error_message_regex = [
+    error_message_regex = concat(module.config.retry.transport, [
       # 削除した直後に同じ名前で作り直すと、作成者へのロール割り当てに失敗することがある
       "could not be reconciled",
       "MalformedRoleAssignmentRequest",
@@ -51,7 +51,7 @@ locals {
       "contains child",
       # 権限の伝搬待ち
       "AuthorizationFailed",
-    ]
+    ])
     interval_seconds     = 15
     max_interval_seconds = 60
   }

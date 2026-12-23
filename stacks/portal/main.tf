@@ -107,7 +107,7 @@ resource "azapi_resource" "app" {
 
   # このスタックの ID へのロールの割り当て（bootstrap スタック）は、効くまでに数分かかることがある。
   retry = {
-    error_message_regex = ["AuthorizationFailed", "LinkedAuthorizationFailed"]
+    error_message_regex = concat(module.config.retry.transport, ["AuthorizationFailed", "LinkedAuthorizationFailed"])
   }
 
   timeouts {
@@ -217,7 +217,7 @@ resource "azapi_resource" "notify" {
 
   # このスタックの ID へのロールの割り当て（bootstrap スタック）は、効くまでに数分かかることがある。
   retry = {
-    error_message_regex = ["AuthorizationFailed", "LinkedAuthorizationFailed"]
+    error_message_regex = concat(module.config.retry.transport, ["AuthorizationFailed", "LinkedAuthorizationFailed"])
   }
 }
 
@@ -238,7 +238,7 @@ resource "azapi_resource" "email_service" {
   }
 
   retry = {
-    error_message_regex = ["AuthorizationFailed", "LinkedAuthorizationFailed"]
+    error_message_regex = concat(module.config.retry.transport, ["AuthorizationFailed", "LinkedAuthorizationFailed"])
   }
 }
 
@@ -317,7 +317,7 @@ resource "azapi_resource" "content_filter" {
   }
 
   retry = {
-    error_message_regex = ["AuthorizationFailed", "LinkedAuthorizationFailed"]
+    error_message_regex = concat(module.config.retry.transport, ["AuthorizationFailed", "LinkedAuthorizationFailed"])
   }
 }
 
@@ -341,7 +341,7 @@ resource "azapi_resource" "model" {
 
   # 同じリソースの配置は、1 つずつしか変えられない（ほかの変更の途中だと、断られる）。
   retry = {
-    error_message_regex = ["AuthorizationFailed", "LinkedAuthorizationFailed", "RequestConflict", "AnotherOperationInProgress"]
+    error_message_regex = concat(module.config.retry.transport, ["AuthorizationFailed", "LinkedAuthorizationFailed", "RequestConflict", "AnotherOperationInProgress"])
   }
 }
 

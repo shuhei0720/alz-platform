@@ -18,7 +18,7 @@ resource "azapi_resource" "service_health_group" {
 
   body = {}
 
-  retry = { error_message_regex = var.retry_errors }
+  retry = { error_message_regex = concat(module.config.retry.transport, var.retry_errors) }
 }
 
 resource "azapi_resource" "service_health_action_group" {
@@ -43,7 +43,7 @@ resource "azapi_resource" "service_health_action_group" {
     }
   }
 
-  retry = { error_message_regex = var.retry_errors }
+  retry = { error_message_regex = concat(module.config.retry.transport, var.retry_errors) }
 }
 
 # 種類（障害、メンテナンスなど）では絞らない。新しい種類が増えても届く。
@@ -68,5 +68,5 @@ resource "azapi_resource" "service_health_alert" {
     }
   }
 
-  retry = { error_message_regex = var.retry_errors }
+  retry = { error_message_regex = concat(module.config.retry.transport, var.retry_errors) }
 }

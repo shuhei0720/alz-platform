@@ -263,21 +263,51 @@ class ArmClient:
     ) -> httpx.Response:
         if resend is None:
             resend = method in RESEND_METHODS
-        for attempt in range(1, self._max_attempts + 1):
-            try:
-                response = self._http.request(method, url, headers=self._headers(), **kwargs)
-            except httpx.TransportError:
-                # 2026-12-20、修復の完了待ちの GET が、接続のリセットで落ちた。
-                if not resend or attempt == self._max_attempts:
-                    raise
-                self._sleep(2.0**attempt)
-                continue
-            if response.status_code not in RETRY_STATUS or attempt == self._max_attempts:
-                break
-            self._sleep(_retry_delay(response, attempt))
+        response = send(
+            self._http,
+            method,
+            url,
+            headers=self._headers,
+            resend=resend,
+            max_attempts=self._max_attempts,
+            sleep=self._sleep,
+            **kwargs,
+        )
         if response.is_error:
             raise ArmError(response)
         return response
+
+
+def send(
+    http: httpx.Client,
+    method: str,
+    url: str | httpx.URL,
+    *,
+    headers: Callable[[], dict[str, str]],
+    resend: bool,
+    max_attempts: int = 5,
+    sleep: Callable[[float], None] = time.sleep,
+    **kwargs: Any,
+) -> httpx.Response:
+    """要求を送る。混雑の応答（429、5xx）と、通信の切断は、待ってやり直す。
+
+    通信が途中で切れたときにやり直すのは、`resend` のときだけ（繰り返しても結果が変わらない要求）。
+    `headers` は、試すたびに呼ぶ（待つ間にトークンの期限が来ても、取り直せる）。
+    エラーの応答も、そのまま返す。例外にするのは、呼ぶ側。
+    """
+    for attempt in range(1, max_attempts + 1):
+        try:
+            response = http.request(method, url, headers=headers(), **kwargs)
+        except httpx.TransportError:
+            # 2026-12-20、修復の完了待ちの GET が、接続のリセットで落ちた。
+            if not resend or attempt == max_attempts:
+                raise
+            sleep(2.0**attempt)
+            continue
+        if response.status_code not in RETRY_STATUS or attempt == max_attempts:
+            break
+        sleep(_retry_delay(response, attempt))
+    return response
 
 
 def _retry_delay(response: httpx.Response, attempt: int) -> float:

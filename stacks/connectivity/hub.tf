@@ -155,7 +155,7 @@ resource "azapi_resource" "hub_subnet" {
 
   # 同じ VNet への変更は、同時に 1 つだけ。
   locks = [azapi_resource.hub[each.value.region].id]
-  retry = { error_message_regex = ["AnotherOperationInProgress", "InUseSubnetCannotBeUpdated"] }
+  retry = { error_message_regex = concat(module.config.retry.transport, ["AnotherOperationInProgress", "InUseSubnetCannotBeUpdated"]) }
 }
 
 # ハブのサブネットの NSG。DNS Private Resolver のサブネットは、既定の規則（VNet の中とピアリング先からは通す）だけでよい。
@@ -250,7 +250,7 @@ resource "azapi_resource" "firewall_policy" {
     )
   }
 
-  retry = { error_message_regex = local.retry_policy_busy }
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_policy_busy) }
 
   lifecycle {
     create_before_destroy = true
@@ -281,7 +281,7 @@ resource "azapi_resource" "common_firewall_rules" {
     }
   }
 
-  retry = { error_message_regex = local.retry_policy_busy }
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_policy_busy) }
 
   # ポリシーを作り直すときは、新しいポリシーに先に作る（ファイアウォールが切り替わった時点で、共通ルールが効いている）。
   lifecycle {
@@ -325,7 +325,7 @@ resource "azapi_resource" "firewall" {
 
   response_export_values = ["properties.ipConfigurations"]
 
-  retry = { error_message_regex = concat(local.retry_policy_busy, ["InUseSubnetCannotBeUpdated"]) }
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_policy_busy, ["InUseSubnetCannotBeUpdated"]) }
 
   lifecycle {
     # 作った直後は、Azure が IP をまだ返さないことがある（実環境で確かめた）。そのときは、次の plan で確かめる。
@@ -400,7 +400,7 @@ resource "azapi_resource" "gateway" {
     })
   }
 
-  retry = { error_message_regex = ["AnotherOperationInProgress", "InUseSubnetCannotBeUpdated"] }
+  retry = { error_message_regex = concat(module.config.retry.transport, ["AnotherOperationInProgress", "InUseSubnetCannotBeUpdated"]) }
 
   timeouts {
     create = "120m"
@@ -428,7 +428,7 @@ resource "azapi_resource" "resolver" {
     }
   }
 
-  retry = { error_message_regex = ["AnotherOperationInProgress"] }
+  retry = { error_message_regex = concat(module.config.retry.transport, ["AnotherOperationInProgress"]) }
 
   depends_on = [azapi_resource.hub_subnet]
 }
@@ -455,7 +455,7 @@ resource "azapi_resource" "resolver_inbound" {
   response_export_values = ["properties.ipConfigurations"]
 
   # ゲートウェイと並んで、ハブの VNet のサブネットを使う。VNet の操作が重なったら、やり直す。
-  retry = { error_message_regex = ["AnotherOperationInProgress", "InUseSubnetCannotBeUpdated"] }
+  retry = { error_message_regex = concat(module.config.retry.transport, ["AnotherOperationInProgress", "InUseSubnetCannotBeUpdated"]) }
 }
 
 # 送り口。転送ルールに当てはまる名前を、オンプレミスなどの DNS サーバーへ送る。
@@ -474,7 +474,7 @@ resource "azapi_resource" "resolver_outbound" {
     }
   }
 
-  retry = { error_message_regex = ["AnotherOperationInProgress", "InUseSubnetCannotBeUpdated"] }
+  retry = { error_message_regex = concat(module.config.retry.transport, ["AnotherOperationInProgress", "InUseSubnetCannotBeUpdated"]) }
 
   depends_on = [azapi_resource.resolver_inbound]
 }
@@ -559,7 +559,7 @@ resource "azapi_resource" "bastion" {
     )
   }
 
-  retry = { error_message_regex = ["AnotherOperationInProgress", "InUseSubnetCannotBeUpdated"] }
+  retry = { error_message_regex = concat(module.config.retry.transport, ["AnotherOperationInProgress", "InUseSubnetCannotBeUpdated"]) }
 
   # SKU を上げるのは、その場の更新になる。作るのと同じくらいかかる。
   timeouts {

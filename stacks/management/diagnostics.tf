@@ -29,7 +29,7 @@ resource "azapi_resource" "management_group_logs" {
 
   # このスタックの ID へのロールの割り当て（bootstrap スタック）は、効くまでに数分かかることがある。
   retry = {
-    error_message_regex = ["AuthorizationFailed"]
+    error_message_regex = concat(module.config.retry.transport, ["AuthorizationFailed"])
   }
 
   timeouts {

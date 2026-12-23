@@ -15,7 +15,7 @@ import httpx
 
 from alzkit import config, naming
 from alzkit.api_versions import IDENTITY_API
-from alzkit.arm import ArmClient, TokenCredential
+from alzkit.arm import ArmClient, TokenCredential, send
 from alzkit.config import Platform, Stack
 
 STATE_KEY = "terraform.tfstate"
@@ -90,7 +90,7 @@ def _storage(
     path: str,
     transport: httpx.BaseTransport | None,
 ) -> httpx.Response | None:
-    """state 用のストレージを読む。なければ None。"""
+    """state 用のストレージを読む。なければ None。混雑の応答と通信の切断は、待ってやり直す。"""
     control = naming.control_plane(platform)
     url = f"https://{control.state_storage_account_name}.blob.core.windows.net/{path}"
     headers = {
@@ -98,7 +98,7 @@ def _storage(
         "x-ms-version": STORAGE_API_VERSION,
     }
     with httpx.Client(transport=transport, timeout=30) as http:
-        response = http.request(method, url, headers=headers)
+        response = send(http, method, url, headers=lambda: headers, resend=True)
     if response.status_code == 404:
         return None
     response.raise_for_status()

@@ -35,7 +35,7 @@ resource "azapi_resource" "agent_project" {
   response_export_values = ["identity.principalId"]
 
   # 同じ Foundry のリソースの中の変更は、1 つずつしか通らない（ほかの払い出しと同時だと、断られる）。
-  retry = { error_message_regex = ["RequestConflict", "AnotherOperationInProgress"] }
+  retry = { error_message_regex = concat(module.config.retry.transport, ["RequestConflict", "AnotherOperationInProgress"]) }
 }
 
 # ARM MCP サーバーへの接続。プロジェクトのマネージド ID で認証する。
@@ -81,5 +81,5 @@ resource "azapi_resource" "agent_reader" {
   replace_triggers_refs = ["properties.principalId"]
 
   # 作ったばかりの ID は、Entra ID に反映されるまで少しかかる。
-  retry = { error_message_regex = concat(local.retry_not_ready, ["PrincipalNotFound"]) }
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_not_ready, ["PrincipalNotFound"]) }
 }

@@ -32,7 +32,7 @@ resource "azapi_resource" "zone" {
 
   # 作った直後のゾーンは、読み取りが「見つからない」になることがある。待ってやり直す。
   # やり直さないと、ゾーンはあるのに state に入らず、次の apply が「すでにある」で止まる。
-  retry = { error_message_regex = concat(local.retry_not_ready, ["ResourceNotFound"]) }
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_not_ready, ["ResourceNotFound"]) }
 }
 
 # ファイアウォールの DNS プロキシ（と DNS Private Resolver）は、ハブの VNet で名前を引く。
@@ -57,7 +57,7 @@ resource "azapi_resource" "hub_zone_link" {
     }
   }
 
-  retry = { error_message_regex = ["ResourceNotFound"] }
+  retry = { error_message_regex = concat(module.config.retry.transport, ["ResourceNotFound"]) }
 }
 
 # --- カスタムの Private DNS ゾーンの置き場所 -------------------------------------
@@ -137,6 +137,6 @@ resource "azapi_resource" "custom_dns_role" {
 
   # 作ったばかりのリソースグループが、ロール割り当て側からまだ見えないことがある。
   retry = {
-    error_message_regex = ["PrincipalNotFound", "${module.config.retry.on_write}ResourceGroupNotFound", "RoleDefinitionDoesNotExist"]
+    error_message_regex = concat(module.config.retry.transport, ["PrincipalNotFound", "${module.config.retry.on_write}ResourceGroupNotFound", "RoleDefinitionDoesNotExist"])
   }
 }

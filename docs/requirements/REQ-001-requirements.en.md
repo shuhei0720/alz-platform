@@ -3,7 +3,7 @@ id: REQ-001
 title: Requirements
 status: approved
 updated: 2026-12-22
-source_hash: "bd27ab98b651"
+source_hash: "9f035266d3de"
 ---
 
 # Requirements
@@ -369,6 +369,7 @@ Items that have been confirmed:
 | Whether an app registration can be recreated with the same unique name as a deleted one | Not while it remains in deleted items for 30 days (`ObjectConflict`). After it is permanently deleted from deleted items, it can be created. Groups can be recreated (2026-12-19, live environment) |
 | What an identity gets when it reads a group it used to own after the group is gone | An identity without a permission to read groups (only `Group.Create`) gets 403 (`Authorization_RequestDenied`), not 404. An identity with `Group.ReadBasic.All` reads it as gone, and the next apply recreates the group (2026-12-22, live environment) |
 | How long a Microsoft Graph permission added by seeding takes to work for a pipeline identity | 30 to 35 minutes. The assignment shows up in the list at once. It is late to reach the new tokens of that identity (an apply 30 minutes after the addition got 403; the rerun 35 minutes after succeeded. 2026-12-22, live environment) |
+| Whether azapi retries a dropped connection (a connection reset and the like) by itself | A resource without `retry` does. A resource with `retry` retries only the errors that match `error_message_regex` and the busy responses (408, 429, 5xx), and fails on a single dropped connection. Every `retry` must include the pattern for transport errors (`module.config.retry.transport`) (2026-12-23: a read during plan failed in the live environment. Confirmed with azapi 2.14.0 against a fake server that resets the connection, for read, create and delete. The error text differs between a connection dropped before the response and one dropped in the middle of the response body, so the pattern covers both. A POST or PATCH dropped in the middle of the body cannot be retried) |
 | Whether federated credentials can be added to an app registration at the same time | Occasionally refused with "a property with the same value exists" (400). Retrying succeeds (2026-12-19, live environment) |
 | Whether users can be created with application permissions | They can be created with `User.Create` (they are made to change the password at the first sign-in). The same sign-in name is refused with 400, and weak passwords and domains not in the tenant are also refused with 400. Changing and deleting created users returns 403. Right after creation, searching by sign-in name does not find them, and adding them to a group returns 400 after about 1 second and succeeds after about 10 seconds (2026-12-19, live environment) |
 | Whether guests can be invited | In the verification tenant, invitations are refused with 403 (Guest invitations not allowed for your company) with `User.Invite.All`, the Guest Inviter role, or Global Administrator. Relaxing the invitation settings does not change this (2026-12-19, live environment; the settings were reverted) |
