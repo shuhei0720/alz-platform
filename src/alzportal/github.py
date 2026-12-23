@@ -26,10 +26,10 @@ from typing import Any
 import httpx
 from azure.core.exceptions import AzureError
 
-from alzkit.config import Platform
+from alzkit.config import GitHubRepository
 from alzportal.cache import TtlCache
 from alzportal.i18n import t
-from alzportal.vault import Key, SigningKey, VaultError
+from alzportal.vault import Key, Signer, VaultError
 
 log = logging.getLogger("alzportal")
 
@@ -93,6 +93,71 @@ class GitHubError(Exception):
         self.status = status
 
 
+def client(
+    api_url: str = API_URL, transport: httpx.BaseTransport | None = None, timeout: float = 10
+) -> httpx.Client:
+    """GitHub の API を呼ぶもの。認証は、呼ぶ側が付ける。"""
+    return httpx.Client(
+        base_url=api_url,
+        transport=transport,
+        timeout=timeout,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": API_VERSION,
+            "User-Agent": "alzportal",
+        },
+    )
+
+
+def manifest(name: str, *, home: str, callback: str, installed: str) -> dict[str, Any]:
+    """App を作るために GitHub へ送る設定（マニフェスト）。
+
+    `home` は App の紹介に出る URL、`callback` は作った後に戻す URL、`installed` は
+    インストールした後に戻す URL。
+    """
+    return {
+        # GitHub 全体で一意の名前が要る（34 文字まで）。GitHub の画面で変えられる。
+        "name": name[:34],
+        "url": home,
+        "description": "セルフサービスポータルが、申請を PR にするのに使う。",
+        "redirect_url": callback,
+        "setup_url": installed,
+        # GitHub からの通知は受けない（docs/design/DES-007-portal.md の 7 章）。
+        "hook_attributes": {"url": f"{home.rstrip('/')}/unused", "active": False},
+        "public": False,
+        "default_permissions": {name: access for name, (access, _) in permissions().items()},
+        "default_events": [],
+    }
+
+
+def convert(http: httpx.Client, code: str) -> dict[str, Any]:
+    """GitHub から戻ってきた符号を、App の ID と秘密鍵（`pem`）に引き換える。"""
+    if not _CODE.fullmatch(code):
+        raise SetupError("code")
+    try:
+        response = http.post(f"/app-manifests/{code}/conversions")
+    except httpx.HTTPError as error:
+        raise SetupError("github") from error
+    if response.is_error:
+        raise SetupError("code")
+    try:
+        app = response.json()
+        # 使うものがそろっているか。中身には鍵があるので、記録に書かない。
+        app["owner"]["id"], app["pem"], app["id"], app["slug"]
+    except (ValueError, KeyError, TypeError):
+        raise SetupError("github") from None
+    return dict(app)
+
+
+def app_token(key: Key, sign: Callable[[Key, bytes], bytes], now: float) -> str:
+    """App としての、10 分だけ使えるトークン。署名は `sign` に依頼する。"""
+    # 時計のずれに備えて、発行の時刻を 1 分前にする（GitHub の勧め）。
+    claims = {"iat": int(now) - 60, "exp": int(now) + 540, "iss": key.tags["app_id"]}
+    signing_input = f"{_encode({'alg': 'RS256', 'typ': 'JWT'})}.{_encode(claims)}"
+    signature = base64.urlsafe_b64encode(sign(key, signing_input.encode())).rstrip(b"=")
+    return f"{signing_input}.{signature.decode()}"
+
+
 class SetupError(Exception):
     """初期設定を進められない。`reason` は、画面に出す文言を選ぶための短い名前。"""
 
@@ -119,31 +184,23 @@ class AppStatus:
 class GitHubApp:
     def __init__(
         self,
-        platform: Platform,
-        key: SigningKey,
+        repository: GitHubRepository,
+        key: Signer,
         *,
+        root_id: str,
         portal_url: str,
         api_url: str = API_URL,
         web_url: str = WEB_URL,
         transport: httpx.BaseTransport | None = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
-        self._repository = platform.github
-        self._root_id = platform.root_id
+        self._repository = repository
+        self._root_id = root_id
         self._key = key
         self._portal_url = portal_url.rstrip("/")
         self._web_url = web_url.rstrip("/")
         self._clock = clock
-        self._http = httpx.Client(
-            base_url=api_url,
-            transport=transport,
-            timeout=10,
-            headers={
-                "Accept": "application/vnd.github+json",
-                "X-GitHub-Api-Version": API_VERSION,
-                "User-Agent": "alzportal",
-            },
-        )
+        self._http = client(api_url, transport)
         self._remembered = TtlCache(60)
         self._token: tuple[float, str] | None = None
         """インストールとしてのトークンと、使うのをやめる時刻。"""
@@ -176,46 +233,22 @@ class GitHubApp:
         )
         return {
             "action": f"{self._web_url}/{settings}/apps/new?state={state}",
-            "manifest": {
-                # GitHub 全体で一意の名前が要る（34 文字まで）。GitHub の画面で変えられる。
-                "name": f"{self._root_id}-portal-{owner}"[:34],
-                "url": self._portal_url,
-                "description": "セルフサービスポータルが、申請を PR にするのに使う。",
-                "redirect_url": f"{self._portal_url}/setup/github/callback",
-                # インストールしたあと、GitHub は、ここへ戻す。
-                "setup_url": f"{self._portal_url}/admin",
-                # GitHub からの通知は受けない（docs/design/DES-007-portal.md の 7 章）。
-                "hook_attributes": {"url": f"{self._portal_url}/unused", "active": False},
-                "public": False,
-                "default_permissions": {
-                    name: access for name, (access, _) in permissions().items()
-                },
-                "default_events": [],
-            },
+            "manifest": manifest(
+                f"{self._root_id}-portal-{owner}",
+                home=self._portal_url,
+                callback=f"{self._portal_url}/setup/github/callback",
+                installed=f"{self._portal_url}/admin",
+            ),
         }
 
     def complete(self, code: str) -> None:
         """GitHub から戻ってきた符号を、App の ID と秘密鍵に引き換え、鍵を取り込む。"""
-        if not _CODE.fullmatch(code):
-            raise SetupError("code")
-        try:
-            response = self._http.post(f"/app-manifests/{code}/conversions")
-        except httpx.HTTPError as error:
-            raise SetupError("github") from error
-        if response.is_error:
-            raise SetupError("code")
-        try:
-            app = response.json()
-            owner_id, pem = app["owner"]["id"], app["pem"]
-            tags = {"app_id": str(app["id"]), "slug": app["slug"]}
-        except (ValueError, KeyError, TypeError):
-            # 答えの形が、思っているものと違う。鍵を含むので、中身は記録に書かない。
-            raise SetupError("github") from None
+        app = convert(self._http, code)
         # 個人の画面で作った App は、その人のもの。リポジトリの所有者と違うと、使えない。
-        if owner_id != self._repository.owner_id:
+        if app["owner"]["id"] != self._repository.owner_id:
             raise SetupError("owner")
         try:
-            self._key.import_pem(pem, tags)
+            self._key.import_pem(app["pem"], {"app_id": str(app["id"]), "slug": app["slug"]})
         except (httpx.HTTPError, VaultError, AzureError) as error:
             # 鍵を含むリクエストが、例外の連鎖に残らないようにする。
             log.error("GitHub App の鍵を取り込めない: %s", type(error).__name__)
@@ -249,6 +282,23 @@ class GitHubApp:
             log.warning("GitHub を操作できない: %s %s -> %s", method, path, response.status_code)
             raise GitHubError(response.status_code, f"{method} {path}")
         return response.json() if response.content else None
+
+    def download(self, path: str) -> bytes:
+        """ファイルを受け取る。`path` は、リポジトリからの続き（`/tarball/main` など）。"""
+        repository = f"/repos/{self._repository.owner}/{self._repository.repository}"
+        try:
+            response = self._http.get(
+                repository + path,
+                headers={"Authorization": f"Bearer {self._installation_token()}"},
+                # GitHub は、ファイルの置き場所（codeload.github.com）へ案内する。
+                follow_redirects=True,
+                timeout=120,
+            )
+        except (httpx.HTTPError, VaultError, AzureError, KeyError) as error:
+            raise GitHubError(0, f"GET {path}") from error
+        if response.is_error:
+            raise GitHubError(response.status_code, f"GET {path}")
+        return response.content
 
     def _installation_token(self) -> str:
         """このリポジトリだけを操作できる、1 時間だけ使えるトークン。期限の 5 分前に取り直す。"""
@@ -329,14 +379,7 @@ class GitHubApp:
     # --- 認証 ---------------------------------------------------------------
 
     def _jwt(self, key: Key) -> str:
-        """App としての、10 分だけ使えるトークン。署名は、キーコンテナーに依頼する。"""
-        now = int(self._clock())
-        # 時計のずれに備えて、発行の時刻を 1 分前にする（GitHub の勧め）。
-        claims = {"iat": now - 60, "exp": now + 540, "iss": key.tags["app_id"]}
-        signing_input = f"{_encode({'alg': 'RS256', 'typ': 'JWT'})}.{_encode(claims)}"
-        signed = self._key.sign(key, signing_input.encode())
-        signature = base64.urlsafe_b64encode(signed).rstrip(b"=")
-        return f"{signing_input}.{signature.decode()}"
+        return app_token(key, self._key.sign, self._clock())
 
 
 def _encode(data: dict[str, Any]) -> str:

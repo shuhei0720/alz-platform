@@ -2,11 +2,10 @@
 #
 # - スタックごとの state の置き場所
 # - スタックを apply する CI 用の ID と、GitHub Actions の環境への信頼
-# - ポータルが Azure を読むのに使う ID
-# - それらの ID へのロール割り当て
+# - それらの ID と、ポータルの ID へのロール割り当て
 #
-# plan 用、bootstrap 用、directory 用の ID、state 用のストレージアカウント、最上位の管理グループは、
-# 種まき（uv run alzkit seed apply）が作る。このスタックはそれらを変更しない。
+# テナントの管理者にしか与えられない権限が要る CI 用の ID（下の seed_identities）、ポータルの ID、
+# state 用のストレージアカウント、最上位の管理グループは、種まきが作る。このスタックはそれらを変更しない。
 
 module "config" {
   source     = "../../modules/config"
@@ -18,9 +17,9 @@ locals {
   portal  = module.config.portal
   tags    = module.config.tags
 
-  # 種まきが作った ID。このスタックは読むだけ。
-  # directory（チームとアプリの登録）は、Microsoft Graph の権限が要るので、テナントの管理者が種まきで作る。
-  seed_identities = toset(["plan", "bootstrap", "directory"])
+  # 種まきが作った ID（src/alzkit/seed.py の IDENTITIES）。このスタックは読むだけ。
+  # Microsoft Graph、Entra ID の診断設定、請求の権限は、テナントの管理者にしか与えられない。
+  seed_identities = toset(["plan", "bootstrap", "directory", "management", "vending"])
 
   # スタックと、それを apply する ID（config/stacks.yaml）。ID の名前は、GitHub の環境の名前と同じ。
   # このスタック自身の state の置き場所と ID は種まきが作るので、ここでは作らない。
@@ -115,17 +114,12 @@ resource "azapi_resource" "evaluation_credential" {
   depends_on = [azapi_resource.federated_credential]
 }
 
-# --- ポータルの ID -------------------------------------------------------------
+# --- 種まきが作った ID ---------------------------------------------------------
 
-# ポータル（Container App）が、Azure を読むのに使う。GitHub Actions からは使えない（信頼を作らない）。
-resource "azapi_resource" "portal_identity" {
-  type      = "Microsoft.ManagedIdentity/userAssignedIdentities@2024-11-30"
-  parent_id = local.control.resource_group_id
-  name      = local.portal.identity_name
-  location  = local.control.location
-  tags      = local.tags
-
-  body = {}
+# ポータル（Container App）が、Azure を読むのに使う。
+data "azapi_resource" "portal_identity" {
+  type        = "Microsoft.ManagedIdentity/userAssignedIdentities@2024-11-30"
+  resource_id = local.portal.identity_id
 
   response_export_values = ["properties.principalId"]
 }

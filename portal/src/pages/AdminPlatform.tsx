@@ -106,7 +106,7 @@ const TEXT = defineText(
     destroyBody:
       "基盤が作ったものを、下から順に削除します。管理グループの階層、ポリシー、共有ネットワーク、ログ基盤、払い出しで作った VNet や予算、カスタムの Private DNS ゾーン（中のレコードごと）が消えます。",
     destroyKeeps:
-      "サブスクリプションそのものと、常設部分（このポータル、state、CI 用の ID）は残ります。利用者が作ったリソースも残りますが、払い出しのネットワークのリソースグループ（rg-<払い出しの名前>-network-<リージョン>）は、中に置かれたものごと消えます。払い出しの VNet を使っているもの（NIC やプライベートエンドポイントなど）が残っていると、削除は、払い出しのところで止まります。",
+      "サブスクリプションそのものと、常設部分（このポータル、state、CI 用の ID）、ログの書き出し先、チームのグループとアプリの登録は残ります。利用者が作ったリソースも残りますが、払い出しのネットワークのリソースグループ（rg-<払い出しの名前>-network-<リージョン>）は、中に置かれたものごと消えます。払い出しの VNet を使っているもの（NIC やプライベートエンドポイントなど）が残っていると、削除は、払い出しのところで止まります。",
     placedChecking: "払い出しのネットワークのリソースグループを確かめています…",
     placedNone: "払い出しのネットワークのリソースグループに、利用者が置いたリソースはありません。",
     placedUnreadable:
@@ -116,6 +116,9 @@ const TEXT = defineText(
     placedBody:
       "削除すると、VNet を使っていないものは、リソースグループごと消えます（使っているものがあると、削除は払い出しのところで止まります）。残したいものは、先に別のリソースグループへ移してください。",
     placedLabel: "削除で消える、利用者のリソース",
+    everything: "ふだんは残すものも消す",
+    everythingBody:
+      "ログの書き出し先（書き出した監査のログごと）と、チームのグループ（メンバーごと）・アプリの登録も消します。基盤をやめるときに選んでください。書き出し先の保持の設定をロックしてあると、書き出し先だけは、保持の期間が過ぎるまでだれにも消せないので、残ります。",
     destroyList: (link: ReactNode) => <>消えるものと残るものの一覧は、{link} にあります。</>,
     destroyConfirm: (id: ReactNode) => (
       <>確かめのため、最上位の管理グループ ID（{id}）を入力してください</>
@@ -193,7 +196,7 @@ const TEXT = defineText(
     destroyBody:
       "Deletes what the platform created, from the bottom up. The management group hierarchy, policies, the shared network, the log platform, the VNets and budgets created by vending, and the custom Private DNS zones (with their records) are removed.",
     destroyKeeps:
-      "The subscriptions themselves and the always-on part (this portal, the state, the CI identities) stay. Resources that users created stay too, but the network resource group of each vended subscription (rg-<landing zone>-network-<region>) is deleted with everything in it. If something still uses a vended VNet (a NIC, a private endpoint and so on), destroying stops at vending.",
+      "The subscriptions themselves, the always-on part (this portal, the state, the CI identities), the log archive, the team groups and the app registrations stay. Resources that users created stay too, but the network resource group of each vended subscription (rg-<landing zone>-network-<region>) is deleted with everything in it. If something still uses a vended VNet (a NIC, a private endpoint and so on), destroying stops at vending.",
     placedChecking: "Checking the network resource groups of the vended subscriptions…",
     placedNone: "No user resources are in the network resource groups of the vended subscriptions.",
     placedUnreadable:
@@ -205,6 +208,9 @@ const TEXT = defineText(
     placedBody:
       "Destroying deletes the ones that do not use the VNet, together with the resource group (if any of them use it, destroying stops at vending). Move what you want to keep to another resource group first.",
     placedLabel: "User resources that destroying deletes",
+    everything: "Also delete what normally stays",
+    everythingBody:
+      "Also deletes the log archive (with the audit logs in it), the team groups (with their members) and the app registrations. Choose this when you stop using the platform. If the retention of the archive is locked, only the archive stays, because no one can delete it until the retention period ends.",
     destroyList: (link: ReactNode) => <>The list of what is removed and what stays is in {link}.</>,
     destroyConfirm: (id: ReactNode) => (
       <>To confirm, enter the ID of the top-level management group ({id})</>
@@ -495,7 +501,7 @@ function History({ runs }: { runs: Run[] }) {
 type DialogProps = { onClose: () => void; onStarted: () => void };
 
 /** パイプラインを起動する。起動できたら、呼んだ側が窓を閉じる。 */
-async function start(path: string, body: Record<string, string>, onStarted: () => void) {
+async function start(path: string, body: Record<string, string | boolean>, onStarted: () => void) {
   await post<Run>(path, body);
   onStarted();
 }
@@ -551,6 +557,7 @@ function Placed() {
 function DestroyDialog({ rootId, onClose, onStarted }: DialogProps & { rootId: string }) {
   const text = useText(TEXT);
   const [typed, setTyped] = useState("");
+  const [everything, setEverything] = useState(false);
   return (
     <Confirm
       title={text.destroyTitle}
@@ -558,13 +565,27 @@ function DestroyDialog({ rootId, onClose, onStarted }: DialogProps & { rootId: s
       busyLabel={text.starting}
       danger
       ready={typed === rootId}
-      onSubmit={() => start("/api/platform/destroy", { confirm: typed }, onStarted)}
+      onSubmit={() => start("/api/platform/destroy", { confirm: typed, everything }, onStarted)}
       onClose={onClose}
     >
       <p>{text.destroyBody}</p>
       <p>{text.destroyKeeps}</p>
       <Placed />
       <p>{text.destroyList(<Link to="/docs/OPS-002">{text.stepsLink}</Link>)}</p>
+      <div className="dialog__field">
+        <label className="form__check">
+          <input
+            type="checkbox"
+            checked={everything}
+            aria-describedby="everything-help"
+            onChange={(event) => setEverything(event.target.checked)}
+          />
+          {text.everything}
+        </label>
+        <p className="muted" id="everything-help">
+          {text.everythingBody}
+        </p>
+      </div>
       <label className="dialog__field">
         {text.destroyConfirm(<span className="mono">{rootId}</span>)}
         <span className="field">

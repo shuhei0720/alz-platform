@@ -259,15 +259,16 @@ class ArmClient:
         return headers
 
     def _request(
-        self, method: str, url: str, *, resend: bool | None = None, **kwargs: Any
+        self, method: str, url: str, *, resend: bool | None = None, etag: str = "", **kwargs: Any
     ) -> httpx.Response:
         if resend is None:
             resend = method in RESEND_METHODS
+        match = {"If-Match": etag} if etag else {}
         response = send(
             self._http,
             method,
             url,
-            headers=self._headers,
+            headers=lambda: {**self._headers(), **match},
             resend=resend,
             max_attempts=self._max_attempts,
             sleep=self._sleep,
@@ -385,15 +386,22 @@ class ArmWriter(ArmClient):
         self._wait(response)
         return response.json() if response.content else {}
 
-    def delete(self, path: str, api_version: str, *, missing_ok: bool = False) -> None:
+    def patch(self, path: str, api_version: str, body: dict[str, Any]) -> None:
+        """リソースの一部を変え、終わるまで待つ。"""
+        self._wait(self._request("PATCH", path, params={"api-version": api_version}, json=body))
+
+    def delete(
+        self, path: str, api_version: str, *, missing_ok: bool = False, etag: str = ""
+    ) -> None:
         """リソースを消し、終わるまで待つ。
 
         `missing_ok` のときは、もうないもの（404）を、消えたものとして扱う。
         Resource Graph で探したものは、消えた後もしばらく結果に残るので、消す時点では、
         リソースグループごとなくなっていることがある。
+        `etag` は、読んだときから変わっていないことを、Azure が求めるもの（保持の設定）に渡す。
         """
         try:
-            response = self._request("DELETE", path, params={"api-version": api_version})
+            response = self._request("DELETE", path, params={"api-version": api_version}, etag=etag)
         except ArmError as error:
             if missing_ok and error.status_code == 404:
                 return
@@ -403,6 +411,10 @@ class ArmWriter(ArmClient):
     def begin(self, path: str, api_version: str, body: dict[str, Any] | None = None) -> None:
         """操作（ジョブの起動など）を始める。終わるのを待たない。"""
         self._request("POST", path, params={"api-version": api_version}, json=body)
+
+    def begin_delete(self, path: str, api_version: str) -> None:
+        """リソースを消し始める。終わるのを待たない。"""
+        self._request("DELETE", path, params={"api-version": api_version})
 
     def register_provider(self, subscription_id: str, namespace: str) -> None:
         """リソースプロバイダーを登録し、登録が終わるまで待つ。"""

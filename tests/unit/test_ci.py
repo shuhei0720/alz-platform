@@ -87,6 +87,64 @@ def test_env_command_prints_key_value_lines(
     assert all("=" in line for line in lines)
 
 
+@pytest.mark.req("FR-CICD-13")
+def test_copied_repository_is_not_ready_until_it_is_set_up(
+    scratch_repo: RepoPaths, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ひな形から作った直後は、元のリポジトリの設定が入っている。Azure につながない。"""
+    own = str(config.load(scratch_repo.config).github.repository_id)
+    seed = scratch_repo.config / "seed.yaml"
+    seed.write_text('plan_client_id: "11111111-1111-1111-1111-111111111111"\n', encoding="utf-8")
+
+    def ready(repository_id: str, event: str = "push") -> tuple[int, str]:
+        monkeypatch.setenv("GITHUB_REPOSITORY_ID", repository_id)
+        monkeypatch.setenv("GITHUB_EVENT_NAME", event)
+        code = main(["--root", str(scratch_repo.root), "ci", "ready"])
+        return code, capsys.readouterr().out.strip()
+
+    assert ready(own) == (0, "ready=true")
+    assert ready("1") == (0, "ready=false")
+    # 人が始めた実行は、何も起きない理由を伝えて失敗する。
+    assert ready("1", "workflow_dispatch") == (1, "")
+    seed.unlink()
+    assert ready(own) == (0, "ready=false")
+
+
+@pytest.mark.req("FR-CICD-13")
+def test_every_sign_in_to_azure_waits_for_the_setup(repo: RepoPaths) -> None:
+    """自動で始まるワークフローの、最初に Azure へサインインするジョブは、初期設定を確かめる。
+
+    後ろのジョブは、最初のジョブの出力（mode、ready）が空なら動かない。
+    """
+    for name in ("landing-zone", "vending", "agents", "updates"):
+        jobs = _workflow(repo, f"{name}.yaml")["jobs"]
+        signs_in = [
+            job["steps"]
+            for job in jobs.values()
+            if any("alzkit ci env >>" in step.get("run", "") for step in job.get("steps", []))
+            and "settings" not in _needs(job)
+        ]
+        assert signs_in, name
+        for steps in signs_in:
+            at = next(i for i, step in enumerate(steps) if step.get("id") == "ready")
+            assert "alzkit ci ready" in steps[at]["run"]
+            alzkit = [step for step in steps[at + 1 :] if "uv run alzkit" in step.get("run", "")]
+            assert alzkit
+            assert {step["if"] for step in alzkit} == {"steps.ready.outputs.ready == 'true'"}
+
+    landing_zone = _workflow(repo, "landing-zone.yaml")["jobs"]
+    assert "needs.settings.outputs.mode != ''" in landing_zone["bootstrap"]["if"]
+    vending = _workflow(repo, "vending.yaml")["jobs"]
+    for name in ("landing-zones", "purchases"):
+        assert "needs.settings.outputs.mode != ''" in vending[name]["if"]
+    portal = _workflow(repo, "portal.yaml")["jobs"]
+    for name in ("bootstrap", "portal"):
+        assert "needs.settings.outputs.ready == 'true'" in portal[name]["if"]
+    assert (
+        "needs.identity.outputs.ready" in _workflow(repo, "agents.yaml")["jobs"]["evaluate"]["if"]
+    )
+
+
 @pytest.mark.parametrize(("status", "expected"), [(200, True), (404, False)])
 def test_state_exists_asks_the_blob_endpoint_with_an_entra_token(
     platform: config.Platform, status: int, expected: bool
@@ -184,7 +242,8 @@ def test_stacks_that_hold_purchases_are_never_destroyed(repo: RepoPaths) -> None
     """予約は取り消せないので、購入のスタックは基盤の削除で削除しない（state も残す）。"""
     stacks = {stack.name: stack for stack in config.load_stacks(repo.config)}
 
-    assert stacks["purchases"].kept and not stacks["purchases"].removable
+    purchases = stacks["purchases"]
+    assert not purchases.removable and not purchases.removable_on_request
     assert stacks[ci.LANDING_ZONES_STACK].removable
     jobs = _workflow(repo, "landing-zone.yaml")["jobs"]
     destroying = [
@@ -388,7 +447,7 @@ def test_platform_is_seen_as_deployed_by_a_stack_that_the_platform_destroy_remov
     names = [stack.name for stack in stacks]
     between = stacks[names.index(marker) + 1 : names.index(ci.LANDING_ZONES_STACK)]
     assert [stack.name for stack in between] == ["entra"]
-    assert all(stack.kept for stack in between)
+    assert not any(stack.removable for stack in between)
 
 
 @pytest.mark.req("FR-CICD-03")
@@ -567,16 +626,23 @@ def test_landing_zone_workflow_follows_the_stack_list(repo: RepoPaths) -> None:
         return [(calls[name]["with"]["stack"], calls[name]["with"]["identity"]) for name in order]
 
     expected = [(stack.name, stack.identity) for stack in stacks]
-    removable = [(stack.name, stack.identity) for stack in stacks if stack.removable]
+    removable = [stack for stack in stacks if stack.removable or stack.removable_on_request]
     assert described(_chain(jobs, deploy)) == expected
-    assert described(_chain(jobs, destroy)) == removable[::-1]
+    assert described(_chain(jobs, destroy)) == [
+        (stack.name, stack.identity) for stack in reversed(removable)
+    ]
 
     for name in deploy:
         assert "!= 'destroy'" in jobs[name]["if"], name
         # 前のジョブが失敗しても進む条件（always など）を、デプロイの並びに書かない。
         assert "always()" not in jobs[name]["if"] and "failure()" not in jobs[name]["if"], name
+    on_request = {stack.name for stack in stacks if stack.removable_on_request}
     for name in destroy:
         assert "== 'destroy'" in jobs[name]["if"], name
+        # ふだんは残すスタックは、「残すものも消す」を選んだときだけ消す。
+        assert ("&& inputs.everything" in jobs[name]["if"]) == (
+            calls[name]["with"]["stack"] in on_request
+        ), name
     # 削除の最後に、残っているものがないことを確かめる。
     last = _chain(jobs, destroy)[-1]
     assert last in _needs(jobs["verify-destroyed"])
@@ -681,7 +747,7 @@ def test_portal_workflow_deploys_what_the_screen_tests_checked(repo: RepoPaths) 
     )
     # 配布物は、同じ実行の画面のテストが作ったもの。名前は、コミット ID。
     # エージェントが変わったときは、評価に落ちたら配らない（変わっていなければ、評価は飛ばす）。
-    assert set(_needs(deploy)) == {"screens", "bootstrap", "agents"}
+    assert set(_needs(deploy)) == {"screens", "settings", "bootstrap", "agents"}
     assert "needs.screens.result == 'success'" in deploy["if"]
     assert "needs.agents.result == 'success' || needs.agents.result == 'skipped'" in deploy["if"]
     assert "sha" in deploy["with"]["release"]
@@ -694,6 +760,29 @@ def test_portal_workflow_deploys_what_the_screen_tests_checked(repo: RepoPaths) 
     assert jobs["deployed"]["if"] == (
         "!cancelled() && needs.bootstrap.result == 'success' && needs.portal.result == 'success'"
     )
+
+
+@pytest.mark.req("FR-SET-01")
+def test_setup_package_is_published_only_from_the_template(repo: RepoPaths) -> None:
+    """README のボタンが読む配布物を、ひな形のリポジトリの main からだけ置くこと。
+
+    ひな形から作ったリポジトリでは動かない。Azure の用意がなくても、置ける。
+    """
+    jobs = _workflow(repo, "portal.yaml")["jobs"]
+    publish = jobs["setup"]
+
+    assert _needs(publish) == ["screens"]
+    for condition in ("!= 'pull_request'", "== 'refs/heads/main'", "repository.is_template"):
+        assert condition in publish["if"]
+    assert publish["permissions"] == {"contents": "write"}
+    assert "environment" not in publish
+    # ボタンが読むファイルと、置くファイルが、同じ名前であること。
+    template = json.loads((repo.root / "setup" / "azuredeploy.json").read_text(encoding="utf-8"))
+    package = template["parameters"]["packageUrl"]["defaultValue"]
+    release, name = package.split("/releases/download/")[1].split("/")
+    script = publish["steps"][-1]["run"]
+    assert f"gh release upload {release} " in script
+    assert f"/{name}" in script
 
 
 @pytest.mark.req("FR-CICD-10", "FR-CICD-11")
@@ -812,6 +901,33 @@ def test_amba_leftovers_are_cleaned_by_the_management_apply_job(repo: RepoPaths)
     assert names.index("Plan checks") < names.index("Clean up AMBA alert rules")
 
 
+@pytest.mark.req("FR-CICD-09")
+def test_destroy_jobs_clean_up_what_terraform_leaves_behind(repo: RepoPaths) -> None:
+    """基盤の削除で、Terraform では消えないものを、スタックの ID で消すこと。
+
+    ログの書き出し先は、保持の設定を先に外す。ロックしてあれば、書き出し先を残したまま進む。
+    途中で止まった削除をやり直したとき、差分がなくても、残りがあれば apply のジョブを動かす。
+    """
+    jobs = _workflow(repo, "terraform.yaml")["jobs"]
+    plan = {step.get("id"): step for step in jobs["plan"]["steps"]}
+    assert plan["leftovers"]["if"] == "inputs.mode == 'destroy'"
+    assert "--dry-run --github-output" in plan["leftovers"]["run"]
+    assert jobs["plan"]["outputs"]["leftovers"] == "${{ steps.leftovers.outputs.needed }}"
+    assert "needs.plan.outputs.leftovers == 'true'" in jobs["apply"]["if"]
+
+    names = [step.get("name") for step in jobs["apply"]["steps"]]
+    steps = dict(zip(names, jobs["apply"]["steps"], strict=True))
+    assert (
+        names.index("Release the log archive")
+        < names.index("Apply")
+        < names.index("Clean up what the destroy leaves behind")
+    )
+    release = steps["Release the log archive"]
+    assert release["if"] == "inputs.stack == 'log-archive' && inputs.mode == 'destroy'"
+    assert steps["Apply"]["if"] == f"steps.{release['id']}.outputs.locked != 'true'"
+    assert steps["Clean up what the destroy leaves behind"]["if"] == "inputs.mode == 'destroy'"
+
+
 def test_client_id_is_empty_until_bootstrap_creates_the_identity(
     platform: config.Platform,
 ) -> None:
@@ -894,7 +1010,7 @@ def test_failed_portal_deploys_are_reported(repo: RepoPaths) -> None:
     jobs = _workflow(repo, "portal.yaml")["jobs"]
 
     # エージェントの評価は、自分で Issue を開く（agents.yaml）。
-    assert set(_needs(jobs["report"])) == set(jobs) - {"report", "agents", "changes"}
+    assert set(_needs(jobs["report"])) == set(jobs) - {"report", "agents", "settings"}
     assert jobs["report"]["if"] == "always() && github.event_name != 'pull_request'"
     assert jobs["report"]["permissions"]["issues"] == "write"
 

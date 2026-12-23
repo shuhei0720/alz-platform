@@ -50,29 +50,6 @@ TODAY = date(2026, 12, 18)
 """費用のテストでの「今日」。見本の費用は、日付から決まる。"""
 
 
-@pytest.fixture(scope="session")
-def sample(tmp_path_factory: pytest.TempPathFactory) -> RepoPaths:
-    """見本が使う設定のフォルダ（`alzportal.demo.sample_repo`）。テストは、読むだけ。"""
-    root = Path(__file__).resolve().parents[3]
-    return demo.sample_repo(RepoPaths(root), tmp_path_factory.mktemp("demo"))
-
-
-@pytest.fixture
-def repo(sample: RepoPaths) -> RepoPaths:
-    """ポータルのテストは、見本の設定で動く。
-
-    リポジトリの運用の設定（基盤の設定、払い出しの定義、チームの定義）を変えても、結果は変わらない。
-    リポジトリそのものを確かめるテストは、`repository` を使う。
-    """
-    return sample
-
-
-@pytest.fixture
-def repository(sample: RepoPaths) -> RepoPaths:
-    """このリポジトリそのもの（設定も、リポジトリのもの）。"""
-    return RepoPaths(sample.root)
-
-
 @pytest.fixture
 def platform(repo: RepoPaths) -> Platform:
     """見本と同じプロファイル。基盤の設定で選んだプロファイルによらない。"""
@@ -133,8 +110,9 @@ def signing_key(platform: Platform, vault: demo.DemoVault) -> SigningKey:
 @pytest.fixture
 def github(platform: Platform, hub: demo.DemoGitHub, signing_key: SigningKey) -> GitHubApp:
     return GitHubApp(
-        platform,
+        platform.github,
         signing_key,
+        root_id=platform.root_id,
         portal_url=PORTAL_URL,
         web_url=demo.GITHUB_WEB,
         transport=hub.transport(),
@@ -246,7 +224,7 @@ def notices(
         hub.definitions,
         portal_url=PORTAL_URL,
         mail=mail,
-        followups=Followups(shown, arm, config.load_logging(repo.config).entra_id_logs),
+        followups=Followups(shown, arm),
     )
 
 

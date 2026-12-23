@@ -183,7 +183,7 @@ def test_identities_hold_exactly_the_designed_graph_permissions(
     names = {role["id"]: role["value"] for role in microsoft_graph["appRoles"]}
     expected = {
         naming.cicd_identity_id(platform, name): set(permissions)
-        for name, permissions in (seed.GRAPH_PERMISSIONS | seed.DEPLOYED_GRAPH_PERMISSIONS).items()
+        for name, permissions in seed.GRAPH_PERMISSIONS.items()
     }
     expected[naming.portal(platform).identity_id] = set(seed.PORTAL_GRAPH_PERMISSIONS)
     for identity in {stack.identity for stack in stacks} | {"plan"}:

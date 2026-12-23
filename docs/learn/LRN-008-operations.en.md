@@ -5,7 +5,7 @@ status: approved
 updated: 2026-12-22
 summary: What runs by itself and what people decide, notifications, deploy and destroy, keeping current
 minutes: 40
-source_hash: "937ab14473f7"
+source_hash: "69a8dbb269d5"
 ---
 
 # Operations
@@ -233,17 +233,17 @@ Destroy runs in this order: landing zones → policies → connectivity → mana
 Finally, the `verify-destroyed` job checks with `tests/spec/test_tenant.py`, `test_destroyed.py` and `test_bootstrap.py` that nothing is left and that the
 always-on part is intact.
 
-Some things are not destroyed.
+Some things are not destroyed. Those marked * are deleted when "Also delete what normally stays" is chosen.
 
 | What | Why it stays |
 |:--|:--|
 | The always-on part (state, CI identities, top-level management groups, portal) | The foundation that the pipelines and the portal run on. Not part of the destroy jobs |
-| The `log-archive` stack (log export destination) | Exported logs cannot be deleted until their retention period ends ([ADR-0042](../adr/ADR-0042-log-archive.en.md)) |
-| The `entra` stack (teams and app registrations) | Deleting a group loses its members and role assignments for good |
+| The `log-archive` stack (log export destination) * | Audit logs. A rebuilt platform keeps using it. If locked, it cannot be deleted until the retention period ends ([ADR-0042](../adr/ADR-0042-log-archive.en.md)) |
+| The `entra` stack (teams and app registrations) * | Deleting a group loses its members and role assignments for good |
 | The `purchases` stack (reservations) | Reservations cannot be undone. A rebuilt platform must not count them twice |
 | The subscriptions themselves | Vending only creates subscriptions; it never deletes them |
 
-Which platform stacks stay is decided by `kept` in [config/stacks.yaml](../../config/stacks.yaml).
+Which platform stacks stay is decided by `destroy` in [config/stacks.yaml](../../config/stacks.yaml).
 
 ### 5.3 What to wait for
 
@@ -351,22 +351,25 @@ that holds the state, it is not managed by Terraform. Running it any number of t
 The main things it creates:
 
 - Storage for the state, and a policy that prevents deleting it
-- The CI identities `plan`, `bootstrap` and `directory`. They trust only this repository's GitHub Actions
+- The CI identities that need permissions only a tenant administrator can grant (`plan`, `bootstrap`, `directory`, `management` and `vending`), and the portal identity
 - Microsoft Graph permissions (only a tenant administrator can grant them), and the tenant's default user permissions
 - The top-level management groups, and tenant-wide management group settings
 - The portal's resource location, its sign-in app registration, and the key vault that holds the GitHub App's key
 - The home of the agents (Foundry), and the shared and administrator projects
-- The diagnostic setting that sends Entra ID logs to the operations log workspace (in a run after the first deployment)
+- The record of the billing scope and the billing role, for when vending creates new subscriptions
 
 ### 9.2 Initial setup steps
 
 | Step | What to do |
 |:--|:--|
-| 1–3 | Sign in with `az login`, check what will be created with `uv run alzkit seed plan`, and run `uv run alzkit seed apply` |
-| 4 | Open a PR with the resulting `config/seed.yaml` and merge it (it contains no secrets) |
-| 5 | On the merge, `bootstrap` in "Landing zone" creates the state and identities for the remaining stacks. "Portal" deploys the portal |
-| 6 | In the portal's "Administration", create the GitHub App, install it on this repository, and protect `main` (import `.github/rulesets/main.json`) |
-| 7 (optional) | Set approvers for the apply in the GitHub environments |
+| 1 | Press the button in the README, and press "Create" in the Azure screen. The initial setup app is created |
+| 2 | Sign in to the initial setup app. Only the person who pressed "Create" can use it |
+| 3 | Create your own repository from the template, and create and install a GitHub App |
+| 4 | Decide the settings and press "Run". Seeding, the commit of the settings, and the first pipelines (`bootstrap` and the portal) run in order |
+| 5 | Open the finished portal, delete the initial setup app, and protect `main` (import `.github/rulesets/main.json`) |
+| Optional | Set approvers for the apply in the GitHub environments |
+
+The same can be created with commands (`uv run alzkit seed apply`). The code that runs inside is the same ([ADR-0050](../adr/ADR-0050-setup-from-a-button.en.md)).
 
 The key the portal's identity uses to operate GitHub has no expiry. It cannot be taken out of the key vault, so it is not rotated on a schedule.
 If the App is deleted in GitHub, "Administration" guides you to create it again.
@@ -375,10 +378,8 @@ If the App is deleted in GitHub, "Administration" guides you to create it again.
 
 Run seeding again in these cases:
 
-- When `config/platform.yaml` changed (subscriptions, repository, billing scope and so on). It is not needed for changes to `config/settings.yaml`
+- When `config/platform.yaml` changed (subscriptions, repository and so on). It is not needed for changes to `config/settings.yaml`
 - When what seeding creates (`src/alzkit/seed.py`) changed. Run it before merging into `main` (the pipelines after the merge assume the new permissions)
-- After the first deployment (to start sending Entra ID logs)
-- After the deployment that follows a change to the toggle `sentinel` (to place or delete the setting that sends Entra ID logs to Sentinel)
 
 The primary region and its short name cannot be changed after seeding. They are part of the location and names of the always-on part, and the
 validation does not accept settings that differ from the record in `config/seed.yaml`.
@@ -436,7 +437,7 @@ What actually happened, and how it was handled, as written in OPS-001, OPS-002 a
 | A scheduled notification record shows "failed" or "stopped partway" | In the Azure portal, check the run history and logs of the job `caj-<root_id>-notify`. If it was temporary, use "Run now" |
 | An evaluation Issue opened, but Azure was busy and the run did not finish | Run "Agents" in Actions by hand |
 | After removing a platform subscription from `config/platform.yaml`, the apply failed | The pipeline's identity cannot delete that subscription's budget. Delete the budget `budget-<root_id>-<name>` by hand and rerun the job |
-| After deploying again, Entra ID logs do not arrive | Delete the diagnostic setting, then run seeding again (OPS-002) |
+| After deploying again, Entra ID logs do not arrive | It takes about 15 minutes until they start arriving. If it continues, check the live specs of `management` in "Landing zone" ([OPS-002](../operations/OPS-002-landing-zone-lifecycle.en.md)) |
 | A destroy cannot be started | Vending ("Vending") is running on `main`. Press it again after it finishes |
 | Scheduled runs do not run | There was no activity for 60 days, and GitHub stopped them. Turn them back on in the Actions screen |
 

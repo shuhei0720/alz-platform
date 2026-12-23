@@ -18,17 +18,18 @@
 #                    実環境テストを実行する。差分と失敗は Issue で知らせる。
 #                    ポリシーの適用除外の期限も確かめ、近いものと過ぎたものを Issue で知らせる
 # - 手動 deploy:     すべてのスタックを、上から順に apply し、実環境テストを通す
-# - 手動 destroy:    基盤のスタックを、下から順に削除する。確認の入力が要る。常設部分は残す
+# - 手動 destroy:    基盤のスタックを、下から順に削除する。確認の入力が要る。常設部分は残す。
+#                    ログの書き出し先とチームも、ふだんは残す（everything を選んだときだけ、一緒に消す）
 # - 手動 plan:       差分を表示するだけ
 #
 # スタックの順序と ID は config/stacks.yaml と同じにする（tests/unit/test_ci.py が一致を確かめる）。
 # スタックを足すときは、一覧と同じ位置に、デプロイのジョブと削除のジョブ（逆順）を足す。
 name: Landing zone
 
-# 手動で起動した実行の題。何をしたか（action）と、ポータルが付けた番号（request）を出す。
+# 手動で起動した実行の題。何をしたか（action、everything）と、ポータルが付けた番号（request）を出す。
 # ポータルは、この題から、実行の種類と、起動した人の記録を見分ける（src/alzportal/pipeline.py）。
 # 手動でないとき（PR、マージ、毎日）は空になり、GitHub が決める題になる。
-run-name: ${{ inputs.action }}${{ inputs.request && format(' {0}', inputs.request) || '' }}
+run-name: ${{ inputs.action }}${{ inputs.everything && ' everything' || '' }}${{ inputs.request && format(' {0}', inputs.request) || '' }}
 
 on:
   pull_request:
@@ -70,6 +71,10 @@ on:
         description: destroy のときだけ。最上位の管理グループ ID（config/platform.yaml の root_id）を入力する
         type: string
         required: false
+      everything:
+        description: destroy のときだけ。ふだんは残すもの（ログの書き出し先、チームのグループとアプリの登録）も消す
+        type: boolean
+        default: false
       request:
         description: ポータルが付ける番号（だれが起動したかの記録と結び付ける）。手で起動するときは空のまま
         type: string
@@ -114,14 +119,22 @@ jobs:
       - name: Set up tools
         uses: $/.github/actions/setup
 
+      # 初期設定がまだのリポジトリ（ひな形から作った直後）では、Azure につながない。
+      - name: Find whether this repository is set up
+        id: ready
+        run: uv run alzkit ci ready >> "$GITHUB_OUTPUT"
+
       - name: Sign-in settings
+        if: steps.ready.outputs.ready == 'true'
         run: uv run alzkit ci env >> "$GITHUB_ENV"
 
       # mode は、基盤のスタックの動作（plan、apply、destroy のどれか）。
       # マージと定期実行では、基盤がデプロイ済みなら apply、なければ plan になる。
       # control_plane_mode は、常設部分のスタックの動作（plan か apply）。マージと定期実行では、いつも apply。
+      # 初期設定がまだなら、どちらも空で、以降のジョブは動かない。
       - name: Decide what to do
         id: mode
+        if: steps.ready.outputs.ready == 'true'
         env:
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref }}
@@ -132,6 +145,7 @@ jobs:
       # 払い出しの名前の一覧と、そのうち予約の購入があるものの一覧（JSON の配列）。
       - name: List landing zones
         id: landing-zones
+        if: steps.ready.outputs.ready == 'true'
         run: uv run alzkit ci landing-zones >> "$GITHUB_OUTPUT"
 
   # --- デプロイ（上から順）。plan だけのときも、この並びで実行する -----------------
@@ -141,7 +155,7 @@ jobs:
   bootstrap:
     name: bootstrap
     needs: settings
-    if: needs.settings.outputs.mode != 'destroy'
+    if: needs.settings.outputs.mode != '' && needs.settings.outputs.mode != 'destroy'
     uses: $/.github/workflows/terraform.yaml
     permissions:
       contents: read # リポジトリを読む
@@ -196,7 +210,7 @@ jobs:
       mode: ${{ needs.settings.outputs.mode }}
 
   # 不変ストレージへのログの書き出し先（docs/adr/ADR-0042）。管理のスタックの書き出しのルールが、ここを指す。
-  # 基盤の削除では、削除しない（config/stacks.yaml の kept）。書き出したログは、保持の期間が過ぎるまで消せない。
+  # 監査のログなので、基盤の削除では、ふだんは残す（config/stacks.yaml の destroy）。
   log-archive:
     name: log-archive
     needs: [settings, management-groups]
@@ -251,7 +265,7 @@ jobs:
       remediate: true
 
   # チームとアプリの登録（Entra ID）。払い出しより前に置く。払い出しは、チームのグループにロールを割り当てる。
-  # 基盤の削除では、削除しない（config/stacks.yaml の kept）。チームのグループには、メンバーとロールがある。
+  # チームのグループには、メンバーとロールがあるので、基盤の削除では、ふだんは残す（config/stacks.yaml の destroy）。
   entra:
     name: entra
     needs: [settings, policy]
@@ -285,7 +299,7 @@ jobs:
       mode: ${{ needs.settings.outputs.mode }}
 
   # 予約の購入。定義に購入のある払い出しごとに 1 回ずつ。払い出しのスタックが、購入用の ID に
-  # ロールを付けた後に動く。買ってあるものには何もしない。基盤の削除では、削除しない（config/stacks.yaml の kept）。
+  # ロールを付けた後に動く。買ってあるものには何もしない。基盤の削除では、削除しない（config/stacks.yaml の destroy）。
   purchases:
     name: purchases (${{ matrix.name }})
     needs: [settings, landing-zones]
@@ -377,6 +391,7 @@ jobs:
   #
   # 払い出しがなければ、最初のジョブは飛ばされる。後ろのジョブは、前のジョブが飛ばされても動くように、
   # 「失敗も中止もしていない」ことを条件にする（何も書かないと、前が飛ばされたジョブは飛ばされる）。
+  # ふだんは残すスタック（config/stacks.yaml の on_request）は、everything を選んだときだけ動く。
 
   destroy-landing-zones:
     name: destroy landing-zones (${{ matrix.name }})
@@ -396,9 +411,23 @@ jobs:
       identity: vending
       mode: destroy
 
+  # チームのグループとアプリの登録。払い出しが付けたロールの割り当ての後に消す。
+  destroy-entra:
+    name: destroy entra
+    needs: [settings, destroy-landing-zones]
+    if: ${{ !cancelled() && !failure() && needs.settings.outputs.mode == 'destroy' && inputs.everything }}
+    uses: $/.github/workflows/terraform.yaml
+    permissions:
+      contents: read # リポジトリを読む
+      id-token: write # Azure へ OIDC でサインインする
+    with:
+      stack: entra
+      identity: directory
+      mode: destroy
+
   destroy-policy:
     name: destroy policy
-    needs: [settings, destroy-landing-zones]
+    needs: [settings, destroy-entra]
     if: ${{ !cancelled() && !failure() && needs.settings.outputs.mode == 'destroy' }}
     uses: $/.github/workflows/terraform.yaml
     permissions:
@@ -435,9 +464,23 @@ jobs:
       identity: management
       mode: destroy
 
+  # ログの書き出し先。保持の設定をロックしてあれば、だれにも消せないので、残したまま進む。
+  destroy-log-archive:
+    name: destroy log-archive
+    needs: [settings, destroy-management]
+    if: ${{ !cancelled() && !failure() && needs.settings.outputs.mode == 'destroy' && inputs.everything }}
+    uses: $/.github/workflows/terraform.yaml
+    permissions:
+      contents: read # リポジトリを読む
+      id-token: write # Azure へ OIDC でサインインする
+    with:
+      stack: log-archive
+      identity: management
+      mode: destroy
+
   destroy-management-groups:
     name: destroy management-groups
-    needs: [settings, destroy-management]
+    needs: [settings, destroy-log-archive]
     if: ${{ !cancelled() && !failure() && needs.settings.outputs.mode == 'destroy' }}
     uses: $/.github/workflows/terraform.yaml
     permissions:
@@ -498,6 +541,8 @@ jobs:
         run: uv run alzkit ci env >> "$GITHUB_ENV"
 
       - name: Live spec
-        run: >-
-          uv run pytest --live --after-destroy
-          tests/spec/test_tenant.py tests/spec/test_destroyed.py tests/spec/test_bootstrap.py
+        uses: $/.github/actions/live-spec
+        with:
+          arguments: >-
+            --after-destroy ${{ inputs.everything && '--everything' || '' }}
+            tests/spec/test_tenant.py tests/spec/test_destroyed.py tests/spec/test_bootstrap.py

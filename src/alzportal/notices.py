@@ -37,7 +37,7 @@ from alzkit.config import Platform
 from alzportal import i18n
 from alzportal.auth import Principal
 from alzportal.directory import Directory, LandingZones, Subscription
-from alzportal.followups import BACKUP_KEY, SENTINEL_KEY, Followups
+from alzportal.followups import BACKUP_KEY, Followups
 from alzportal.i18n import t
 from alzportal.mail import Mail, MailError, Message
 from alzportal.posture import Posture
@@ -313,11 +313,6 @@ class Notices:
             lines.append(
                 "残ったバックアップが要らなければ、Azure ポータルで、バックアップを止めてから"
                 "データとコンテナーを消してください。消したデータは戻せません。"
-            )
-        if SENTINEL_KEY in keys:
-            lines.append(
-                "テナントの管理者が、種まき（uv run alzkit seed apply）を実行してください。"
-                "Entra ID のログを、Sentinel のワークスペースへも送り始めます。"
             )
         lines += [
             "このメールは送信専用です。返信しても届きません。",

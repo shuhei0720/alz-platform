@@ -257,13 +257,13 @@ export class ApiError extends Error {
 const TEXT = defineText(
   {
     failed: "読み込めませんでした。少し待って、もう一度試してください。",
-    offline: "ポータルにつながりませんでした。通信を確かめて、もう一度試してください。",
+    offline: "つながりませんでした。通信を確かめて、もう一度試してください。",
     expired:
       "サインインの期限が切れています。画面を読み込み直してサインインし直してから、もう一度試してください。この操作は、まだ実行していません。",
   },
   {
     failed: "Could not load. Wait a moment and try again.",
-    offline: "Could not reach the portal. Check your connection and try again.",
+    offline: "Could not connect. Check your connection and try again.",
     expired:
       "Your sign-in has expired. Reload the page, sign in again, and then try again. This action has not been carried out.",
   },
@@ -1122,7 +1122,7 @@ export type NoticeItem = {
    */
   key: string;
   title: string;
-  /** 該当するリソースの数（適用除外と、Sentinel の後片付けは 0）。 */
+  /** 該当するリソースの数（適用除外は 0）。 */
   total: number;
   /** 前回の定期通知になかった項目。 */
   new: boolean;

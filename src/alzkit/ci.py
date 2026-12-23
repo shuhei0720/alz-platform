@@ -32,6 +32,17 @@ class SeedMissing(Exception):
         )
 
 
+def ready(platform: Platform, config_dir: Path, repository_id: str) -> bool:
+    """このリポジトリで、初期設定が済んでいるか。済むまで、パイプラインは Azure につながない。
+
+    ひな形（または、ほかの人のリポジトリ）から作った直後は、元のリポジトリの設定が入っている。
+    設定に書いてあるリポジトリが、動いているリポジトリと違えば、まだとみなす。
+    """
+    if str(platform.github.repository_id) != repository_id:
+        return False
+    return config.load_plan_client_id(config_dir) is not None
+
+
 def environment(platform: Platform, client_id: str) -> dict[str, str]:
     """Terraform と実環境テストが Azure にサインインするための環境変数。
 
@@ -142,11 +153,11 @@ LANDING_ZONES_STACK = "landing-zones"
 def platform_marker(stacks: Sequence[Stack]) -> str:
     """基盤がデプロイ済みかを見るスタック。払い出しの直前にデプロイし、基盤の削除で消えるもの。
 
-    基盤を削除しても残すスタック（kept）は飛ばす。残っていても、基盤があるとは限らない。
+    基盤を削除しても残すスタックは飛ばす。残っていても、基盤があるとは限らない。
     """
     names = [stack.name for stack in stacks]
     before = stacks[: names.index(LANDING_ZONES_STACK)]
-    return [stack for stack in before if not stack.kept][-1].name
+    return [stack for stack in before if stack.removable][-1].name
 
 
 def platform_deployed(

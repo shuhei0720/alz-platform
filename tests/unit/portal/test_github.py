@@ -45,7 +45,9 @@ def test_app_of_an_organization_is_created_in_the_organization(
     platform: Platform, signing_key: SigningKey
 ) -> None:
     organization = replace(platform, github=replace(platform.github, owner_type="Organization"))
-    app = GitHubApp(organization, signing_key, portal_url=PORTAL_URL)
+    app = GitHubApp(
+        organization.github, signing_key, root_id=organization.root_id, portal_url=PORTAL_URL
+    )
 
     assert app.registration("abc")["action"] == (
         f"https://github.com/organizations/{platform.github.owner}/settings/apps/new?state=abc"
@@ -190,7 +192,11 @@ def test_app_created_by_someone_else_is_refused(
         return httpx.Response(201, json={"id": 1, "slug": "x", "owner": owner, "pem": "unused"})
 
     app = GitHubApp(
-        platform, signing_key, portal_url=PORTAL_URL, transport=httpx.MockTransport(conversions)
+        platform.github,
+        signing_key,
+        root_id=platform.root_id,
+        portal_url=PORTAL_URL,
+        transport=httpx.MockTransport(conversions),
     )
 
     with pytest.raises(SetupError) as error:
@@ -215,7 +221,12 @@ def test_status_is_unknown_while_the_vault_cannot_be_reached(platform: Platform)
     uri = naming.portal(platform).vault_uri
     key = SigningKey(uri, demo.DemoCredential(), transport=httpx.MockTransport(refuse))
 
-    assert GitHubApp(platform, key, portal_url=PORTAL_URL).status().state == github.UNKNOWN
+    assert (
+        GitHubApp(platform.github, key, root_id=platform.root_id, portal_url=PORTAL_URL)
+        .status()
+        .state
+        == github.UNKNOWN
+    )
 
 
 @pytest.mark.req("NFR-SEC-01")
@@ -228,7 +239,13 @@ def test_the_key_never_appears_in_an_error(
 
     uri = naming.portal(platform).vault_uri
     key = SigningKey(uri, demo.DemoCredential(), transport=httpx.MockTransport(refuse))
-    app = GitHubApp(platform, key, portal_url=PORTAL_URL, transport=hub.transport())
+    app = GitHubApp(
+        platform.github,
+        key,
+        root_id=platform.root_id,
+        portal_url=PORTAL_URL,
+        transport=hub.transport(),
+    )
 
     with pytest.raises(SetupError) as error:
         app.complete(demo.DemoGitHub.CODE)

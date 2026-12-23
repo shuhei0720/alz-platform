@@ -45,7 +45,7 @@ LOCALIZED = ("title", "description", "x-cost", "x-unavailable")
 """スキーマの項目のうち、言語ごとに書くもの。英語は、同じ項目の `x-en` に書く（ADR-0048）。"""
 
 
-def _header(target: str) -> str:
+def header(target: str) -> str:
     """設定ファイルの先頭のコメント。リポジトリに書くので、日本語のまま（リポジトリの言語）。"""
     if target == "platform":
         return (
@@ -509,8 +509,8 @@ class Forms:
             )
             properties = {"name": name, **properties}
             required = ["name", *required]
-            if not kind.team and self._platform.billing_scope is None:
-                # 課金の設定がない基盤では、サブスクリプションを新しく作れない。
+            if not kind.team and not self._platform.new_subscriptions:
+                # 請求先を決めていない基盤では、サブスクリプションを新しく作れない。
                 properties["subscription_id"]["description"] = t(
                     "使うサブスクリプションの ID。この基盤では、サブスクリプションを"
                     "新しく作れないので、先に用意したものを書く。",
@@ -642,7 +642,7 @@ class Forms:
 
     def render(self, kind: Kind, definition: Mapping[str, Any]) -> str:
         """設定を、ファイルの中身にする。"""
-        return _header(kind.target) + yaml.safe_dump(
+        return header(kind.target) + yaml.safe_dump(
             dict(definition), allow_unicode=True, sort_keys=False, width=1000
         )
 

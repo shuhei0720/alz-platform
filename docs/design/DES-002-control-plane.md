@@ -46,7 +46,7 @@ flowchart TB
 
 | 主体 | 作るもの | 実行する人 |
 |:--|:--|:--|
-| 種まき（`uv run alzkit seed apply`） | リソースグループ、state 用ストレージと、それを削除させないポリシー、`bootstrap` の state コンテナー、ID `plan`・`bootstrap` と GitHub への信頼、最上位の管理グループ、管理グループの設定、最上位の管理グループへのリソースプロバイダー（`Microsoft.Network`）の登録、基盤用サブスクリプションの最上位の管理グループへの移動、2 つの ID へのロール割り当て、ポータルの置き場所とサインイン用のアプリ登録、ポータルの記録を置くテーブル、GitHub App の鍵を置くキーコンテナーと、その鍵の取り込みと署名だけができるロール、定期通知のメールを送ることだけができるロール（[DES-007](DES-007-portal.md) の 12 章）、エージェントの置き場所（Foundry のリソース）と、共通と基盤管理者用のプロジェクト、その ID の権限、ARM MCP サーバーのサービスプリンシパル、払い出しのスタックとポータルのスタックがエージェントの部品を作るためのロール 2 つ（[ADR-0036](../adr/ADR-0036-agents-on-foundry-projects.md)）、Entra ID のログを運用ログのワークスペースへ送る診断設定（ワークスペースができる、最初のデプロイの後の実行で。[DES-004](DES-004-management.md)） | 人（テナントルートの所有者で、グローバル管理者）。最初の 1 回、最初のデプロイの後、種まきの内容を変えたとき |
+| 種まき（[初期設定アプリ](../adr/ADR-0050-setup-from-a-button.md)の画面か、`uv run alzkit seed apply`） | リソースグループ、state 用ストレージと、それを削除させないポリシー、`bootstrap` の state コンテナー、ID `plan`・`bootstrap`・`directory`・`management`・`vending` と GitHub への信頼、ポータルの ID、最上位の管理グループ、管理グループの設定、最上位の管理グループへのリソースプロバイダー（`Microsoft.Network`）の登録、基盤用サブスクリプションの最上位の管理グループへの移動、`plan` と `bootstrap` へのロール割り当て、`management` への Entra ID の診断設定を変える権限、`vending` への請求のロール（サブスクリプションを新しく作るとき）、ポータルの置き場所とサインイン用のアプリ登録、ポータルの記録を置くテーブル、GitHub App の鍵を置くキーコンテナーと、その鍵の取り込みと署名だけができるロール、定期通知のメールを送ることだけができるロール（[DES-007](DES-007-portal.md) の 12 章）、エージェントの置き場所（Foundry のリソース）と、共通と基盤管理者用のプロジェクト、その ID の権限、ARM MCP サーバーのサービスプリンシパル、払い出しのスタックとポータルのスタックがエージェントの部品を作るためのロール 2 つ（[ADR-0036](../adr/ADR-0036-agents-on-foundry-projects.md)） | 人（テナントルートの所有者で、グローバル管理者）。最初の 1 回と、種まきの内容を変えたとき |
 | `bootstrap` スタック | 残りのスタックの state コンテナー、残りの ID と GitHub への信頼、ポータルが Azure を読むのに使う ID、それらの ID へのロール割り当て | パイプライン |
 
 種まきは Terraform を使わない。Terraform の state を置く場所そのものを作るため。
@@ -129,7 +129,7 @@ job_workflow_ref: <所有者>/<リポジトリ>/.github/workflows/terraform.yaml
 
 | ID | 権限 | 範囲 | 条件 |
 |:--|:--|:--|:--|
-| plan | 閲覧者 | テナントルートの管理グループ | |
+| plan | 閲覧者 | テナントルートの管理グループ、Entra ID の診断設定（`/providers/Microsoft.aadiam`） | |
 | plan | ストレージ BLOB データ閲覧者 | state 用ストレージ | |
 | bootstrap | マネージド ID 共同作成者 | 常設部分のリソースグループ | |
 | bootstrap | ストレージ BLOB データ共同作成者 | state 用ストレージ | |
@@ -144,6 +144,8 @@ job_workflow_ref: <所有者>/<リポジトリ>/.github/workflows/terraform.yaml
 | management | 所有者 | 管理用、セキュリティ用のサブスクリプション | なし。Defender for Cloud の「機密データの検出」を有効にするのに、ロールを割り当てる権限が要る（[ADR-0016](../adr/ADR-0016-defender-for-cloud.md)） |
 | management | コスト管理の共同作成者 | 接続用のサブスクリプション（ID 用があれば、それも） | |
 | management | 監視の共同作成者 | `alz` | 管理グループの診断設定のため |
+| management | 共同作成者 | Entra ID の診断設定（`/providers/Microsoft.aadiam`） | Entra ID のログを送る設定を、`management` スタックが持つため。種まきが与える。監視の共同作成者では断られる（2026-12-23、実環境）。この範囲にあるのは、Entra ID のログを送る設定だけで、ユーザーやグループは変えられない |
+| vending | サブスクリプションの作成者（請求のロール） | 請求先（請求書セクションか登録アカウント） | サブスクリプションを新しく作るときだけ。種まきが与える（[DES-006](DES-006-vending.md) の 4 章） |
 | management | ストレージ BLOB データ共同作成者 | `tfstate-log-archive`、`tfstate-management` | |
 | connectivity | 所有者 | 接続用のサブスクリプション | なし。理由は management と同じ。カスタムの Private DNS ゾーンの置き場所で、vending に権限を渡すのにも使う（[ADR-0039](../adr/ADR-0039-private-dns-zones-in-landing-zones.md)） |
 | connectivity | 閲覧者 | vending の ID（`id-alz-cicd-vending`） | 上の割り当てのため、オブジェクト ID を読む |
@@ -192,8 +194,8 @@ Microsoft Graph の権限（アプリケーションの権限）は、種まき�
 | vending | `Application.Read.All`、`Group.ReadBasic.All` | 払い出しの使う人に書いたチームの、グループの ID と、チームのアプリの、サービスプリンシパルの ID を読む |
 | ポータルの ID | `Application.Read.All`、`Group.Create`、`Group.ReadBasic.All`、`User.Create`、`User.ReadBasic.All` | チームのメンバーの足し引き（所有者のグループだけ）、アカウントの作成 |
 
-ほかの CI 用の ID は、Graph の権限を持たない。vending とポータルの ID は、最初のデプロイで bootstrap スタックが作るので、
-その後の種まきで与える。
+ほかの CI 用の ID は、Graph の権限を持たない。Graph の権限や、テナントの設定に書く権限が要る ID は、種まきが作り、同じ実行で権限を与える。
+ほかの ID は、bootstrap スタックが作る。
 
 governance がロールを割り当て・削除できるのは、次をすべて満たす場合だけ。
 

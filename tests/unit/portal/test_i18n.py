@@ -57,9 +57,9 @@ JAPANESE_ONLY: dict[str, set[str]] = {
     # チームの定義（config/teams）と、Entra ID の人の名前。データ
     "demo_teams.py": {"_teams", "_people"},
     # リポジトリに書く YAML の先頭のコメント
-    "forms.py": {"_header"},
+    "forms.py": {"header"},
     # GitHub App の説明（GitHub に保存される）と、ログにだけ出る KeyError の文
-    "github.py": {"registration", "_installation_token"},
+    "github.py": {"manifest", "_installation_token"},
     # 定期通知のメールと試しのメール（基盤の言語、ADR-0048）
     "notices.py": {"_compose", "_describe", "_test_message"},
     # 「・」は箇条書きの印。画面（SubscriptionFindings の Lines）が読んで外すもので、

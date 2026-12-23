@@ -1,7 +1,8 @@
 """基盤を削除した後の仕様。残っているものがないことを確かめる。
 
-    uv run pytest tests/spec/test_destroyed.py --live --after-destroy
+    uv run pytest tests/spec/test_destroyed.py --live --after-destroy [--everything]
 
+`--everything` は、ふだんは残すもの（ログの書き出し先、チームのグループとアプリの登録）も消した後。
 常設部分（state の置き場所、CI 用の ID、最上位の管理グループ）は残る。
 それは test_bootstrap.py が確かめる。
 """
@@ -16,9 +17,11 @@ import defender_checks
 import pytest
 import subscription_checks
 
-from alzkit import amba, naming
+from alzkit import amba, ci, config, leftovers, naming
 from alzkit.arm import ArmClient
 from alzkit.config import Platform
+from alzkit.credential import default_credential
+from alzkit.graph import GraphClient
 from alzkit.paths import RepoPaths
 
 PATHS = RepoPaths(Path(__file__).resolve().parents[2])
@@ -117,11 +120,74 @@ def test_no_platform_resource_group_is_left(
     eventually(check)
 
 
+@pytest.fixture
+def everything(request: pytest.FixtureRequest) -> bool:
+    return bool(request.config.getoption("--everything"))
+
+
 @pytest.mark.req("FR-CICD-09", "FR-MGT-02")
-def test_log_archive_is_kept(arm: ArmClient, platform: Platform) -> None:
-    """ログの書き出し先は残っていること。書き出したログは、保持の期間が過ぎるまで消せない（ADR-0042）。"""
+def test_log_archive_is_deleted_only_when_asked(
+    arm: ArmClient, platform: Platform, everything: bool, eventually: Callable[..., Any]
+) -> None:
+    """ログの書き出し先は、ふだんの削除では残っていて、残すものも消したときは、なくなっていること。
+
+    保持の設定をロックした後は、だれにも消せないので、残っていてよい（ADR-0042）。
+    """
     group = naming.platform_resources(platform)["log_archive_resource_group_id"]
-    assert arm.get_or_none(group, "2021-04-01") is not None
+    if not everything:
+        # 前に消していれば（state にもない）、残っていないのが正しい。
+        kept = ci.deployed(platform, default_credential(platform.tenant_id), "log-archive")
+        assert (arm.get_or_none(group, "2021-04-01") is not None) == kept
+        return
+    _, locked = leftovers.before(arm, platform, "log-archive")
+    if locked:
+        pytest.skip("ログの書き出し先は、保持の設定をロックしてあるので残る")
+
+    def check() -> None:
+        assert arm.get_or_none(group, "2021-04-01") is None
+
+    eventually(check)
+
+
+@pytest.mark.req("FR-CICD-09", "FR-IAM-07")
+def test_no_team_is_left_when_everything_is_deleted(
+    graph: GraphClient, platform: Platform, everything: bool, eventually: Callable[..., Any]
+) -> None:
+    """残すものも消したときは、チームのグループとアプリの登録が残っていないこと。"""
+    if not everything:
+        pytest.skip("ふだんの削除では、チームは残る")
+    teams = config.read_teams(PATHS.config)
+    groups = [naming.team_group_name(platform, team) for team in teams]
+    applications = [
+        naming.application_unique_name(platform, team, application["name"])
+        for team, definition in teams.items()
+        for application in definition.get("applications", [])
+    ]
+
+    def check() -> None:
+        left = [
+            name
+            for kind, names in (("groups", groups), ("applications", applications))
+            for name in names
+            if graph.get_or_none(f"/{kind}(uniqueName='{name}')", **{"$select": "id"}) is not None
+        ]
+        assert left == []
+
+    eventually(check)
+
+
+@pytest.mark.req("FR-CICD-09", "FR-SEC-02", "FR-VND-07")
+def test_nothing_is_left_that_terraform_does_not_delete(arm: ArmClient, platform: Platform) -> None:
+    """Defender が自分で作ったものと、払い出しの名前のタグが、残っていないこと。"""
+    definitions = config.read_landing_zone_files(PATHS.config)
+    targets = [("management", ""), ("connectivity", "")]
+    targets += [(ci.LANDING_ZONES_STACK, name) for name in definitions]
+    left = [
+        step.description
+        for stack, name in targets
+        for step in leftovers.after(arm, platform, stack, name, definitions)
+    ]
+    assert left == []
 
 
 @pytest.mark.req("FR-CICD-09", "FR-NET-13")

@@ -38,6 +38,7 @@ jobs:
       contents: read # リポジトリを読む
       id-token: write # Azure へ OIDC でサインインする
     outputs:
+      ready: ${{ steps.ready.outputs.ready }}
       client_id: ${{ steps.identity.outputs.client_id }}
     steps:
       - name: Checkout
@@ -48,16 +49,24 @@ jobs:
       - name: Set up tools
         uses: $/.github/actions/setup
 
+      # 初期設定がまだのリポジトリ（ひな形から作った直後）では、Azure につながない。
+      - name: Find whether this repository is set up
+        id: ready
+        run: uv run alzkit ci ready >> "$GITHUB_OUTPUT"
+
       - name: Sign-in settings
+        if: steps.ready.outputs.ready == 'true'
         run: uv run alzkit ci env >> "$GITHUB_ENV"
 
       - name: Find the portal identity
         id: identity
+        if: steps.ready.outputs.ready == 'true'
         run: echo "client_id=$(uv run alzkit ci client-id portal)" >> "$GITHUB_OUTPUT"
 
   evaluate:
     name: Evaluate
     needs: identity
+    if: needs.identity.outputs.ready == 'true'
     runs-on: ubuntu-24.04
     # 1 問あたり、ふつうは 1 分ほど。混み合うと待ってやり直す。
     timeout-minutes: 45

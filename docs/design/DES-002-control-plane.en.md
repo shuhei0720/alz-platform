@@ -3,7 +3,7 @@ id: DES-002
 title: Detailed design (base of the always-on part)
 status: approved
 updated: 2026-12-23
-source_hash: "e49060c27f4a"
+source_hash: "448c111380ea"
 ---
 
 # Detailed design (base of the always-on part)
@@ -47,7 +47,7 @@ There are two things that create resources.
 
 | Creator | What it creates | Who runs it |
 |:--|:--|:--|
-| Seeding (`uv run alzkit seed apply`) | The resource group, the state storage and the policy that prevents its deletion, the state container of `bootstrap`, the identities `plan` and `bootstrap` and their trust in GitHub, the top-level management groups, the management group settings, the registration of a resource provider (`Microsoft.Network`) at the top-level management groups, moving the platform subscriptions to the top-level management group, role assignments for the two identities, the place for the portal and the app registration for sign-in, the table that holds the portal's records, the key vault that holds the GitHub App key and a role that can only import and sign with that key, a role that can only send the emails of the scheduled notifications (chapter 12 of [DES-007](DES-007-portal.en.md)), the place for the agents (a Foundry resource) with the shared project and the project for platform administrators, the permissions of their identities, the service principal of the ARM MCP server, two roles with which the vending stack and the portal stack create the parts of the agents ([ADR-0036](../adr/ADR-0036-agents-on-foundry-projects.en.md)), and the diagnostic setting that sends Entra ID logs to the operations log workspace (in the run after the first deployment, once the workspace exists; [DES-004](DES-004-management.en.md)) | A person (Owner of the tenant root, and Global Administrator). The first time, after the first deployment, and when the content of seeding changes |
+| Seeding (in the screens of the [initial setup app](../adr/ADR-0050-setup-from-a-button.en.md), or `uv run alzkit seed apply`) | The resource group, the state storage and the policy that prevents its deletion, the state container of `bootstrap`, the identities `plan`, `bootstrap`, `directory`, `management` and `vending` and their trust in GitHub, the portal identity, the top-level management groups, the management group settings, the registration of a resource provider (`Microsoft.Network`) at the top-level management groups, moving the platform subscriptions to the top-level management group, role assignments for `plan` and `bootstrap`, the permission to change the Entra ID diagnostic settings for `management`, the billing role for `vending` (when new subscriptions are created), the place for the portal and the app registration for sign-in, the table that holds the portal's records, the key vault that holds the GitHub App key and a role that can only import and sign with that key, a role that can only send the emails of the scheduled notifications (chapter 12 of [DES-007](DES-007-portal.en.md)), the place for the agents (a Foundry resource) with the shared project and the project for platform administrators, the permissions of their identities, the service principal of the ARM MCP server, and two roles with which the vending stack and the portal stack create the parts of the agents ([ADR-0036](../adr/ADR-0036-agents-on-foundry-projects.en.md)) | A person (Owner of the tenant root, and Global Administrator). The first time, and when the content of seeding changes |
 | The `bootstrap` stack | The state containers of the remaining stacks, the remaining identities and their trust in GitHub, the identity the portal uses to read Azure, and role assignments for those identities | The pipeline |
 
 Seeding does not use Terraform, because it creates the very place where the Terraform state is kept.
@@ -130,7 +130,7 @@ job_workflow_ref: <owner>/<repository>/.github/workflows/terraform.yaml@refs/hea
 
 | Identity | Permission | Scope | Condition |
 |:--|:--|:--|:--|
-| plan | Reader | Tenant root management group | |
+| plan | Reader | Tenant root management group, Entra ID diagnostic settings (`/providers/Microsoft.aadiam`) | |
 | plan | Storage Blob Data Reader | State storage | |
 | bootstrap | Managed Identity Contributor | Resource group of the always-on part | |
 | bootstrap | Storage Blob Data Contributor | State storage | |
@@ -145,6 +145,8 @@ job_workflow_ref: <owner>/<repository>/.github/workflows/terraform.yaml@refs/hea
 | management | Owner | Management and security subscriptions | None. Enabling "sensitive data discovery" of Defender for Cloud needs permission to assign roles ([ADR-0016](../adr/ADR-0016-defender-for-cloud.en.md)) |
 | management | Cost Management Contributor | Connectivity subscription (and the identity subscription, if there is one) | |
 | management | Monitoring Contributor | `alz` | For the diagnostic settings of management groups |
+| management | Contributor | Entra ID diagnostic settings (`/providers/Microsoft.aadiam`) | So that the `management` stack owns the setting that sends Entra ID logs. Seeding grants it. Monitoring Contributor is refused (live environment, 2026-12-23). This scope holds only the settings that send Entra ID logs; users and groups cannot be changed with it |
+| vending | Subscription creator (a billing role) | The billing scope (invoice section or enrollment account) | Only when new subscriptions are created. Seeding grants it (chapter 4 of [DES-006](DES-006-vending.en.md)) |
 | management | Storage Blob Data Contributor | `tfstate-log-archive`, `tfstate-management` | |
 | connectivity | Owner | Connectivity subscription | None. For the same reason as management. Also used to pass permissions to vending at the place for custom Private DNS zones ([ADR-0039](../adr/ADR-0039-private-dns-zones-in-landing-zones.en.md)) |
 | connectivity | Reader | The vending identity (`id-alz-cicd-vending`) | Reads its object ID for the assignment above |
@@ -193,8 +195,8 @@ Microsoft Graph permissions (application permissions) are granted per identity b
 | vending | `Application.Read.All`, `Group.ReadBasic.All` | Reads the group IDs of the teams written as the people who use a vending, and the service principal IDs of team apps |
 | The portal identity | `Application.Read.All`, `Group.Create`, `Group.ReadBasic.All`, `User.Create`, `User.ReadBasic.All` | Adding and removing team members (only in groups it owns), creating accounts |
 
-The other CI identities have no Graph permissions. The vending and portal identities are created by the bootstrap stack in the first deployment,
-so they are granted by the seeding after that.
+The other CI identities have no Graph permissions. Seeding creates the identities that need Graph permissions or permission to write tenant settings,
+and grants them in the same run. The bootstrap stack creates the others.
 
 governance can assign and delete roles only when all of the following are met.
 

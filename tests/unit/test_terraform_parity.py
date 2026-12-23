@@ -112,7 +112,6 @@ def test_terraform_and_python_resolve_the_same_values(
     }
     for key in ("root_id", "tenant_id", "subscriptions", "budgets", "contacts", "tags"):
         assert from_terraform[key] == getattr(from_python, key), key
-    assert from_terraform["billing_scope"] == from_python.billing_scope
     assert from_terraform["control_plane_budget"] == from_python.control_plane_budget
     assert from_terraform["firewall_rules"] == list(from_python.firewall_rules)
     assert from_terraform["dns_forwarding_rules"] == list(from_python.dns_forwarding_rules)
@@ -152,7 +151,9 @@ def test_terraform_and_python_resolve_the_same_values(
     assert from_terraform["state_container_prefix"] + "x" == naming.state_container("x")
     assert from_terraform["stacks"] == [
         {
-            **asdict(stack),
+            "name": stack.name,
+            "identity": stack.identity,
+            "layer": stack.layer,
             "resource_types": list(stack.resource_types),
             "resource_providers": list(stack.resource_providers),
         }

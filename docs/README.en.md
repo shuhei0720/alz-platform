@@ -57,6 +57,7 @@ The same content can also be read in the self-service portal ("Documents" and "L
 | ADR-0047 | [Before removing costly parts, the side that uses them lets go first](adr/ADR-0047-detach-before-removal.en.md) | Approved | 2026-12-20 |
 | ADR-0048 | [Provide the documents and the portal in two languages, Japanese and English](adr/ADR-0048-bilingual-documents-and-portal.en.md) | Approved | 2026-12-20 |
 | ADR-0049 | [Change the firewall SKU by creating the policy again](adr/ADR-0049-firewall-sku-change.en.md) | Approved | 2026-12-22 |
+| ADR-0050 | [Do the initial setup with a throw-away app that a README button creates](adr/ADR-0050-setup-from-a-button.en.md) | Approved | 2026-12-24 |
 | DES-001 | [Architecture (overall design)](design/DES-001-architecture.en.md) | Approved | 2026-12-23 |
 | DES-002 | [Detailed design (base of the always-on part)](design/DES-002-control-plane.en.md) | Approved | 2026-12-23 |
 | DES-003 | [Detailed design (management groups and policies)](design/DES-003-governance.en.md) | Approved | 2026-12-23 |
@@ -76,12 +77,12 @@ The same content can also be read in the self-service portal ("Documents" and "L
 | LRN-007 | [Finding your way around the code](learn/LRN-007-code-walkthrough.en.md) | Approved | 2026-12-22 |
 | LRN-008 | [Operations](learn/LRN-008-operations.en.md) | Approved | 2026-12-22 |
 | LRN-009 | [Using the portal](learn/LRN-009-portal-operations.en.md) | Approved | 2026-12-21 |
-| OPS-001 | [Initial setup procedure (seeding)](operations/OPS-001-initial-setup.en.md) | Approved | 2026-12-22 |
-| OPS-002 | [Deploying and destroying the platform](operations/OPS-002-landing-zone-lifecycle.en.md) | Approved | 2026-12-22 |
+| OPS-001 | [Initial setup procedure](operations/OPS-001-initial-setup.en.md) | Approved | 2026-12-24 |
+| OPS-002 | [Deploying and destroying the platform](operations/OPS-002-landing-zone-lifecycle.en.md) | Approved | 2026-12-24 |
 | OPS-003 | [Operations design](operations/OPS-003-operations.en.md) | Approved | 2026-12-23 |
 | OPS-004 | [Vending procedures](operations/OPS-004-vending.en.md) | Approved | 2026-12-22 |
 | OPS-005 | [End-to-end check (mock users and a sample app)](operations/OPS-005-end-to-end-check.en.md) | Approved | 2026-12-20 |
-| REQ-001 | [Requirements](requirements/REQ-001-requirements.en.md) | Approved | 2026-12-23 |
+| REQ-001 | [Requirements](requirements/REQ-001-requirements.en.md) | Approved | 2026-12-24 |
 <!-- generated:index:end -->
 
 ## Kinds of documents and where they are kept

@@ -196,35 +196,36 @@ def _created_group_ownership(hierarchies: dict[str, dict[str, Any]]) -> set[tupl
     }
 
 
+def _seeded(platform: Platform, name: str) -> set[tuple[str, str]]:
+    """種まきが、ID に与えるロール割り当て。"""
+    return {
+        (assignment.scope.lower(), assignment.role)
+        for assignment in seed.role_assignments(platform)
+        if assignment.identity == name
+    }
+
+
 @pytest.mark.req("FR-IAM-04", "FR-IAM-06")
 def test_seeded_identities_have_exactly_the_designed_roles(
     arm: ArmClient,
     platform: Platform,
-    stacks: list[Stack],
     hierarchies: dict[str, dict[str, Any]],
     granted: Callable[[str], list[Any]],
     eventually: Callable[..., Any],
 ) -> None:
+    # bootstrap は、自分で作った管理グループの所有者にもなる。ほかは、種まきが与えたものだけ。
+    # 残りの ID（directory、management、vending）は、bootstrap スタックなどからも受け取る。
+    # 余分なものがないことは、下のそれぞれのテストが確かめる。
+    tolerated = {"plan": set(), "bootstrap": _created_group_ownership(hierarchies)}
     for name in seed.IDENTITIES:
         principal_id = _identity(arm, platform, name)["properties"]["principalId"]
-        expected = {
-            (assignment.scope.lower(), assignment.role)
-            for assignment in seed.role_assignments(platform)
-            if assignment.identity == name
-        }
-        # 種まきが与えたもの以外に持ってよいのは、bootstrap は自分で作った管理グループの所有者だけ。
-        # directory は、bootstrap スタックが与えるもの（下の test_directory_identity_...）だけ。
-        tolerated = {
-            "bootstrap": _created_group_ownership(hierarchies),
-            "directory": _designed(platform, stacks)["directory"],
-        }.get(name, set())
 
-        def check(
-            principal_id: str = principal_id, expected: set = expected, tolerated: set = tolerated
-        ) -> None:
+        def check(name: str = name, principal_id: str = principal_id) -> None:
             actual = {item.key for item in granted(principal_id)}
-            assert expected <= actual
-            assert actual - expected <= tolerated
+            expected = _seeded(platform, name)
+            assert expected <= actual, name
+            if name in tolerated:
+                assert actual - expected <= tolerated[name], name
 
         eventually(check)
 
@@ -294,10 +295,11 @@ def test_management_identity_has_exactly_the_designed_roles(
     """管理用とセキュリティ用のサブスクリプションの所有者。
 
     残りの基盤用サブスクリプションでは、予算だけを扱える。本番の階層では、監視の設定
-    （管理グループの操作ログを送る診断設定）だけを扱える。
+    （管理グループの操作ログを送る診断設定）だけを扱える。Entra ID の診断設定は、種まきが
+    与えた権限で書く。
     """
     principal_id = _identity(arm, platform, "management")["properties"]["principalId"]
-    expected = _designed(platform, stacks)["management"]
+    expected = _designed(platform, stacks)["management"] | _seeded(platform, "management")
 
     def check() -> None:
         assert {item.key for item in granted(principal_id)} == expected

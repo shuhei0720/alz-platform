@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from alzportal import demo
 from alzportal.directory import Directory
-from alzportal.followups import BACKUP_KEY, SENTINEL_KEY
+from alzportal.followups import BACKUP_KEY
 from alzportal.notices import NOTICE, REQUEST, RUN, STALE, Notices, StillRunning
 from alzportal.records import Records
 
@@ -526,15 +526,12 @@ def test_mail_tells_how_to_clean_up_after_turning_a_part_off(
 ) -> None:
     sales = next(item for item in directory.all() if item.id == SALES)
     backup = {"kind": "followup", "key": BACKUP_KEY, "title": "残っています", "total": 2}
-    sentinel = {"kind": "followup", "key": SENTINEL_KEY, "title": "届いていません", "total": 0}
-    entries = [(sales, [{**backup, "new": True}, {**sentinel, "new": False}])]
+    entries = [(sales, [{**backup, "new": True}])]
 
     text = notices._compose("sato@example.com", entries, "2026-12-21").text
 
     assert "・［新］後片付け: 残っています（Recovery Services コンテナー 2 個）" in text
-    assert "・後片付け: 届いていません\n" in text
     assert "消したデータは戻せません" in text
-    assert "uv run alzkit seed apply" in text
 
 
 def test_clean_up_is_shown_in_the_language_of_the_screen(

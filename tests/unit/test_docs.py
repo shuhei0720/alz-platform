@@ -317,8 +317,8 @@ def test_traceability_table_lists_tests_per_requirement(scratch_repo: RepoPaths)
 
 
 @pytest.mark.req("FR-DOC-02")
-def test_repository_documents_pass(repo: RepoPaths) -> None:
-    assert [str(problem) for problem in docs.check_documents(repo)] == []
+def test_repository_documents_pass(repository: RepoPaths) -> None:
+    assert [str(problem) for problem in docs.check_documents(repository)] == []
 
 
 @pytest.mark.parametrize("prefix", sorted(docs.DIRECTORY_BY_PREFIX))

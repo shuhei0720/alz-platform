@@ -44,7 +44,7 @@ flowchart LR
 |:--|:--|:--|
 | 定義 | `config/landing-zones/<名前>.yaml` | リポジトリ |
 | state | `<名前>.tfstate` | state 用ストレージの `tfstate-landing-zones` |
-| サブスクリプション（新しく作るとき） | `<root_id>-<名前>` | 請求先（`config/platform.yaml` の `billing.scope`） |
+| サブスクリプション（新しく作るとき） | `<root_id>-<名前>` | 請求先（初期設定で選び、Azure に控えたもの。4 章） |
 | 予算 | `budget-<名前>` | 払い出したサブスクリプション |
 | リソースグループ（ネットワーク） | `rg-<名前>-network-<リージョンの短縮名>` | 同上 |
 | VNet | `vnet-<名前>-<短縮名>` | 上のリソースグループ |
@@ -143,7 +143,7 @@ purchases: # 省略できる。予約の購入（9 章）
 設定の検査（`uv run alzkit validate`）が確かめること。
 
 - ファイル名が、払い出しの名前として使える形であること
-- 新しく作る払い出しがあるなら、請求先が設定されていること
+- 新しく作る払い出しがあるなら、`config/platform.yaml` で、新しく作れるようにしてあること（`new_subscriptions`）
 - 基盤用・常設部分のサブスクリプションや、ほかの払い出しと同じサブスクリプションを指していないこと
 - 同じ相手に同じロールを 2 回書いていないこと
 - `access` のチーム（`team`）とアプリ（`application`）が、チームの定義（`config/teams/`）にあるものを指すこと
@@ -195,7 +195,7 @@ purchases: # 省略できる。予約の購入（9 章）
 | 使い方 | 定義 | 前提 |
 |:--|:--|:--|
 | 既存のものを使う | `subscription_id` を書く | サブスクリプションが最上位の管理グループ（`alz`）の下にあり、払い出し用の ID（vending）が、その所有者であること |
-| 新しく作る | `subscription_id` を書かない | `config/platform.yaml` の `billing.scope` に請求先があり、vending がそこでサブスクリプションを作れること |
+| 新しく作る | `subscription_id` を書かない | `config/platform.yaml` の `new_subscriptions` が `true` で、初期設定（種まき）で請求先を選んであること |
 
 新しく作るとき。
 
@@ -204,9 +204,9 @@ purchases: # 省略できる。予約の購入（9 章）
 - 作る操作だけを行い、削除はしない。基盤を削除して作り直しても、同じサブスクリプションを使い続ける。
   Azure のサブスクリプションは、取り消しても 90 日は残り、同じものを作り直すこともできないため。
 - 請求先は、Microsoft Customer Agreement では請求書セクション、Enterprise Agreement では登録アカウント。
-  どちらも、同じ項目に ID を書く。
-- vending には、請求先で「サブスクリプションの作成者」のロールが要る。請求のロールは Azure のロールとは別で、
-  請求の管理者が 1 回だけ割り当てる（[OPS-002](../operations/OPS-002-landing-zone-lifecycle.md)）。
+  ID は、公開のリポジトリに書かない。種まきが、state のリソースグループのタグ `billing_scope` に控え、払い出しのスタックが読む。
+- vending には、請求先で「サブスクリプションの作成者」のロールが要る。請求のロールは Azure のロールとは別なので、
+  種まきが、請求の API で与える（実行する人が、請求先の所有者であること。[OPS-004](../operations/OPS-004-vending.md)）。
 
 既存のものを使うとき。
 
@@ -462,7 +462,7 @@ purchases:
 | 変更と削除 | できない。plan の検査が断る。買い足すときは、新しい項目を足す。返品と交換は、基盤管理者が Azure portal で行う |
 | 上限 | 新しく買う分の合計を、基盤の設定の `purchases.limit` と比べる。PR の plan では小売価格からの概算、apply の直前の plan では Azure の見積もり。超えれば、買わずに止まる |
 | 概算 | 予約のカタログの項目にある料金メーターの、請求の通貨での小売価格 × 数。カタログにない SKU と、その SKU で選べない期間と支払い方法は、PR の plan で断る |
-| 基盤の削除 | `purchases` スタックは削除しない（`config/stacks.yaml` の `kept`）。state も残す |
+| 基盤の削除 | `purchases` スタックは削除しない（`config/stacks.yaml` の `destroy: never`）。state も残す |
 
 - 新しいサブスクリプションを作る申請では、PR の plan の時点ではサブスクリプションがないので、購入は plan に出ない。
   マージの後、払い出しのスタックがサブスクリプションを作り、ロールを付けてから、購入のスタックが、見積もりで上限を確かめて買う。
@@ -585,4 +585,4 @@ Defender for Cloud の料金は、払い出したサブスクリプションそ�
 | 項目 | 時期 |
 |:--|:--|
 | 新しいサブスクリプションの作成の確認（MCA）。上限の引き上げが要る | 上限が上がりしだい |
-| 請求先でのロールの割り当てを、種まきに入れる。Enterprise Agreement での確認 | 同上 |
+| Enterprise Agreement での確認（請求のロールの割り当てと、作成） | 確かめられる環境ができしだい |

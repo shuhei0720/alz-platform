@@ -2,7 +2,7 @@
 
 uv run pytest tests/spec/test_log_archive.py --live
 
-書き出し先は、基盤を削除しても残す（config/stacks.yaml の kept）。削除の後も残っていることは、
+書き出し先は、基盤を削除しても、ふだんは残す（config/stacks.yaml の destroy）。削除の後のことは、
 test_destroyed.py が確かめる。書き出しのルールは、test_management.py が確かめる。
 """
 

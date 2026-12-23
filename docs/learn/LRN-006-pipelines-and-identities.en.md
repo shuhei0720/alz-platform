@@ -5,7 +5,7 @@ status: approved
 updated: 2026-12-23
 summary: How a change reaches Azure. Workflows, plan and apply, CI identities, and seeding
 minutes: 40
-source_hash: "7f244f2ec1bc"
+source_hash: "44bf53bfd532"
 ---
 
 # Pipelines and identities
@@ -67,7 +67,7 @@ Which one runs is decided by the files that changed. The `paths` of `landing-zon
       - "!config/teams/**" # Team requests are also handled by vending.yaml
 ```
 
-(lines 40 to 42 of [.github/workflows/landing-zone.yaml](../../.github/workflows/landing-zone.yaml))
+(lines 41 to 43 of [.github/workflows/landing-zone.yaml](../../.github/workflows/landing-zone.yaml))
 
 Changes to `config/settings.yaml` (requests from the portal's "Platform settings" or "Platform configuration") are handled by the platform pipeline,
 because they are settings that affect the whole platform.
@@ -93,7 +93,7 @@ The decision is made by `landing_zone_mode` in [src/alzkit/ci.py](../../src/alzk
         raise Refused(f"デプロイと削除は main からだけ実行できます（今のブランチ: {ref}）")
 ```
 
-(lines 295 to 305 of [src/alzkit/ci.py](../../src/alzkit/ci.py))
+(lines 306 to 316 of [src/alzkit/ci.py](../../src/alzkit/ci.py))
 
 | Started by | Platform stacks | Always-on part (`bootstrap`) |
 |:--|:--|:--|
@@ -147,7 +147,10 @@ flowchart LR
   g --> h["Check that nothing is left"]
 ```
 
-- What is not destroyed: `bootstrap` and `portal` (the always-on part), and `log-archive`, `entra`, and `purchases` (`kept: true`).
+- What is not destroyed: `bootstrap` and `portal` (the always-on part), and `purchases` (`destroy: never`). `entra` and `log-archive` (`destroy: on_request`) are
+  destroyed after `landing-zones` and after `management`, only when "Also delete what normally stays" is chosen.
+- What remains in Azure although Terraform did not create it (such as the settings Defender for Cloud placed by itself) is looked for and deleted
+  by each apply job after it destroys the stack (`alzkit leftovers`).
   `test_landing_zone_workflow_follows_the_stack_list` also checks that the order of the destroy jobs is the reverse of the stacks to destroy.
 - Policies are deleted first because they protect the platform's resources from deletion ([ADR-0024](../adr/ADR-0024-policy-after-platform-resources.en.md)).
 - If there are no landing zones, the first job is skipped. The later jobs use `!cancelled() && !failure()` as their condition,
@@ -274,7 +277,7 @@ The identities for changes (all except `plan`) accept only tokens that match all
       }
 ```
 
-(lines 82 to 88 of [stacks/bootstrap/main.tf](../../stacks/bootstrap/main.tf))
+(lines 81 to 87 of [stacks/bootstrap/main.tf](../../stacks/bootstrap/main.tf))
 
 ```hcl
 output "oidc_main_only" {
@@ -324,10 +327,11 @@ It outputs only the tenant ID, the control plane subscription, the client ID, an
 ### Seeding
 
 **Seeding** is the work of creating once, with a person's permissions, the minimum needed until the pipelines can run on their own.
-The permission to grant permissions is needed first, so the pipelines cannot do it. The steps are in [OPS-001](../operations/OPS-001-initial-setup.en.md).
+The permission to grant permissions is needed first, so the pipelines cannot do it. It is done in the screens of the initial setup app opened from the button in the README
+([ADR-0050](../adr/ADR-0050-setup-from-a-button.en.md)). The same can be done with commands. The steps are in [OPS-001](../operations/OPS-001-initial-setup.en.md).
 
-The person who runs it needs Owner at the tenant root (or User Access Administrator and Contributor),
-and Global Administrator or Privileged Role Administrator in Entra ID.
+The person who runs it needs Global Administrator in Entra ID, and Owner at the topmost scope of the tenant.
+In the screens, the app assigns Owner only while it works, and removes it when it is done.
 
 ```bash
 uv run alzkit seed plan
@@ -340,23 +344,23 @@ uv run alzkit seed apply
 `seed plan` only reads, and shows what will change. What `seed apply` creates is summarized at the top of [src/alzkit/seed.py](../../src/alzkit/seed.py).
 
 - The storage for the state, and the container for the state of the `bootstrap` stack. A policy that prevents its deletion ([ADR-0022](../adr/ADR-0022-state-storage-protected-by-policy.en.md))
-- The CI identities `plan`, `bootstrap`, and `directory`, and their trust. Role assignments, and Microsoft Graph permissions
+- The CI identities `plan`, `bootstrap`, `directory`, `management`, and `vending`, and their trust, and the portal identity. These need permissions that only a tenant administrator can grant
+  (Microsoft Graph, the Entra ID diagnostic settings, the billing role)
 - The top management groups (`<root_id>`, `<root_id>-canary`), and the tenant-wide management group settings
 - The portal's location (resource group, storage, Container Apps environment), the app registration for sign-in, the tables for records,
   the key vault that holds the GitHub App's key, and a role that can only sign
 - The agents' location (Foundry)
-- The diagnostic settings for Entra ID logs (created when it is run again after the first deployment)
 
 The result is written to `config/seed.yaml`. It holds things such as the client ID of the plan identity and the portal's host name, and none of it is secret. It is committed through a PR.
 After the merge, the `bootstrap` stack creates the remaining identities and state locations, and the portal's pipeline deploys the portal.
 
-Seeding gives the same result however many times it runs. Run it again when you change `config/platform.yaml`, when you change `src/alzkit/seed.py`,
-after the first deployment, and when you change the toggle `sentinel`.
+Seeding gives the same result however many times it runs. Run it again when you change `config/platform.yaml` and when you change `src/alzkit/seed.py`.
+The reverse (deleting the whole always-on part) is `uv run alzkit seed remove`, and can also be done from "Delete everything" in the same initial setup app.
 
 ### GitHub App
 
 The portal, as a GitHub App, turns requests into PRs and starts the platform deployment and destruction.
-A platform administrator creates the App once from the portal's "Administration" → "Create the App on GitHub", and installs it only on this repository with "Install on GitHub".
+The App is created once in the screens of the initial setup app, and installed only on your own repository (when seeding was run with commands, it is created from the portal's "Administration").
 
 The App's permissions are fixed by `PERMISSIONS` in [src/alzportal/github.py](../../src/alzportal/github.py).
 
@@ -545,7 +549,7 @@ How to respond to each Issue is in [MAINTAINING.md](../../MAINTAINING.md) and [O
 
 - The workflows are split by who makes the change. Platform administrators' changes go to `landing-zone.yaml`, users' requests to `vending.yaml`, and the portal to `portal.yaml`.
 - `terraform.yaml` handles one stack in this order: plan and checks, (the step that lets go), apply of a plan made again, and live specs.
-- Platform stacks are deployed in the order of `config/stacks.yaml`, and destroyed in reverse order. The always-on part and the `kept` stacks are not destroyed.
+- Platform stacks are deployed in the order of `config/stacks.yaml`, and destroyed in reverse order. The always-on part, and the stacks marked to stay (`destroy`), are normally not destroyed.
 - The identities for changes trust only the job of `terraform.yaml` on `main`, with conditions in Entra ID. There are no secrets.
 - A person does seeding once, and the pipelines create the rest. The portal, as a GitHub App, turns requests into PRs and merges them on approval.
 

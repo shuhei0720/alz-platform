@@ -5,7 +5,7 @@ status: approved
 updated: 2026-12-21
 summary: The portal screens seen by a platform administrator, and the code behind them
 minutes: 40
-source_hash: "95fd4a67e737"
+source_hash: "48f7ba9c1a75"
 ---
 
 # Using the portal
@@ -96,7 +96,7 @@ Not deciding platform administrators by Azure role was also decided in [ADR-0031
 A platform administrator's work (approving, starting a deploy, changing settings) is done through the portal and the pipelines, so people do not need to hold strong Azure roles all the time.
 An app role is a permission inside the portal only.
 
-The first platform administrator is the person who ran seeding. To add or remove one, assign the `admin` role on the portal's app
+The first platform administrator is the person who did the initial setup. To add or remove one, assign the `admin` role on the portal's app
 in Entra ID under "Enterprise applications" (DES-007, chapter 4). Assigning the role to a group needs a paid Entra ID license.
 Without one, assign people one at a time.
 
@@ -329,7 +329,7 @@ and the platform pipeline applies them. They can be made before the platform is 
 In that case the change goes as far as the merge, nothing is created in Azure, and it takes effect at the next deploy.
 
 The platform-wide input is split into two files, `config/platform.yaml` and `config/settings.yaml`, so that what the portal may change is decided by file
-(DES-007 section 10.6). The top management group, the tenant, the platform subscriptions, the repository and the billing scope are in `config/platform.yaml`,
+(DES-007 section 10.6). The top management group, the tenant, the platform subscriptions and the repository are in `config/platform.yaml`,
 and cannot be changed by a portal request. To change them, use a PR and run seeding again. The primary region cannot be changed after seeding either.
 While the platform is deployed, the short name and address space of a deployed region cannot be changed, and regions cannot be removed (removing one needs the platform to be destroyed; DES-005 section 5). Adding regions is allowed.
 
@@ -561,7 +561,7 @@ After changing a screen, check it with `(cd portal && npm run check)`. Record th
 ```
 
 ```quiz
-? Why can a platform settings request not change the tenant or the billing scope?
+? Why can a platform settings request not change the tenant or the repository?
 - Because those items have not been added to the form's schema yet
 + Because they are in config/platform.yaml, and CI fails a PR the portal was involved in if it changes files other than the allowed ones
 - Because the GitHub App has no permission to change the repository's contents
@@ -581,7 +581,7 @@ After changing a screen, check it with `(cd portal && npm run check)`. Record th
 - [DES-007 Detailed design (portal)](../design/DES-007-portal.en.md): design of sign-in and permissions, the GitHub connection, the screens, requests and the agents
 - [DES-008 Detailed design (teams and app registrations)](../design/DES-008-teams.en.md): the Teams screen, and adding and removing members
 - [GUIDE-001 Using the portal](../guide/GUIDE-001-portal.en.md): the screens as users see them, and what platform administrators see
-- [OPS-001 Initial setup (seeding)](../operations/OPS-001-initial-setup.en.md): the GitHub connection, and setting approvers on the environments
+- [OPS-001 Initial setup procedure](../operations/OPS-001-initial-setup.en.md): the GitHub connection, and setting approvers on the environments
 - [OPS-002 Deploying and destroying the platform](../operations/OPS-002-landing-zone-lifecycle.en.md): deploying and destroying from Administration, and what is deleted and what stays
 - [OPS-004 Vending](../operations/OPS-004-vending.en.md): approving requests, and what to do when something fails
 - [ADR-0009](../adr/ADR-0009-portal-requests-become-pull-requests.en.md): the portal turns requests into PRs and does not change Azure directly

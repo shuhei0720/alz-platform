@@ -307,12 +307,15 @@ def create_app(services: Services) -> FastAPI:
             return None
         return {"action": run.action, "state": run.state} if run else None
 
-    def start(principal: Principal, action: str, confirm: str = "") -> dict[str, Any]:
+    def start(
+        principal: Principal, action: str, confirm: str = "", *, everything: bool = False
+    ) -> dict[str, Any]:
         if services.github.status().state != INSTALLED:
             detail = t("先に、初期設定を済ませてください。", "Finish the initial setup first.")
             raise HTTPException(status_code=409, detail=detail)
         try:
-            return asdict(services.pipeline.start(principal, action, confirm))
+            run = services.pipeline.start(principal, action, confirm, everything=everything)
+            return asdict(run)
         except Busy as busy:
             raise HTTPException(status_code=409, detail=str(busy)) from None
 
@@ -859,7 +862,7 @@ def create_app(services: Services) -> FastAPI:
         return {"readable": True, "placed": [asdict(item) for item in placed]}
 
     @app.post("/api/platform/destroy")
-    def destroy(principal: Admin, body: dict[str, str]) -> dict[str, Any]:
+    def destroy(principal: Admin, body: dict[str, str | bool]) -> dict[str, Any]:
         # ワークフローも同じ確認をする。ここでは、打ち間違いを、起動する前に返す。
         root_id = services.platform.root_id
         if body.get("confirm") != root_id:
@@ -868,7 +871,8 @@ def create_app(services: Services) -> FastAPI:
                 "The confirmation does not match the ID of the top-level management group.",
             )
             raise HTTPException(status_code=400, detail=detail)
-        return start(principal, DESTROY, root_id)
+        # everything は、ふだんは残すもの（ログの書き出し先、チーム）も消すとき。
+        return start(principal, DESTROY, root_id, everything=body.get("everything") is True)
 
     if services.demo is not None:
         demo = services.demo

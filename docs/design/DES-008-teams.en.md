@@ -3,7 +3,7 @@ id: DES-008
 title: Detailed design (teams and app registrations)
 status: approved
 updated: 2026-12-22
-source_hash: "5132487783cf"
+source_hash: "1063902c0f18"
 ---
 
 # Detailed design (teams and app registrations)
@@ -116,7 +116,7 @@ An added permission takes about 30 minutes to work for that identity (chapter 8 
 - directory is created by seeding, and trusts only the GitHub environment `directory` on `main`. In Azure, it has only Reader on itself and the portal identity,
   and its own state (`stacks/bootstrap/roles.tf`). To make the two identities owners of groups, it reads their
   object IDs from the resource IDs decided by the naming rules.
-- The vending and portal identities are created by the bootstrap stack in the first deploy. Their Graph permissions are granted by the seeding after that.
+- Seeding also creates the vending and portal identities, so that it can grant their Graph permissions in the same run.
 
 ### Tenant defaults
 
@@ -172,7 +172,7 @@ access:
 | Add or change an app | The app registration is created, or changed to match the definition |
 | Delete an app | The app registration, service principal, and credentials are deleted. The app registration stays in "Deleted items" for 30 days. Remove it from `access` of the landing zone definitions first (validation does not pass an `access` that points to an app that does not exist). The permission below is needed |
 | Put a deleted app back in the definition | The app with the same name left in the deleted items is permanently deleted first, and then it is created (it is not restored). The application ID is new |
-| Destroy the platform | This stack is not destroyed (`kept` in `config/stacks.yaml`). Teams and apps remain |
+| Destroy the platform | Normally this stack is not destroyed, and teams and apps remain. Choosing "Also delete what normally stays" deletes them together with their members (`destroy: on_request` in `config/stacks.yaml`) |
 
 For team groups (deleting one loses its members) and app registrations (recreating one changes its application ID),
 the plan check stops deletion and recreation (NFR-OPS-03, the same as other protected resources). An accident in which a code change

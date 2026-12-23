@@ -45,9 +45,9 @@ def _messages(paths: RepoPaths, *, strict: bool = False) -> list[str]:
 
 
 @pytest.mark.req("NFR-MNT-03")
-def test_repository_config_passes_strict(repo: RepoPaths) -> None:
+def test_repository_config_passes_strict(repository: RepoPaths) -> None:
     """リポジトリの設定に、誤りも仮の値も残っていないこと。"""
-    assert [str(problem) for problem in validate_config(repo, strict=True)] == []
+    assert [str(problem) for problem in validate_config(repository, strict=True)] == []
 
 
 @pytest.mark.req("FR-MGT-03")
@@ -721,20 +721,15 @@ def test_landing_zone_definition_follows_the_schema(landing_zones) -> None:
 
 
 @pytest.mark.req("FR-VND-02")
-def test_new_subscription_needs_a_billing_scope(landing_zones, edit_platform) -> None:
-    """サブスクリプションを新しく作るには、請求先の設定が要る。既存のものを使うなら要らない。"""
+def test_new_subscription_needs_a_platform_that_can_create_one(
+    landing_zones, edit_platform
+) -> None:
+    """サブスクリプションを新しく作れるのは、請求先を決めた基盤だけ。既存のものを使うなら要らない。"""
     new = _zone(subscription_id=None)
 
-    assert any("billing" in message for message in landing_zones(**{"shop__yaml": new}))
+    assert any("new_subscriptions" in message for message in landing_zones(**{"shop__yaml": new}))
 
-    edit_platform(
-        lambda data: data.update(
-            billing={
-                "scope": "/providers/Microsoft.Billing/billingAccounts/1234567/"
-                "enrollmentAccounts/7654321"
-            }
-        )
-    )
+    edit_platform(lambda data: data.update(new_subscriptions=True))
     assert landing_zones(**{"shop__yaml": new}) == []
 
 

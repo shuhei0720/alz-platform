@@ -15,7 +15,7 @@ import storage_checks
 import subscription_checks
 
 from alzkit import amba, config, naming, seed
-from alzkit.arm import ArmClient, ArmError
+from alzkit.arm import ArmClient
 from alzkit.config import Platform
 from alzkit.paths import RepoPaths
 
@@ -341,16 +341,9 @@ def test_entra_id_logs_go_to_workspaces_that_follow_the_profile(
     """Entra ID のログを送る設定（テナント全体）が、いまの切り替えに合っていること。
 
     運用ログのワークスペースへは、いつも送る。Sentinel のワークスペースへは、sentinel が有効な
-    ときだけ送る。送り先は、どれも実在するワークスペース。設定はテナントの管理者が種まきで置き、
-    Sentinel を切り替えたら、種まきを実行し直す（ADR-0040）。テナント全体の設定を読めるのは
-    テナントの管理者だけなので、パイプラインの ID では飛ばす。
+    ときだけ送る。送り先は、どれも実在するワークスペース。
     """
-    try:
-        found = list(arm.list(seed.ENTRA_DIAGNOSTICS, seed.ENTRA_DIAGNOSTICS_API))
-    except ArmError as error:
-        if error.status_code in (401, 403):
-            pytest.skip("テナント全体の設定は、テナントの管理者だけが読める")
-        raise
+    found = list(arm.list(f"{seed.ENTRA_DIAGNOSTICS_SCOPE}/diagnosticSettings", "2017-04-01"))
     names = resources["subscription_settings"]
     sends_to = {
         item["name"]: str(item["properties"].get("workspaceId") or "").lower() for item in found

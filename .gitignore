@@ -29,3 +29,4 @@ test-results/
 # ポータルの画面。ビルドした結果は、パイプラインが作る
 portal/node_modules/
 src/alzportal/static/
+src/alzsetup/static/

@@ -69,7 +69,9 @@ VERIFY = "verify"
 _VERIFY_JOB = "Verify nothing is left"
 
 # 手動で起動した実行の題。ワークフローの run-name と同じ形（テストが、一致を確かめる）。
-_TITLE = re.compile(r"(plan|deploy|destroy)(?: ([0-9a-f]{8}))?")
+_TITLE = re.compile(
+    r"(plan|deploy|destroy)(?P<everything> everything)?(?: (?P<operation>[0-9a-f]{8}))?"
+)
 # ジョブの名前。「<スタック> / <段階>」「destroy <スタック> / <段階>」。
 # 払い出しは「landing-zones (<名前>) / <段階>」。
 # 削除の実行にも、デプロイのジョブが「飛ばした」として並ぶ。削除のジョブかどうかで、見分ける。
@@ -105,6 +107,8 @@ class Run:
     """ポータルから起動した人。ポータルの外から起動したものは、空。"""
     operation: str = ""
     """ポータルの記録と結び付ける番号。"""
+    everything: bool = False
+    """削除で、ふだんは残すスタックも消すか。"""
 
 
 @dataclass(frozen=True)
@@ -201,8 +205,13 @@ class Pipeline:
 
     # --- 起動する -----------------------------------------------------------
 
-    def start(self, who: Principal, action: str, confirm: str = "") -> Run:
-        """基盤のデプロイか削除を起動する。先に、だれが起動したかを記録する。"""
+    def start(
+        self, who: Principal, action: str, confirm: str = "", *, everything: bool = False
+    ) -> Run:
+        """基盤のデプロイか削除を起動する。先に、だれが起動したかを記録する。
+
+        `everything` は、ふだんは残すもの（ログの書き出し先、チーム）も消す削除。
+        """
         if action not in (DEPLOY, DESTROY):
             raise ValueError(action)
         with self._starting:
@@ -227,6 +236,8 @@ class Pipeline:
             # 記録を残せないなら、起動しない。
             self._records.add_event(who, action, operation)
             inputs = {"action": action, "confirm": confirm, "request": operation}
+            if everything:
+                inputs["everything"] = "true"
             answer = self._github.request(
                 "POST",
                 f"/actions/workflows/{WORKFLOW}/dispatches",
@@ -241,6 +252,7 @@ class Pipeline:
                 url=str((answer or {}).get("html_url", "")),
                 by=who.name,
                 operation=operation,
+                everything=everything,
             )
             self._started = (now + 60, run)
             self._remembered.clear()
@@ -360,8 +372,12 @@ class Pipeline:
                     {**job, "item": parsed["item"] or "", "phase": phase}
                 )
         if destroying:
-            # 常設部分は削除しない。下から順に削除し、最後に、残っているものがないことを確かめる。
-            names = [s.name for s in reversed(self._stacks) if s.removable] + [VERIFY]
+            # 常設部分は削除しない。下から順に削除し、最後に、残りがないことを確かめる。
+            names = [
+                stack.name
+                for stack in reversed(self._stacks)
+                if stack.removable or (run.everything and stack.removable_on_request)
+            ] + [VERIFY]
         else:
             names = [stack.name for stack in self._stacks]
         active = run.state in ACTIVE
@@ -370,11 +386,13 @@ class Pipeline:
 
 def _run(item: dict[str, Any], bot: str) -> Run:
     action, operation = {"push": CHANGE, "schedule": DAILY}.get(item["event"], MANUAL), ""
+    everything = False
     title = _TITLE.fullmatch(item.get("display_title") or "")
     if item["event"] == "workflow_dispatch" and title:
         action = title[1]
+        everything = bool(title["everything"])
         if (item.get("triggering_actor") or {}).get("login") == bot:
-            operation = title[2] or ""
+            operation = title["operation"] or ""
     return Run(
         id=item["id"],
         action=action,
@@ -382,6 +400,7 @@ def _run(item: dict[str, Any], bot: str) -> Run:
         started=item.get("run_started_at") or item["created_at"],
         url=item["html_url"],
         operation=operation,
+        everything=everything,
     )
 
 

@@ -80,15 +80,13 @@ def test_networks_are_offered_for_the_regions_of_the_platform(
 def test_new_subscription_asks_for_a_name_and_an_existing_subscription_without_billing(
     repo: RepoPaths, platform: Platform
 ) -> None:
-    without = Forms(repo, replace(platform, billing_scope=None)).schema(KIND["subscription"])
-    billed = Forms(repo, replace(platform, billing_scope="/providers/Microsoft.Billing/x")).schema(
-        KIND["subscription"]
-    )
+    without = Forms(repo, replace(platform, new_subscriptions=False)).schema(KIND["subscription"])
+    billed = Forms(repo, replace(platform, new_subscriptions=True)).schema(KIND["subscription"])
 
     assert next(iter(without["properties"])) == "name"
     assert without["properties"]["name"]["pattern"] == config.LANDING_ZONE_NAME
     assert "subscription_id" in without["required"]
-    # 課金の設定がある基盤では、書かなければ、新しく作る。
+    # 請求先を決めた基盤では、書かなければ、新しく作る。
     assert "subscription_id" not in billed["required"]
     assert "name" in billed["required"]
 

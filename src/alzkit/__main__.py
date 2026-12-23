@@ -14,12 +14,15 @@ uv run alzkit policy remediate      自動修復型のポリシーに非準拠�
 uv run alzkit policy exemptions     期限が近いか、過ぎた適用除外を表示する
 uv run alzkit amba cleanup          AMBA のポリシーが作ったアラートを消す（無効のときと削除のとき）
 uv run alzkit vm-monitoring cleanup VM Insights と変更履歴の関連付けを消す（無効のときと削除のとき）
+uv run alzkit leftovers before|after <スタック>  基盤の削除で、Terraform では消えないものを消す
 uv run alzkit detach <対象>         費用のかかる部品を外す前に、使っている側から手放す
 uv run alzkit seed plan             種まきで何が変わるかを表示する（読み取りだけ）
 uv run alzkit seed apply            種まきを実行する
+uv run alzkit seed remove           種まきとポータルを全部消す（基盤を削除した後。--confirm で実行）
 
 パイプライン用（uv run alzkit ci ...）:
 
+ci ready                            このリポジトリで、初期設定が済んでいるか
 ci env                              Azure へのサインインに使う環境変数
 ci client-id <ID 名>                CI 用の ID のクライアント ID を Azure から読む
 ci backend <スタック>               state の置き場所（terraform init に渡す）
@@ -79,6 +82,15 @@ def _ci(paths: RepoPaths, args: argparse.Namespace) -> int:
             return 1
         for key, value in ci.environment(platform, client_id).items():
             print(f"{key}={value}")
+        return 0
+
+    if args.ci_command == "ready":
+        ready = ci.ready(platform, paths.config, os.environ.get("GITHUB_REPOSITORY_ID", ""))
+        if not ready and os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
+            # 人が始めた実行では、何も起きない理由を伝える。
+            print("::error::初期設定がまだです（README の「はじめかた」）", file=sys.stderr)
+            return 1
+        print(f"ready={'true' if ready else 'false'}")
         return 0
 
     if args.ci_command == "landing-zone-mode":
@@ -179,7 +191,7 @@ def _ci(paths: RepoPaths, args: argparse.Namespace) -> int:
     return 0
 
 
-def _seed(paths: RepoPaths, *, apply: bool) -> int:
+def _seed(paths: RepoPaths, *, apply: bool, billing_scope: str | None) -> int:
     from alzkit.arm import ArmWriter
     from alzkit.credential import default_credential
     from alzkit.graph import GraphClient
@@ -188,10 +200,23 @@ def _seed(paths: RepoPaths, *, apply: bool) -> int:
     if has_errors(problems):
         return _report(problems, "")
     platform = config.load(paths.config)
-    entra_id_logs = config.load_logging(paths.config).entra_id_logs
+    if billing_scope is not None and not seed.BILLING_SCOPE.fullmatch(billing_scope):
+        print("--billing-scope は、請求セクションか登録アカウントの ID です", file=sys.stderr)
+        return 1
     credential = default_credential(platform.tenant_id)
     with ArmWriter(credential) as arm, GraphClient(credential) as graph:
-        result = seed.run(platform, arm, graph, apply=apply, entra_id_logs=entra_id_logs)
+        if platform.new_subscriptions and not (
+            billing_scope or seed.billing_scope_of(platform, arm)
+        ):
+            print("サブスクリプションの請求先が要ります: --billing-scope <ID>", file=sys.stderr)
+            return 1
+        try:
+            result = seed.run(platform, arm, graph, apply=apply, billing_scope=billing_scope)
+        except seed.BillingRoleRefused as error:
+            print(
+                f"請求先のロールを割り当てられません（所有者が要ります）: {error}", file=sys.stderr
+            )
+            return 1
     for change in result.changes:
         print(change)
     if not apply:
@@ -200,13 +225,47 @@ def _seed(paths: RepoPaths, *, apply: bool) -> int:
         )
     else:
         if seed.write_seed_file(paths.config, platform, result):
-            print(f"\n更新: config/{seed.SEED_FILE}（コミットしてください）")
+            print(f"\n更新: config/{config.SEED_FILE}（コミットしてください）")
         print(f"\n種まきが終わりました。変更したもの: {len(result.pending)} 件")
-    if result.after_deploy:
-        print(
-            f"\nデプロイの後でないと作れないもの: {len(result.after_deploy)} 件。"
-            "最初のデプロイが終わったら、もう一度 uv run alzkit seed apply を実行してください"
-        )
+    return 0
+
+
+def _unseed(paths: RepoPaths, *, confirm: str | None, leave: bool) -> int:
+    from alzkit import unseed
+    from alzkit.arm import ArmWriter
+    from alzkit.credential import default_credential
+    from alzkit.graph import GraphClient
+
+    platform = config.load(paths.config)
+    if confirm is not None and confirm != platform.root_id:
+        print(f"--confirm は、消すものの ID です: {platform.root_id}", file=sys.stderr)
+        return 1
+    credential = default_credential(platform.tenant_id)
+    with ArmWriter(credential) as arm, GraphClient(credential) as graph:
+        if left := unseed.remaining(arm, platform):
+            print(
+                f"基盤のリソースグループが残っています: {', '.join(left)}\n"
+                "チームのグループと、アプリの登録も、残っているはずです。後からは、パイプラインで消せません。\n"
+                "先に、ポータルで「ふだんは残すものも消す」を選んで、基盤を削除してください。\n",
+                file=sys.stderr,
+            )
+            if confirm is not None and not leave:
+                print("残したまま進むときは、--leave も付けます。", file=sys.stderr)
+                return 1
+        try:
+            result = unseed.run(platform, arm, graph, apply=confirm is not None, report=print)
+        except unseed.StillDeployed:
+            print(
+                "基盤が残っています。先に、ポータルで「ふだんは残すものも消す」を選んで、"
+                "基盤を削除してください。",
+                file=sys.stderr,
+            )
+            return 1
+    if confirm is None:
+        print(f"\n消すもの: {len(result.pending)} 件（読み取りだけで、何も変更していません）")
+        return 0
+    print(f"\n片付けが終わりました: {len(result.pending)} 件")
+    print(f"config/{config.SEED_FILE} を消してコミットすると、パイプラインも止まります。")
     return 0
 
 
@@ -263,11 +322,42 @@ def _cleanup(paths: RepoPaths, args: argparse.Namespace, module: Any, noun: str)
     return 0
 
 
-def _github_output(args: argparse.Namespace, *, needed: bool) -> None:
-    """--github-output のとき、後のジョブが使う needed を書く。"""
+def _github_output(args: argparse.Namespace, **values: bool) -> None:
+    """--github-output のとき、後のステップやジョブが使う値（needed など）を書く。"""
     if args.github_output:
         with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
-            output.write(f"needed={'true' if needed else 'false'}\n")
+            for name, value in values.items():
+                output.write(f"{name}={'true' if value else 'false'}\n")
+
+
+def _leftovers(paths: RepoPaths, args: argparse.Namespace) -> int:
+    """基盤の削除で、Terraform では消えないものを消す（スタックを消す前か、後）。"""
+    from alzkit import leftovers
+    from alzkit.arm import ArmClient, ArmWriter
+    from alzkit.credential import default_credential
+
+    platform = config.load(paths.config)
+    client = ArmClient if args.dry_run else ArmWriter
+    locked = False
+    with client(default_credential(platform.tenant_id)) as arm:
+        if args.when == "before":
+            steps, locked = leftovers.before(arm, platform, args.stack)
+        else:
+            definitions = config.read_landing_zone_files(paths.config)
+            steps = leftovers.after(arm, platform, args.stack, args.instance, definitions)
+        for step in steps:
+            print(f"- {step.description}")
+            if not args.dry_run:
+                step.run()
+    if locked:
+        print(
+            "::warning::ログの書き出し先は、保持の設定をロックしてあるので、残しました。"
+            "保持の期間が過ぎるまで、だれにも消せません。"
+        )
+    verb = "残っているもの" if args.dry_run else "消したもの"
+    print(f"{verb}: {len(steps)} 件" if steps else "消すものは、ありません")
+    _github_output(args, needed=bool(steps), locked=locked)
+    return 0
 
 
 def _detach(paths: RepoPaths, args: argparse.Namespace) -> int:
@@ -434,8 +524,33 @@ def _parser() -> argparse.ArgumentParser:
 
     seed_parser = commands.add_parser("seed", help="パイプラインの土台を人の権限で作る")
     seed_commands = seed_parser.add_subparsers(dest="seed_command", required=True)
-    seed_commands.add_parser("plan", help="何が変わるかを表示する（読み取りだけ）")
-    seed_commands.add_parser("apply", help="実行する")
+    for name, explained in (
+        ("plan", "何が変わるかを表示する（読み取りだけ）"),
+        ("apply", "実行する"),
+    ):
+        command = seed_commands.add_parser(name, help=explained)
+        command.add_argument(
+            "--billing-scope",
+            metavar="ID",
+            help="払い出しで新しく作るサブスクリプションの請求先（請求セクションか登録アカウントの "
+            "ID）。Azure に控えるので、変えるときだけ付ける",
+        )
+
+    remove = seed_commands.add_parser(
+        "remove", help="種まきとポータルを、全部消す。基盤を「残すものも消す」で削除した後に使う"
+    )
+    remove.add_argument(
+        "--confirm",
+        metavar="ID",
+        help="本当に消すときだけ付ける。最上位の管理グループの ID（root_id）。"
+        "付けないと、消すものを表示するだけ",
+    )
+
+    remove.add_argument(
+        "--leave",
+        action="store_true",
+        help="基盤のもの（消せないログの保管など）が残っていても、残したまま進む",
+    )
 
     policy_parser = commands.add_parser("policy", help="ポリシーの運用")
     policy_commands = policy_parser.add_subparsers(dest="policy_command", required=True)
@@ -465,6 +580,24 @@ def _parser() -> argparse.ArgumentParser:
         "--github-output",
         action="store_true",
         help="消すものがあるかを、GitHub Actions の出力（needed）に書く",
+    )
+
+    leftovers_parser = commands.add_parser(
+        "leftovers", help="基盤の削除で、Terraform では消えないものを消す"
+    )
+    leftovers_parser.add_argument(
+        "when",
+        choices=("before", "after"),
+        help="before: スタックを消す前（ログの書き出し先の保持の設定）。"
+        "after: 消した後（Defender が残すものと、払い出しのタグ）",
+    )
+    leftovers_parser.add_argument("stack", help="スタックの名前")
+    leftovers_parser.add_argument("--instance", default="", help="払い出しの名前")
+    leftovers_parser.add_argument("--dry-run", action="store_true", help="消すものを表示するだけ")
+    leftovers_parser.add_argument(
+        "--github-output",
+        action="store_true",
+        help="消すものの有無（needed）と、ロックの有無（locked）を、GitHub Actions の出力に書く",
     )
 
     monitoring_parser = commands.add_parser(
@@ -509,6 +642,7 @@ def _parser() -> argparse.ArgumentParser:
 
     ci_parser = commands.add_parser("ci", help="パイプラインが使う道具")
     ci_commands = ci_parser.add_subparsers(dest="ci_command", required=True)
+    ci_commands.add_parser("ready", help="初期設定が済んでいれば ready=true、まだなら ready=false")
     ci_env = ci_commands.add_parser("env", help="サインインに使う環境変数を KEY=VALUE で出す")
     ci_env.add_argument("--client-id", help="使う ID のクライアント ID（既定は plan 用の ID）")
     ci_client = ci_commands.add_parser("client-id", help="CI 用の ID のクライアント ID を読む")
@@ -597,8 +731,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "models":
         return _models(paths)
 
+    if args.command == "seed" and args.seed_command == "remove":
+        return _unseed(paths, confirm=args.confirm, leave=args.leave)
     if args.command == "seed":
-        return _seed(paths, apply=args.seed_command == "apply")
+        return _seed(paths, apply=args.seed_command == "apply", billing_scope=args.billing_scope)
 
     if args.command == "policy":
         if args.policy_command == "exemptions":
@@ -609,6 +745,8 @@ def main(argv: list[str] | None = None) -> int:
         from alzkit import amba
 
         return _cleanup(paths, args, amba, "ルール")
+    if args.command == "leftovers":
+        return _leftovers(paths, args)
     if args.command == "vm-monitoring":
         from alzkit import vm_monitoring
 

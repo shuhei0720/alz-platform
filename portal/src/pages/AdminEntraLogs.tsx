@@ -1,5 +1,5 @@
 // 管理の画面の、Entra ID のログ（FR-MGT-04）。運用ログのワークスペースに届いているかを見せる。
-// 送る設定は、テナント全体の設定なので、テナントの管理者が種まきで作る（パイプラインには作れない）。
+// 送る設定は、基盤のデプロイが作る（stacks/management/entra-logs.tf）。
 
 import type { ReactNode } from "react";
 import { Link } from "react-router";
@@ -15,16 +15,9 @@ const TEXT = defineText(
     note: "監査ログとサインインログを、運用ログのワークスペースに 365 日保管します",
     notDeployed: "基盤がデプロイされると、ログが届いているかを、ここで確かめられます。",
     missing: "Entra ID のログが届いていません",
-    seed: (command: ReactNode) => (
-      <>
-        送る設定は、テナント全体の設定なので、パイプラインでは作れません。テナントの管理者（グローバル管理者）が、手元のリポジトリで
-        {command}を実行すると、送り始めます。最初のデプロイの後に、1 回だけです。
-      </>
-    ),
+    arriving: "送る設定は、デプロイが作ります。届き始めるまで、15 分ほどかかります。",
     steps: (link: ReactNode) => (
-      <>
-        手順は、{link}の「Entra ID のログを送る」にあります。届き始めるまで、15 分ほどかかります。
-      </>
+      <>それより長く届かないときは、{link}の「Entra ID のログ」を見てください。</>
     ),
     stepsLink: "基盤のデプロイと削除の手順",
     table: "Entra ID のログの届き方",
@@ -40,19 +33,9 @@ const TEXT = defineText(
     note: "Audit logs and sign-in logs are kept for 365 days in the operations log workspace",
     notDeployed: "Once the platform is deployed, you can check here whether the logs arrive.",
     missing: "Entra ID logs are not arriving",
-    seed: (command: ReactNode) => (
-      <>
-        Sending the logs is a setting of the whole tenant, so the pipeline cannot create it. A
-        tenant administrator (Global Administrator) starts sending them by running {command} in a
-        local clone of the repository. This is needed only once, after the first deployment.
-      </>
-    ),
-    steps: (link: ReactNode) => (
-      <>
-        The steps are in "Sending Entra ID logs" in {link}. The logs start arriving after about 15
-        minutes.
-      </>
-    ),
+    arriving:
+      "The deployment creates the setting that sends them. They start arriving after about 15 minutes.",
+    steps: (link: ReactNode) => <>If they take longer, see "Entra ID logs" in {link}.</>,
     stepsLink: "Deploying and destroying the landing zone",
     table: "Arrival of Entra ID logs",
     kind: "Type",
@@ -87,7 +70,7 @@ function EntraLogs() {
     <>
       {items.every((item) => item.rows === 0) && (
         <Callout tone="warn" title={text.missing}>
-          <p>{text.seed(<code>uv run alzkit seed apply</code>)}</p>
+          <p>{text.arriving}</p>
           <p>{text.steps(<Link to="/docs/OPS-002">{text.stepsLink}</Link>)}</p>
         </Callout>
       )}

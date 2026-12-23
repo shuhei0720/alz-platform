@@ -66,7 +66,7 @@ minutes: 40
       - "!config/teams/**" # チームの申請も vending.yaml が扱う
 ```
 
-（[.github/workflows/landing-zone.yaml](../../.github/workflows/landing-zone.yaml) の 40〜42 行目）
+（[.github/workflows/landing-zone.yaml](../../.github/workflows/landing-zone.yaml) の 41〜43 行目）
 
 `config/settings.yaml` の変更（ポータルの「基盤の設定」や「基盤の構成」の申請）は、基盤のパイプラインが扱います。
 基盤の全体に効く設定だからです。
@@ -92,7 +92,7 @@ minutes: 40
         raise Refused(f"デプロイと削除は main からだけ実行できます（今のブランチ: {ref}）")
 ```
 
-（[src/alzkit/ci.py](../../src/alzkit/ci.py) の 295〜305 行目）
+（[src/alzkit/ci.py](../../src/alzkit/ci.py) の 306〜316 行目）
 
 | きっかけ | 基盤のスタック | 常設部分（`bootstrap`） |
 |:--|:--|:--|
@@ -146,7 +146,10 @@ flowchart LR
   g --> h["何も残っていないことを確かめる"]
 ```
 
-- 削除しないのは、`bootstrap`、`portal`（常設部分）と、`log-archive`、`entra`、`purchases`（`kept: true`）です。
+- 削除しないのは、`bootstrap`、`portal`（常設部分）と、`purchases`（`destroy: never`）です。`entra` と `log-archive`（`destroy: on_request`）は、
+  「ふだんは残すものも消す」を選んだときだけ、`landing-zones` の後と `management` の後で消します。
+- Terraform が作っていないのに Azure に残るもの（Defender for Cloud が自分で置いた設定など）は、それぞれの apply のジョブが、
+  スタックを消した後に探して消します（`alzkit leftovers`）。
   削除のジョブの並びが、削除するスタックの逆順であることも、`test_landing_zone_workflow_follows_the_stack_list` が確かめます。
 - ポリシーを先に消すのは、ポリシーが基盤のリソースを削除から守っているからです（[ADR-0024](../adr/ADR-0024-policy-after-platform-resources.md)）。
 - 払い出しがなければ、最初のジョブは飛ばされます。後ろのジョブは `!cancelled() && !failure()` を条件にして、
@@ -273,7 +276,7 @@ ID のトークンと引き換えます。ID の側の**フェデレーション
       }
 ```
 
-（[stacks/bootstrap/main.tf](../../stacks/bootstrap/main.tf) の 82〜88 行目）
+（[stacks/bootstrap/main.tf](../../stacks/bootstrap/main.tf) の 81〜87 行目）
 
 ```hcl
 output "oidc_main_only" {
@@ -323,10 +326,11 @@ output "oidc_main_only" {
 ### 種まき
 
 **種まき**は、パイプラインが自分で動けるようになるまでの最小限を、人の権限で 1 回作る作業です。
-権限を与える側の権限が先に要るので、パイプラインには行えません。手順は [OPS-001](../operations/OPS-001-initial-setup.md) にあります。
+権限を与える側の権限が先に要るので、パイプラインには行えません。README のボタンから開く初期設定アプリの画面で進めます
+（[ADR-0050](../adr/ADR-0050-setup-from-a-button.md)）。同じことを、コマンドでもできます。手順は [OPS-001](../operations/OPS-001-initial-setup.md) にあります。
 
-実行する人には、テナントルートの所有者（またはユーザー アクセス管理者と共同作成者）と、
-Entra ID のグローバル管理者か特権ロール管理者が要ります。
+実行する人には、Entra ID のグローバル管理者と、テナントのいちばん上の範囲の所有者が要ります。
+画面で進めると、所有者は、作業の間だけアプリが付けて、終わったら外します。
 
 ```bash
 uv run alzkit seed plan
@@ -339,23 +343,23 @@ uv run alzkit seed apply
 `seed plan` は読み取りだけで、何が変わるかを出します。`seed apply` が作るものは、[src/alzkit/seed.py](../../src/alzkit/seed.py) の先頭にまとまっています。
 
 - state 用のストレージと、`bootstrap` スタックの state のコンテナー。削除させないポリシー（[ADR-0022](../adr/ADR-0022-state-storage-protected-by-policy.md)）
-- CI 用の ID `plan`、`bootstrap`、`directory` と、その信頼。ロール割り当てと、Microsoft Graph の権限
+- CI 用の ID `plan`、`bootstrap`、`directory`、`management`、`vending` と、その信頼。ポータルの ID。テナントの管理者にしか与えられない権限
+  （Microsoft Graph、Entra ID の診断設定、請求のロール）が要るものです
 - 最上位の管理グループ（`<root_id>`、`<root_id>-canary`）と、テナント全体の管理グループの設定
 - ポータルの置き場所（リソースグループ、ストレージ、Container Apps の環境）、サインイン用のアプリ登録、記録のテーブル、
   GitHub App の鍵を置くキーコンテナーと、署名だけができるロール
 - エージェントの置き場所（Foundry）
-- Entra ID のログの診断設定（最初のデプロイの後に、もう一度実行したときに作る）
 
 結果は `config/seed.yaml` に書かれます。plan 用の ID のクライアント ID や、ポータルのホスト名などで、秘密ではありません。PR でコミットします。
 マージすると、`bootstrap` スタックが残りの ID と state の置き場所を作り、ポータルのパイプラインがポータルをデプロイします。
 
-種まきは、何度実行しても同じ結果になります。`config/platform.yaml` を変えたとき、`src/alzkit/seed.py` を変えたとき、
-最初のデプロイの後、切り替え項目 `sentinel` を変えたときに、もう一度実行します。
+種まきは、何度実行しても同じ結果になります。`config/platform.yaml` を変えたときと、`src/alzkit/seed.py` を変えたときに、もう一度実行します。
+逆の操作（常設部分を全部消す）は `uv run alzkit seed remove` で、同じ初期設定アプリの「全部消す」からもできます。
 
 ### GitHub App
 
 ポータルは、GitHub App として、申請を PR にし、基盤のデプロイと削除を起動します。
-App は、基盤管理者がポータルの「管理」→「GitHub で App を作る」から 1 回作り、「GitHub でインストールする」でこのリポジトリだけに入れます。
+App は、初期設定アプリの画面で 1 回作り、自分のリポジトリだけに入れます（コマンドで種まきをしたときは、ポータルの「管理」から作ります）。
 
 App の権限は [src/alzportal/github.py](../../src/alzportal/github.py) の `PERMISSIONS` で決まっています。
 
@@ -544,7 +548,7 @@ sequenceDiagram
 
 - ワークフローは、だれの変更かで分かれます。基盤管理者の変更は `landing-zone.yaml`、利用者の申請は `vending.yaml`、ポータルは `portal.yaml` です。
 - 1 つのスタックは、`terraform.yaml` で、plan と検査、（手放す手順）、作り直した plan の apply、実環境テストの順に扱います。
-- 基盤のスタックは `config/stacks.yaml` の順にデプロイし、逆順で削除します。常設部分と `kept` のスタックは削除しません。
+- 基盤のスタックは `config/stacks.yaml` の順にデプロイし、逆順で削除します。常設部分と、残すと決めたスタック（`destroy`）は、ふだんは削除しません。
 - 変更用の ID は、`main` の `terraform.yaml` のジョブだけを、Entra ID の条件で信頼します。シークレットはありません。
 - 種まきは人が 1 回行い、残りはパイプラインが作ります。ポータルは GitHub App として、申請を PR にし、承認でマージします。
 

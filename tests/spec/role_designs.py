@@ -201,7 +201,8 @@ def bootstrap_assignments(
             flow_log_destination,
         },
         # サブスクリプションを本番の階層の管理グループに置き、共有のリソースに結び付ける。
-        # 払い出しごとのエージェントのプロジェクトを作る（モデルは呼べない）。予約を買う ID を読む。
+        # 払い出しごとのエージェントのプロジェクトを作る（モデルは呼べない）。state の
+        # リソースグループのタグ（請求先）と、その中の、予約を買う ID を読む。
         "vending": {
             (root, roles.MANAGEMENT_GROUP_CONTRIBUTOR),
             (root, custom["policy_exemption"]),
@@ -209,7 +210,7 @@ def bootstrap_assignments(
             *log_destinations,
             flow_log_destination,
             (portal.foundry_id.lower(), basename(portal.agent_projects_role_id)),
-            (naming.cicd_identity_id(platform, purchasing).lower(), roles.READER),
+            (control.resource_group_id.lower(), roles.READER),
         },
         # ポータルをデプロイする ID: アプリと定期通知のジョブと送信の窓口を作り直し、配布物を置き、
         # アプリとジョブにポータルの ID を持たせる。エージェントのモデルを置き、配る前に評価する。

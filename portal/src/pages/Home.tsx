@@ -75,7 +75,6 @@ const TEXT = defineText(
       `${security ? "セキュリティ" : "ポリシー"}・リソース ${total} 件`,
     backupMeta: (total: number) =>
       `後片付け・Recovery Services コンテナー ${total} 個（保管料がかかり続けます）`,
-    sentinelMeta: "後片付け・テナントの管理者が種まきを実行してください",
     question: (name: string, id: string) =>
       `${name}（サブスクリプション ${id}）に、リスクの高い項目が出ています。`,
     questionItem: (title: string, meta: string, fresh: boolean) =>
@@ -157,7 +156,6 @@ const TEXT = defineText(
       `${security ? "Security" : "Policy"} · ${plural(total, "resource", "resources")}`,
     backupMeta: (total: number) =>
       `Clean-up · ${plural(total, "Recovery Services vault", "Recovery Services vaults")} (storage charges continue)`,
-    sentinelMeta: "Clean-up · A tenant administrator needs to run the seed",
     question: (name: string, id: string) => `${name} (subscription ${id}) has high-risk items.`,
     questionItem: (title: string, meta: string, fresh: boolean) =>
       `- ${title} (${meta}${fresh ? ", new" : ""})`,
@@ -409,17 +407,13 @@ function NoticeCard({ notice, admin }: { notice: Notice; admin: boolean }) {
   );
 }
 
-/** Sentinel へ Entra ID のログを送る設定は、テナントの管理者が種まきで置く（followups.py）。 */
-const SENTINEL_KEY = "followup:sentinel-entra-logs";
-
 /**
  * 項目を開く先。適用除外は期限の分かる台帳、後片付けは手順の文書、ほかはサブスクリプションの
  * 画面のタブ。
  */
 function noticeLink(base: string, item: NoticeItem) {
   if (item.kind === "exemption") return "/ledger/exemptions";
-  if (item.kind === "followup")
-    return item.key === SENTINEL_KEY ? "/docs/OPS-001" : "/docs/DES-003";
+  if (item.kind === "followup") return "/docs/DES-003";
   return `${base}?tab=${item.kind === "security" ? "security" : "compliance"}`;
 }
 
@@ -427,9 +421,7 @@ function noticeMeta(text: Words, item: NoticeItem) {
   if (item.kind === "exemption") {
     return text.exemptionMeta(item.expires ?? "", item.days_left ?? 0);
   }
-  if (item.kind === "followup") {
-    return item.key === SENTINEL_KEY ? text.sentinelMeta : text.backupMeta(item.total);
-  }
+  if (item.kind === "followup") return text.backupMeta(item.total);
   return text.findingMeta(item.kind === "security", item.total);
 }
 

@@ -3,7 +3,7 @@ id: GUIDE-001
 title: Using the portal
 status: approved
 updated: 2026-12-21
-source_hash: "fc53f8fe7938"
+source_hash: "b5a6e28d4c11"
 ---
 
 # Using the portal
@@ -555,7 +555,7 @@ While the platform is being deployed or destroyed, the home screen shows "Deploy
 
 When you sign in as a platform administrator, the home screen lists all subscriptions, including the platform ones.
 Whether you are a platform administrator is decided by the role "admin" of the portal's app registration.
-The first platform administrator is the person who ran the seeding. To add or remove one, assign the role of the
+The first platform administrator is the person who did the initial setup. To add or remove one, assign the role of the
 portal's app in "Enterprise applications" in Entra ID ([DES-007](../design/DES-007-portal.en.md), chapter 4).
 
 "Administration" appears in the menu. From here, you can start deploying and destroying the platform, and check the progress of each stack and the recent history.
@@ -569,8 +569,8 @@ From "Platform settings" in "Administration", you can change regions and address
 - The primary region and its short name cannot be changed. The short name and address space of a deployed region cannot be changed either
   (to change them, destroy the platform first).
 - While the platform is deployed, regions cannot be removed (to remove one, destroy the platform first). Regions can be added.
-- The tenant, subscriptions, repository, and billing scope cannot be changed from here
-  ("Redo and change settings" in [OPS-001](../operations/OPS-001-initial-setup.en.md)).
+- The tenant, subscriptions, and repository cannot be changed from here
+  ("Running again and changing settings" in [OPS-001](../operations/OPS-001-initial-setup.en.md)).
 - If the repository is public, what you write here (such as the email addresses of notification recipients) can be read by anyone.
 
 From "Change the platform configuration" in "Administration", you can choose the profile (free / production), and whether each part is included and its SKU.

@@ -476,7 +476,7 @@ const TEXT = defineText(
     },
     openSource: {
       title: "オープンソース",
-      lead: "MIT ライセンスで公開しています。フォークすれば、自分の環境で使えます。環境に固有の値は config/ だけに置き、1 つのリポジトリが、1 つのテナントの 1 つの基盤に対応します。人が行う初期作業は、最初の 1 回の種まきだけです。",
+      lead: "MIT ライセンスで公開しています。GitHub の README にあるボタンを押すと、初期設定の画面が開き、自分のリポジトリとポータルが、自分の環境にできます。環境に固有の値は config/ だけに置き、1 つのリポジトリが、1 つのテナントの 1 つの基盤に対応します。",
       points: [
         "Terraform は、Microsoft のプロバイダー（azapi、alz、msgraph）だけ。サードパーティのモジュールは使いません。",
         "単体テスト、plan の検査、実環境テスト、画面を通したテスト、エージェントの評価で、層ごとに確かめます。",
@@ -486,7 +486,7 @@ const TEXT = defineText(
       license: "MIT ライセンス",
       contributing: "貢献のしかた",
       security: "セキュリティの問題の報告",
-      setup: "初期構築の手順（種まき）",
+      setup: "初期設定の手順",
     },
     faq: {
       title: "よくある質問",
@@ -535,7 +535,7 @@ const TEXT = defineText(
         fork: {
           question: "自分の組織でも使えますか？",
           answer:
-            "使えます。リポジトリをフォークし、config/ に自分の環境の値を書いて、初期構築の手順（種まき）に従います。種まきの後は、パイプラインとポータルから構築します。",
+            "使えます。GitHub の README のボタンから初期設定を始め、画面の案内に沿って、リポジトリと設定を決めます。ポータルができたら、基盤のデプロイは、ポータルのボタンから始めます。",
         },
         access: {
           question: "英語やスマホでも使えますか？",
@@ -903,7 +903,7 @@ const TEXT = defineText(
     },
     openSource: {
       title: "Open source",
-      lead: "Published under the MIT License. Fork it to use it in your own environment: values specific to an environment live only in config/, and one repository serves one platform in one tenant. The only manual setup is seeding, once.",
+      lead: "Published under the MIT License. Press the button in the README on GitHub, and the initial setup screens create your own repository and portal in your environment. Values specific to an environment live only in config/, and one repository serves one platform in one tenant.",
       points: [
         "Terraform with Microsoft providers only (azapi, alz and msgraph). No third-party modules.",
         "Tested at every layer: unit tests, checks on plans, live specs, browser end-to-end tests and agent evaluations.",
@@ -913,7 +913,7 @@ const TEXT = defineText(
       license: "MIT License",
       contributing: "Contributing",
       security: "Reporting security problems",
-      setup: "Initial setup (seeding)",
+      setup: "Initial setup procedure",
     },
     faq: {
       title: "Frequently asked questions",
@@ -962,7 +962,7 @@ const TEXT = defineText(
         fork: {
           question: "Can my organization use it?",
           answer:
-            "Yes. Fork the repository, write your environment's values in config/, and follow the initial setup (seeding). After seeding, everything else is built from the pipeline and the portal.",
+            "Yes. Start the initial setup from the button in the README on GitHub, and choose the repository and settings as the screens guide you. Once the portal is up, start deploying the platform from a button in the portal.",
         },
         access: {
           question: "Does it work in English, and on a phone?",

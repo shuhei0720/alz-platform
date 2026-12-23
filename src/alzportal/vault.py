@@ -11,7 +11,7 @@ import base64
 import hashlib
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 from urllib.parse import urlsplit
 
 import httpx
@@ -39,6 +39,14 @@ class Key:
     """版まで含む、鍵の ID（`https://<キーコンテナー>/keys/github-app/<版>`）。"""
     tags: dict[str, str]
     """鍵に付けた札（GitHub App の ID と名前）。"""
+
+
+class Signer(Protocol):
+    """GitHub App の鍵の置き場所。ポータルではキーコンテナー、初期設定アプリではメモリー。"""
+
+    def read(self) -> Key | None: ...
+    def import_pem(self, pem: str, tags: Mapping[str, str]) -> None: ...
+    def sign(self, key: Key, message: bytes) -> bytes: ...
 
 
 class SigningKey:

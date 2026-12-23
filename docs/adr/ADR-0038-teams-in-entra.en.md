@@ -3,7 +3,7 @@ id: ADR-0038
 title: Teams and app registrations are created from definitions with the msgraph provider, and team administrators change the members in the portal
 status: approved
 updated: 2026-12-22
-source_hash: "7cdcb94e599d"
+source_hash: "930de6b05adb"
 ---
 
 # ADR-0038: Teams and app registrations are created from definitions with the msgraph provider, and team administrators change the members in the portal
@@ -61,7 +61,8 @@ The following was confirmed in the live environment (2026-12-19; chapter 8 of th
 - **Tenant defaults**: users are not allowed to create security groups, app registrations, tenants, or agent identity blueprints.
   Guests can be invited only by administrators and people with the Guest Inviter role (`authorizationPolicy`; set by seeding).
 - **Deletion**: teams and apps removed from the definitions are deleted. When an app is put back in a definition, an app with the same name remaining in Deleted items
-  is permanently deleted before it is created (it is not restored). Destroying the platform does not delete this stack (`kept` in `config/stacks.yaml`).
+  is permanently deleted before it is created (it is not restored). Normally, destroying the platform does not delete this stack.
+  It is deleted only when "Also delete what normally stays" is chosen (`destroy: on_request` in `config/stacks.yaml`).
 
 ## Results
 

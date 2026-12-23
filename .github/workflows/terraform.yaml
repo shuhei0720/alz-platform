@@ -89,6 +89,7 @@ jobs:
       detach_landing_zones: ${{ steps.detach-landing-zones.outputs.needed }}
       amba_cleanup: ${{ steps.amba-cleanup.outputs.needed }}
       vm_monitoring_cleanup: ${{ steps.vm-monitoring-cleanup.outputs.needed }}
+      leftovers: ${{ steps.leftovers.outputs.needed }}
       governance_client_id: ${{ steps.detach-identities.outputs.governance }}
       vending_client_id: ${{ steps.detach-identities.outputs.vending }}
     steps:
@@ -206,6 +207,13 @@ jobs:
         if: inputs.stack == 'management' && inputs.mode != 'destroy'
         run: uv run alzkit vm-monitoring cleanup --dry-run --github-output
 
+      # 基盤の削除のときだけ。Terraform では消えないもの（Defender が残すもの、払い出しのタグ）が残っていれば表示する。
+      # あれば、差分がなくても apply のジョブが動き、消す（途中で止まった削除をやり直したとき）。
+      - name: What the destroy leaves behind
+        id: leftovers
+        if: inputs.mode == 'destroy'
+        run: uv run alzkit leftovers after "$STACK" --instance "$INSTANCE" --dry-run --github-output
+
       - name: Find the identities for detach
         id: detach-identities
         if: steps.detach-policy.outputs.needed == 'true' || steps.detach-landing-zones.outputs.needed == 'true'
@@ -283,7 +291,7 @@ jobs:
       !cancelled() && !failure() &&
       inputs.mode != 'plan' &&
       (needs.plan.outputs.changes == 'true' || needs.plan.outputs.amba_cleanup == 'true' ||
-      needs.plan.outputs.vm_monitoring_cleanup == 'true' ||
+      needs.plan.outputs.vm_monitoring_cleanup == 'true' || needs.plan.outputs.leftovers == 'true' ||
       (inputs.remediate && github.event_name == 'schedule'))
     runs-on: ubuntu-24.04
     timeout-minutes: 180
@@ -387,9 +395,22 @@ jobs:
           if [ "$MODE" = destroy ]; then args+=(--destroy); fi
           uv run alzkit detach connectivity "${args[@]}"
 
+      # 書き出し先のコンテナーは、保持の設定があると消せないので、先に外す。ロックした設定は、だれにも消せない。
+      # そのときは、書き出し先を残したまま進む（locked が true になり、下の Apply を飛ばす）。
+      - name: Release the log archive
+        id: archive
+        if: inputs.stack == 'log-archive' && inputs.mode == 'destroy'
+        run: uv run alzkit leftovers before "$STACK" --github-output
+
       - name: Apply
+        if: steps.archive.outputs.locked != 'true'
         working-directory: stacks/${{ inputs.stack }}
         run: terraform apply -lock-timeout=30m "$RUNNER_TEMP/tfplan"
+
+      # Defender for Cloud が有料のプランの間に自分で作ったものと、払い出しのタグ。スタックを消しても残る。
+      - name: Clean up what the destroy leaves behind
+        if: inputs.mode == 'destroy'
+        run: uv run alzkit leftovers after "$STACK" --instance "$INSTANCE"
 
       # 割り当てより前からあるリソース（サブスクリプションそのものを含む）を、修復タスクで直す。
       - name: Remediate
@@ -424,8 +445,14 @@ jobs:
       - name: Sign-in settings
         run: uv run alzkit ci env >> "$GITHUB_ENV"
 
+      - name: Find the live spec
+        id: spec
+        run: echo "file=tests/spec/test_${STACK//-/_}.py" >> "$GITHUB_OUTPUT"
+
       # 払い出しのスタックでは、その払い出しだけを確かめる（--instance）。
       - name: Live spec
-        run: >-
-          uv run pytest --live --instance "$INSTANCE"
-          tests/spec/test_tenant.py "tests/spec/test_${STACK//-/_}.py"
+        uses: $/.github/actions/live-spec
+        with:
+          arguments: >-
+            --instance=${{ inputs.instance }}
+            tests/spec/test_tenant.py ${{ steps.spec.outputs.file }}

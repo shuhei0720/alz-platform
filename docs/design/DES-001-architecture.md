@@ -95,7 +95,7 @@ flowchart TB
 ## 3. 設定とプロファイル
 
 入力は、基盤全体の設定と、払い出しの定義だけにする。基盤全体の設定は、2 つのファイルに分ける。
-種まきで決めるもの（`config/platform.yaml`。テナント、サブスクリプション、リポジトリ、請求先）と、
+種まきで決めるもの（`config/platform.yaml`。テナント、サブスクリプション、リポジトリ、サブスクリプションを新しく作れるか）と、
 運用で変えるもの（`config/settings.yaml`。リージョン、アドレスの予約、予算、通知先、定期通知、共通タグ、基盤の構成）。
 後のほうだけを、ポータルの申請で変えられる（[DES-007](DES-007-portal.md) 10.6）。
 高額な部品や任意の機能は切り替え項目にし、値の組をプロファイル（`config/profiles/<名前>.yaml`）に書く。
@@ -118,7 +118,7 @@ flowchart TB
 | ExpressRoute ゲートウェイ | `expressroute_gateway` | 無効 | 有効 | ハブに ExpressRoute ゲートウェイを置く。firewall と一緒に使う（オンプレミスとの通信は、ファイアウォールを通す）。 | ゲートウェイの時間料金 |
 | VPN ゲートウェイ | `vpn_gateway` | 無効 | 有効 | ハブに VPN ゲートウェイを置く。firewall と一緒に使う（オンプレミスとの通信は、ファイアウォールを通す）。 | ゲートウェイの時間料金 |
 | DDoS 保護 | `ddos_protection` | none | network | none: なし / ip: パブリック IP 単位 / network: DDoS ネットワーク保護プラン。 | 保護するパブリック IP ごと、またはプランの月額 |
-| Microsoft Sentinel | `sentinel` | 無効 | 有効 | セキュリティ用サブスクリプションのワークスペースで Sentinel を有効にする。切り替えたら、テナントの管理者が種まき（uv run alzkit seed apply）を実行して、Entra ID のログを送る設定を置く（無効にしたときは、消す）。有効なのに Entra ID のログが届いていなければ、お知らせに出る。 | ワークスペースに取り込むログの量 |
+| Microsoft Sentinel | `sentinel` | 無効 | 有効 | セキュリティ用サブスクリプションのワークスペースで Sentinel を有効にする。Entra ID のログも、そのワークスペースへ送る。 | ワークスペースに取り込むログの量 |
 | Defender for Cloud の有料プラン | `defender_plans` | resource_manager、key_vault | resource_manager、key_vault、servers_p2、storage、app_service、sql、sql_on_vm、open_source_databases、cosmos_db、containers、cspm、ai | 基盤用のサブスクリプションと、払い出したサブスクリプションで、既定で有効にするプラン。書いたものだけを有効にする。費用は、それぞれのサブスクリプションに掛かる。払い出しごとに変えるときは、払い出しの定義に書く。 | プランごとに、サブスクリプションやリソースの数 |
 | ログのリージョン複製 | `log_replication` | 無効 | 無効 | Log Analytics ワークスペースをもう一方のリージョンに複製する。VM Insights・Container Insights と併用できない。 | 複製するログの量 |
 | 不変ストレージへのログ書き出し | `log_immutable_export` | 無効 | 有効 | 監査のログ（長期保管するテーブル）を、テーブルの長期保持に加えて、だれにも消せないストレージへ書き出す。書き出し先の保持の設定は、有効にしたときにロックする（取り消せない）。 | 書き出すログの量と、ストレージの保管料 |
@@ -157,7 +157,7 @@ state はスタックごとに分ける。あるスタックの失敗や誤操�
 
 state 用のストレージ、最初の ID、最上位の管理グループ（基盤の置き場所）は、スタックではなく種まき
 （人が 1 回実行する処理）で作る。スタックの一覧は `config/stacks.yaml` にあり、上から順にデプロイし、下から順に削除する
-（取り消せないものを持つ `purchases` と `log-archive`、チームの `entra` は削除しない）。
+（取り消せない予約を持つ `purchases` は削除しない。監査のログを置く `log-archive` と、チームの `entra` は、「ふだんは残すものも消す」を選んだときだけ削除する）。
 スタックごとに、扱ってよいリソースの種類と、登録するリソースプロバイダーを同じファイルに書く。
 plan にそれ以外があれば、検査が失敗する。詳細は [DES-002](DES-002-control-plane.md)。
 
@@ -194,8 +194,9 @@ plan にそれ以外があれば、検査が失敗する。詳細は [DES-002](D
   （[DES-007](DES-007-portal.md) の 3 章）。
 - apply 用の ID のフェデレーションは、その ID 専用の GitHub の環境に結び付ける。apply は `main` からだけ行う。
   環境に承認者を設定すると、apply の前に承認で止まる（[OPS-001](../operations/OPS-001-initial-setup.md)）。
-- 人が行うのは種まきだけ。state 用のストレージ、最初の ID（plan、bootstrap、directory）とそのフェデレーション、
-  ロール割り当て、Microsoft Graph の権限を 1 回作る。それより後の `bootstrap` スタックはパイプラインが適用する。
+- 人が行うのは種まきだけ（README のボタンから開く初期設定アプリの画面か、コマンド。[ADR-0050](../adr/ADR-0050-setup-from-a-button.md)）。
+  state 用のストレージ、テナントの管理者にしか与えられない権限が要る ID（plan、bootstrap、directory、management、vending）と
+  そのフェデレーション、ポータルの ID、ロール割り当て、Microsoft Graph の権限を 1 回作る。それより後の `bootstrap` スタックはパイプラインが適用する。
 - plan 用以外の ID のクライアント ID は、ワークフローが実行のたびに Azure から読む。設定ファイルには書かない。
 - ロール割り当てを作れる ID（bootstrap、governance）は権限昇格の経路になる。
   governance は、割り当て先とロールを条件で絞る。bootstrap は、サブスクリプションを動かすために条件のない権限が要るので、
@@ -231,7 +232,7 @@ plan にそれ以外があれば、検査が失敗する。詳細は [DES-002](D
 | ログの量 | 分析用の保持は 30 日。1 日あたりの取り込み上限は設けない（達するとログが失われる）。費用の増加には、予算の通知で気づく（[DES-004](DES-004-management.md)） |
 | 長期保管 | テーブルの合計保持期間。不変ストレージへの書き出しは切り替え項目 |
 | アラート | サービス正常性の通知（Terraform が各サブスクリプションに置く。払い出したサブスクリプションの分は、その責任者に届く。[ADR-0029](../adr/ADR-0029-subscription-settings-by-terraform.md)）と、予算の通知。通知先は `settings.yaml` の `contacts`。`production`（切り替え項目 `amba`）では、AMBA（Microsoft の推奨アラート）も、サービス正常性の通知と同じ宛先に届く（[ADR-0044](../adr/ADR-0044-amba.md)） |
-| 管理グループと Entra ID のログ | 管理グループの操作の記録は、診断設定で運用ログ用のワークスペースへ送る。Entra ID の監査ログとサインインログは、テナント全体の診断設定で送り、365 日保管する。設定は、テナントの管理者の権限が要るので、種まきが、最初のデプロイの後の実行で置く（[DES-004](DES-004-management.md)） |
+| 管理グループと Entra ID のログ | 管理グループの操作の記録は、診断設定で運用ログ用のワークスペースへ送る。Entra ID の監査ログとサインインログは、テナント全体の診断設定で送り、365 日保管する。設定は `management` スタックが置く。そのための権限は、種まきが与える（[DES-004](DES-004-management.md)） |
 | Defender for Cloud | 無料の基本機能（ベンチマークによる評価、推奨事項、セキュアスコア）を全サブスクリプションで使う。有料のプランと通知先は、ポリシーではなく Terraform が設定する。既定で有効にするプランは切り替え項目（`free` は必要なものだけ、`production` はすべて）。払い出しごとの変更と、適用除外は、申請と PR で管理する（[ADR-0016](../adr/ADR-0016-defender-for-cloud.md)） |
 | 予算 | 基盤用と常設部分用のサブスクリプションに予算を設定し、超過の見込みを通知する（[DES-004](DES-004-management.md)） |
 | 基盤の PaaS | 公開アクセスを閉じる |

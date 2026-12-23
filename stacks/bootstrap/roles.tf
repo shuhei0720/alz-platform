@@ -180,11 +180,14 @@ locals {
   }
 
   # ロールの割り当て先。CI 用の ID（名前は GitHub の環境と同じ）と、ポータルの ID（portal-app）。
-  # 種まきが作った ID のうち、directory にも、ここでロールを割り当てる。
+  # 種まきが作った ID のうち、plan と bootstrap のロールは、種まきが割り当てる。
   principal_ids = merge(
     { for name, identity in azapi_resource.identity : name => identity.output.properties.principalId },
-    { portal-app = azapi_resource.portal_identity.output.properties.principalId },
-    { directory = data.azapi_resource.seed_identity["directory"].output.properties.principalId },
+    { portal-app = data.azapi_resource.portal_identity.output.properties.principalId },
+    {
+      for name, identity in data.azapi_resource.seed_identity : name => identity.output.properties.principalId
+      if !contains(["plan", "bootstrap"], name)
+    },
   )
 
   # すべての CI 用の ID と、ポータルの ID。governance は、これらにロールを割り当てられない
@@ -265,6 +268,7 @@ locals {
   # （既存のものを使うとき）。ここでは与えない。
   # 予約の購入のある払い出しでは、購入用の ID に、予約の購入者のロールを付ける。そのために、
   # 購入用の ID だけを読める（オブジェクト ID を知るため。docs/adr/ADR-0037）。
+  # 新しいサブスクリプションの請求先は、state のリソースグループのタグから読む（種まきが控える）。
   vending_assignments = [
     { scope_key = "root", scope = local.anchors["root"], role = "management_group_contributor", condition = null },
     { scope_key = "root", scope = local.anchors["root"], role = "policy_exemption", condition = null },
@@ -273,11 +277,8 @@ locals {
     { scope_key = "management", scope = "/subscriptions/${module.config.subscriptions.management}", role = "flow_log_destination", condition = null },
     { scope_key = "security", scope = "/subscriptions/${module.config.subscriptions.security}", role = "log_destination", condition = null },
     { scope_key = "foundry", scope = local.portal.foundry_id, role = "agent_projects", condition = null },
-    { scope_key = "purchasing", scope = "${local.control.cicd_identity_id_prefix}${local.purchasing_identity}", role = "reader", condition = null },
+    { scope_key = "control", scope = local.control.resource_group_id, role = "reader", condition = null },
   ]
-
-  # 予約の購入のスタックを apply する ID の名前（config/stacks.yaml）。
-  purchasing_identity = local.stacks["purchases"]
 
   # directory は、チームとアプリの登録（Entra ID）を作る（stacks/entra）。Graph の権限は種まきが与える。
   # Azure では、チームのグループの所有者にする 2 つの ID（自分とポータルの ID）のオブジェクト ID を読むだけ。
@@ -331,7 +332,7 @@ locals {
     {
       for item in local.management_assignments :
       "management/${item.scope_key}/${item.role}" => merge(item, { identity = "management" })
-      if contains(local.identities, "management")
+      if contains(keys(local.principal_ids), "management")
     },
     {
       for item in local.connectivity_assignments :
@@ -341,7 +342,7 @@ locals {
     {
       for item in local.vending_assignments :
       "vending/${item.scope_key}/${item.role}" => merge(item, { identity = "vending" })
-      if contains(local.identities, "vending")
+      if contains(keys(local.principal_ids), "vending")
     },
     {
       for item in local.portal_assignments :

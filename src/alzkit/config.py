@@ -21,6 +21,8 @@ PLATFORM_FILE = "platform.yaml"
 """種まきで決める設定。テナント、サブスクリプション、リポジトリなど。"""
 SETTINGS_FILE = "settings.yaml"
 """運用で変える設定。リージョン、予算、通知先、定期通知、共通タグ、アドレスの予約、基盤の構成。"""
+SEED_FILE = "seed.yaml"
+"""種まきの結果。種まきが書く。"""
 
 
 class _Loader(yaml.SafeLoader):
@@ -134,8 +136,8 @@ class Platform:
     """アドレスの予約（Azure の外で使っている範囲）。`name`、`prefix`、`description`。"""
     budgets: Mapping[str, int]
     """基盤用サブスクリプションごとの、1 か月の予算（請求の通貨）。"""
-    billing_scope: str | None
-    """サブスクリプションを新しく作るときの請求先。設定していなければ None。"""
+    new_subscriptions: bool
+    """払い出しで、サブスクリプションを新しく作れるか。請求先は、種まきが Azure に控える。"""
     user_domain: str | None
     """ポータルの申請で作るアカウントのドメイン（サインインの名前の @ のあと）。なければ None。"""
     contacts: Mapping[str, list[str]]
@@ -189,7 +191,7 @@ def resolve(platform: Mapping[str, Any], profile: Mapping[str, Any]) -> Platform
         budgets={
             name: amount for name, amount in platform["budgets"].items() if name != "control_plane"
         },
-        billing_scope=platform.get("billing", {}).get("scope"),
+        new_subscriptions=platform.get("new_subscriptions", False),
         user_domain=platform.get("user_domain"),
         contacts={name: list(emails) for name, emails in platform["contacts"].items()},
         notifications=Notifications(
@@ -350,7 +352,7 @@ def benchmark_exemptions(platform: Platform, config_dir: Path) -> list[dict[str,
 
 def load_seed(config_dir: Path) -> dict[str, str]:
     """種まきの結果（config/seed.yaml）。種まきがまだなら、空。"""
-    path = config_dir / "seed.yaml"
+    path = config_dir / SEED_FILE
     return read_yaml(path) if path.is_file() else {}
 
 
@@ -368,13 +370,18 @@ class Stack:
     """このスタックが作成・変更・削除してよい ARM のリソースの種類。"""
     resource_providers: tuple[str, ...] = ()
     """このスタックが、デプロイ先のサブスクリプションに登録するリソースプロバイダー。"""
-    kept: bool = False
-    """基盤を削除しても、このスタックを削除しないか（取り消せないものを持つスタック）。"""
+    destroy: str = "always"
+    """基盤を削除するときの扱い（`always`、`on_request`、`never`）。"""
 
     @property
     def removable(self) -> bool:
-        """基盤の削除で、削除するスタックか。"""
-        return self.layer == "landing-zone" and not self.kept
+        """基盤の削除で、いつも削除するスタックか。"""
+        return self.layer == "landing-zone" and self.destroy == "always"
+
+    @property
+    def removable_on_request(self) -> bool:
+        """ふだんは残し、「残すものも消す」を選んだときだけ削除するスタックか。"""
+        return self.layer == "landing-zone" and self.destroy == "on_request"
 
 
 def load_stacks(config_dir: Path) -> list[Stack]:
@@ -386,7 +393,7 @@ def load_stacks(config_dir: Path) -> list[Stack]:
             layer=stack["layer"],
             resource_types=tuple(stack["resource_types"]),
             resource_providers=tuple(stack.get("resource_providers", ())),
-            kept=stack.get("kept", False),
+            destroy=stack.get("destroy", "always"),
         )
         for stack in read_yaml(config_dir / "stacks.yaml")["stacks"]
     ]

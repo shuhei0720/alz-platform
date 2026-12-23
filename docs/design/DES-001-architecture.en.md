@@ -3,7 +3,7 @@ id: DES-001
 title: Architecture (overall design)
 status: approved
 updated: 2026-12-23
-source_hash: "d50b11ef3eea"
+source_hash: "1e0b6ee9505c"
 ---
 
 # Architecture (overall design)
@@ -96,7 +96,7 @@ The repository and code are kept as simple as possible (NFR-MNT-04).
 ## 3. Settings and profiles
 
 The only inputs are the platform-wide settings and the landing zone definitions. The platform-wide settings are split into two files:
-what is decided at seeding (`config/platform.yaml`: tenant, subscriptions, repository, billing account), and
+what is decided at seeding (`config/platform.yaml`: tenant, subscriptions, repository, whether new subscriptions can be created), and
 what is changed in operation (`config/settings.yaml`: regions, address reservations, budgets, notification recipients, scheduled notifications, common tags, platform configuration).
 Only the latter can be changed through a portal request ([DES-007](DES-007-portal.en.md) 10.6).
 Costly parts and optional features are toggles, and sets of values are written in profiles (`config/profiles/<name>.yaml`).
@@ -119,7 +119,7 @@ without the costly parts. What costs money is written in the item definitions (t
 | ExpressRoute gateway | `expressroute_gateway` | off | on | Places an ExpressRoute gateway in the hub. Used together with firewall (traffic with on-premises goes through the firewall). | Hourly charge of the gateway |
 | VPN gateway | `vpn_gateway` | off | on | Places a VPN gateway in the hub. Used together with firewall (traffic with on-premises goes through the firewall). | Hourly charge of the gateway |
 | DDoS protection | `ddos_protection` | none | network | none: none / ip: per public IP / network: DDoS Network Protection plan. | Monthly charge per protected public IP, or of the plan |
-| Microsoft Sentinel | `sentinel` | off | on | Enables Sentinel on the workspace in the security subscription. After switching it, a tenant administrator runs the seed (uv run alzkit seed apply) to put the setting that sends Entra ID logs (or to remove it when disabled). While it is enabled and no Entra ID logs arrive, a notice says so. | Amount of logs ingested into the workspace |
+| Microsoft Sentinel | `sentinel` | off | on | Enables Sentinel on the workspace in the security subscription. Entra ID logs are sent to that workspace too. | Amount of logs ingested into the workspace |
 | Paid Defender for Cloud plans | `defender_plans` | resource_manager, key_vault | resource_manager, key_vault, servers_p2, storage, app_service, sql, sql_on_vm, open_source_databases, cosmos_db, containers, cspm, ai | Plans enabled by default in the platform subscriptions and in vended subscriptions. Only the plans written are enabled. The cost is charged to each subscription. To change them for one landing zone, write them in its landing zone definition. | Per plan, the number of subscriptions or resources |
 | Log replication to another region | `log_replication` | off | off | Replicates the Log Analytics workspace to the other region. Cannot be used together with VM Insights or Container Insights. | Amount of logs replicated |
 | Log export to immutable storage | `log_immutable_export` | off | on | Exports audit logs (the tables kept long term) to storage where no one can delete them, in addition to the long-term retention of the tables. The retention setting of the export destination is locked when this is enabled (cannot be undone). | Amount of logs exported, and the storage charge |
@@ -158,7 +158,7 @@ State is separated per stack, so that a failure or mistaken operation in one sta
 
 The storage for state, the first identities, and the top management group (where the platform lives) are created not by a stack but by seeding
 (a process a person runs once). The list of stacks is in `config/stacks.yaml`. They are deployed from the top and destroyed from the bottom
-(`purchases` and `log-archive`, which hold things that cannot be undone, and `entra` for teams, are not destroyed).
+(`purchases`, which holds reservations that cannot be undone, is not destroyed. `log-archive`, which holds the audit logs, and `entra`, which holds the teams, are destroyed only when "Also delete what normally stays" is chosen).
 For each stack, the resource types it may handle and the resource providers it registers are written in the same file.
 If a plan contains anything else, the check fails. Details are in [DES-002](DES-002-control-plane.en.md).
 
@@ -195,8 +195,9 @@ Values are passed between stacks in the following two ways. The state of other s
   ([DES-007](DES-007-portal.en.md) chapter 3).
 - The federation of each apply identity is tied to a GitHub environment dedicated to that identity. Apply runs only from `main`.
   If approvers are set on the environment, it stops for approval before apply ([OPS-001](../operations/OPS-001-initial-setup.en.md)).
-- The only thing people do is seeding. It creates, once, the storage for state, the first identities (plan, bootstrap, directory) and their federation,
-  role assignments, and Microsoft Graph permissions. After that, the pipeline applies the `bootstrap` stack.
+- The only thing people do is seeding (in the screens of the initial setup app opened from the button in the README, or with a command; [ADR-0050](../adr/ADR-0050-setup-from-a-button.en.md)).
+  It creates, once, the storage for state, the identities that need permissions only a tenant administrator can grant (plan, bootstrap, directory, management, vending)
+  and their federation, the portal identity, role assignments, and Microsoft Graph permissions. After that, the pipeline applies the `bootstrap` stack.
 - The workflows read the client IDs of the identities other than plan from Azure on every run. They are not written in configuration files.
 - Identities that can create role assignments (bootstrap, governance) are a path for privilege escalation.
   For governance, assignees and roles are narrowed with conditions. Bootstrap needs unconditioned permissions to move subscriptions,
@@ -232,7 +233,7 @@ with no exit to the internet. Details are in [DES-005](DES-005-network.en.md).
 | Log volume | Analytics retention is 30 days. No daily ingestion cap is set (when reached, logs are lost). Cost increases are noticed through budget notifications ([DES-004](DES-004-management.en.md)) |
 | Long-term retention | Total retention period of the tables. Export to immutable storage is a toggle |
 | Alerts | Service Health notifications (Terraform places them in each subscription; those for vended subscriptions reach their owner. [ADR-0029](../adr/ADR-0029-subscription-settings-by-terraform.en.md)) and budget notifications. Recipients are `contacts` in `settings.yaml`. In `production` (toggle `amba`), AMBA (Microsoft's recommended alerts) also reach the same recipients as the Service Health notifications ([ADR-0044](../adr/ADR-0044-amba.en.md)) |
-| Logs of management groups and Entra ID | The records of operations on management groups are sent to the operations log workspace with diagnostic settings. Entra ID audit logs and sign-in logs are sent with the tenant-wide diagnostic setting and kept for 365 days. That setting needs tenant administrator permissions, so seeding places it in a run after the first deployment ([DES-004](DES-004-management.en.md)) |
+| Logs of management groups and Entra ID | The records of operations on management groups are sent to the operations log workspace with diagnostic settings. Entra ID audit logs and sign-in logs are sent with the tenant-wide diagnostic setting and kept for 365 days. The `management` stack places that setting; seeding grants the permission for it ([DES-004](DES-004-management.en.md)) |
 | Defender for Cloud | The free foundational features (assessment against the benchmark, recommendations, secure score) are used in every subscription. The paid plans and notification recipients are set by Terraform, not by policy. The plans enabled by default are a toggle (`free` has only what is needed, `production` has all). Changes per vending and exemptions are managed with requests and pull requests ([ADR-0016](../adr/ADR-0016-defender-for-cloud.en.md)) |
 | Budgets | Budgets are set on the platform subscriptions and the always-on part's subscription, with notifications of expected overruns ([DES-004](DES-004-management.en.md)) |
 | Platform PaaS | Public access is closed |

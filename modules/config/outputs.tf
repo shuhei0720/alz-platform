@@ -160,7 +160,7 @@ output "state_container_prefix" {
 }
 
 output "stacks" {
-  description = "スタックの一覧（name、identity、layer、resource_types、resource_providers、kept）。デプロイする順に並んでいる。"
+  description = "スタックの一覧（name、identity、layer、resource_types、resource_providers）。デプロイする順に並んでいる。"
   value       = local.stacks
 }
 
@@ -348,11 +348,6 @@ output "entra_names" {
     team_group_prefix       = local.team_group_prefix
     application_name_prefix = local.application_name_prefix
   }
-}
-
-output "billing_scope" {
-  description = "サブスクリプションを新しく作るときの請求先。設定していなければ null。"
-  value       = try(local.platform.billing.scope, null)
 }
 
 output "firewall_rules" {

@@ -225,16 +225,20 @@ resource "azapi_resource_action" "subscription" {
 
   body = {
     properties = {
-      displayName  = "${local.root_id}-${var.name}"
-      workload     = try(local.definition.workload, "Production")
-      billingScope = module.config.billing_scope
+      displayName = "${local.root_id}-${var.name}"
+      workload    = try(local.definition.workload, "Production")
     }
+  }
+  # 実行の記録は公開されるので、請求先は出さない。
+  sensitive_body = {
+    properties = { billingScope = sensitive(data.azapi_resource.billing[0].output.scope) }
   }
 ```
 
 - 作る操作だけを行い、削除はしません。基盤を作り直しても、同じ名前で、同じサブスクリプションを使い続けます。
-- 請求先（`billingScope`）は `config/platform.yaml` の `billing` から来ます。請求の管理者が、払い出し用の ID に、
-  請求先でサブスクリプションを作れるロールを割り当てておく必要があります（[OPS-004](../operations/OPS-004-vending.md)）。
+- 請求先（`billingScope`）の ID は公開しないので、設定のファイルにはありません。初期設定で選んだものを、種まきが
+  state のリソースグループのタグに控え、スタックがそこから読みます。払い出し用の ID に、請求先でサブスクリプションを作れるロールを
+  付けるのも、種まきです（[OPS-004](../operations/OPS-004-vending.md)）。
 - 新しく作る流れは、検証に使っている課金アカウントがサブスクリプション数の上限に達しているため、実環境ではまだ確かめられていません
   （OPS-004 に書いてあります）。
 - 既存のサブスクリプションを使うときは、払い出し用の ID（`vending`）に、そのサブスクリプションの所有者を、人が 1 回だけ割り当てます。
@@ -384,7 +388,7 @@ state でつながないので、片方を作り直しても、もう片方が�
   [config/destroy-allowlist.yaml](../../config/destroy-allowlist.yaml) に、期限つきで許可を書きます。
 - 消したアプリは、30 日間「削除済みの項目」に残り、その間は同じ一意な名前で作れません。定義に戻すと、entra スタックが、残っているものを
   完全に消してから作ります。アプリケーション ID は新しくなります。
-- entra スタックは、基盤を削除しても削除しません（`config/stacks.yaml` の `kept`）。
+- entra スタックは、基盤を削除しても、ふだんは削除しません（`config/stacks.yaml` の `destroy: on_request`）。
 
 ### 6.5 アカウントの作成
 
@@ -468,7 +472,7 @@ CI の最初の手順で失敗します。この検査はワークフローの�
   買い足すときは、新しい項目を足します。
 - 1 回の申請で新しく買う分の合計には、上限があります（`config/settings.yaml` の `purchases`。いまは 300,000 円）。PR の plan では小売価格からの概算で、
   apply の直前の plan では Azure の見積もりで比べます。
-- `purchases` スタックは、基盤を削除しても削除しません（`kept`）。作り直した基盤で、買ってある予約を新しい購入と数えないためです。
+- `purchases` スタックは、基盤を削除しても削除しません（`destroy: never`）。作り直した基盤で、買ってある予約を新しい購入と数えないためです。
 
 ## 9. 廃止と取り消し
 

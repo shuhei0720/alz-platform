@@ -1166,6 +1166,7 @@ class DemoGitHub:
         }
         self._stacks = [stack.name for stack in stacks if stack.layer != "portal"]
         self._removable = [stack.name for stack in stacks if stack.removable]
+        self._on_request = {stack.name for stack in stacks if stack.removable_on_request}
         self.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         """App の秘密鍵。GitHub が作り、App を作った人に 1 回だけ渡す。"""
         self.exists = False
@@ -1180,6 +1181,8 @@ class DemoGitHub:
         """見本のパイプラインが見る時計。テストが、時間を進めるのに差し替える。"""
         self.runs: list[dict[str, Any]] = []
         """基盤のパイプラインの実行。新しい順。"""
+        self._newest_run = 1003
+        """いちばん新しい実行の番号。元に戻しても使い回さない（本物と同じ。覚えた結果と混ざらない）。"""
         self.vending = False
         """払い出しのパイプラインが、いま動いているか。"""
         self.on_applied: Callable[[str, dict[str, Any]], None] = lambda path, definition: None
@@ -1503,10 +1506,17 @@ class DemoGitHub:
     def _actions(self, request: httpx.Request, path: str) -> httpx.Response:
         if path == "/workflows/landing-zone.yaml/dispatches" and request.method == "POST":
             inputs = json.loads(request.content)["inputs"]
+            self._newest_run += 1
             run = {
-                "id": self.runs[0]["id"] + 1,
+                "id": self._newest_run,
                 "event": "workflow_dispatch",
-                "title": f"{inputs['action']} {inputs.get('request', '')}".strip(),
+                "title": " ".join(
+                    [
+                        inputs["action"],
+                        *(["everything"] if inputs.get("everything") == "true" else []),
+                        *([inputs["request"]] if inputs.get("request") else []),
+                    ]
+                ),
                 "at": self.clock(),
                 "reported": False,
             }
@@ -1557,7 +1567,12 @@ class DemoGitHub:
         action = run["title"].split(" ")[0]
         phases = ["Plan", "Apply", "Live spec"]
         if run["event"] == "workflow_dispatch" and action == "destroy":
-            stacks = [f"destroy {stack}" for stack in reversed(self._removable)]
+            everything = " everything" in run["title"]
+            stacks = [
+                f"destroy {stack}"
+                for stack in reversed(self._stacks)
+                if stack in self._removable or (everything and stack in self._on_request)
+            ]
         else:
             stacks = list(self._stacks)
             if run["event"] == "schedule":
@@ -1647,6 +1662,38 @@ DEMO_POLICIES = ("landingzones/Enforce-GR-Storage0",)
 """見本で、定期通知が非準拠を知らせるポリシー（重要と定めたもの）。"""
 
 
+def _platform_file() -> dict[str, Any]:
+    """基盤の決まった値（config/platform.yaml に当たるもの）。どこのテナントでもない値。"""
+    return {
+        "root_id": "alz",
+        "root_display_name": "Azure Landing Zones",
+        "tenant_id": "bbbbbbbb-0000-4000-8000-000000000000",
+        "user_domain": "example.com",
+        "subscriptions": {
+            "management": "bbbbbbbb-0000-4000-8000-000000000001",
+            "connectivity": "bbbbbbbb-0000-4000-8000-000000000002",
+            "security": "bbbbbbbb-0000-4000-8000-000000000003",
+        },
+        "control_plane": {"subscription_id": "bbbbbbbb-0000-4000-8000-000000000004"},
+        "github": {
+            "owner": "contoso",
+            "owner_id": 1000001,
+            "repository": "alz-platform",
+            "repository_id": 1000002,
+        },
+    }
+
+
+SEED = {
+    "plan_client_id": "bbbbbbbb-0000-4000-8000-000000000011",
+    "portal_client_id": "bbbbbbbb-0000-4000-8000-000000000012",
+    "portal_hostname": "ca-alz-portal.demo.japaneast.azurecontainerapps.io",
+    "region": "japaneast",
+    "region_short_name": "jpe",
+}
+"""種まきの結果（config/seed.yaml に当たるもの）。"""
+
+
 def _settings() -> dict[str, Any]:
     """基盤の設定（config/settings.yaml に当たるもの）。
 
@@ -1731,9 +1778,10 @@ SETTINGS = _settings()
 def sample_repo(repo: RepoPaths, into: Path) -> RepoPaths:
     """見本が使う設定のフォルダを `into` に作り、それを設定として読むリポジトリを返す。
 
-    ポータルの申請が書き換えるファイル（基盤の設定、払い出しの定義、チームの定義）を、見本の
-    ものにする。運用で設定を変えても、見本の画面と、それを確かめるテストは変わらない。
-    設計で決めたもの（ポリシー、階層、プロファイルなど）と、種まきで決めたものは、リポジトリのまま。
+    リポジトリごとに違うファイル（基盤の決まった値、種まきの結果、基盤の設定、払い出しの定義、
+    チームの定義）を、見本のものにする。写したリポジトリでも、運用で設定を変えても、見本の画面と、
+    それを確かめるテストは変わらない。
+    設計で決めたもの（ポリシー、階層、プロファイルなど）は、リポジトリのまま。
     """
     target = into / "config"
     shutil.copytree(repo.config, target)
@@ -1744,19 +1792,22 @@ def sample_repo(repo: RepoPaths, into: Path) -> RepoPaths:
             (target / folder / f"{name}.yaml").write_text(
                 yaml.safe_dump(definition, allow_unicode=True, sort_keys=False), encoding="utf-8"
             )
-    (target / config.SETTINGS_FILE).write_text(
-        yaml.safe_dump(SETTINGS, allow_unicode=True, sort_keys=False), encoding="utf-8"
-    )
+    files = {
+        config.PLATFORM_FILE: _platform_file(),
+        config.SETTINGS_FILE: SETTINGS,
+        config.SEED_FILE: SEED,
+    }
+    for name, content in files.items():
+        (target / name).write_text(
+            yaml.safe_dump(content, allow_unicode=True, sort_keys=False), encoding="utf-8"
+        )
     return RepoPaths(repo.root, target)
 
 
 def demo_platform(platform: Platform) -> Platform:
-    """見本の設定。定期通知をメールでも送る（送らずに覚えておく）。
-
-    作るアカウントのドメインは、見本の人と同じ example.com。
-    """
+    """見本の設定。定期通知をメールでも送る（送らずに覚えておく）。"""
     settings = replace(platform.notifications, email=True, policies=list(DEMO_POLICIES))
-    return replace(platform, notifications=settings, user_domain="example.com")
+    return replace(platform, notifications=settings)
 
 
 _LANDING_ZONES = "config/landing-zones/"
