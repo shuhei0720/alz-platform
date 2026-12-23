@@ -18,7 +18,7 @@ import pytest
 from alzkit import config, naming, seed
 from alzkit.arm import ArmClient
 from alzkit.config import Platform, Stack
-from alzkit.graph import GraphClient
+from alzkit.graph import GraphClient, GraphError
 from alzkit.paths import RepoPaths
 
 PATHS = RepoPaths(Path(__file__).resolve().parents[2])
@@ -40,17 +40,30 @@ def _owned(graph: GraphClient, principal_id: str) -> set[str]:
     return {item["id"] for item in graph.list(f"/servicePrincipals/{principal_id}/ownedObjects")}
 
 
+def _settled(eventually: Callable[..., Any], check: Callable[[], None]) -> None:
+    """作った直後のものが、Graph の読み取りにそろうまで待つ。
+
+    Graph は、書いた直後の読み取りに、古い答えを返すことがある（「ない」や、足りない一覧）。
+    検査は適用のすぐ後に、別の ID で読むので、そろうまで繰り返す。
+    """
+
+    def attempt() -> None:
+        try:
+            check()
+        except GraphError as error:
+            if error.status_code != 404:
+                raise
+            raise AssertionError(str(error)) from error
+
+    eventually(attempt)
+
+
 @pytest.mark.req("FR-IAM-07")
 @pytest.mark.parametrize("team", sorted(TEAMS))
 def test_team_group_matches_the_definition(
-    graph: GraphClient, platform: Platform, team: str
+    graph: GraphClient, platform: Platform, eventually: Callable[..., Any], team: str
 ) -> None:
     name = naming.team_group_name(platform, team)
-    group = graph.get(
-        f"/groups(uniqueName='{name}')",
-        **{"$select": "displayName,description,mailNickname,securityEnabled,mailEnabled"},
-    )
-
     expected = {
         "displayName": name,
         "description": TEAMS[team]["display_name"],
@@ -59,19 +72,33 @@ def test_team_group_matches_the_definition(
         "securityEnabled": True,
         "mailEnabled": False,
     }
-    assert {key: group.get(key) for key in expected} == expected
+
+    def check() -> None:
+        group = graph.get(
+            f"/groups(uniqueName='{name}')",
+            **{"$select": "displayName,description,mailNickname,securityEnabled,mailEnabled"},
+        )
+        assert {key: group.get(key) for key in expected} == expected
+
+    _settled(eventually, check)
 
 
 @pytest.mark.req("FR-IAM-07")
-def test_only_defined_teams_have_groups(graph: GraphClient, platform: Platform) -> None:
+def test_only_defined_teams_have_groups(
+    graph: GraphClient, platform: Platform, eventually: Callable[..., Any]
+) -> None:
     """消したチームのグループは、残っていないこと。"""
     prefix = naming.team_group_name(platform, "")
-    found = graph.list(
-        "/groups",
-        **{"$filter": f"startswith(displayName,'{prefix}')", "$select": "displayName"},
-    )
 
-    assert sorted(group["displayName"].removeprefix(prefix) for group in found) == sorted(TEAMS)
+    def check() -> None:
+        found = graph.list(
+            "/groups",
+            **{"$filter": f"startswith(displayName,'{prefix}')", "$select": "displayName"},
+        )
+        names = sorted(group["displayName"].removeprefix(prefix) for group in found)
+        assert names == sorted(TEAMS)
+
+    _settled(eventually, check)
 
 
 @pytest.mark.req("FR-IAM-07", "FR-IAM-09")
@@ -80,14 +107,18 @@ def test_team_groups_are_owned_by_the_platform_and_the_portal(
     graph: GraphClient,
     platform: Platform,
     team_group_id: Callable[[str], str],
+    eventually: Callable[..., Any],
 ) -> None:
     """ポータルは、チームのグループの所有者なので、そのメンバーだけを変えられる。ほかのものは所有しない。"""
-    groups = {team_group_id(team) for team in TEAMS}
     directory = _principal_id(arm, naming.cicd_identity_id(platform, "directory"))
     portal = _principal_id(arm, naming.portal(platform).identity_id)
 
-    assert groups <= _owned(graph, directory)
-    assert _owned(graph, portal) == groups
+    def check() -> None:
+        groups = {team_group_id(team) for team in TEAMS}
+        assert groups <= _owned(graph, directory)
+        assert _owned(graph, portal) == groups
+
+    _settled(eventually, check)
 
 
 @pytest.mark.req("FR-IAM-08")
@@ -97,39 +128,48 @@ def test_team_groups_are_owned_by_the_platform_and_the_portal(
     ids=[f"{team}/{application['name']}" for team, application in APPLICATIONS],
 )
 def test_application_matches_the_definition_and_has_no_secret(
-    arm: ArmClient, graph: GraphClient, platform: Platform, team: str, application: dict[str, Any]
+    arm: ArmClient,
+    graph: GraphClient,
+    platform: Platform,
+    eventually: Callable[..., Any],
+    team: str,
+    application: dict[str, Any],
 ) -> None:
     unique_name = naming.application_unique_name(platform, team, application["name"])
     path = f"/applications(uniqueName='{unique_name}')"
-    found = graph.get(path)
-
-    assert found["displayName"] == application["display_name"]
-    assert found["signInAudience"] == "AzureADMyOrg"
-    assert found["web"]["redirectUris"] == application.get("web_redirect_uris", [])
-    assert found["spa"]["redirectUris"] == application.get("spa_redirect_uris", [])
-    assert found["web"]["implicitGrantSettings"] == {
-        "enableIdTokenIssuance": False,
-        "enableAccessTokenIssuance": False,
-    }
-    # シークレットも証明書もない。フェデレーション資格情報だけで、アプリとして動く。
-    assert found["passwordCredentials"] == []
-    assert found["keyCredentials"] == []
-    credentials = {
-        item["name"]: (item["issuer"], item["subject"], item["audiences"])
-        for item in graph.list(f"{path}/federatedIdentityCredentials")
-    }
-    assert credentials == {
-        credential["name"]: (
-            *naming.application_credential(platform, credential).values(),
-            [naming.ENTRA_TOKEN_EXCHANGE_AUDIENCE],
-        )
-        for credential in application.get("federated_credentials", [])
-    }
-    # 所有者は基盤（directory）だけ。チームの人は、シークレットを足せない。
     directory = _principal_id(arm, naming.cicd_identity_id(platform, "directory"))
-    assert [owner["id"] for owner in graph.list(f"{path}/owners")] == [directory]
-    # サインインに使う、テナントの中での実体がある。
-    assert graph.get_or_none(f"/servicePrincipals(appId='{found['appId']}')") is not None
+
+    def check() -> None:
+        found = graph.get(path)
+
+        assert found["displayName"] == application["display_name"]
+        assert found["signInAudience"] == "AzureADMyOrg"
+        assert found["web"]["redirectUris"] == application.get("web_redirect_uris", [])
+        assert found["spa"]["redirectUris"] == application.get("spa_redirect_uris", [])
+        assert found["web"]["implicitGrantSettings"] == {
+            "enableIdTokenIssuance": False,
+            "enableAccessTokenIssuance": False,
+        }
+        # シークレットも証明書もない。フェデレーション資格情報だけで、アプリとして動く。
+        assert found["passwordCredentials"] == []
+        assert found["keyCredentials"] == []
+        credentials = {
+            item["name"]: (item["issuer"], item["subject"], item["audiences"])
+            for item in graph.list(f"{path}/federatedIdentityCredentials")
+        }
+        assert credentials == {
+            credential["name"]: (
+                *naming.application_credential(platform, credential).values(),
+                [naming.ENTRA_TOKEN_EXCHANGE_AUDIENCE],
+            )
+            for credential in application.get("federated_credentials", [])
+        }
+        # 所有者は基盤（directory）だけ。チームの人は、シークレットを足せない。
+        assert [owner["id"] for owner in graph.list(f"{path}/owners")] == [directory]
+        # サインインに使う、テナントの中での実体がある。
+        assert graph.get_or_none(f"/servicePrincipals(appId='{found['appId']}')") is not None
+
+    _settled(eventually, check)
 
 
 @pytest.mark.req("FR-IAM-09", "NFR-SEC-01")
