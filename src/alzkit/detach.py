@@ -49,7 +49,10 @@ LANDING_ZONE_RULES = "rcg-lz-"
 # ポリシーの変更が Azure に行き渡るまで、関連付けを外しても付け直される。間隔をあけてやり直す。
 RETRY_INTERVAL = 60.0
 RETRY_TIMEOUT = 1800.0
-BUSY_CODES = {"AnotherOperationInProgress", "RetryableError", "Conflict"}
+BUSY_CODES = frozenset({"AnotherOperationInProgress", "RetryableError", "Conflict"})
+# 基盤の削除では、ポリシーの割り当てと、ハブの適用除外を、この少し前に消している。割り当ての削除が
+# Azure に行き渡るまでは、除外のなくなった拒否のポリシーが、ハブの VNet の更新を断ることがある。
+DESTROY_BUSY_CODES = BUSY_CODES | {"RequestDisallowedByPolicy"}
 # 接続構成の反映が終わったかを読む間隔。
 DEPLOYMENT_POLL = 30.0
 
@@ -293,8 +296,9 @@ def connectivity_steps(
         return steps, []
     connectivity = f"/subscriptions/{platform.subscriptions['connectivity']}/".lower()
     networks = [item["id"] for item in plan["properties"].get("virtualNetworks") or []]
+    busy = DESTROY_BUSY_CODES if destroy else BUSY_CODES
     steps += [
-        _detach_network(arm, network_id, sleep=sleep, timeout=timeout)
+        _detach_network(arm, network_id, sleep=sleep, timeout=timeout, busy=busy)
         for network_id in networks
         if network_id.lower().startswith(connectivity)
     ]
@@ -431,6 +435,7 @@ def _detach_network(
     *,
     sleep: Callable[[float], None],
     timeout: float,
+    busy: frozenset[str] = BUSY_CODES,
 ) -> Step:
     def run() -> None:
         writer = arm_writer(arm)
@@ -452,7 +457,7 @@ def _detach_network(
                 if not _protected(writer.put(network_id, NETWORK_API, body)):
                     return
             except ArmError as error:
-                if error.code not in BUSY_CODES:
+                if error.code not in busy:
                     raise
             # ポリシーの効果を止めた直後は、まだ付け直される。
             if waited >= timeout:

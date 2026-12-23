@@ -366,18 +366,38 @@ class ArmWriter(ArmClient):
             waited += self._poll_interval
 
     def post(
-        self, path: str, api_version: str, body: dict[str, Any] | None = None, **params: str
+        self,
+        path: str,
+        api_version: str,
+        body: dict[str, Any] | None = None,
+        *,
+        resend: bool = False,
+        **params: str,
     ) -> dict[str, Any]:
-        """操作（ポリシーの評価のやり直し、準拠状況の検索など）を実行し、終わるまで待つ。"""
+        """操作（ポリシーの評価のやり直し、準拠状況の検索など）を実行し、終わるまで待つ。
+
+        通信が途中で切れたときに送り直すのは、`resend` のときだけ。操作は、Azure に届いたかが
+        分からないので、2 回実行されても結果が変わらないものにだけ使う。
+        """
         response = self._request(
-            "POST", path, params={"api-version": api_version, **params}, json=body
+            "POST", path, params={"api-version": api_version, **params}, json=body, resend=resend
         )
         self._wait(response)
         return response.json() if response.content else {}
 
-    def delete(self, path: str, api_version: str) -> None:
-        """リソースを消し、終わるまで待つ。"""
-        response = self._request("DELETE", path, params={"api-version": api_version})
+    def delete(self, path: str, api_version: str, *, missing_ok: bool = False) -> None:
+        """リソースを消し、終わるまで待つ。
+
+        `missing_ok` のときは、もうないもの（404）を、消えたものとして扱う。
+        Resource Graph で探したものは、消えた後もしばらく結果に残るので、消す時点では、
+        リソースグループごとなくなっていることがある。
+        """
+        try:
+            response = self._request("DELETE", path, params={"api-version": api_version})
+        except ArmError as error:
+            if missing_ok and error.status_code == 404:
+                return
+            raise
         self._wait(response)
 
     def begin(self, path: str, api_version: str, body: dict[str, Any] | None = None) -> None:

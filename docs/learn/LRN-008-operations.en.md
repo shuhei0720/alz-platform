@@ -5,7 +5,7 @@ status: approved
 updated: 2026-12-22
 summary: What runs by itself and what people decide, notifications, deploy and destroy, keeping current
 minutes: 40
-source_hash: "f52d4394b671"
+source_hash: "937ab14473f7"
 ---
 
 # Operations
@@ -217,7 +217,7 @@ flowchart LR
 ```
 
 For each stack, a plan, plan checks, an apply and live specs run. If any fails, the stacks after it do not run.
-The whole run takes about 30 minutes. If it fails partway, fix the cause and deploy again. What is already built stays, and it continues from there.
+From nothing, the whole run takes about an hour and a half with `free`, and one to two hours longer with `production`. If it fails partway, fix the cause and deploy again. What is already built stays, and it continues from there.
 
 Applying to the canary hierarchy first was decided in [ADR-0027](../adr/ADR-0027-canary-first.en.md). Changes to management groups and policies
 affect every subscription. Checking them first in a separate hierarchy with the same shape as production stops a broken change before it reaches production.

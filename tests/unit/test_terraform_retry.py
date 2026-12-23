@@ -204,3 +204,57 @@ def test_shared_retry_in_a_module_includes_transport_errors(repo: RepoPaths) -> 
         lines = text.splitlines()
         start = next(i for i, line in enumerate(lines) if re.match(r"^  retry = \{$", line))
         assert TRANSPORT in _statement(lines, start + 1), module
+
+
+# 参照先（サブネットなど）が、ほかの操作の途中のときに、Azure が返すエラー。
+# `{state}` は、参照先の状態。文面は、公開されている報告のもの（この環境では再現していない）。
+# 文面が違っていれば、やり直さないだけで、直す前と同じ動きになる。
+NETWORK = "/subscriptions/0000/resourceGroups/rg-x/providers/Microsoft.Network"
+REFERENCED_MESSAGE = (
+    "Cannot proceed with operation because resource "
+    f"{NETWORK}/virtualNetworks/vnet-x/subnets/GatewaySubnet used by resource "
+    f"{NETWORK}/virtualNetworkGateways/vgw-x is not in Succeeded state. "
+    "Resource is in {state} state and the last operation that updated/is updating the resource "
+    "is PutSubnetOperation."
+)
+REFERENCED = f"""PUT https://management.azure.com{NETWORK}/virtualNetworkGateways/vgw-x
+--------------------------------------------------------------------------------
+RESPONSE 400: 400 Bad Request
+ERROR CODE: ReferencedResourceNotProvisioned
+--------------------------------------------------------------------------------
+{{{{
+  "error": {{{{
+    "code": "ReferencedResourceNotProvisioned",
+    "message": "{REFERENCED_MESSAGE}"
+  }}}}
+}}}}
+--------------------------------------------------------------------------------
+"""
+
+
+@pytest.mark.parametrize(("state", "retried"), [("Updating", True), ("Failed", False)])
+def test_a_referenced_resource_is_waited_for_only_while_it_is_updating(
+    repo: RepoPaths, state: str, retried: bool
+) -> None:
+    """失敗の状態の参照先は、待っても直らない。待つと、高い部品を作ったまま、時間切れまで止まる。"""
+    text = (repo.root / "stacks" / "connectivity" / "hub.tf").read_text(encoding="utf-8")
+    found = re.search(r'^\s*"(\(\?s\)ReferencedResourceNotProvisioned[^"]*)",$', text, re.MULTILINE)
+    assert found is not None, "stacks/connectivity/hub.tf に、参照先を待つパターンがない"
+
+    assert bool(re.search(found.group(1), REFERENCED.format(state=state))) is retried
+
+
+def test_nothing_waits_for_a_referenced_resource_in_any_state(repo: RepoPaths) -> None:
+    bare: list[str] = []
+    for directory in (repo.root / "stacks", repo.root / "modules"):
+        for path in sorted(directory.rglob("*.tf")):
+            if ".terraform" in path.parts:
+                continue
+            for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+                if (
+                    not line.lstrip().startswith("#")
+                    and '"ReferencedResourceNotProvisioned"' in line
+                ):
+                    bare.append(f"{repo.relative(path)}:{number}")
+
+    assert bare == []

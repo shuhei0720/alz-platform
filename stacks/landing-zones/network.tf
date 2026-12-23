@@ -102,7 +102,7 @@ resource "azapi_resource" "network" {
   # 使うのは、下の更新の結果（広げた後の範囲）。この設定を外すと、VNet 本体の更新（PUT）になるので残す。
   response_export_values = ["properties.addressSpace.addressPrefixes"]
 
-  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_not_ready) }
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_not_ready, local.retry_network_busy) }
 
   # 作ったあとは、利用者が変えてよい（サブネットなど）。大きさと DNS サーバーは、下の更新が持つ。
   # タグも、ここでは書き直さない（書き直すと本体の PUT になり、利用者のサブネットが消える）。下の tags が持つ。
@@ -249,6 +249,10 @@ resource "azapi_resource" "security_group" {
 
   body = {}
 
+  # 作ったばかりのリソースグループが、まだ見えないことがある。VNet と同じように、待ってやり直す。
+  # 消すときに、AVNM の後片付けと重なったときも、待ってやり直す。
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_not_ready, local.retry_network_busy) }
+
   # ルールは利用者が足す。タグは下の tags が持つ（本体を書き直すと、ルールが消える）。
   lifecycle {
     ignore_changes = [body, tags]
@@ -282,8 +286,10 @@ resource "azapi_resource" "subnet" {
     )
   }
 
-  # 同じ VNet への変更は、同時に 1 つだけ。
+  # 同じ VNet への変更は、同時に 1 つだけ。locks が並べるのは、このスタックの操作だけなので、
+  # AVNM の操作（ピアリング、経路）と重なったときは、待ってやり直す。
   locks = [azapi_resource.network[each.value.region].id]
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_network_busy) }
 
   # 作ったあとは、利用者が変えてよい（委任、サービスエンドポイントなど）。
   lifecycle {
@@ -320,6 +326,10 @@ resource "azapi_resource" "route_table" {
       disableBgpRoutePropagation = true
     }
   }
+
+  # 作ったばかりのリソースグループが、まだ見えないことがある。VNet と同じように、待ってやり直す。
+  # 消すときに、AVNM の後片付けと重なったときも、待ってやり直す。
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_not_ready, local.retry_network_busy) }
 
   # 経路は、AVNM が書き足す。利用者が足してもよい（宛先が 0.0.0.0/0 の経路は書かない。DES-006）。
   # ここで本体を書き直すと、経路が消える。タグは下の tags が持つ。

@@ -19,8 +19,10 @@ RULE = "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/rg-ap
 class FakeAzure:
     """Resource Graph と、ルールの削除だけを持つ、メモリ上の Azure。"""
 
-    def __init__(self, rows: list[dict[str, str]]) -> None:
+    def __init__(self, rows: list[dict[str, str]], gone: tuple[str, ...] = ()) -> None:
         self.rows = rows
+        # Resource Graph にはまだ残っているが、リソースグループごと消えているもの。
+        self.gone = gone
         self.queries: list[dict] = []
         self.deleted: list[tuple[str, str]] = []
 
@@ -33,6 +35,10 @@ class FakeAzure:
                 return httpx.Response(200, json={"data": self.rows[1:]})
             return httpx.Response(200, json={"data": self.rows[:1], "$skipToken": "next"})
         if request.method == "DELETE":
+            if request.url.path in self.gone:
+                return httpx.Response(
+                    404, json={"error": {"code": "ResourceGroupNotFound", "message": "-"}}
+                )
             self.deleted.append((request.url.path, request.url.params["api-version"]))
             return httpx.Response(204)
         return httpx.Response(405)
@@ -68,6 +74,32 @@ def test_cleanup_deletes_every_amba_rule_under_the_top_group(repo: RepoPaths) ->
     ]
     assert fake.queries[0]["managementGroups"] == [platform.root_id]
     assert f"isnotempty(tags['{amba.TAG}'])" in fake.queries[0]["query"]
+
+
+@pytest.mark.req("FR-MGT-03")
+def test_cleanup_goes_on_when_a_rule_is_already_gone(repo: RepoPaths) -> None:
+    """消そうとしたルールが、もうない（リソースグループごと消えている）ときも、残りを消し切ること。
+
+    基盤の削除では、接続のスタックと払い出しのスタックが、先にリソースグループごと消している。
+    そのルールが Resource Graph にまだ残っていても、片付けは止まらない。
+    """
+    platform = _with_amba(config.load(repo.config), enabled=True)
+    rows = [
+        {
+            "id": f"{RULE}/Microsoft.Insights/metricAlerts/firewall-health",
+            "type": "microsoft.insights/metricalerts",
+        },
+        {
+            "id": f"{RULE}/Microsoft.Insights/metricAlerts/vm-cpu",
+            "type": "microsoft.insights/metricalerts",
+        },
+    ]
+    fake = FakeAzure(rows, gone=(rows[0]["id"],))
+
+    with ArmWriter(FakeCredential(), transport=httpx.MockTransport(fake.handler)) as arm:
+        amba.delete(arm, amba.leftovers(arm, platform, destroy=True))
+
+    assert fake.deleted == [(rows[1]["id"], "2026-01-01")]
 
 
 def _with_amba(platform: config.Platform, *, enabled: bool) -> config.Platform:

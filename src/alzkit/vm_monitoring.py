@@ -63,6 +63,7 @@ def leftovers(arm: ArmClient, platform: Platform, *, destroy: bool = False) -> l
 
 
 def delete(arm: ArmClient, found: list[str]) -> None:
+    """関連付けを消す。もうないもの（仮想マシンごと消えたもの）は、消えたものとして進む。"""
     writer = arm_writer(arm)
     for association_id in found:
-        writer.delete(association_id, ASSOCIATION_API)
+        writer.delete(association_id, ASSOCIATION_API, missing_ok=True)

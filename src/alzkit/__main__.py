@@ -228,7 +228,10 @@ def _remediate(paths: RepoPaths, *, skip_evaluation: bool) -> int:
         )
     results = outcome.results
     for result in results:
-        print(f"{result.state:<10} {result.target.label}（{result.target.resources} 件）")
+        count = f"{result.target.resources} 件"
+        if result.failed:
+            count += f"、うち {result.failed} 件は直せなかった"
+        print(f"{result.state:<10} {result.target.label}（{count}）")
     for target in outcome.held_back:
         print(f"{'後回し':<10} {target.label}（{target.resources} 件。AMBA の置き場所がまだない）")
     failed = [result for result in results if not result.succeeded]

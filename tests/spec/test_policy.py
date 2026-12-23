@@ -22,6 +22,7 @@ from alzkit.config import Platform
 
 ROLE_ASSIGNMENT_API = "2022-04-01"
 DNS_ZONE_API = "2024-06-01"
+NETWORK_API = "2026-03-01"
 
 
 def _sends_to_workspace(platform: Platform) -> list[tuple[str, str]]:
@@ -99,6 +100,23 @@ def test_policy_leaves_the_defender_settings_alone(arm: ArmClient, platform: Pla
         for name, subscription_id in platform.subscriptions.items()
     }
     assert {name: problems for name, problems in found.items() if problems} == {}
+
+
+@pytest.mark.req("FR-GOV-10", "NFR-CST-01")
+def test_hub_networks_are_protected_by_the_ddos_plan(arm: ArmClient, platform: Platform) -> None:
+    """DDoS 保護プランを置く構成では、ハブの VNet が、プランに関連付いていること。
+
+    ハブの VNet は、ポリシーより先にできる。関連付けるのは、このスタックの修復（Modify）。
+    関連付かないままだと、守られていないのに、プランの費用だけがかかる。
+    """
+    if platform.toggles["ddos_protection"] != "network":
+        pytest.skip("DDoS 保護プランを置かない構成（free）")
+    resources = naming.platform_resources(platform)
+    plan = resources["ddos_protection_plan_id"].lower()
+    for name, region in resources["network_regions"].items():
+        hub = arm.get(region["hub_virtual_network_id"], NETWORK_API)["properties"]
+        assert hub.get("enableDdosProtection") is True, name
+        assert hub["ddosProtectionPlan"]["id"].lower() == plan, name
 
 
 @pytest.mark.req("FR-GOV-02", "FR-GOV-10")

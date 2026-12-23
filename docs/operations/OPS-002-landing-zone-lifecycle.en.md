@@ -3,7 +3,7 @@ id: OPS-002
 title: Deploying and destroying the platform
 status: approved
 updated: 2026-12-22
-source_hash: "06c263c8c116"
+source_hash: "3fed2ea1593a"
 ---
 
 # Deploying and destroying the platform
@@ -29,7 +29,8 @@ To start from GitHub without the portal, instead of the portal you need permissi
    (management groups → log platform → network → policies → vending). For each stack, plan, plan checks,
    apply, and live specs run. If any of them fails, the later stacks do not run. If you have set required reviewers on the GitHub environment, it stops for approval before apply.
 4. Progress is shown on the same screen. The deployment continues even if you close the screen. Open it again to see where it is.
-   It is finished when everything is "Succeeded" and the status is "Deployed". It takes about 30 minutes.
+   It is finished when everything is "Succeeded" and the status is "Deployed". From nothing, it takes about an hour and a half with `free`.
+   `production` takes one to two hours longer, because the firewalls and gateways are created.
 
 If it fails partway, check the cause in the "Logs" of the failed stack, fix it, and deploy again.
 What has been created stays as it is, and it continues from where it stopped.

@@ -15,6 +15,9 @@ AMBA の割り当ての修復は、AMBA のアラートの置き場所（リソ�
 
 数えるのは、1 の評価が書いた記録だけ。割り当てを外したり、効果を無効に変えたりしても、
 前の記録は 1 日ほど残る。その記録に修復タスクを作ると、失敗する。
+
+同じリソースを書き換える修復タスクは、同時に動かさない（`rounds`）。直せなかったものは、
+1 本ずつ、もう一度だけ直す。それでも直らなければ、失敗として返す。
 """
 
 from __future__ import annotations
@@ -39,9 +42,9 @@ NON_COMPLIANT = (
     "complianceState eq 'NonCompliant' and "
     "(policyDefinitionAction eq 'deployifnotexists' or policyDefinitionAction eq 'modify')"
 )
-COLUMNS = "policyAssignmentId, policyDefinitionReferenceId, timestamp"
-SUCCEEDED = "succeeded"
-FINISHED = {SUCCEEDED, "failed", "canceled"}
+COLUMNS = "policyAssignmentId, policyDefinitionId, policyDefinitionReferenceId, timestamp"
+SUCCEEDED = {"succeeded", "complete"}
+FINISHED = SUCCEEDED | {"failed", "canceled"}
 
 
 @dataclass(frozen=True)
@@ -53,6 +56,8 @@ class Target:
     reference_id: str
     """イニシアティブの中のポリシー。単独のポリシーの割り当てなら空。"""
     resources: int
+    definition_id: str
+    """修復を行うポリシーの定義。同じ定義の修復は、同じリソースを書き換える。"""
 
     @property
     def label(self) -> str:
@@ -64,10 +69,12 @@ class Target:
 class Result:
     target: Target
     state: str
+    failed: int = 0
+    """直せなかったリソースの数。修復タスクは、一部のリソースで失敗しても「成功」で終わる。"""
 
     @property
     def succeeded(self) -> bool:
-        return self.state.lower() == SUCCEEDED
+        return self.state.lower() in SUCCEEDED and not self.failed
 
 
 def subscriptions(arm: ArmWriter, platform: Platform) -> list[str]:
@@ -84,9 +91,12 @@ def evaluate(arm: ArmWriter, subscription_ids: list[str]) -> None:
     """ポリシーの評価をやり直し、終わるまで待つ。数分かかるので、まとめて頼んでから待つ。"""
 
     def run(subscription_id: str) -> None:
+        # 通信が切れたら、送り直す。評価が動いている間にもう一度頼んでも、新しい評価は始まらず、
+        # 動いている評価の状態が返る（Microsoft の文書）。
         arm.post(
             f"/subscriptions/{subscription_id}/{INSIGHTS}/policyStates/latest/triggerEvaluation",
             STATES_API,
+            resend=True,
         )
 
     with ThreadPoolExecutor(max_workers=8) as pool:
@@ -106,14 +116,21 @@ def targets(
             STATES_API,
             **{"$filter": NON_COMPLIANT, "$select": COLUMNS},
         )
+        fresh = [row for row in rows if row["timestamp"] >= oldest]
         counts = Counter(
             (row["policyAssignmentId"], row.get("policyDefinitionReferenceId") or "")
-            for row in rows
-            if row["timestamp"] >= oldest
+            for row in fresh
         )
+        definitions = {
+            (row["policyAssignmentId"], row.get("policyDefinitionReferenceId") or ""): str(
+                row["policyDefinitionId"]
+            ).lower()
+            for row in fresh
+        }
         found += [
-            Target(subscription_id, assignment_id, reference_id, resources)
-            for (assignment_id, reference_id), resources in sorted(counts.items())
+            Target(subscription_id, assignment_id, reference_id, resources, definitions[key])
+            for key, resources in sorted(counts.items())
+            for assignment_id, reference_id in [key]
         ]
     return found
 
@@ -139,10 +156,31 @@ def held_back(
     return [target for target in amba if target.subscription_id in missing]
 
 
-def remediate(arm: ArmWriter, platform: Platform, found: list[Target]) -> list[Result]:
-    """修復タスクを作り、すべて終わるまで待つ。"""
-    # 修復タスクは作り直せないので、実行のたびに名前を変える。
-    stamp = datetime.now(UTC).strftime("%Y%m%d%H%M%S")
+def rounds(found: list[Target]) -> list[list[Target]]:
+    """同じリソースを書き換える修復を、同じ回に入れない分け方。
+
+    同じサブスクリプションで、同じ定義を 2 つの割り当てが使っていると、2 本の修復タスクが
+    同じリソースを同時に書き、後から届いた方が断られる（429 か 412）。VNet を DDoS 保護プランに
+    関連付ける Modify が、そうなっている（production、2026-12-20。ハブの VNet 2 つを 2 本が
+    同時に書き、どちらのタスクも 2 件のうち 1 件を直せなかった）。
+    """
+    batches: list[list[Target]] = []
+    seen: Counter[tuple[str, str]] = Counter()
+    for target in found:
+        key = (target.subscription_id, target.definition_id)
+        if seen[key] == len(batches):
+            batches.append([])
+        batches[seen[key]].append(target)
+        seen[key] += 1
+    return batches
+
+
+def remediate(
+    arm: ArmWriter, platform: Platform, found: list[Target], *, again: bool = False
+) -> list[Result]:
+    """修復タスクを作り、すべて終わるまで待つ。`again` は、同じ実行の中でのやり直し。"""
+    # 修復タスクは作り直せないので、実行のたびに（やり直しでも）名前を変える。
+    stamp = datetime.now(UTC).strftime("%Y%m%d%H%M%S") + ("-2" if again else "")
     started = []
     for target in found:
         key = f"{target.assignment_id}|{target.reference_id}".lower()
@@ -163,15 +201,12 @@ def remediate(arm: ArmWriter, platform: Platform, found: list[Target]) -> list[R
     def state(task: dict) -> str:
         return str(task["properties"].get("provisioningState", ""))
 
-    return [
-        Result(
-            target,
-            state(
-                arm.wait_for(path, REMEDIATION_API, lambda task: state(task).lower() in FINISHED)
-            ),
-        )
-        for target, path in started
-    ]
+    results = []
+    for target, path in started:
+        task = arm.wait_for(path, REMEDIATION_API, lambda task: state(task).lower() in FINISHED)
+        status = task["properties"].get("deploymentStatus") or {}
+        results.append(Result(target, state(task), int(status.get("failedDeployments") or 0)))
+    return results
 
 
 @dataclass(frozen=True)
@@ -196,4 +231,10 @@ def run(
     found = targets(arm, subscription_ids, since)
     later = held_back(arm, platform, found, amba_assignments)
     now = [target for target in found if target not in later]
-    return Outcome(remediate(arm, platform, now), later)
+    results = [result for batch in rounds(now) for result in remediate(arm, platform, batch)]
+    # ほかの操作との重なりや、流量の制限のような、一時的な失敗に備える。直せなかったものだけを、
+    # ほかの修復がすべて終わってから、1 本ずつ、もう一度だけ直す。
+    for index, result in enumerate(results):
+        if not result.succeeded:
+            results[index] = remediate(arm, platform, [result.target], again=True)[0]
+    return Outcome(results, later)

@@ -189,8 +189,16 @@ def test_operations_are_not_sent_again_when_the_connection_is_reset() -> None:
     writer = ArmWriter(Credential(), transport=httpx.MockTransport(handler), sleep=lambda _: None)
 
     with pytest.raises(httpx.ReadError):
-        writer.post("/x/triggerEvaluation", "2020-01-01")
+        writer.post("/x/start", "2020-01-01")
     assert len(seen) == 1
+
+
+def test_operations_that_are_safe_to_repeat_are_sent_again_when_asked() -> None:
+    seen, handler = _reset_once(httpx.Response(200, json={}))
+    writer = ArmWriter(Credential(), transport=httpx.MockTransport(handler), sleep=lambda _: None)
+
+    assert writer.post("/x/triggerEvaluation", "2020-01-01", resend=True) == {}
+    assert [request.method for request in seen] == ["POST", "POST"]
 
 
 def test_resets_stop_at_the_limit() -> None:
@@ -447,3 +455,19 @@ def test_put_when_free_waits_only_while_azure_says_busy() -> None:
     responses[:] = [other]
     with pytest.raises(ArmError, match="Something else"):
         writer.put_when_free("/x", "2020-01-01", {}, still_used)
+
+
+def test_delete_treats_a_missing_resource_as_deleted_only_when_asked() -> None:
+    """`missing_ok` のときだけ、もうないもの（404）を消えたものとして扱う。ほかの断りは上げる。"""
+
+    def refused(status: int, code: str) -> httpx.Response:
+        return httpx.Response(status, json={"error": {"code": code, "message": "-"}})
+
+    gone = refused(404, "ResourceGroupNotFound")
+    denied = refused(403, "AuthorizationFailed")
+
+    _writer(lambda request: gone, []).delete("/x", "2020-01-01", missing_ok=True)
+    with pytest.raises(ArmError, match="ResourceGroupNotFound"):
+        _writer(lambda request: gone, []).delete("/x", "2020-01-01")
+    with pytest.raises(ArmError, match="AuthorizationFailed"):
+        _writer(lambda request: denied, []).delete("/x", "2020-01-01", missing_ok=True)

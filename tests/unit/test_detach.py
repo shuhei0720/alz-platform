@@ -11,7 +11,7 @@ import httpx
 import pytest
 
 from alzkit import config, detach, naming
-from alzkit.arm import ArmClient, ArmWriter
+from alzkit.arm import ArmClient, ArmError, ArmWriter
 from alzkit.config import Platform
 from alzkit.paths import RepoPaths
 
@@ -31,6 +31,8 @@ class FakeNetwork:
         self.plan = detach.plan_id(platform)
         self.modify_rounds = 0
         """VNet の PUT のうち、この回数までは、プランを付け直す（変更が行き渡るまで）。"""
+        self.denied_rounds = 0
+        """VNet の PUT のうち、この回数までは、拒否のポリシーが断る（削除が行き渡るまで）。"""
         self.resources: dict[str, dict[str, Any]] = {}
         self.deleted: list[str] = []
         self.puts: list[tuple[str, dict[str, Any]]] = []
@@ -72,6 +74,9 @@ class FakeNetwork:
         if request.method == "PUT":
             body = json.loads(request.content)
             self.puts.append((path, body))
+            if "/virtualnetworks/" in key and self.denied_rounds > 0:
+                self.denied_rounds -= 1
+                return httpx.Response(403, json={"error": {"code": "RequestDisallowedByPolicy"}})
             if "/virtualnetworks/" in key and self.modify_rounds > 0:
                 self.modify_rounds -= 1
                 body["properties"]["enableDdosProtection"] = True
@@ -389,6 +394,43 @@ def test_hubs_are_detached_on_destroy_and_other_networks_are_reported(repo: Repo
 
     assert [path for path, _ in fake.puts] == [_hub(platform)]
     assert others == [spoke]
+
+
+@pytest.mark.req("NFR-OPS-01")
+def test_destroy_waits_while_a_deleted_deny_policy_still_refuses_the_hub(repo: RepoPaths) -> None:
+    """削除では、割り当てとハブの適用除外を、少し前に消している。行き渡るまでは、断られても待つ。"""
+    platform = _production(repo)
+    fake = FakeNetwork(platform)
+    fake.add(fake.plan, {"name": "ddos", "location": "japaneast"})
+    hub = _hub(platform)
+    fake.network(hub)
+    fake.denied_rounds = 2
+    waits: list[float] = []
+
+    with _writer(fake) as arm:
+        steps, _ = detach.connectivity_steps(arm, platform, destroy=True, sleep=waits.append)
+        steps[0].run()
+
+    assert len(fake.puts) == 3
+    assert waits == [detach.RETRY_INTERVAL] * 2
+    assert fake.resources[hub.lower()]["properties"]["enableDdosProtection"] is False
+
+
+def test_a_policy_refusal_is_an_error_while_the_platform_stays(repo: RepoPaths) -> None:
+    """部品を外すだけのときは、ハブの適用除外がある。断られたら、待たずに失敗する。"""
+    platform = _free(repo)
+    fake = FakeNetwork(platform)
+    fake.add(fake.plan, {"name": "ddos", "location": "japaneast"})
+    fake.network(_hub(platform))
+    fake.denied_rounds = 1
+
+    with _writer(fake) as arm:
+        steps, _ = detach.connectivity_steps(arm, platform, sleep=lambda _: None)
+        with pytest.raises(ArmError) as refused:
+            steps[0].run()
+
+    assert refused.value.code == "RequestDisallowedByPolicy"
+    assert len(fake.puts) == 1
 
 
 def test_dry_run_reads_only(repo: RepoPaths) -> None:

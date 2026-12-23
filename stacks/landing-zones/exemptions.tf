@@ -158,6 +158,7 @@ resource "azapi_resource" "exemption" {
   depends_on = [azapi_resource.placement]
 
   # 置いたばかりのサブスクリプションと、与えたばかりの権限は、反映されるまで少し時間がかかる。
+  # 管理グループの階層は、Azure が最長 30 分覚えている（Microsoft の文書）ので、30 分まで待つ。
   retry = {
     error_message_regex = concat(module.config.retry.transport, local.retry_not_ready, [
       "LinkedAuthorizationFailed",
@@ -166,8 +167,8 @@ resource "azapi_resource" "exemption" {
   }
 
   timeouts {
-    create = "10m"
-    update = "10m"
+    create = "30m"
+    update = "30m"
   }
 
   lifecycle {
