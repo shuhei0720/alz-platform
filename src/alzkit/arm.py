@@ -482,6 +482,5 @@ class ArmOperationFailed(Exception):
     def __init__(self, url: str, body: dict[str, Any]) -> None:
         error = body.get("error") or {}
         self.code = error.get("code", "")
-        super().__init__(
-            f"{url} -> {body.get('status')} {self.code} {error.get('message', '')}".rstrip()
-        )
+        self.message = error.get("message", "")
+        super().__init__(f"{url} -> {body.get('status')} {self.code} {self.message}".rstrip())

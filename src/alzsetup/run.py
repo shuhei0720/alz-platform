@@ -17,7 +17,7 @@ from typing import Any
 import httpx
 
 from alzkit import config, naming, roles, seed, unseed
-from alzkit.arm import ArmError, ArmWriter, TokenCredential
+from alzkit.arm import ArmError, ArmOperationFailed, ArmWriter, TokenCredential
 from alzkit.config import Platform
 from alzkit.graph import GraphClient, GraphError
 from alzkit.paths import RepoPaths
@@ -376,7 +376,7 @@ def _explain(error: Exception) -> tuple[str, str]:
             "You cannot assign roles in the billing scope you chose (its owner can). "
             "Choose “Change the settings”, then another billing scope or “Do not use this”.",
         )
-    if isinstance(error, ArmError):
+    if isinstance(error, ArmError | ArmOperationFailed):
         reason = f"Azure: {error.code} {error.message}".strip()
         return (reason, reason)
     if isinstance(error, GraphError):

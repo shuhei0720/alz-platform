@@ -52,7 +52,13 @@ from alzkit.api_versions import (
     RESOURCE_GROUP_API,
     ROLE_ASSIGNMENT_API,
 )
-from alzkit.arm import PROVIDER_API_VERSION, ArmClient, ArmError, ArmWriter
+from alzkit.arm import (
+    PROVIDER_API_VERSION,
+    ArmClient,
+    ArmError,
+    ArmOperationFailed,
+    ArmWriter,
+)
 from alzkit.config import SEED_FILE, Platform
 from alzkit.graph import GRAPH_BETA, GraphClient, GraphError
 
@@ -139,6 +145,18 @@ SUBSCRIPTION_CREATOR_ROLES = ("Azure subscription creator", "SubscriptionCreator
 # 作ったばかりの ID は、Graph からまだ見えないことがある。見えるまで待つ回数と間隔（秒）。
 GRAPH_WAIT_TRIES = 12
 GRAPH_WAIT_SECONDS = 10
+# 作ったばかり・消したばかりのものを、Azure のほかの場所がまだ知らない間の、一時的な失敗。
+# 待って、もう一度送る（PUT と登録は、何度送っても結果が同じ）。
+UNSETTLED = (
+    # 消した管理グループと同じ名前で作り直すと、作った人へのロールの割り当てに、たまに失敗する
+    # （2026-12-24、実環境。管理グループのモジュールも、同じものをやり直す）。
+    "could not be reconciled",
+    "MalformedRoleAssignmentRequest",
+    "ManagementGroupNotFound",
+    "PrincipalNotFound",
+    "RoleDefinitionDoesNotExist",
+    "does not exist",
+)
 # 常設部分のサブスクリプションで、種まきが作るリソースに必要なリソースプロバイダー。
 PROVIDERS = (
     "Microsoft.Storage",
@@ -862,8 +880,8 @@ def hierarchy_settings(platform: Platform) -> Resource:
         api_version=MANAGEMENT_GROUP_API,
         body={
             "properties": {
-                # Azure は、管理グループの ID（名前）だけを返す。同じ形で書く。
-                "defaultManagementGroup": root,
+                # 送るのは完全な ID（名前だけでは断られる。2026-12-24、実環境）。返るのは名前だけ。
+                "defaultManagementGroup": naming.management_group_resource_id(root),
                 "requireAuthorizationForGroupCreation": True,
             }
         },
@@ -985,8 +1003,8 @@ def _same(path: str, desired: Any, actual: Any) -> bool:
         if path == "location":
             # Azure は、表示名（Japan East）で返すことがある。
             return desired.replace(" ", "").lower() == actual.replace(" ", "").lower()
-        if path.endswith("roleDefinitionId"):
-            # 実際の値は、スコープによって前半が変わる。末尾の ID で比べる。
+        if path.endswith(("roleDefinitionId", "defaultManagementGroup")):
+            # 前半は、スコープによって変わるか、返ってこない。末尾の ID で比べる。
             return desired.rsplit("/", 1)[-1].lower() == actual.rsplit("/", 1)[-1].lower()
         if path.endswith("condition"):
             return desired.split() == actual.split()
@@ -1039,7 +1057,7 @@ class Seeder:
         title = f"管理グループ {group_id} への、リソースプロバイダー {namespace} の登録"
         self.result.add(Change(ALWAYS, title, path))
         if self._apply:
-            self._arm.post(f"{path}/register", MANAGEMENT_GROUP_API)
+            self._settled(lambda: self._arm.post(f"{path}/register", MANAGEMENT_GROUP_API))
 
     def ensure(self, resource: Resource) -> dict[str, Any] | None:
         """リソースをあるべき姿にする。今の状態（plan で、まだなければ None）を返す。"""
@@ -1048,8 +1066,22 @@ class Seeder:
         action = CREATE if current is None else UPDATE if found else NONE
         self.result.add(Change(action, resource.title, resource.path, found))
         if action != NONE and self._apply:
-            current = self._arm.put(resource.path, resource.api_version, dict(resource.body))
+            current = self._put(resource.path, resource.api_version, dict(resource.body))
         return current
+
+    def _put(self, path: str, api_version: str, body: dict[str, Any]) -> dict[str, Any]:
+        return self._settled(lambda: self._arm.put(path, api_version, body))
+
+    def _settled[T](self, call: Callable[[], T]) -> T:
+        """作ったばかり・消したばかりのものが行き渡るまで、待ってやり直す。ほかの失敗は、すぐ返す。"""
+        for _ in range(GRAPH_WAIT_TRIES - 1):
+            try:
+                return call()
+            except (ArmError, ArmOperationFailed) as error:
+                if not any(reason in str(error) for reason in UNSETTLED):
+                    raise
+                self._sleep(GRAPH_WAIT_SECONDS)
+        return call()
 
     def revive(self, resource: Resource, deleted: str, how: Mapping[str, Any]) -> None:
         """消してから日が浅く、Azure が名前を押さえているものを、元に戻す。
@@ -1066,7 +1098,7 @@ class Seeder:
         if self._apply:
             properties = {**resource.body["properties"], **how}
             body = {**resource.body, "properties": properties}
-            self._arm.put(resource.path, resource.api_version, body)
+            self._put(resource.path, resource.api_version, body)
 
     def inside(self, platform: Platform) -> set[str] | None:
         """最上位の管理グループの下（子孫を含む）にあるサブスクリプション。
@@ -1093,7 +1125,7 @@ class Seeder:
             return
         self.result.add(Change(UPDATE, resource.title, resource.path))
         if self._apply:
-            self._arm.put(resource.path, resource.api_version, dict(resource.body))
+            self._put(resource.path, resource.api_version, dict(resource.body))
 
     def remove_default_benchmark(self, subscription_id: str) -> None:
         """Defender for Cloud が自動で割り当てた MCSB（SecurityCenterBuiltIn）が残っていれば消す。

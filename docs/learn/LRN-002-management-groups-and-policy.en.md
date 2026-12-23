@@ -5,7 +5,7 @@ status: approved
 updated: 2026-12-22
 summary: The management group hierarchy, the ALZ library, guardrails, remediation, exemptions, and MCSB
 minutes: 35
-source_hash: "2aefaaca281e"
+source_hash: "a92a553f7cf4"
 ---
 
 # Management groups and policy
@@ -539,7 +539,7 @@ With the lock, a person had to remove the lock each time. A policy can stop only
                 },
 ```
 
-(Lines 356 to 370 of [src/alzkit/seed.py](../../src/alzkit/seed.py))
+(Lines 374 to 388 of [src/alzkit/seed.py](../../src/alzkit/seed.py))
 
 | Item | Name | Location |
 |:--|:--|:--|

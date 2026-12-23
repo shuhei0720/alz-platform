@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
 
 from alzkit import config, naming, roles, schema, seed
-from alzkit.arm import ArmWriter
+from alzkit.arm import ArmError, ArmWriter
 from alzkit.graph import GraphClient
 from alzkit.paths import RepoPaths
 
@@ -82,6 +83,79 @@ def test_apply_is_idempotent(
     ]
     assert second.client_ids == first.client_ids
     assert second.portal_client_id == first.portal_client_id
+
+
+def _failing(
+    fake_arm: Any, credential: Any, suffix: str, answers: list[httpx.Response]
+) -> ArmWriter:
+    """`suffix` で終わるパスへの PUT に、先に `answers` を返す模擬の Azure。ものはできている。"""
+    operation = "/operations/1"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == operation:
+            failed = {
+                "status": "Failed",
+                "error": {
+                    "code": "OK",
+                    "message": "the operation could not be reconciled. "
+                    "ErrorCode='MalformedRoleAssignmentRequest'",
+                },
+            }
+            return httpx.Response(200, json=failed)
+        response = fake_arm.handler(request)
+        if request.method == "PUT" and request.url.path.endswith(suffix) and answers:
+            return answers.pop(0)
+        return response
+
+    transport = httpx.MockTransport(handler)
+    return ArmWriter(credential, transport=transport, sleep=lambda _: None)
+
+
+@pytest.mark.req("FR-SET-02")
+@pytest.mark.parametrize(
+    ("suffix", "answer"),
+    [
+        # 2026-12-24、実環境。受け付けた後で失敗する。管理グループそのものは、できている。
+        (
+            "/managementGroups/{root}",
+            httpx.Response(
+                202, headers={"Azure-AsyncOperation": "https://management.azure.com/operations/1"}
+            ),
+        ),
+        (
+            "/settings/default",
+            httpx.Response(404, json={"error": {"code": "ManagementGroupNotFound"}}),
+        ),
+    ],
+)
+def test_failures_right_after_a_group_is_created_are_waited_out(
+    platform: config.Platform,
+    graph: GraphClient,
+    fake_arm,
+    credential,
+    suffix: str,
+    answer: httpx.Response,
+) -> None:
+    waited: list[float] = []
+    arm = _failing(fake_arm, credential, suffix.format(root=platform.root_id), [answer, answer])
+
+    seed.run(platform, arm, graph, apply=True, sleep=waited.append)
+
+    assert waited == [seed.GRAPH_WAIT_SECONDS] * 2
+    assert seed.run(platform, arm, graph, apply=False).pending == []
+
+
+def test_other_failures_are_not_repeated(
+    platform: config.Platform, graph: GraphClient, fake_arm, credential
+) -> None:
+    answer = httpx.Response(400, json={"error": {"code": "InvalidName", "message": "bad"}})
+    waited: list[float] = []
+
+    with pytest.raises(ArmError, match="InvalidName"):
+        arm = _failing(fake_arm, credential, f"/managementGroups/{platform.root_id}", [answer])
+        seed.run(platform, arm, graph, apply=True, sleep=waited.append)
+
+    assert waited == []
 
 
 @pytest.mark.req("FR-SEC-08")
@@ -373,10 +447,18 @@ def test_seed_sends_the_documented_request_shape(
 
 @pytest.mark.req("FR-GOV-05")
 def test_new_subscriptions_default_into_the_hierarchy(platform: config.Platform) -> None:
-    properties = seed.hierarchy_settings(platform).body["properties"]
+    """送るのは完全な ID。名前だけでは、Azure が断る（2026-12-24、実環境）。"""
+    settings = seed.hierarchy_settings(platform)
+    properties = settings.body["properties"]
 
-    assert properties["defaultManagementGroup"] == "alz"
+    group = "/providers/Microsoft.Management/managementGroups/alz"
+    assert properties["defaultManagementGroup"] == group
     assert properties["requireAuthorizationForGroupCreation"] is True
+    # Azure は、名前だけを返す。やり直しても、差分にならないこと。
+    returned = {"properties": {**properties, "defaultManagementGroup": "alz"}}
+    assert list(seed.differences(settings.body, returned)) == []
+    other = {"properties": {**properties, "defaultManagementGroup": "other"}}
+    assert list(seed.differences(settings.body, other))
 
 
 # --- ポータル ---------------------------------------------------------------
