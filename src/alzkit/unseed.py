@@ -46,7 +46,7 @@ from alzkit.api_versions import (
     RESOURCE_GROUP_API,
     ROLE_ASSIGNMENT_API,
 )
-from alzkit.arm import ArmClient, ArmError, ArmWriter
+from alzkit.arm import ArmClient, ArmError, ArmOperationFailed, ArmWriter
 from alzkit.config import Platform, Region
 from alzkit.graph import GraphClient
 from alzkit.seed import DELETE, NONE, UPDATE, Change, Result
@@ -161,7 +161,10 @@ class Remover:
             except ArmError as error:
                 if error.status_code not in UNSETTLED:
                     raise
-                self._sleep(WAIT_SECONDS)
+            except ArmOperationFailed:
+                # 受け付けた後で失敗したもの。理由は同じ（子がまだ残って見える、など）。
+                pass
+            self._sleep(WAIT_SECONDS)
         call()
 
     def _descendants(self, group: str) -> list[dict[str, Any]]:

@@ -10,7 +10,7 @@ import httpx
 import pytest
 
 from alzkit import config, naming, seed, unseed
-from alzkit.arm import ArmWriter
+from alzkit.arm import ArmOperationFailed, ArmWriter
 from alzkit.graph import GraphClient
 from alzkit.paths import RepoPaths
 from alzkit.seed import CREATE, DELETE, Change, Result
@@ -310,6 +310,12 @@ def test_refused_billing_scope_is_explained() -> None:
     ja, en = run._explain(seed.BillingRoleRefused("403"))
     assert "所有者" in ja and "設定を選び直す" in ja
     assert "owner" in en and "Change the settings" in en
+
+
+def test_failure_after_azure_accepted_the_request_shows_the_reason_of_azure() -> None:
+    body = {"status": "Failed", "error": {"code": "Conflict", "message": "still in use"}}
+    ja, en = run._explain(ArmOperationFailed("https://management.azure.com/operations/1?t=s", body))
+    assert ja == en == "Azure: Conflict still in use"
 
 
 def test_unexpected_errors_do_not_show_their_contents() -> None:
