@@ -7,23 +7,23 @@
 
 root_id: alz
 root_display_name: Azure Landing Zones
-tenant_id: d6dbddb8-cd0c-4335-baa7-12ad416687d9
+tenant_id: 00000000-0000-4000-8000-000000000001
 
 # ポータルの申請で作る、利用者のアカウントのドメイン（サインインの名前の @ のあと）。
 # 省略すると、アカウントの作成の申請は出せない。変えても、種まきは要らない。
-user_domain: testcojp596.onmicrosoft.com
+user_domain: contoso.onmicrosoft.com
 
 # identity（ID 用。ドメインコントローラーなどを置く）は、置くものがなければ省略できる。
 # この環境では省略し、その分のサブスクリプションを払い出しに回している。
 subscriptions:
-  management: 5f1b809c-f59f-4489-8211-4bef16a0463a
-  connectivity: bfda36ec-1aed-4b0c-a907-4d4809c63888
-  security: 0ed31f59-fa75-43d3-abe7-6a78d4bb2e84
+  management: 00000000-0000-4000-8000-000000000002
+  connectivity: 00000000-0000-4000-8000-000000000003
+  security: 00000000-0000-4000-8000-000000000004
 
 # 常設部分（ポータル、state、CI 用の ID）を置くサブスクリプション。
 # 管理グループ階層の外に置く。基盤を削除しても残る。
 control_plane:
-  subscription_id: 16f2437f-af14-436d-837d-a927ad1b43e9
+  subscription_id: 00000000-0000-4000-8000-000000000005
 
 # このリポジトリ。CI 用の ID は、ここに書いたリポジトリの GitHub Actions だけを信頼する。
 # ID は https://api.github.com/repos/<owner>/<repository> の id と owner.id。

@@ -1,9 +1,9 @@
 # 払い出しの定義。ポータルの申請で書いた。書き方: docs/design/DES-006-vending.md
 display_name: 営業ポータル
-owner: mock.sato@testcojp596.onmicrosoft.com
+owner: mock.sato@contoso.onmicrosoft.com
 management_group: corp
-subscription_id: 77041c75-af20-40df-a399-e0b3ce0611c9
-budget: 3500
+subscription_id: 00000000-0000-4000-8000-000000000006
+budget: 3000
 access:
 - team: sales-portal
   role: owner

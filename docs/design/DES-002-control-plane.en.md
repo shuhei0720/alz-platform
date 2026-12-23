@@ -3,7 +3,7 @@ id: DES-002
 title: Detailed design (base of the always-on part)
 status: approved
 updated: 2026-12-23
-source_hash: "448c111380ea"
+source_hash: "bf2b7ab91cce"
 ---
 
 # Detailed design (base of the always-on part)
@@ -61,7 +61,7 @@ and tests check that they match. A stack builds IDs from names, without reading 
 | Thing | Name | Example |
 |:--|:--|:--|
 | Resource group | `rg-<root_id>-control-<short name of the primary region>` | `rg-alz-control-jpe` |
-| State storage | `st<root_id>tf<first 8 characters of the SHA-256 of the subscription ID>` | `stalztfca374827` |
+| State storage | `st<root_id>tf<first 8 characters of the SHA-256 of the subscription ID>` | `stalztf3303f939` |
 | State container | `tfstate-<stack name>` | `tfstate-policy` |
 | CI identity | `id-<root_id>-cicd-<name>` | `id-alz-cicd-governance` |
 | GitHub environment | The same as `<name>` of the CI identity | `governance` |
