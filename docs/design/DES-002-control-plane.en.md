@@ -2,8 +2,8 @@
 id: DES-002
 title: Detailed design (base of the always-on part)
 status: approved
-updated: 2026-12-22
-source_hash: "e61d9c474122"
+updated: 2026-12-23
+source_hash: "e49060c27f4a"
 ---
 
 # Detailed design (base of the always-on part)
@@ -142,12 +142,11 @@ job_workflow_ref: <owner>/<repository>/.github/workflows/terraform.yaml@refs/hea
 | governance | Resource Policy Contributor | `alz`, `alz-canary` | |
 | governance | Role Based Access Control Administrator | `alz`, `alz-canary` | Only assignments that meet all three conditions below |
 | governance | Storage Blob Data Contributor | `tfstate-policy-canary`, `tfstate-policy` | |
-| management | Contributor | Management and security subscriptions | |
+| management | Owner | Management and security subscriptions | None. Enabling "sensitive data discovery" of Defender for Cloud needs permission to assign roles ([ADR-0016](../adr/ADR-0016-defender-for-cloud.en.md)) |
 | management | Cost Management Contributor | Connectivity subscription (and the identity subscription, if there is one) | |
 | management | Monitoring Contributor | `alz` | For the diagnostic settings of management groups |
 | management | Storage Blob Data Contributor | `tfstate-log-archive`, `tfstate-management` | |
-| connectivity | Contributor | Connectivity subscription | |
-| connectivity | Role Based Access Control Administrator | Connectivity subscription | Assignee is vending only, and roles are only `alz-vending-dns` and Role Based Access Control Administrator (condition). To pass permissions to vending at the place for custom Private DNS zones ([ADR-0039](../adr/ADR-0039-private-dns-zones-in-landing-zones.en.md)) |
+| connectivity | Owner | Connectivity subscription | None. For the same reason as management. Also used to pass permissions to vending at the place for custom Private DNS zones ([ADR-0039](../adr/ADR-0039-private-dns-zones-in-landing-zones.en.md)) |
 | connectivity | Reader | The vending identity (`id-alz-cicd-vending`) | Reads its object ID for the assignment above |
 | connectivity | `alz-network-manager-scope` (a role this stack creates) | `alz` | The only operation is "write virtual networks". See the explanation below |
 | connectivity | `alz-log-destination` (a role this stack creates) | Management subscription | 2 operations. Specifies the operations log workspace as the destination of the activity log. Cannot read logs |
@@ -213,8 +212,10 @@ Design decisions:
 - For a stack that has no state yet, `terraform init` tries to write an empty state, which fails with the read-only identity.
   The plan job first checks whether the state exists, and if not, creates the plan from a local empty state.
   The state is first created by the apply job (with the identity of the stack).
-- Only bootstrap is a CI identity with a role equivalent to Owner. The `bootstrap` stack does not give
-  Owner or User Access Administrator to other identities. The plan checks and the live specs confirm this.
+- At management group scope, bootstrap is the only CI identity with a role equivalent to Owner. At subscription scope,
+  only management (management and security), connectivity (connectivity) and vending (vended subscriptions) are Owners.
+  The `bootstrap` stack does not make other identities Owner outside the three decided platform subscriptions, and
+  does not give User Access Administrator anywhere. The plan checks and the live specs confirm this.
 - The identity that creates management groups and the identity that moves subscriptions is bootstrap. governance is not allowed to create them.
   The identity that creates a management group becomes the Owner of that management group. Moving subscriptions
   needs permission for role assignments without conditions. Either would make the conditions on governance meaningless
@@ -224,9 +225,12 @@ Design decisions:
   The platform subscriptions are placed under `alz`, and their permissions are inherited from the hierarchy.
 - For each stack, the kinds of resources it may handle are written in `config/stacks.yaml`.
   This keeps unrelated resources from slipping into a stack that is applied with a powerful identity.
-- management creates the resources of the platform (log destinations and so on). Contributor cannot assign roles or
-  change policies, so it cannot widen its own permissions. On subscriptions where only budgets are placed,
+- management creates the resources of the platform (log destinations and so on). On subscriptions where only budgets are placed,
   it is given only a role that handles budgets ([DES-004](DES-004-management.en.md)).
+- management and connectivity were Contributor at first. Contributor is safer because it cannot widen its own permissions, but
+  "sensitive data discovery" of Defender for Cloud did not turn on ([ADR-0016](../adr/ADR-0016-defender-for-cloud.en.md)).
+  Even as Owner, they cannot change the policies assigned to management groups or create exemptions from them
+  (Azure refuses an identity that only has Owner of the subscription. [ADR-0033](../adr/ADR-0033-users-own-their-subscription.en.md)).
 - To specify a management group as the scope of network management (AVNM), you must be allowed
   "write virtual networks" (`Microsoft.Network/virtualNetworks/write`) on that management group
   (without it, creation fails with `LinkedAuthorizationFailed`; confirmed in the live environment).
@@ -250,9 +254,10 @@ Design decisions:
   reviewed more carefully than other changes.
 - connectivity can create and change virtual networks in all subscriptions under `alz`
   (it cannot delete them). This is an Azure requirement for specifying a management group as the AVNM scope, and it cannot be removed as long as AVNM is used.
-- connectivity can pass to vending the permission to assign roles (the assignee and roles are narrowed by conditions). The condition attached to the passed permission
-  (the roles vending can assign) cannot itself be bound by Azure conditions. The connectivity stack writes it, and the plan checks confirm it.
-  Changes to `stacks/connectivity/dns.tf` are reviewed carefully.
+- management and connectivity can assign any role to anyone inside the platform subscriptions they are responsible for.
+  They can be used only by the apply jobs that run the contents of `main` ([ADR-0034](../adr/ADR-0034-apply-identities-trust-only-main.en.md)).
+  Changes to `.tf` files that assign roles (such as `stacks/connectivity/dns.tf`) are reviewed carefully. The roles that the connectivity stack
+  passes to vending, and their conditions, are confirmed by the plan checks.
 - vending is Owner of all vended subscriptions, and can also change users' resources.
   As Management Group Contributor, it can also create, change and delete management groups under `alz`
   (it can move only the subscriptions it owns). Changes to `stacks/landing-zones` are reviewed carefully.
@@ -325,12 +330,13 @@ flowchart LR
 | Kinds of resources whose recreation has a large impact are not deleted or recreated without permission. Permissions for the vending stack are written with the name of the vending. Deletion of parts that disappear when a toggle is disabled (`TOGGLED_RESOURCES`) passes without permission (recreation is stopped) | All |
 | Only resources of the declared kinds (`resource_types` in `config/stacks.yaml`) are handled | All |
 | No resource providers other than those declared (`resource_providers` in the same file) are registered. No operations other than registration are called | All |
-| CI identities are not given roles equivalent to Owner | `bootstrap` |
+| CI identities are made Owner only of the three decided platform subscriptions. User Access Administrator is not given | `bootstrap`, `connectivity` |
 | Permissions to assign roles are always granted with conditions | `bootstrap` |
 | Roles it creates list their operations one by one (no wildcards and no permission management. The only permission management operations allowed are reading policy assignments and specifying the target of an exemption) | `bootstrap` |
 | The operations of the roles it creates and the role assignments of each identity follow the same design as the live specs (`tests/spec/role_designs.py`) | `bootstrap` |
 | Policy exemptions it creates have an expiry date | All |
 | Roles assigned to the managed identities of policies are in `config/policy-roles.yaml` | `policy-canary`, `policy` |
+| The managed identities of policies hold a role on every platform resource that the values of their assignments point to | `policy` |
 | Role assignments state the type of the assignee | `policy-canary`, `policy` |
 | No placeholder values of the library remain in policy assignments | All |
 

@@ -121,14 +121,22 @@ def test_hub_networks_are_protected_by_the_ddos_plan(arm: ArmClient, platform: P
 
 @pytest.mark.req("FR-GOV-02", "FR-GOV-10")
 def test_platform_resources_pass_the_enforced_guardrails(
-    arm: ArmClient, platform: Platform, hierarchies: dict[str, dict[str, Any]]
+    arm: ArmClient,
+    platform: Platform,
+    hierarchies: dict[str, dict[str, Any]],
+    eventually: Callable[..., Any],
 ) -> None:
     """基盤のリソースが、拒否で強制しているポリシーに違反していないこと。
 
     違反していると、いまは動いていても、次に更新するときに拒否される。
+    作った直後は、適用除外がまだ効いていないときの評価が、少しの間残ることがある。
     """
     subscriptions = list(platform.subscriptions.values())
-    assert would_be_denied(arm, hierarchies["root"], subscriptions) == []
+
+    def check() -> None:
+        assert would_be_denied(arm, hierarchies["root"], subscriptions) == []
+
+    eventually(check)
 
 
 @pytest.mark.req("FR-GOV-10", "FR-NET-13")

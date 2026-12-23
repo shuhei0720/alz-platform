@@ -1601,8 +1601,12 @@ def test_administrator_chooses_the_composition_of_the_platform(
         toggles.get_by_role("checkbox", name="不変ストレージへのログ書き出し", exact=True)
     ).to_be_checked()
 
+    # いまは有効にできない項目は、選べず、理由が出る。
+    expect(toggles.get_by_role("checkbox", name="仮想マシンの自動バックアップ")).to_be_disabled()
+    expect(toggles).to_contain_text("いまは選べません: ")
+
     # 項目ごとに変える。
-    toggles.get_by_role("checkbox", name="仮想マシンの自動バックアップ").uncheck()
+    toggles.get_by_role("checkbox", name="変更履歴とインベントリ").uncheck()
     page.get_by_label("申請の理由").fill("本番に近い構成で、ログの集め方を確かめる。")
     page.get_by_role("button", name="申請を出す").click()
 
@@ -1611,14 +1615,14 @@ def test_administrator_chooses_the_composition_of_the_platform(
     changes = page.get_by_role("table", name="変わるところ")
     expect(changes).to_contain_text("プロファイル")
     expect(changes).to_contain_text("切り替え項目 › VM Insights")
-    expect(changes).not_to_contain_text("仮想マシンの自動バックアップ")
+    expect(changes).not_to_contain_text("変更履歴とインベントリ")
     _approve(page)
 
     # 次に開くと、選んだ構成が入っている。
     page.goto("/requests/new/toggles")
     expect(page.get_by_label("プロファイル")).to_have_value("production")
     expect(toggles.get_by_role("checkbox", name="VM Insights")).to_be_checked()
-    expect(toggles.get_by_role("checkbox", name="仮想マシンの自動バックアップ")).not_to_be_checked()
+    expect(toggles.get_by_role("checkbox", name="変更履歴とインベントリ")).not_to_be_checked()
 
 
 @pytest.mark.req("FR-PRT-19", "FR-PRT-27")

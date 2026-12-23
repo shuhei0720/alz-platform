@@ -2,10 +2,10 @@
 id: LRN-006
 title: Pipelines and identities
 status: approved
-updated: 2026-12-22
+updated: 2026-12-23
 summary: How a change reaches Azure. Workflows, plan and apply, CI identities, and seeding
 minutes: 40
-source_hash: "362f1b297e48"
+source_hash: "7f244f2ec1bc"
 ---
 
 # Pipelines and identities
@@ -238,8 +238,8 @@ This keeps a compromised identity from reaching outside its boundary.
 | `bootstrap` | `bootstrap`, `management-groups-canary`, `management-groups` | Seeding | Creating identities and state locations, role assignments, creating the hierarchy and placing subscriptions |
 | `directory` | `entra` | Seeding | Team groups and app registrations (Microsoft Graph). It can change only what it created |
 | `governance` | `policy-canary`, `policy` | The `bootstrap` stack | Policy definitions and assignments, and assigning only certain roles |
-| `management` | `log-archive`, `management` | The `bootstrap` stack | Resources of the management and security subscriptions |
-| `connectivity` | `connectivity` | The `bootstrap` stack | Resources of the connectivity subscription |
+| `management` | `log-archive`, `management` | The `bootstrap` stack | Owner of the management and security subscriptions |
+| `connectivity` | `connectivity` | The `bootstrap` stack | Owner of the connectivity subscription |
 | `vending` | `landing-zones` | The `bootstrap` stack | Creating and placing subscriptions, the initial configuration of vended subscriptions |
 | `purchasing` | `purchases` | The `bootstrap` stack | Reservation purchaser. Only for the subscriptions of landing zones with purchases |
 | `portal` | `portal` | The `bootstrap` stack | Managing Container Apps in the portal resource group, and writing releases |
@@ -249,6 +249,10 @@ Which stack uses which identity is written in `identity` in [config/stacks.yaml]
 
 The governance identity can assign only the roles in [config/policy-roles.yaml](../../config/policy-roles.yaml), and only to service principals.
 An identity that can create role assignments is a path to widen permissions, so it is narrowed with conditions.
+
+management and connectivity are Owner without conditions, but only of the platform subscriptions they are responsible for.
+"Sensitive data discovery" of Defender for Cloud assigns roles to a scanning identity with the permissions of the identity that enabled it,
+so with Contributor it stays disabled without an error ([ADR-0016](../adr/ADR-0016-defender-for-cloud.en.md)).
 
 The identity the running portal uses to read Azure (`id-<root_id>-portal`) is separate from the CI identities.
 It cannot be used from GitHub Actions. It is a reader on the top management group and cannot change anything.

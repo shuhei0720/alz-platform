@@ -2,8 +2,8 @@
 id: ADR-0016
 title: Terraform sets the Defender for Cloud plans and notification contacts, and exemptions are managed with requests and pull requests
 status: approved
-updated: 2026-12-20
-source_hash: "3adb63859cbe"
+updated: 2026-12-23
+source_hash: "08f16c830522"
 ---
 
 # ADR-0016: Terraform sets the Defender for Cloud plans and notification contacts, and exemptions are managed with requests and pull requests
@@ -35,8 +35,7 @@ This approach had the following problems.
   the vending stack deletes it. In the platform subscriptions, seeding deletes it the first time, and when the platform is destroyed and
   deployed again, the `policy` stack deletes it after assigning MCSB at the top level (during destroy there is no assignment at the top level,
   so it may be created when `management` and `connectivity`, which run first, enable the plans).
-  It is deleted by the identity that handles policies (governance; Resource Policy Contributor at the top-level management group). The CI identities
-  that place the plans (management, connectivity) are not given permission to delete assignments.
+  It is deleted by the identity that handles policies (governance; Resource Policy Contributor at the top-level management group).
 
 ### Paid plans and notification contacts
 
@@ -45,6 +44,9 @@ This approach had the following problems.
   (`removed_assignments` in `config/policy.yaml`).
 - They are set by the stack responsible for the subscription: `management` for the management and security subscriptions,
   `connectivity` for the connectivity subscription, and `landing-zones` for vended subscriptions.
+- The identity that places the plans is made Owner of the subscription. The vending identity is already Owner. management is made Owner of
+  the management and security subscriptions, and connectivity of the connectivity subscription (without conditions). See "Why the identity
+  that places the plans is Owner" below.
 - The plans enabled by default are listed in the toggle `defender_plans`.
   The same default is used for both the platform subscriptions and vended subscriptions.
 
@@ -95,12 +97,28 @@ This approach had the following problems.
 
   Other plans cost more as the number of protected resources grows (about USD 10 per month per storage account,
   about USD 5–15 per month per virtual machine, and so on). On `free` they are not defaults; they are enabled only in the subscriptions that need them.
+- Why the identity that places the plans is Owner. When "sensitive data discovery" of the CSPM and Storage plans is enabled, Defender assigns
+  roles to its scanning identity with the permissions of the identity that placed the plan. If the roles cannot be assigned, Azure accepts the
+  setting, but the feature stays disabled.
+  - In the verification of `production` (2026-12-20), it was enabled in the subscriptions where an Owner identity (vending, or a person) placed the
+    plans, with 6 to 8 role assignments made. Where a Contributor identity (management, connectivity) placed them, no role assignment was made and it
+    stayed disabled. It was enabled when a person placed the same contents again.
+  - Adding only a conditioned permission to assign roles is not enough. connectivity had one, but the assignment was refused because it did not match
+    the condition (assignee is vending only). The Defender identity is created when the feature is enabled, and Azure decides and changes the roles to
+    assign, so they cannot be written in a condition beforehand.
+  - There is also the option of not using "sensitive data discovery". The identities could stay Contributor, but it is not taken because `production`
+    is the configuration that enables all protection.
 - Resources whose plan is disabled appear in the recommendations of the free foundational capabilities. Users either request the plan,
   or request an exemption with a reason. This can be told apart from silently leaving it alone.
 - Putting exemptions on the same path as policy exemptions keeps the reason and the expiry date in the repository, and CI can detect expiry.
 
 ## Consequences
 
+- management and connectivity can assign roles inside the platform subscriptions they are responsible for. Only the apply jobs that run the
+  contents of `main` can use these identities ([ADR-0034](ADR-0034-apply-identities-trust-only-main.en.md)). The scope is limited to these three
+  subscriptions, which the plan checks and the live specs confirm (chapter 4 of [DES-002](../design/DES-002-control-plane.en.md)).
+- The role assignments to scanning identities made by features such as "sensitive data discovery" may be left behind by Azure even after the plans
+  are put back to the free tier. They are not in the platform's Terraform state.
 - With the `free` default, threat detection for servers, storage and so on, attack path analysis, and agentless scanning are not available.
 - Nothing is set on the subscription of the always-on part. It is outside the management of the platform, and it should cost nothing when there is no platform.
   How the always-on part is handled is decided in the design of the portal.

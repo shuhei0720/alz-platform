@@ -7,13 +7,13 @@ locals {
       container_apps_contributor      = "358470bc-b998-42bd-ab17-a7e34c199c0f"
       container_apps_jobs_contributor = "4e3d2b60-56ae-4dc6-a233-09c8e5a82e68"
       container_apps_jobs_operator    = "b9a307c4-5aa3-4b52-ba60-2b17c136cd7b"
-      contributor                     = "b24988ac-6180-42a0-ab88-20f7382dd24c"
       cost_management_contributor     = "434105ed-43f6-45c7-a02f-909b2ba83430"
       cost_management_reader          = "72fafb9e-0641-4937-9268-a91bfd8191a3"
       foundry_user                    = "53ca6127-db72-4b80-b1b0-d745d6d5456d"
       managed_identity_operator       = "f1a07417-d97a-45cb-824c-7a7467783830"
       management_group_contributor    = "5d58bcaf-24a5-4b20-bdb6-eed9f69fbe4c"
       monitoring_contributor          = "749f88d5-cbae-40b8-bcfc-e573ddc772fa"
+      owner                           = "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
       reader                          = "acdd72a7-3385-48ef-bd42-f606fba81ae7"
       resource_policy_contributor     = "36243c78-bf99-498c-9df9-86d9f8d28608"
       rbac_administrator              = "f58310d9-a9f6-439a-9e8d-f62e7b41a168"
@@ -219,53 +219,41 @@ locals {
     ]
   ])
 
-  # management は、管理用とセキュリティ用のサブスクリプションにリソースを作る。
-  # ロールの割り当てはできない（共同作成者には、その権限がない）。
-  # 予算は基盤用サブスクリプションのすべてに置くので、残りの 2 つには、予算を扱えるロールだけを与える。
+  # management は、管理用とセキュリティ用のサブスクリプションにリソースを作る。どちらでも所有者にする。
+  # Defender for Cloud の「機密データの検出」は、有効にした ID の権限で、スキャン用の ID にロールを割り当てる。
+  # 共同作成者では割り当てられず、設定は受け付けられるのに、機能は無効のままになる（docs/adr/ADR-0016）。
+  # 予算は基盤用サブスクリプションのすべてに置くので、残りには、予算を扱えるロールだけを与える。
   # 管理グループの操作ログを送る診断設定のために、本番の階層に、監視の設定だけを扱えるロールを与える。
   management_assignments = concat(
     [
       for name, subscription_id in module.config.subscriptions : {
         scope_key = name
         scope     = "/subscriptions/${subscription_id}"
-        role      = contains(["management", "security"], name) ? "contributor" : "cost_management_contributor"
+        role      = contains(["management", "security"], name) ? "owner" : "cost_management_contributor"
         condition = null
       }
     ],
     [{ scope_key = "root", scope = local.anchors["root"], role = "monitoring_contributor", condition = null }],
   )
 
-  # connectivity は、接続用サブスクリプションにリソースを作る。
+  # connectivity は、接続用サブスクリプションにリソースを作る。所有者にするのは、management と同じ理由。
+  # カスタムの Private DNS ゾーンの置き場所（専用のリソースグループ）で、vending に権限を渡すのにも使う
+  # （stacks/connectivity/dns.tf）。渡すロールは plan の検査が、vending が使う人に割り当てられるロールは、
+  # 接続のスタックが書く条件が絞る。vending のオブジェクト ID を、vending の ID から読む。
   # ネットワークの管理（AVNM）の範囲は本番の階層の全体。範囲に管理グループを指定するには、
   # その管理グループで仮想ネットワークに書き込める必要があるので、その操作だけのロールを与える。
   # 管理グループへのリソースプロバイダーの登録は、種まきが行う。
   # 接続用サブスクリプションのアクティビティログを、管理用サブスクリプションのワークスペースと、
   # Sentinel のワークスペース（セキュリティ用サブスクリプション。sentinel が有効なとき）へ送る。
   # ハブの VNet のフローログを、管理用サブスクリプションのストレージに書かせる（ADR-0041）。
-  # カスタムの Private DNS ゾーンの置き場所（専用のリソースグループ）で、vending に権限を渡す
-  # （stacks/connectivity/dns.tf）。渡せるのは vending にだけで、ゾーンを作るロールと、ロールを割り当てる権限だけ。
-  # vending が使う人に割り当てられるロールは、接続のスタックが条件で絞る（plan の検査が確かめる）。
-  # vending のオブジェクト ID を、vending の ID から読む。
   connectivity_assignments = [
-    { scope_key = "connectivity", scope = "/subscriptions/${module.config.subscriptions.connectivity}", role = "contributor", condition = null },
-    { scope_key = "connectivity", scope = "/subscriptions/${module.config.subscriptions.connectivity}", role = "rbac_administrator", condition = local.vending_delegation_condition },
+    { scope_key = "connectivity", scope = "/subscriptions/${module.config.subscriptions.connectivity}", role = "owner", condition = null },
     { scope_key = "root", scope = local.anchors["root"], role = "network_manager_scope", condition = null },
     { scope_key = "management", scope = "/subscriptions/${module.config.subscriptions.management}", role = "log_destination", condition = null },
     { scope_key = "management", scope = "/subscriptions/${module.config.subscriptions.management}", role = "flow_log_destination", condition = null },
     { scope_key = "security", scope = "/subscriptions/${module.config.subscriptions.security}", role = "log_destination", condition = null },
     { scope_key = "vending", scope = "${local.control.cicd_identity_id_prefix}vending", role = "reader", condition = null },
   ]
-  vending_delegation_rule = {
-    for target in ["Request", "Resource"] : target => join(" AND ", [
-      "@${target}[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {${local.role["vending_dns"]}, ${local.role["rbac_administrator"]}}",
-      "@${target}[Microsoft.Authorization/roleAssignments:PrincipalType] ForAnyOfAnyValues:StringEqualsIgnoreCase {'ServicePrincipal'}",
-      "@${target}[Microsoft.Authorization/roleAssignments:PrincipalId] ForAnyOfAnyValues:GuidEquals {${try(local.principal_ids["vending"], "00000000-0000-0000-0000-000000000000")}}",
-    ])
-  }
-  vending_delegation_condition = join(" AND ", [
-    "((!(ActionMatches{'Microsoft.Authorization/roleAssignments/write'})) OR (${local.vending_delegation_rule["Request"]}))",
-    "((!(ActionMatches{'Microsoft.Authorization/roleAssignments/delete'})) OR (${local.vending_delegation_rule["Resource"]}))",
-  ])
 
   # vending は、払い出したサブスクリプションを本番の階層の管理グループに置き、払い出した VNet を
   # 接続用サブスクリプションの共有リソースに結び付け、払い出したサブスクリプションのアクティビティログを

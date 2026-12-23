@@ -2,7 +2,7 @@
 id: LRN-006
 title: パイプラインと ID
 status: approved
-updated: 2026-12-22
+updated: 2026-12-23
 summary: 変更が Azure に届くまで。ワークフロー、plan と apply、CI 用の ID、種まき
 minutes: 40
 ---
@@ -237,8 +237,8 @@ CI 用の ID は、ユーザー割り当てマネージド ID です。名前は
 | `bootstrap` | `bootstrap`、`management-groups-canary`、`management-groups` | 種まき | ID と state の置き場所の作成、ロール割り当て、階層の作成とサブスクリプションの配置 |
 | `directory` | `entra` | 種まき | チームのグループとアプリの登録（Microsoft Graph）。変えられるのは自分が作ったものだけ |
 | `governance` | `policy-canary`、`policy` | `bootstrap` スタック | ポリシーの定義と割り当て、決まったロールだけの割り当て |
-| `management` | `log-archive`、`management` | `bootstrap` スタック | 管理用とセキュリティ用のサブスクリプションのリソース |
-| `connectivity` | `connectivity` | `bootstrap` スタック | 接続用のサブスクリプションのリソース |
+| `management` | `log-archive`、`management` | `bootstrap` スタック | 管理用とセキュリティ用のサブスクリプションの所有者 |
+| `connectivity` | `connectivity` | `bootstrap` スタック | 接続用のサブスクリプションの所有者 |
 | `vending` | `landing-zones` | `bootstrap` スタック | サブスクリプションの作成と配置、払い出したサブスクリプションの初期構成 |
 | `purchasing` | `purchases` | `bootstrap` スタック | 予約の購入者。購入のある払い出しのサブスクリプションだけ |
 | `portal` | `portal` | `bootstrap` スタック | ポータル用リソースグループでの Container Apps の管理と、配布物の書き込み |
@@ -248,6 +248,10 @@ CI 用の ID は、ユーザー割り当てマネージド ID です。名前は
 
 governance の ID がロールを割り当てられるのは、[config/policy-roles.yaml](../../config/policy-roles.yaml) にあるロールだけ、相手はサービスプリンシパルだけです。
 ロール割り当てを作れる ID は、権限を広げる経路になるので、条件で絞っています。
+
+management と connectivity は、受け持つ基盤用サブスクリプションに限って、条件のない所有者です。
+Defender for Cloud の「機密データの検出」は、有効にした ID の権限でスキャン用の ID にロールを割り当てるので、
+共同作成者では、エラーなしで無効のまま残るからです（[ADR-0016](../adr/ADR-0016-defender-for-cloud.md)）。
 
 動いているポータルが Azure を読むのに使う ID（`id-<root_id>-portal`）は、CI 用の ID とは別のものです。
 GitHub Actions からは使えません。最上位の管理グループの閲覧者で、何も変更できません。

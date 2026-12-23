@@ -2,8 +2,8 @@
 id: DES-003
 title: Detailed design (management groups and policies)
 status: approved
-updated: 2026-12-21
-source_hash: "b881f9d5c2fe"
+updated: 2026-12-23
+source_hash: "e7d5651774aa"
 ---
 
 # Detailed design (management groups and policies)
@@ -165,6 +165,16 @@ flowchart LR
   (added to `config/policy-roles.yaml`).
   The identity that creates VNets (vending) also needs permission to join the plan
   ([DES-006](DES-006-vending.en.md), chapter 10).
+- The remediation identities of the assignments that roll out monitoring and change tracking to virtual machines
+  (`vm_insights` and `change_tracking`) need permission to attach the platform's monitoring agent identity to virtual
+  machines (`Microsoft.ManagedIdentity/userAssignedIdentities/assign/action`) and permission to associate virtual
+  machines with the data collection rule for change tracking. The library only provides roles on the VM Insights rule,
+  so `modules/policy` gives Managed Identity Operator on the monitoring agent identity only, and Monitoring Contributor
+  on the change tracking rule only. They are not given in the canary hierarchy. Before they were given, remediation of
+  a virtual machine in a vended subscription was refused for lack of permission (`production`, 2026-12-20).
+- The plan checks confirm that the remediation identities hold a role on every platform resource that the values of
+  their assignments point to. If a library update adds an assignment with a missing role, it is found before
+  remediation runs.
 - Mistakes in the rules of own definitions are not found until they are placed in Azure. Placing them in the canary
   hierarchy first finds them before going on to production. A common mistake (counting a different array inside
   `count`) is also found by unit tests.
@@ -218,12 +228,19 @@ The mapping is written in `gated_assignments` in `config/policy.yaml`.
 | `ddos_protection` (when `network`) | `Enable-DDoS-VNET` | Not assigned | Assigned |
 | `vm_insights` | `Deploy-VM-Monitoring`, `Deploy-VMSS-Monitoring`, `Deploy-vmHybr-Monitoring` | Not assigned | Assigned |
 | `change_tracking` | `Deploy-VM-ChangeTrack`, `Deploy-VMSS-ChangeTrack`, `Deploy-vmArc-ChangeTrack` | Not assigned | Assigned |
-| `vm_backup` | `Deploy-VM-Backup` | Not assigned | Assigned |
+| `vm_backup` (cannot be enabled for now) | `Deploy-VM-Backup` | Not assigned | Not assigned |
 | `amba` | The assignments that create AMBA alerts (13 of `Deploy-AMBA-*`, excluding notifications and service health) | Not assigned | Assigned |
 | `resource_logs_all` | `Deploy-Diag-LogsCat` (sends diagnostic logs of all categories) | Not assigned | Assigned |
 | `resource_logs_all` (when off) | `Deploy-Diag-LogsAudit` (sends only the audit categories) | Assigned | Not assigned |
 
 Diagnostic logs cost money according to the volume ingested. `free` collects only the audit categories.
+
+`vm_backup` cannot be enabled for now. Validation of the settings refuses it, and it cannot be selected in the portal
+(`x-unavailable` in `schemas/toggles.schema.json`). The vault (Recovery Services vault) that `Deploy-VM-Backup` creates
+allows access from public networks and does not use customer-managed keys, so `Deny-Public-Endpoints`
+(`AsrVaultDenyPublicIP`) and `Enforce-Encrypt-CMK0` (`Deny-Backup-Cmk`) deny it, and remediation fails every time
+(`production`, 2026-12-20). The policy has no parameters that change the settings of the vault it creates.
+For virtual machines that need backup, the users create a vault that satisfies the guardrails and configure the backup.
 
 When a toggle is disabled, the assignments are removed, but what the policies already created remains. What remains
 is handled as follows.

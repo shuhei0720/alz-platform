@@ -2,8 +2,8 @@
 id: ADR-0021
 title: Build the management group hierarchy with the bootstrap identity, and let governance handle only policies
 status: approved
-updated: 2026-12-18
-source_hash: "169c5b187fd9"
+updated: 2026-12-23
+source_hash: "912ed7a85c5c"
 ---
 
 # ADR-0021: Build the management group hierarchy with the bootstrap identity, and let governance handle only policies
@@ -65,8 +65,8 @@ The conditions themselves worked as designed. The results of checks made while t
 - Bootstrap is equivalent to Owner under `alz`. It also becomes Owner of the management groups it created (including the canary hierarchy).
   This is stated as an exception to "narrowed with conditions" in [requirement FR-IAM-04](../requirements/REQ-001-requirements.en.md).
 - The assignments that make it Owner are created automatically by Azure, so they are outside Terraform's management. They go away together when the management groups are deleted.
-  The live specs check that no CI identity other than bootstrap has a role equivalent to Owner, and
-  that what bootstrap has stays within the decided scope.
+  The live specs check that no CI identity other than bootstrap has a role equivalent to Owner outside the decided
+  subscriptions ([ADR-0016](ADR-0016-defender-for-cloud.en.md)), and that what bootstrap has stays within the decided scope.
 - Changes to `stacks/bootstrap` and `stacks/management-groups` are reviewed more carefully than other changes.
 - Of the policy role assignments, those whose target is a specific resource (the log destination, Private DNS zones)
   are assigned by the `policy` stack. The stacks that create the targets are deployed before the policies

@@ -291,7 +291,7 @@ def test_management_identity_has_exactly_the_designed_roles(
     granted: Callable[[str], list[Any]],
     eventually: Callable[..., Any],
 ) -> None:
-    """管理用とセキュリティ用のサブスクリプションにリソースを作る。ロールの割り当てはできない。
+    """管理用とセキュリティ用のサブスクリプションの所有者。
 
     残りの基盤用サブスクリプションでは、予算だけを扱える。本番の階層では、監視の設定
     （管理グループの操作ログを送る診断設定）だけを扱える。
@@ -313,11 +313,10 @@ def test_connectivity_identity_has_exactly_the_designed_roles(
     granted: Callable[[str], list[Any]],
     eventually: Callable[..., Any],
 ) -> None:
-    """接続用サブスクリプションにリソースを作る。
+    """接続用サブスクリプションの所有者。
 
-    ロールの割り当ては、カスタムの Private DNS ゾーンの置き場所で、vending に権限を渡すときだけ
-    （条件は test_role_delegation_is_limited_by_condition）。管理用とセキュリティ用の
-    サブスクリプションでは、ワークスペース（運用ログと Sentinel）をログの送り先に指定できるだけ。
+    管理用とセキュリティ用のサブスクリプションでは、ワークスペース（運用ログと Sentinel）を
+    ログの送り先に指定できるだけ。
     管理用では、ハブのフローログの書き込み先も指定できる。
     """
     principal_id = _identity(arm, platform, "connectivity")["properties"]["principalId"]
@@ -434,10 +433,12 @@ def test_role_delegation_is_limited_by_condition(
 ) -> None:
     """ロールを割り当てる権限を持つ ID は、割り当て先（とロール）を条件で絞ってあること。
 
-    例外は 2 つ。bootstrap は、サブスクリプションを管理グループの間で動かすために、本番の階層で
+    例外は 3 つ。bootstrap は、サブスクリプションを管理グループの間で動かすために、本番の階層で
     条件のない権限（ユーザーアクセス管理者）を持つ。自分で作った管理グループの所有者にもなる。
     vending は、払い出したサブスクリプションの所有者になる（使う人にロールを割り当てるため。
     どのサブスクリプションかは、vending のロールのテストが確かめる）。
+    management と connectivity は、受け持つ基盤用サブスクリプションの所有者になる
+    （role_designs.OWNED_SUBSCRIPTIONS）。
     """
     principal_ids = {
         name: _identity(arm, platform, name)["properties"]["principalId"]
@@ -457,6 +458,11 @@ def test_role_delegation_is_limited_by_condition(
                 # 所有者に相当するロールは、決まった場所以外には与えない。
                 if name == "vending":
                     assert item.role == roles.OWNER and item.scope.count("/") == 2, item.key
+                elif name in role_designs.OWNED_SUBSCRIPTIONS:
+                    assert item.key in {
+                        (f"/subscriptions/{platform.subscriptions[owned]}".lower(), roles.OWNER)
+                        for owned in role_designs.OWNED_SUBSCRIPTIONS[name]
+                    }, (name, item.scope, item.role)
                 else:
                     assert name == "bootstrap" and item.key in bootstrap_only, (name, item.scope)
                 continue
@@ -464,11 +470,6 @@ def test_role_delegation_is_limited_by_condition(
                 continue
             assert item.condition, f"{name}: {item.scope} の割り当てに条件がない"
             assert "'ServicePrincipal'" in item.condition
-            if name == "connectivity":
-                # vending に、カスタムのゾーンを作るロールと、ロールを割り当てる権限だけを渡せる。
-                assert principal_ids["vending"] in item.condition
-                assert custom_roles["vending_dns"] in item.condition
-                assert roles.RBAC_ADMINISTRATOR in item.condition
             if name == "vending":
                 # カスタムのゾーンの置き場所で、使う人に、レコードの登録と閲覧者だけを渡せる。
                 assert item.scope.lower() == custom_dns, item.scope

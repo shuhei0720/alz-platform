@@ -523,6 +523,23 @@ def test_log_replication_excludes_vm_insights(scratch_repo: RepoPaths, edit_plat
     assert not any("併用できません" in message for message in _messages(scratch_repo))
 
 
+def test_unavailable_toggles_cannot_be_enabled(scratch_repo: RepoPaths, edit_platform) -> None:
+    """有効にできない項目（スキーマの x-unavailable）は、設定でも、プロファイルでも断る。"""
+    source = "config/settings.yaml:/toggles/vm_backup: いまは有効にできません"
+    edit_platform(lambda data: data.update(profile="production", toggles={}))
+    assert not any("いまは有効にできません" in message for message in _messages(scratch_repo))
+
+    edit_platform(lambda data: data.update(toggles={"vm_backup": True}))
+    assert any(source in m and "ガードレール" in m for m in _messages(scratch_repo))
+
+    edit_platform(lambda data: data.update(toggles={"vm_backup": False}))
+    _edit_profile(scratch_repo, lambda toggles: toggles.update(vm_backup=True))
+    assert any(
+        "config/profiles/" in message and "/toggles/vm_backup: いまは有効にできません" in message
+        for message in _messages(scratch_repo)
+    )
+
+
 def test_log_replication_needs_a_secondary_region(scratch_repo: RepoPaths, edit_platform) -> None:
     """複製先は、セカンダリのリージョン。ないのに有効にすると、ワークスペースを作れない。"""
     edit_platform(lambda data: data.update(toggles={"log_replication": True}))

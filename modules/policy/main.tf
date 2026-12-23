@@ -125,8 +125,27 @@ locals {
   ]...)
   ipam_pool_user_role = "7b3e853f-ad5d-4fb5-a7b8-56a3581c7037"
 
+  # 仮想マシンの監視と変更履歴を配る割り当ての ID に、割り当てが指す基盤のリソースを使うロールを、そのリソースだけを
+  # 範囲にして与える。ライブラリは、VM Insights のデータ収集ルールへのロールしか出さない。足す前は、修復が
+  # 断られた（production、2026-12-20）。どの割り当てかは、名前ではなく、パラメーターがそのリソースを指すかで決める。
+  # - マネージド ID オペレーター: Azure Monitor エージェントの ID を、仮想マシンに付ける
+  # - 監視の共同作成者: 仮想マシンを、変更履歴のデータ収集ルールに関連付ける
+  vm_agent_roles = {
+    (local.resources.monitor_agent_identity_id)               = "f1a07417-d97a-45cb-824c-7a7467783830"
+    (local.resources.data_collection_rule_ids.changetracking) = "749f88d5-cbae-40b8-bcfc-e573ddc772fa"
+  }
+  vm_agent_role_assignments = merge([
+    for key, item in local.assignments : {
+      for scope, role_id in local.vm_agent_roles : "${key}/${role_id}@${scope}" => {
+        assignment_key = key
+        role_id        = role_id
+        scope          = scope
+      } if anytrue([for parameter in values(try(item.properties.parameters, {})) : try(parameter.value == scope, false)])
+    } if try(item.identity.type, "None") != "None"
+  ]...)
+
   # 修復（DeployIfNotExists、Modify）に必要なロール。割り当てのマネージド ID に与える。
-  role_assignments = merge(local.hub_link_role_assignments, local.ddos_join_role_assignments, {
+  role_assignments = merge(local.hub_link_role_assignments, local.ddos_join_role_assignments, local.vm_agent_role_assignments, {
     for item in data.alz_architecture.this.policy_role_assignments :
     "${item.management_group_id}/${item.policy_assignment_name}/${basename(item.role_definition_id)}@${item.scope}" => {
       assignment_key = "${item.management_group_id}/${item.policy_assignment_name}"

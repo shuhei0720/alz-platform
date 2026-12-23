@@ -2,10 +2,10 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "toggles.schema.json",
   "title": "切り替え項目",
-  "description": "高額な部品や任意の機能を有効・無効にする項目。項目の定義はこのファイルだけに置く。プロファイル（config/profiles/*.yaml）は、すべての項目に値を書き、Terraform と Python の両方が、その値を読む。x-cost は、有効にしたときに何に費用がかかるか。x-cost のない項目は費用がかからないので、free と production で同じ値にする。",
+  "description": "高額な部品や任意の機能を有効・無効にする項目。項目の定義はこのファイルだけに置く。プロファイル（config/profiles/*.yaml）は、すべての項目に値を書き、Terraform と Python の両方が、その値を読む。x-cost は、有効にしたときに何に費用がかかるか。x-cost のない項目は費用がかからないので、free と production で同じ値にする。x-unavailable のある項目は、いまは有効にできない（値は、その理由。検証が断り、ポータルでは選べない）。",
   "x-en": {
     "title": "Toggles",
-    "description": "Toggles that enable or disable costly parts and optional features. The toggles are defined only in this file. Profiles (config/profiles/*.yaml) set a value for every toggle, and both Terraform and Python read those values. x-cost tells what costs money when the toggle is enabled. Toggles without x-cost cost nothing, so they have the same value in free and production."
+    "description": "Toggles that enable or disable costly parts and optional features. The toggles are defined only in this file. Profiles (config/profiles/*.yaml) set a value for every toggle, and both Terraform and Python read those values. x-cost tells what costs money when the toggle is enabled. Toggles without x-cost cost nothing, so they have the same value in free and production. Toggles with x-unavailable cannot be enabled for now (the value is the reason; validation refuses them, and the portal does not let you select them)."
   },
   "type": "object",
   "additionalProperties": false,
@@ -209,10 +209,12 @@
       "title": "仮想マシンの自動バックアップ",
       "description": "バックアップのない仮想マシンに、ポリシーで自動的にバックアップを設定する。バックアップの費用がかかる。無効にしても、ポリシーが作った Recovery Services コンテナーとバックアップは消さない（消すとデータが戻らない）。残っている間は、そのサブスクリプションのお知らせに出る。",
       "x-cost": "保護する仮想マシンの数と、バックアップの保管料",
+      "x-unavailable": "ポリシーが作るバックアップの保管庫（Recovery Services コンテナー）を、この基盤のガードレール（公開ネットワークからのアクセスの拒否と、カスタマー マネージド キーでの暗号化の強制）が断るため。バックアップが要る仮想マシンには、利用者が、ガードレールに合う保管庫を作って設定する",
       "x-en": {
         "title": "Automatic backup of virtual machines",
         "description": "Policies automatically configure backup for virtual machines that have none. Backup costs money. When disabled, the Recovery Services vaults and backups that the policy made are not deleted (deleting them loses the data). While they remain, the notices of their subscription say so.",
-        "x-cost": "Number of protected virtual machines, and the backup storage charge"
+        "x-cost": "Number of protected virtual machines, and the backup storage charge",
+        "x-unavailable": "The guardrails of this platform (no access from public networks, and encryption with customer-managed keys) deny the backup vault (Recovery Services vault) that the policy creates. For virtual machines that need backup, the users create a vault that satisfies the guardrails and configure the backup"
       },
       "type": "boolean"
     },

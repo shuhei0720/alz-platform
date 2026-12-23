@@ -322,6 +322,49 @@ def test_role_assignment_rules() -> None:
 
 
 @pytest.mark.req("FR-IAM-04")
+def test_owner_is_allowed_only_in_the_decided_scopes() -> None:
+    """決めたサブスクリプションの所有者だけを通す。その下の範囲と、ユーザーアクセス管理者は通さない。"""
+    from alzkit import roles
+
+    def assignment(scope: str | None, role: str) -> dict[str, object]:
+        return {
+            "address": f"{scope}/{role[:8]}",
+            "mode": "managed",
+            "type": "azapi_resource",
+            "change": {
+                "actions": ["create"],
+                "after": {
+                    "type": "Microsoft.Authorization/roleAssignments@2022-04-01",
+                    **({"parent_id": scope} if scope else {}),
+                    "body": {"properties": {"roleDefinitionId": f"/x/roleDefinitions/{role}"}},
+                },
+                "after_unknown": {} if scope else {"parent_id": True},
+            },
+        }
+
+    changes = plan.read_changes(
+        {
+            "resource_changes": [
+                assignment("/subscriptions/AAAA", roles.OWNER),
+                assignment("/subscriptions/AAAA", roles.USER_ACCESS_ADMINISTRATOR),
+                assignment("/subscriptions/AAAA/resourceGroups/rg", roles.OWNER),
+                assignment("/subscriptions/bbbb", roles.OWNER),
+                assignment(None, roles.OWNER),
+            ]
+        }
+    )
+
+    found = plan.owner_like(plan.role_assignments(changes), {"/subscriptions/aaaa"})
+
+    assert [item.address for item in found] == [
+        "/subscriptions/AAAA/18d7d88d",
+        "/subscriptions/AAAA/resourceGroups/rg/8e3af657",
+        "/subscriptions/bbbb/8e3af657",
+        "None/8e3af657",
+    ]
+
+
+@pytest.mark.req("FR-IAM-04")
 def test_principal_type_must_be_spelled_out() -> None:
     from alzkit import roles
 

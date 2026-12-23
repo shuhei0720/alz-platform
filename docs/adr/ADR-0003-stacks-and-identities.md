@@ -2,7 +2,7 @@
 id: ADR-0003
 title: スタック、state、ID を信頼境界ごとに分ける
 status: approved
-updated: 2026-12-18
+updated: 2026-12-23
 ---
 
 # ADR-0003: スタック、state、ID を信頼境界ごとに分ける
@@ -38,4 +38,6 @@ updated: 2026-12-18
   割り当てられるロールを条件で絞るが、なくすことはできない。bootstrap は、サブスクリプションを
   管理グループの間で動かすために、基盤の最上位の管理グループで条件のない権限を持つ
   （[ADR-0021](ADR-0021-hierarchy-is-built-by-bootstrap.md)）。
+- management と connectivity は、受け持つ基盤用サブスクリプションの所有者にする（条件は付けない）。Defender for Cloud の
+  保護を有効にするのに要る（[ADR-0016](ADR-0016-defender-for-cloud.md)）。それぞれのサブスクリプションの外には手が届かない。
 - 命名規則を変えると、それを前提にしたスタックがすべて影響を受ける。

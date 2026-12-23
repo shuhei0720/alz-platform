@@ -2,8 +2,8 @@
 id: ADR-0039
 title: Users' subscriptions hold only the Private DNS zones that services create; the platform creates other zones in the connectivity subscription
 status: approved
-updated: 2026-12-19
-source_hash: "d569977c05c0"
+updated: 2026-12-23
+source_hash: "162756148bc7"
 ---
 
 # ADR-0039: Users' subscriptions hold only the Private DNS zones that services create; the platform creates other zones in the connectivity subscription
@@ -54,9 +54,10 @@ There are constraints.
 - Rights are limited to the resource group where the zones are placed.
   - The vending identity (vending) has, on that resource group, a role to create zones and links (`<root_id>-vending-dns`), and
     the right to assign roles. It can assign only the records role and Reader (limited by a condition)
-  - These two are given by the connectivity identity (connectivity) after it creates the resource group. The connectivity identity can give
-    only these two roles, and only to vending (bootstrap limits this with a condition). The resource group is created after bootstrap,
-    so bootstrap cannot give them directly
+  - These two are given by the connectivity identity (connectivity) after it creates the resource group. The resource group is created after
+    bootstrap, so bootstrap cannot give them directly. The connectivity identity can give them because it is Owner of the connectivity subscription
+    (at first it used a permission whose assignee and roles were limited by a condition. For why it is Owner, see
+    [ADR-0016](ADR-0016-defender-for-cloud.en.md))
   - For the links to the hub VNets, the operation that makes a VNet the target of a link (`Microsoft.Network/virtualNetworks/join/action`) is added
     to vending's role in the connectivity subscription (`<root_id>-vending-network`)
 - Custom zones cannot be removed by a request. To remove one, a platform administrator writes it in `config/destroy-allowlist.yaml` and then
@@ -70,7 +71,7 @@ There are constraints.
   ([ADR-0015](ADR-0015-platform-cost-allocation.en.md)).
 - Users can change the records themselves at any time with the Azure portal or the CLI (no request is needed).
 - The connectivity identity can pass the right to assign roles to vending. The condition on the passed right (which roles can be assigned) is
-  written by the connectivity stack and checked by the plan checks. Azure conditions cannot go as far as restricting the conditions put on the passed right.
+  written by the connectivity stack and checked by the plan checks.
 - It is possible to create a zone with a name that a service would create, in advance (create a zone with the name of a server that does not exist yet, and link it to the hub).
   When that server is created later, a zone with the same name cannot be linked to the hub, and remediation fails. This shows up as policy non-compliance.
 - In clusters that make the AKS node resource group read-only (`restrictionLevel: ReadOnly`),

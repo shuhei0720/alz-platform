@@ -54,6 +54,23 @@ _DNS_PREFIXES = (
     "Microsoft.Resources/subscriptions/resourceGroups/",
 )
 
+# CI 用の ID が所有者になる、基盤用のサブスクリプション。Defender for Cloud の
+# 「機密データの検出」は、有効にした ID がロールを割り当てられないと、無効のまま残る
+# （docs/adr/ADR-0016）。
+OWNED_SUBSCRIPTIONS = {
+    "management": ("management", "security"),
+    "connectivity": ("connectivity",),
+}
+
+
+def owned_subscription_scopes(platform: Platform) -> set[str]:
+    """CI 用の ID を所有者にしてよい範囲（小文字）。"""
+    return {
+        f"/subscriptions/{platform.subscriptions[name]}".lower()
+        for names in OWNED_SUBSCRIPTIONS.values()
+        for name in names
+    }
+
 
 def _exact_actions(toggles: Mapping[str, Any]) -> dict[str, list[str]]:
     """操作を 1 つずつ決めたロール。並びも、この通り。"""
@@ -160,25 +177,24 @@ def bootstrap_assignments(
             *((scope, roles.RESOURCE_POLICY_CONTRIBUTOR) for scope in anchors),
             *((scope, roles.RBAC_ADMINISTRATOR) for scope in anchors),
         },
-        # 管理用とセキュリティ用にリソースを作る。残りの基盤用サブスクリプションでは、予算だけ。
+        # 管理用とセキュリティ用の所有者。残りの基盤用サブスクリプションでは、予算だけ。
         # 本番の階層では、監視の設定（管理グループの操作ログを送る診断設定）だけ。
         "management": {
             (root, roles.MONITORING_CONTRIBUTOR),
             *(
                 (
                     subscription(name),
-                    roles.CONTRIBUTOR
-                    if name in ("management", "security")
+                    roles.OWNER
+                    if name in OWNED_SUBSCRIPTIONS["management"]
                     else roles.COST_MANAGEMENT_CONTRIBUTOR,
                 )
                 for name in platform.subscriptions
             ),
         },
-        # 接続用にリソースを作る。ロールの割り当ては、カスタムの Private DNS ゾーンの置き場所で、
-        # vending に権限を渡すときだけ（条件つき）。vending のオブジェクト ID を読む。
+        # 接続用の所有者。カスタムの Private DNS ゾーンの置き場所で、vending に権限を渡すために、
+        # vending のオブジェクト ID を読む。
         "connectivity": {
-            (subscription("connectivity"), roles.CONTRIBUTOR),
-            (subscription("connectivity"), roles.RBAC_ADMINISTRATOR),
+            (subscription("connectivity"), roles.OWNER),
             (naming.cicd_identity_id(platform, "vending").lower(), roles.READER),
             (root, custom["network_manager_scope"]),
             *log_destinations,
