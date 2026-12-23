@@ -292,12 +292,14 @@ def test_changes_are_told_in_the_words_of_the_form(forms: Forms) -> None:
 
 
 @pytest.mark.req("FR-PRT-27")
-def test_settings_file_is_kept_in_the_form_the_portal_writes(forms: Forms, repo: RepoPaths) -> None:
+def test_settings_file_is_kept_in_the_form_the_portal_writes(
+    forms: Forms, repository: RepoPaths
+) -> None:
     """設定ファイルは、ポータルが書く形のまま置いてあること。
 
     申請の PR の差分に、申請と関係のない行（並び、空行、コメント）が出ない。
     """
-    file = repo.config / config.SETTINGS_FILE
+    file = repository.config / config.SETTINGS_FILE
 
     assert forms.render(KIND["settings"], config.read_yaml(file)) == file.read_text(
         encoding="utf-8"

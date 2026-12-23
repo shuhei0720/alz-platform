@@ -5,7 +5,7 @@ status: approved
 updated: 2026-12-22
 summary: AVNM and IPAM, hub and spoke, DNS, production parts, VNet growth, and detaching before removing parts
 minutes: 40
-source_hash: "aff3ecc503ce"
+source_hash: "deff40462e67"
 ---
 
 # Network
@@ -251,7 +251,7 @@ networks:
       size: 24
 ```
 
-(From [config/landing-zones/sales-portal.yaml](../../config/landing-zones/sales-portal.yaml). Requests rewrite this file, so it is not pinned to line numbers. In this sample, `japanwest` also has a VNet for AI workloads.)
+(From `config/landing-zones/sales-portal.yaml`. Requests rewrite this file, so it is neither linked nor pinned to line numbers. In this sample, `japanwest` also has a VNet for AI workloads.)
 
 | Item | Name | After creation |
 |:--|:--|:--|

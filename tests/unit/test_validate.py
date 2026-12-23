@@ -511,7 +511,9 @@ def test_forwarding_rules_for_the_same_domain_are_refused(
     assert any("/dns_forwarding_rules/1/domain" in m and "重なっています" in m for m in messages)
 
 
-def test_log_replication_excludes_vm_insights(scratch_repo: RepoPaths) -> None:
+def test_log_replication_excludes_vm_insights(scratch_repo: RepoPaths, edit_platform) -> None:
+    # リポジトリの設定によらず、変えた切り替え項目のない free から始める。
+    edit_platform(lambda data: data.update(profile="free", toggles={}))
     _edit_profile(
         scratch_repo, lambda toggles: toggles.update(log_replication=True, vm_insights=True)
     )

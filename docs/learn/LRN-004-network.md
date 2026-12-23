@@ -250,7 +250,7 @@ networks:
       size: 24
 ```
 
-（[config/landing-zones/sales-portal.yaml](../../config/landing-zones/sales-portal.yaml) から。申請で書き換わるファイルなので、行番号では指しません。この見本では、`japanwest` に AI ワークロード用の VNet もあります）
+（`config/landing-zones/sales-portal.yaml` から。申請で書き換わるファイルなので、リンクにも、行番号にもしません。この見本では、`japanwest` に AI ワークロード用の VNet もあります）
 
 | もの | 名前 | 作った後 |
 |:--|:--|:--|

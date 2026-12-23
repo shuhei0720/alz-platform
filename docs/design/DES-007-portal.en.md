@@ -3,7 +3,7 @@ id: DES-007
 title: Detailed design (portal)
 status: approved
 updated: 2026-12-22
-source_hash: "1f0a502484fb"
+source_hash: "a631fc31f01a"
 ---
 
 # Detailed design (portal)
@@ -1235,6 +1235,12 @@ Starting with sample data also works locally with the same command. Neither Azur
 The sample always runs with the `free` configuration, regardless of the profile chosen in the platform settings (`alzportal.demo.PROFILE`).
 Switching to `production` does not change the assumptions of the browser tests and unit tests. For the unit tests,
 CI also runs them with the settings switched to the profiles that are not chosen ([ADR-0007](../adr/ADR-0007-testing.en.md)).
+
+The sample does not use the files of the repository that portal requests rewrite (the platform settings, the
+landing zone definitions and the team definitions) either; it replaces them with those of the sample
+(`alzportal.demo.sample_repo`). Changing a budget or the frequency of notifications in operations does not
+change the screens of the sample or the tests that check them. What is decided in the design (policies, the
+hierarchy, the contents of the profiles and so on) and what is decided at seeding are read from the repository.
 
 ## 12. Initial setup done by people
 

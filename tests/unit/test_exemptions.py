@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import datetime
+import shutil
 
 import pytest
 
@@ -79,8 +80,13 @@ def test_exemptions_near_or_past_their_expiry_are_reported() -> None:
 def test_command_fails_while_something_is_due(
     scratch_repo: RepoPaths, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    path = scratch_repo.config / "landing-zones" / "sales-portal.yaml"
-    text = path.read_text(encoding="utf-8")
+    # リポジトリにある払い出しの定義（申請で変わり、取り消しの後には消える）によらないよう、
+    # このテストの払い出しだけを置く。
+    folder = scratch_repo.config / "landing-zones"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir()
+    path = folder / "shop.yaml"
+    text = "display_name: 店舗の予約\n"
     far = exemptions.today() + datetime.timedelta(days=exemptions.WARN_DAYS + 1)
     soon = exemptions.today() + datetime.timedelta(days=exemptions.WARN_DAYS)
     arguments = ["--root", str(scratch_repo.root), "policy", "exemptions"]
@@ -88,7 +94,7 @@ def test_command_fails_while_something_is_due(
     def request(expires: datetime.date) -> None:
         # 日付は、引用符なしで書く（利用者が書くとおり）。
         path.write_text(
-            f"{text}\nexemptions:\n  - name: disks-without-customer-key\n    expires: {expires}\n",
+            f"{text}exemptions:\n  - name: disks-without-customer-key\n    expires: {expires}\n",
             encoding="utf-8",
         )
 
@@ -100,7 +106,7 @@ def test_command_fails_while_something_is_due(
     assert main(arguments) == 1
     # Issue の本文になる。「- 」で始まる行が、知らせる項目。
     (line,) = [line for line in capsys.readouterr().out.splitlines() if line.startswith("- ")]
-    assert line.startswith("- sales-portal の disks-without-customer-key: ")
+    assert line.startswith("- shop の disks-without-customer-key: ")
     assert line.endswith(f"期限 {soon}（あと {exemptions.WARN_DAYS} 日）")
 
 

@@ -105,7 +105,7 @@ variable "name" {
 
 VNet の書き方は、模擬の払い出しの定義が見本になります。
 
-[config/landing-zones/sales-portal.yaml](../../config/landing-zones/sales-portal.yaml) から。
+`config/landing-zones/sales-portal.yaml` から（申請で書き換わるファイルなので、リンクにはしません）。
 
 ```yaml
 networks:

@@ -24,9 +24,12 @@
 from __future__ import annotations
 
 import argparse
+import atexit
 import logging
 import os
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -83,6 +86,11 @@ def build(
     （評価。tests/agents/）に渡す。
     """
     repo = repo_paths()
+    if args.demo:
+        # 見本は、ポータルの申請が書き換えるファイルを、見本のものにした設定で動く。
+        scratch = tempfile.mkdtemp(prefix="alzportal-demo-")
+        atexit.register(shutil.rmtree, scratch, ignore_errors=True)
+        repo = demo.sample_repo(repo, Path(scratch))
     platform = config.load(repo.config)
     static = Path(os.environ.get("ALZPORTAL_STATIC", Path(__file__).parent / "static"))
     static_dir = static if (static / "index.html").is_file() else None
