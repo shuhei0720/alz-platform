@@ -280,9 +280,6 @@ locals {
     { scope_key = "control", scope = local.control.resource_group_id, role = "reader", condition = null },
   ]
 
-  # 予約の購入のスタックを apply する ID の名前（config/stacks.yaml）。
-  purchasing_identity = local.stacks["purchases"]
-
   # directory は、チームとアプリの登録（Entra ID）を作る（stacks/entra）。Graph の権限は種まきが与える。
   # Azure では、チームのグループの所有者にする 2 つの ID（自分とポータルの ID）のオブジェクト ID を読むだけ。
   entra_identity = local.stacks["entra"]
