@@ -47,7 +47,7 @@ ai_models:
   - Microsoft
 tags:
   deployed_by: terraform
-profile: free
+profile: production
 firewall_rules:
 - name: azure-monitor
   description: Azure Monitor エージェントが、ログと性能のデータを送る
@@ -85,3 +85,10 @@ firewall_rules:
   - time.windows.com
   ports:
   - '123'
+toggles:
+  firewall: false
+  bastion: false
+  expressroute_gateway: false
+  vpn_gateway: false
+  dns_private_resolver: false
+  ddos_protection: none

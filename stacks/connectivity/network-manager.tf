@@ -9,6 +9,8 @@ locals {
   target_locations = keys(local.regions)
   # 同じ親を持つプールを同時に作ると、片方が「前提条件に合わない」で断られる。待ってやり直す。
   retry_pool_busy = ["PreconditionFailed"]
+  # 反映を外しても（uncommit）、外れ終わるまでの数十秒は、構成を消せない。消えるまで、待ってやり直す（実環境で起きた）。
+  retry_undeploying = ["has been deployed"]
 
   # インターネットから受け付けないポート。NSG で許可しても、この拒否が先に効く。
   # 足すときは、ここに足す。優先度は、キーの名前の順に 100 から付ける（rdp、smb、ssh、winrm）。
@@ -182,6 +184,8 @@ resource "azapi_resource" "hub_and_spoke" {
       deleteExistingPeering = "True"
     }
   }
+
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_undeploying) }
 }
 
 # --- 組織共通の拒否ルール -------------------------------------------------------
@@ -196,6 +200,8 @@ resource "azapi_resource" "security_admin" {
       description = "すべてのスポークに掛ける、組織共通のルール"
     }
   }
+
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_undeploying) }
 }
 
 resource "azapi_resource" "baseline_rules" {
@@ -209,6 +215,8 @@ resource "azapi_resource" "baseline_rules" {
       appliesToGroups = [for key in sort(keys(azapi_resource.spoke_group)) : { networkGroupId = azapi_resource.spoke_group[key].id }]
     }
   }
+
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_undeploying) }
 }
 
 resource "azapi_resource" "deny_from_internet" {
@@ -232,6 +240,8 @@ resource "azapi_resource" "deny_from_internet" {
       destinationPortRanges = each.value.ports
     }
   }
+
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_undeploying) }
 }
 
 # --- スポークの経路（ファイアウォールがあるとき） ---------------------------------
@@ -257,6 +267,8 @@ resource "azapi_resource" "routing" {
       routeTableUsageMode = "UseExisting"
     }
   }
+
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_undeploying) }
 }
 
 resource "azapi_resource" "routing_rules" {
@@ -273,6 +285,8 @@ resource "azapi_resource" "routing_rules" {
       disableBgpRoutePropagation = "True"
     }
   }
+
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_undeploying) }
 }
 
 resource "azapi_resource" "default_to_firewall" {
@@ -289,6 +303,8 @@ resource "azapi_resource" "default_to_firewall" {
       nextHop     = { nextHopType = "VirtualAppliance", nextHopAddress = local.firewall_private_ip[each.key] }
     }
   }
+
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_undeploying) }
 }
 
 # --- 構成の反映 -----------------------------------------------------------------

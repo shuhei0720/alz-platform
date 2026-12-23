@@ -5,7 +5,7 @@ status: approved
 updated: 2026-12-22
 summary: AVNM and IPAM, hub and spoke, DNS, production parts, VNet growth, and detaching before removing parts
 minutes: 40
-source_hash: "deff40462e67"
+source_hash: "8aac719757f3"
 ---
 
 # Network
@@ -96,7 +96,7 @@ The scope that AVNM manages is the top management group of the production hierar
   }
 ```
 
-(Lines 30 to 36 of [stacks/connectivity/network-manager.tf](../../stacks/connectivity/network-manager.tf). The `description` value is in Japanese in the file.)
+(Lines 32 to 38 of [stacks/connectivity/network-manager.tf](../../stacks/connectivity/network-manager.tf). The `description` value is in Japanese in the file.)
 
 - `Routing` is included in both profiles. It costs nothing, and it saves changing the AVNM itself every time a toggle changes.
 - To use a management group as the scope, `Microsoft.Network` must be registered on that management group. Seeding registers it.
@@ -204,7 +204,7 @@ The connectivity configuration `cc-<root_id>-hub-and-spoke-<short name>` connect
       deleteExistingPeering = "True"
 ```
 
-(Lines 169 to 182 of [stacks/connectivity/network-manager.tf](../../stacks/connectivity/network-manager.tf). The comment is in Japanese in the file.)
+(Lines 171 to 184 of [stacks/connectivity/network-manager.tf](../../stacks/connectivity/network-manager.tf). The comment is in Japanese in the file.)
 
 - Spokes are not connected to each other directly (`groupConnectivity = "None"`). They are not connected to the hubs of other regions either.
 - When there is a gateway, spokes use the hub's gateway (`useHubGateway`).
@@ -228,7 +228,7 @@ Connections from the internet to management ports are denied in all spokes. Thes
   }
 ```
 
-(Lines 13 to 20 of [stacks/connectivity/network-manager.tf](../../stacks/connectivity/network-manager.tf))
+(Lines 15 to 22 of [stacks/connectivity/network-manager.tf](../../stacks/connectivity/network-manager.tf))
 
 The rule names are `deny-<key>-from-internet`. Priorities start at 100 in the alphabetical order of the keys (Terraform `keys` returns names in sorted order). All of them are deny rules, so the order does not change the result. They are not applied to the hubs.
 
