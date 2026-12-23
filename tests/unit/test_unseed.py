@@ -164,6 +164,40 @@ def test_app_registration_left_in_the_recycle_bin_is_purged(
 
 
 @pytest.mark.req("FR-SET-05")
+def test_identities_of_the_agents_are_deleted_and_nothing_else(
+    platform: config.Platform, arm_writer: ArmWriter, graph: GraphClient, seeded, fake_graph
+) -> None:
+    """Foundry が作った、エージェントの ID とブループリントが消えること。"""
+    foundry = naming.portal(platform).foundry_name
+
+    def add(path: str, name: str, kind: str) -> str:
+        item = {"id": path.rsplit("/", 1)[-1], "displayName": name}
+        fake_graph.agent_objects[path] = item | {"@odata.type": f"#microsoft.graph.{kind}"}
+        return path
+
+    blueprint = f"{foundry}-shared-inquiry-49bc0-AgentIdentityBlueprint"
+    app = add("/applications/a1", blueprint, "agentIdentityBlueprint")
+    identity = add(
+        "/servicePrincipals/s1", f"{foundry}-shared-inquiry-AgentIdentity", "agentIdentity"
+    )
+    kept = {
+        # ブループリントと一緒に、Entra ID が消す。
+        add("/servicePrincipals/s2", blueprint, "agentIdentityBlueprintPrincipal"),
+        add("/applications/a2", f"{foundry}-memo", "application"),
+        add("/applications/a3", "other-inquiry-AgentIdentityBlueprint", "agentIdentityBlueprint"),
+    }
+
+    unseed.run(platform, arm_writer, graph, apply=False)
+    assert set(fake_graph.agent_objects) == {app, identity} | kept
+
+    unseed.run(platform, arm_writer, graph, apply=True, sleep=_no_wait)
+
+    assert set(fake_graph.agent_objects) == kept
+    deleted = [request.url.path.removeprefix("/v1.0") for request in fake_graph.writes]
+    assert deleted.index(identity) < deleted.index(app)
+
+
+@pytest.mark.req("FR-SET-05")
 def test_management_group_settings_of_someone_else_stay(
     platform: config.Platform, arm_writer: ArmWriter, graph: GraphClient, seeded
 ) -> None:

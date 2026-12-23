@@ -3,7 +3,7 @@ id: ADR-0050
 title: Do the initial setup with a throw-away app that a README button creates
 status: approved
 updated: 2026-12-24
-source_hash: "7d12dfa4e244"
+source_hash: "66fb3eef2204"
 ---
 
 # ADR-0050: Do the initial setup with a throw-away app that a README button creates
@@ -88,7 +88,9 @@ It runs `alzkit seed remove`. It does not start while the platform remains. The 
 - The same things as the template of the button (Container Apps, a managed identity, an app registration, a federated identity credential) were created in the verification tenant in about 3 minutes (2026-12-23).
 - One sign-in gave tokens for both Azure and Microsoft Graph (same day).
 - A managed identity with Contributor at the scope `/providers/Microsoft.aadiam` could create the diagnostic setting for the Entra ID logs. Monitoring Contributor was refused (same day).
-- The pipeline identities cannot see the billing accounts, which is why seeding keeps the billing scope instead of the settings (same day).
+- `alzkit seed remove` deleted the whole always-on part of the verification tenant. It took about 30 minutes, mostly waiting for the Container Apps environment (2026-12-24).
+- The identities of the agents and their blueprints stayed in Entra ID after Foundry was purged. The identities are deleted first, then the blueprints. `AgentIdentity.DeleteRestore.All` and `AgentIdentityBlueprint.DeleteRestore.All` were enough (same day).
+- The pipeline identities cannot see the billing accounts, which is why seeding keeps the billing scope instead of the settings (2026-12-23).
 - There is no environment to verify the billing scope of an Enterprise Agreement. It is built according to the API documentation.
 
 ## Alternatives considered

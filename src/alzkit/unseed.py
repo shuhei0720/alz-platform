@@ -9,6 +9,7 @@
   請求のロール、独自のロールの定義とその割り当て、常設部分の予算
 - ポータルのサインイン用のアプリ登録
 - 常設部分とポータルのリソースグループ（state、CI 用の ID、ポータル、記録、鍵）
+- エージェントが Entra に持つ ID と、そのブループリント（Foundry が作り、Foundry を消しても残る）
 - 最上位の管理グループと、テナント全体の管理グループの設定。サブスクリプションは、
   テナントの直下へ移す
 
@@ -60,7 +61,15 @@ GROUP_TRIES = 180
 # ほかのものを消した結果が行き渡るまで、Azure が返す断り。
 UNSETTLED = (400, 403, 409, 412)
 
-
+# エージェントが Entra に持つもの。画面に出す名前、Graph のパス、型。
+AGENT_OBJECTS = (
+    ("エージェントの ID", "/servicePrincipals", "#microsoft.graph.agentIdentity"),
+    (
+        "エージェントの ID のブループリント",
+        "/applications",
+        "#microsoft.graph.agentIdentityBlueprint",
+    ),
+)
 CONTROL_GROUP = re.compile(r"rg-(?P<root>[a-z][a-z0-9]+)-control-(?P<short>[a-z0-9]+)")
 
 
@@ -338,8 +347,37 @@ class Remover:
             seed.deleted_foundry_path(self._platform),
             seed.COGNITIVE_SERVICES_API,
         )
+        self._agent_identities()
         title = "常設部分のリソースグループ（state、CI 用の ID）"
         self._group(title, self._control.resource_group_id)
+
+    def _agent_identities(self) -> None:
+        """エージェントが Entra に持つ ID と、そのブループリント。
+
+        Foundry がエージェントごとに作り、置き場所の名前で始まる名前を付ける。払い出しの
+        プロジェクトに利用者が作ったエージェントの分も、同じ。ID を先に消す（ブループリントを
+        消しても、ID は残る）。
+        """
+        prefix = f"{self._portal.foundry_name}-"
+        for title, path, kind in AGENT_OBJECTS:
+            found = [
+                item
+                for item in self._graph.list(
+                    path,
+                    **{
+                        "$filter": f"startswith(displayName,'{prefix}')",
+                        "$select": "id,displayName",
+                    },
+                )
+                if item.get("@odata.type") == kind
+            ]
+            if not found:
+                self.result.add(Change(NONE, title, path))
+            for item in found:
+                item_path = f"{path}/{item['id']}"
+                self.result.add(Change(DELETE, f"{title} {item['displayName']}", item_path))
+                if self._apply:
+                    self._graph.delete(item_path)
 
     def _group(self, title: str, path: str) -> None:
         found = self._arm.get_or_none(path, RESOURCE_GROUP_API) is not None

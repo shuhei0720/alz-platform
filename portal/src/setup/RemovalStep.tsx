@@ -21,7 +21,7 @@ const TEXT = defineText(
     gone: [
       "ポータルと、申請と承認の記録",
       "基盤の状態の記録（Terraform の state）と、パイプラインが使う ID",
-      "ポータルのサインイン用のアプリ登録と、独自のロール",
+      "ポータルのサインイン用のアプリ登録、エージェントの ID、独自のロール",
       "最上位の管理グループ。中のサブスクリプションは、テナントの直下へ移します",
     ],
     keeps:
@@ -49,7 +49,7 @@ const TEXT = defineText(
     gone: [
       "The portal, and the records of requests and approvals",
       "The record of the platform (Terraform state) and the identities of the pipelines",
-      "The app registration for signing in to the portal, and the custom roles",
+      "The app registration for signing in to the portal, the identities of the agents, and the custom roles",
       "The top-level management groups. Their subscriptions move directly under the tenant",
     ],
     keeps:

@@ -90,7 +90,9 @@ Release `setup` から取ってくる。配布物は、`main` のポータルの
 - ボタンのテンプレートと同じもの（Container Apps、マネージド ID、アプリの登録、フェデレーション資格情報）を、検証用テナントに約 3 分で作れた（2026-12-23）。
 - 1 回のサインインで、Azure と Microsoft Graph の両方のトークンを受け取れた（同じ日）。
 - Entra ID のログの診断設定は、範囲 `/providers/Microsoft.aadiam` の共同作成者のロールを持つマネージド ID で作れた。監視の共同作成者では断られた（同じ日）。
-- パイプラインの ID からは、請求のアカウントが見えない。請求先を設定に書かずに、種まきが控える理由（同じ日）。
+- 検証用テナントの常設部分を `alzkit seed remove` で全部消せた。約 30 分で、大半は Container Apps の環境の削除待ち（2026-12-24）。
+- エージェントの ID とブループリントは、Foundry を完全に消しても Entra ID に残った。ID を先に消し、次にブループリントを消す。`AgentIdentity.DeleteRestore.All` と `AgentIdentityBlueprint.DeleteRestore.All` で消せた（同じ日）。
+- パイプラインの ID からは、請求のアカウントが見えない。請求先を設定に書かずに、種まきが控える理由（2026-12-23）。
 - Enterprise Agreement の請求先は、確かめられる環境がない。API の文書どおりに作ってある。
 
 ## 検討したほかの案
