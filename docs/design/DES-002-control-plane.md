@@ -60,7 +60,7 @@ flowchart TB
 | もの | 名前 | 例 |
 |:--|:--|:--|
 | リソースグループ | `rg-<root_id>-control-<主リージョンの短縮名>` | `rg-alz-control-jpe` |
-| state 用ストレージ | `st<root_id>tf<サブスクリプション ID の SHA-256 の先頭 8 文字>` | `stalztfca374827` |
+| state 用ストレージ | `st<root_id>tf<サブスクリプション ID の SHA-256 の先頭 8 文字>` | `stalztf3303f939` |
 | state コンテナー | `tfstate-<スタック名>` | `tfstate-policy` |
 | CI 用の ID | `id-<root_id>-cicd-<名前>` | `id-alz-cicd-governance` |
 | GitHub の環境 | CI 用の ID の `<名前>` と同じ | `governance` |

@@ -7,7 +7,7 @@ display_name: 営業ポータルの開発チーム
 description: 営業ポータルを作り、運用する。
 # チームの管理者。ポータルで、メンバーの追加と削除を、申請なしで行える。UPN で書く。
 admins:
-  - mock.sato@testcojp596.onmicrosoft.com
+  - mock.sato@contoso.onmicrosoft.com
 
 # アプリの登録。シークレットは作らない。
 applications:
