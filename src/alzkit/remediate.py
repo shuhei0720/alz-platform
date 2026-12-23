@@ -84,9 +84,12 @@ def evaluate(arm: ArmWriter, subscription_ids: list[str]) -> None:
     """ポリシーの評価をやり直し、終わるまで待つ。数分かかるので、まとめて頼んでから待つ。"""
 
     def run(subscription_id: str) -> None:
+        # 通信が切れたら、送り直す。評価が動いている間にもう一度頼んでも、新しい評価は始まらず、
+        # 動いている評価の状態が返る（Microsoft の文書）。
         arm.post(
             f"/subscriptions/{subscription_id}/{INSIGHTS}/policyStates/latest/triggerEvaluation",
             STATES_API,
+            resend=True,
         )
 
     with ThreadPoolExecutor(max_workers=8) as pool:

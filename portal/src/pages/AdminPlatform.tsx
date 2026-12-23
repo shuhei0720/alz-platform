@@ -96,7 +96,7 @@ const TEXT = defineText(
     deployTitle: "基盤をデプロイしますか",
     deployStart: "デプロイを始める",
     deployBody:
-      "管理グループの階層、ログ基盤、共有ネットワーク、ポリシー、払い出しを、上から順に適用します。30 分ほどかかります。",
+      "管理グループの階層、ログ基盤、共有ネットワーク、ポリシー、払い出しを、上から順に適用します。何もない状態からは、free で 1 時間半ほど、production ではさらに 1〜2 時間かかります。",
     deployAgain:
       "基盤は、すでにデプロイ済みです。もう一度デプロイすると、設定どおりの状態に戻します。",
     deployCanary:
@@ -183,7 +183,7 @@ const TEXT = defineText(
     deployTitle: "Deploy the platform?",
     deployStart: "Start deploying",
     deployBody:
-      "Applies the management group hierarchy, the log platform, the shared network, policies and vending, from the top down. It takes about 30 minutes.",
+      "Applies the management group hierarchy, the log platform, the shared network, policies and vending, from the top down. From nothing, it takes about an hour and a half with free, and one to two hours longer with production.",
     deployAgain:
       "The platform is already deployed. Deploying again brings it back to the state in the settings.",
     deployCanary:

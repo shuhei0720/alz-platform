@@ -3,7 +3,7 @@ id: ADR-0047
 title: Before removing costly parts, the side that uses them lets go first
 status: approved
 updated: 2026-12-20
-source_hash: "2573e4d9f509"
+source_hash: "a426bcad9114"
 ---
 
 # ADR-0047: Before removing costly parts, the side that uses them lets go first
@@ -45,7 +45,9 @@ The identities that make changes trust only the jobs of `terraform.yaml` on `mai
   3. `connectivity` (connectivity; in the apply job, right before apply): When gateways are removed, a connectivity configuration in which spokes do not use the hub
      gateways (`useHubGateway` set to `False`; the same value the connectivity stack writes later) is deployed, and
      it waits until the deployment has finished in all regions. Hub VNets are removed from the plan. Removing the plan is also done when the platform is destroyed
-     (deleting the hub VNets and the plan at the same time can make the deletion of the plan be refused)
+     (deleting the hub VNets and the plan at the same time can make the deletion of the plan be refused). When the platform is destroyed,
+     the policy assignments and the hub exemptions have been deleted shortly before. Until the deletion reaches all of Azure, a deny policy
+     can refuse the update of the hub VNets, so a refusal is retried at intervals
 - What to let go of is decided by the toggles and the actual state in Azure. When there are no parts to remove (normally), nothing is done. Running it any number of times gives the same result
 - The plan job (read-only identity) shows what will be let go of (`--dry-run`). If there is nothing, the jobs that let go do not run.
   A PR also shows what will be let go of

@@ -366,11 +366,21 @@ class ArmWriter(ArmClient):
             waited += self._poll_interval
 
     def post(
-        self, path: str, api_version: str, body: dict[str, Any] | None = None, **params: str
+        self,
+        path: str,
+        api_version: str,
+        body: dict[str, Any] | None = None,
+        *,
+        resend: bool = False,
+        **params: str,
     ) -> dict[str, Any]:
-        """操作（ポリシーの評価のやり直し、準拠状況の検索など）を実行し、終わるまで待つ。"""
+        """操作（ポリシーの評価のやり直し、準拠状況の検索など）を実行し、終わるまで待つ。
+
+        通信が途中で切れたときに送り直すのは、`resend` のときだけ。操作は、Azure に届いたかが
+        分からないので、2 回実行されても結果が変わらないものにだけ使う。
+        """
         response = self._request(
-            "POST", path, params={"api-version": api_version, **params}, json=body
+            "POST", path, params={"api-version": api_version, **params}, json=body, resend=resend
         )
         self._wait(response)
         return response.json() if response.content else {}

@@ -47,6 +47,8 @@ class FakePolicyInsights:
         """あるリソースグループの ID。"""
         self.evaluated: list[str] = []
         self.tasks: dict[str, dict[str, Any]] = {}
+        self.resets = 0
+        """評価のやり直しの要求のうち、この回数までは、接続がリセットされる。"""
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -57,6 +59,9 @@ class FakePolicyInsights:
             ]
             return httpx.Response(200, json={"value": items})
         if path.endswith("/triggerEvaluation"):
+            if self.resets > 0:
+                self.resets -= 1
+                raise httpx.ReadError("[Errno 104] Connection reset by peer", request=request)
             self.evaluated.append(path.split("/")[2])
             return httpx.Response(200)
         if path.endswith("/queryResults"):
@@ -93,6 +98,18 @@ def _outcome(fake: FakePolicyInsights, platform: config.Platform, **options: Any
         FakeCredential(), transport=httpx.MockTransport(fake.handler), sleep=lambda _: None
     ) as arm:
         return remediate.run(arm, platform, **options)
+
+
+@pytest.mark.req("FR-GOV-07")
+def test_the_evaluation_is_asked_for_again_when_the_connection_is_reset(
+    platform: config.Platform,
+) -> None:
+    """評価が動いている間にもう一度頼んでも、新しい評価は始まらない。送り直してよい。"""
+    fake = FakePolicyInsights([])
+    fake.resets = 1
+
+    assert _run(fake, platform) == []
+    assert fake.evaluated == [SUBSCRIPTION]
 
 
 @pytest.mark.req("FR-GOV-07")

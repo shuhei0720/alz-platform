@@ -189,8 +189,16 @@ def test_operations_are_not_sent_again_when_the_connection_is_reset() -> None:
     writer = ArmWriter(Credential(), transport=httpx.MockTransport(handler), sleep=lambda _: None)
 
     with pytest.raises(httpx.ReadError):
-        writer.post("/x/triggerEvaluation", "2020-01-01")
+        writer.post("/x/start", "2020-01-01")
     assert len(seen) == 1
+
+
+def test_operations_that_are_safe_to_repeat_are_sent_again_when_asked() -> None:
+    seen, handler = _reset_once(httpx.Response(200, json={}))
+    writer = ArmWriter(Credential(), transport=httpx.MockTransport(handler), sleep=lambda _: None)
+
+    assert writer.post("/x/triggerEvaluation", "2020-01-01", resend=True) == {}
+    assert [request.method for request in seen] == ["POST", "POST"]
 
 
 def test_resets_stop_at_the_limit() -> None:
