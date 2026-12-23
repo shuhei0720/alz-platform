@@ -2,8 +2,8 @@
 id: ADR-0042
 title: The immutable export destination for audit logs belongs to a stack that is kept when the platform is destroyed. Retention policies are locked only when export is on
 status: approved
-updated: 2026-12-19
-source_hash: "5729bd16cf30"
+updated: 2026-12-23
+source_hash: "65edb68e5317"
 ---
 
 # ADR-0042: The immutable export destination for audit logs belongs to a stack that is kept when the platform is destroyed. Retention policies are locked only when export is on
@@ -50,7 +50,7 @@ are kept in the workspace for 365 days (FR-MGT-02). In `production`, they are al
   extend it with the operations procedure ([OPS-003](../operations/OPS-003-operations.en.md)). The number of extensions is limited and the period cannot be shortened, so
   a person decides and runs it. A live spec checks that the configuration file and the actual period are the same.
 - The `policy` stack places an exemption covering only `Deny-Storage-NetworkAclsBypass` on the resource group of the destination (the same shape as ADR-0041).
-- The `log-archive` stack is applied with the CI identity `management`. Contributor on the management subscription is enough (locking included).
+- The `log-archive` stack is applied with the CI identity `management`. Contributor permissions are enough to create the storage and lock it.
 
 ## Rollout order
 

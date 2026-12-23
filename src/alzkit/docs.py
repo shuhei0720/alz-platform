@@ -633,6 +633,7 @@ WORDS = {
         True: "有効",
         False: "無効",
         "none": "なし",
+        "unavailable": "いまは有効にできない。{}。",
         "separator": "、",
         "index": ["ID", "題名", "状態", "更新日"],
         "toggles": ["項目", "キー", "説明", "費用がかかるもの"],
@@ -643,6 +644,7 @@ WORDS = {
         True: "on",
         False: "off",
         "none": "none",
+        "unavailable": " It cannot be enabled for now. {}.",
         "separator": ", ",
         "index": ["ID", "Title", "Status", "Updated"],
         "toggles": ["Item", "Key", "Description", "What costs money"],
@@ -703,12 +705,13 @@ def render_toggles(paths: RepoPaths, target: Path) -> str:
     rows = []
     for key, item in items.items():
         text = {**item, **item.get("x-en", {})} if language == "en" else item
+        note = WORDS[language]["unavailable"].format(text.get("x-unavailable"))
         rows.append(
             [
                 text["title"],
                 f"`{key}`",
                 *(profile[key] for profile in profiles.values()),
-                text["description"],
+                text["description"] + (note if "x-unavailable" in text else ""),
                 text.get("x-cost", WORDS[language]["none"]),
             ]
         )

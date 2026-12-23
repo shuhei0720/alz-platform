@@ -2,8 +2,8 @@
 id: DES-005
 title: Detailed design (network)
 status: approved
-updated: 2026-12-22
-source_hash: "943d693d4dfb"
+updated: 2026-12-23
+source_hash: "520af7262b40"
 ---
 
 # Detailed design (network)
@@ -508,12 +508,12 @@ The live specs check that the connectivity subscription has none of the parts wh
 
 | Identity | Scope | Role | Use |
 |:--|:--|:--|:--|
-| connectivity | Connectivity subscription | Contributor | Creating and deleting the resources of this stack |
+| connectivity | Connectivity subscription | Owner | Creating and deleting the resources of this stack, enabling "sensitive data discovery" of Defender for Cloud ([ADR-0016](../adr/ADR-0016-defender-for-cloud.en.md)), and passing permissions to vending at the place for custom Private DNS zones (6.2) |
 | connectivity | Top-level management group (`alz`) | `alz-network-manager-scope` | Specifies this management group as the scope of AVNM |
 | connectivity | Management subscription | `alz-log-destination` | Specifies the operations log workspace as the destination of the activity log of the connectivity subscription |
 | connectivity | Management subscription | `alz-flow-log-destination` | Specifies the storage in the operations log resource group as the destination of hub flow logs. When Traffic Analytics is enabled, creates its data collection rule and endpoint |
 
-The parts of `production` can also be created with Contributor on the connectivity subscription. The rule collection groups per vending and the routes of GatewaySubnet
+The parts of `production` can also be created with these permissions. The rule collection groups per vending and the routes of GatewaySubnet
 are created by the vending identity ([DES-006](DES-006-vending.en.md)).
 
 To specify a management group as the scope of AVNM, "write virtual networks" must be

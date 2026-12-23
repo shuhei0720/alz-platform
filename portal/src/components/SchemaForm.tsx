@@ -10,6 +10,7 @@ const TEXT = defineText(
   {
     nth: (n: number) => `${n} つ目`,
     cost: (what: string) => `費用がかかる: ${what}`,
+    unavailable: (why: string) => `いまは選べません: ${why}`,
     required: "必須",
     optional: "任意",
     choose: "選んでください",
@@ -31,6 +32,7 @@ const TEXT = defineText(
       return `${n}${suffix}`;
     },
     cost: (what: string) => `Cost: ${what}`,
+    unavailable: (why: string) => `Not available for now: ${why}`,
     required: "Required",
     optional: "Optional",
     choose: "Choose one",
@@ -204,10 +206,17 @@ function Labelled({
   );
 }
 
-/** 切り替え項目（schemas/toggles.schema.json）の、有効にしたときに費用がかかるもの。 */
+/** 切り替え項目（schemas/toggles.schema.json）の、有効にしたときに費用がかかるものと、選べない理由。 */
 function Notes({ schema }: { schema: Schema }) {
   const text = useText(TEXT);
-  return schema["x-cost"] ? <p className="form__help">{text.cost(schema["x-cost"])}</p> : null;
+  return (
+    <>
+      {schema["x-cost"] && <p className="form__help">{text.cost(schema["x-cost"])}</p>}
+      {schema["x-unavailable"] && (
+        <p className="form__help">{text.unavailable(schema["x-unavailable"])}</p>
+      )}
+    </>
+  );
 }
 
 function Mark({ required }: { required: boolean }) {
@@ -359,7 +368,8 @@ function Switch({ schema, value, onChange, path, problems }: FieldProps) {
           id={id}
           type="checkbox"
           checked={value === true}
-          disabled={schema.readOnly === true}
+          // 選べない項目でも、いま有効なら、外せるようにする。
+          disabled={schema.readOnly === true || (!!schema["x-unavailable"] && value !== true)}
           aria-describedby={schema.description ? `${id}-help` : undefined}
           onChange={(event) => onChange(event.target.checked ? true : undefined)}
         />

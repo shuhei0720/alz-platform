@@ -211,6 +211,9 @@ def test_generated_toggles_table_follows_schema_and_profiles(scratch_repo: RepoP
     costs = {line.split(" | ")[1]: line.rstrip(" |").split(" | ")[-1] for line in lines[2:]}
     assert costs["`guardrails_enforced`"] == "なし"
     assert costs["`firewall`"] not in ("", "なし")
+    # 有効にできない項目には、その理由を書く。
+    unavailable = [line.split(" | ")[1] for line in lines if "いまは有効にできない。" in line]
+    assert unavailable == ["`vm_backup`"]
     assert any(
         line.startswith("| DDoS 保護 | `ddos_protection` | none | network |")
         for line in table.splitlines()

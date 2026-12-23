@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+from collections import defaultdict
 from pathlib import Path
 
 import pytest
@@ -29,6 +31,53 @@ def test_policy_assignments_carry_no_placeholder_values(changes: list[plan.Chang
         "使われないパラメーターとして落としてください:\n"
         + "\n".join(f"  {item.address} {item.path} = {item.value}" for item in found[:20])
     )
+
+
+# modules/policy の割り当てのキー（<管理グループ>/<割り当て名>）と、そのロールのキー
+# （<割り当てのキー>/<ロール>@<範囲>）。
+_KEY = re.compile(r'\["([^"]+)"\]$')
+_ROLE_KEY = re.compile(r"^(?P<assignment>.+)/[0-9a-f-]{36}@")
+_RESOURCE = re.compile(r"^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/.+$", re.IGNORECASE)
+
+
+@pytest.mark.req("FR-GOV-02", "FR-IAM-04", "FR-MGT-05")
+def test_policy_identities_hold_a_role_on_every_resource_they_point_at(
+    changes: list[plan.Change], stack: str | None, destroying: bool
+) -> None:
+    """修復用の ID が、割り当ての値で指す基盤のリソースの、どれにもロールを持つこと。
+
+    修復は、作るリソースから基盤のリソース（監視エージェントの ID、データ収集ルール、DDoS 保護プラン
+    など）を参照する。参照先のロールがないと、Azure が修復を断る。ライブラリは、参照先のロールを
+    出さないことがあり、修復が動くまで気付けない（production、2026-12-20）。足りないものは、
+    modules/policy で足す。
+    """
+    if stack != "policy":
+        pytest.skip("本番の階層のポリシーのスタックだけが対象")
+    if destroying:
+        pytest.skip("基盤の削除では、割り当てもロールも削除する")
+    held: dict[str, list[str]] = defaultdict(list)
+    pointed: dict[str, set[str]] = {}
+    for change in changes:
+        key = _KEY.search(change.address)
+        if key is None or change.after is None or change.mode != "managed":
+            continue
+        if change.arm_type == plan.ROLE_ASSIGNMENT_TYPE:
+            if role := _ROLE_KEY.match(key.group(1)):
+                held[role["assignment"]].append(str(change.after["parent_id"]).lower())
+        elif change.arm_type == plan.POLICY_ASSIGNMENT_TYPE and change.after.get("identity"):
+            parameters = change.after["body"]["properties"].get("parameters") or {}
+            pointed[key.group(1)] = {
+                value for _, value in plan.strings(parameters, "") if _RESOURCE.match(value)
+            }
+    missing = sorted(
+        f"{key} -> {resource}"
+        for key, resources in pointed.items()
+        for resource in resources
+        if not any(f"{resource.lower()}/".startswith(f"{scope}/") for scope in held[key])
+    )
+
+    assert any(pointed.values())
+    assert not missing, "参照先のロールがない、修復用の ID があります:\n" + "\n".join(missing)
 
 
 def _amba_rules(value: object) -> list[dict]:

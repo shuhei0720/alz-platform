@@ -143,6 +143,7 @@ long_term_retention:
 | `changetracking` | 切り替え項目 `change_tracking` が有効なとき | ファイル、ソフトウェア、サービスの変更とインベントリ |
 
 仮想マシンへの関連付けと、監視エージェント用の ID（`id-<root_id>-ama-<短縮名>`）の割り当ては、切り替え項目 `vm_insights` と `change_tracking` で出し分けるポリシーが行います。
+ポリシーの修復用の ID が、この ID とルールを使えるように、`policy` スタックがロールを与えます（[modules/policy/main.tf](../../modules/policy/main.tf) の `vm_agent_role_assignments`）。
 
 ### Entra ID のログ
 

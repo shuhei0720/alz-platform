@@ -2,7 +2,7 @@
 id: DES-003
 title: 詳細設計書（管理グループとポリシー）
 status: approved
-updated: 2026-12-21
+updated: 2026-12-23
 ---
 
 # 詳細設計書（管理グループとポリシー）
@@ -142,6 +142,13 @@ flowchart LR
   （与えた後も、関連付けの権限がないと断られた。同じ日）。IPAM Pool User を、ネットワークの管理（AVNM）を範囲にして与える
   （`config/policy-roles.yaml` に足した）。
   VNet を作る ID（払い出し）も、プランへの参加の権限が要る（[DES-006](DES-006-vending.md) の 10 章）。
+- 仮想マシンの監視と変更履歴を配る割り当て（`vm_insights` と `change_tracking`）の修復用の ID は、基盤の監視エージェントの ID を
+  仮想マシンに付ける権限（`Microsoft.ManagedIdentity/userAssignedIdentities/assign/action`）と、仮想マシンを変更履歴の
+  データ収集ルールに関連付ける権限が要る。ライブラリは VM Insights のルールへのロールしか出さないので、`modules/policy` が、
+  マネージド ID オペレーターを監視エージェントの ID だけに、監視の共同作成者を変更履歴のルールだけに与える。
+  検証用の階層では与えない。与える前は、払い出しの仮想マシンの修復が、権限がないと断られた（`production`、2026-12-20）。
+- 修復用の ID が、割り当ての値で指す基盤のリソースの、どれにもロールを持つことは、plan の検査が確かめる。
+  ライブラリの更新で、ロールの足りない割り当てが増えても、修復が動く前に分かる。
 - 独自の定義のルールは、Azure に置くまで、書き方の誤りが分からない。検証用の階層へ先に置くことで、
   本番に進む前に見つける。よくある誤り（`count` の中で、別の配列を数える）は、単体テストでも見つける。
 
@@ -191,12 +198,18 @@ ALZ の割り当ては、ログの保存先などを仮の値で持っている�
 | `ddos_protection`（`network` のとき） | `Enable-DDoS-VNET` | 割り当てない | 割り当てる |
 | `vm_insights` | `Deploy-VM-Monitoring`、`Deploy-VMSS-Monitoring`、`Deploy-vmHybr-Monitoring` | 割り当てない | 割り当てる |
 | `change_tracking` | `Deploy-VM-ChangeTrack`、`Deploy-VMSS-ChangeTrack`、`Deploy-vmArc-ChangeTrack` | 割り当てない | 割り当てる |
-| `vm_backup` | `Deploy-VM-Backup` | 割り当てない | 割り当てる |
+| `vm_backup`（いまは有効にできない） | `Deploy-VM-Backup` | 割り当てない | 割り当てない |
 | `amba` | AMBA のアラートを作る割り当て（`Deploy-AMBA-*` のうち、通知とサービス正常性を除く 13 個） | 割り当てない | 割り当てる |
 | `resource_logs_all` | `Deploy-Diag-LogsCat`（すべての種類の診断ログを送る） | 割り当てない | 割り当てる |
 | `resource_logs_all`（無効のとき） | `Deploy-Diag-LogsAudit`（監査の種類だけを送る） | 割り当てる | 割り当てない |
 
 診断ログは取り込んだ量に応じて費用がかかる。`free` は監査の種類だけを集める。
+
+`vm_backup` は、いまは有効にできない。設定の検証が断り、ポータルでは選べない（`schemas/toggles.schema.json` の `x-unavailable`）。
+`Deploy-VM-Backup` が作る保管庫（Recovery Services コンテナー）は、公開ネットワークからのアクセスを許し、カスタマー マネージド キーを
+使わないので、`Deny-Public-Endpoints`（`AsrVaultDenyPublicIP`）と `Enforce-Encrypt-CMK0`（`Deny-Backup-Cmk`）が断る。
+修復は毎回失敗する（`production`、2026-12-20）。ポリシーのパラメーターでは、作る保管庫の設定を変えられない。
+バックアップが要る仮想マシンには、利用者が、ガードレールに合う保管庫を作って設定する。
 
 切り替え項目を無効にすると割り当ては外れるが、ポリシーがすでに作ったものは残る。残るものの扱いは次のとおり。
 

@@ -49,14 +49,14 @@ def validate_config(paths: RepoPaths, *, strict: bool = False) -> list[Problem]:
     problems = schema.validate(platform, "platform.schema.json", paths.schemas, platform_source)
     problems += schema.validate(settings, "settings.schema.json", paths.schemas, settings_source)
 
-    toggle_keys = list(config.read_toggle_definitions(paths.schemas))
+    definitions = config.read_toggle_definitions(paths.schemas)
     profiles: dict[str, Any] = {}
     for profile_path in sorted((paths.config / "profiles").glob("*.yaml")):
         profile = config.read_yaml(profile_path)
         profiles[profile_path.stem] = profile
         source = paths.relative(profile_path)
         found = schema.validate(profile, "profile.schema.json", paths.schemas, source)
-        problems += found or _check_profile(profile["toggles"], toggle_keys, source)
+        problems += found or _check_profile(profile["toggles"], definitions, source)
 
     problems += _check_optional_files(paths)
 
@@ -74,7 +74,9 @@ def validate_config(paths: RepoPaths, *, strict: bool = False) -> list[Problem]:
             )
         )
         return problems
-    problems += _check_toggles(profiles[settings["profile"]]["toggles"], settings, settings_source)
+    problems += _check_toggles(
+        profiles[settings["profile"]]["toggles"], settings, definitions, settings_source
+    )
 
     region_problems = _check_regions(settings, settings_source)
     region_problems += _check_control_plane_region(paths, settings, settings_source)
@@ -1198,7 +1200,25 @@ def _check_subscriptions(platform: Mapping[str, Any], source: str) -> list[Probl
     ]
 
 
-def _check_profile(toggles: Mapping[str, Any], keys: Iterable[str], source: str) -> list[Problem]:
+def _unavailable(
+    toggles: Mapping[str, Any], definitions: Mapping[str, Any], source: str
+) -> list[Problem]:
+    """いまは有効にできない項目（スキーマの x-unavailable）を、有効にしているもの。"""
+    return [
+        Problem(
+            source,
+            f"/toggles/{key}",
+            f"いまは有効にできません。{item['x-unavailable']}",
+            english=f"It cannot be enabled for now. {item['x-en']['x-unavailable']}",
+        )
+        for key, item in definitions.items()
+        if "x-unavailable" in item and toggles.get(key)
+    ]
+
+
+def _check_profile(
+    toggles: Mapping[str, Any], definitions: Mapping[str, Any], source: str
+) -> list[Problem]:
     """プロファイルは、すべての切り替え項目に値を書く。"""
     problems = [
         Problem(
@@ -1207,7 +1227,7 @@ def _check_profile(toggles: Mapping[str, Any], keys: Iterable[str], source: str)
             f"切り替え項目 '{key}' の値がありません",
             english=f"The toggle '{key}' has no value",
         )
-        for key in keys
+        for key in definitions
         if key not in toggles
     ]
     if toggles.get("log_replication") and toggles.get("vm_insights"):
@@ -1227,7 +1247,7 @@ def _check_profile(toggles: Mapping[str, Any], keys: Iterable[str], source: str)
         Problem(source, "/toggles", ja, english=en) for _, ja, en in _bad_combinations(toggles)
     ]
     problems += _check_defender_plans(toggles.get("defender_plans", []), source, "/toggles")
-    return problems
+    return problems + _unavailable(toggles, definitions, source)
 
 
 def _bad_combinations(toggles: Mapping[str, Any]) -> list[tuple[set[str], str, str]]:
@@ -1275,6 +1295,7 @@ def _bad_combinations(toggles: Mapping[str, Any]) -> list[tuple[set[str], str, s
 def _check_toggles(
     profile: Mapping[str, Any],
     settings: Mapping[str, Any],
+    definitions: Mapping[str, Any],
     source: str,
 ) -> list[Problem]:
     """基盤の構成（プロファイルの値に、基盤の設定で変えた項目を重ねたもの）。
@@ -1328,7 +1349,7 @@ def _check_toggles(
             )
     if "defender_plans" in changed:
         problems += _check_defender_plans(changed["defender_plans"], source, "/toggles")
-    return problems
+    return problems + _unavailable(changed, definitions, source)
 
 
 # タグの名前。Azure は < > % & \ ? / を断る。Private DNS ゾーンは、空白と、数字で始まる名前も断る。

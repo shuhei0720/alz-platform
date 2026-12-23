@@ -241,7 +241,7 @@ plan にそれ以外があれば、plan の検査が失敗します（[ADR-0023]
 プロファイルから変えたい項目だけを、同じファイルの `toggles` に書きます。
 入力を YAML にし、高額な部品をプロファイルで切り替えることは [ADR-0004](../adr/ADR-0004-yaml-and-profiles.md) で、
 項目ごとに変えられるようにすることは [ADR-0035](../adr/ADR-0035-toggles-can-be-changed-one-by-one.md) で決めました。
-プロファイルだけでは、「Defender のプランだけ減らす」「VM のバックアップだけ止める」ができず、
+プロファイルだけでは、「Defender のプランだけ減らす」「VM の監視だけ止める」ができず、
 プロファイルのファイルを足すしかなかったからです。上書きを 1 か所（`toggles`）に限るので、いまの値は 2 つのファイルを読めば分かります。
 
 設定を読む処理は、Terraform（[modules/config](../../modules/config/main.tf)）と Python（[src/alzkit/config.py](../../src/alzkit/config.py)）の両方にあります。

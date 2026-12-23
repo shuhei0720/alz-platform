@@ -12,7 +12,7 @@ from __future__ import annotations
 import datetime
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Container, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -259,7 +259,7 @@ def outside_declared_types(
 # --- ロール割り当て ---------------------------------------------------------
 
 ROLE_ASSIGNMENT_TYPE = "Microsoft.Authorization/roleAssignments"
-# 自分で自分の権限を広げられるロール。CI 用の ID には与えない。
+# 自分で自分の権限を広げられるロール。CI 用の ID には、決めた範囲でだけ与える。
 OWNER_LIKE_ROLES = frozenset({roles.OWNER, roles.USER_ACCESS_ADMINISTRATOR})
 
 
@@ -271,6 +271,8 @@ class PlannedRoleAssignment:
     has_condition: bool
     principal_type: str | None = None
     """割り当て先の種類。plan に書かれていなければ None。"""
+    scope: str | None = None
+    """割り当てる範囲（リソース ID、小文字）。plan の時点で決まっていなければ None。"""
 
 
 def _mapping(value: Any) -> Mapping[str, Any]:
@@ -287,6 +289,7 @@ def role_assignments(changes: list[Change]) -> list[PlannedRoleAssignment]:
         unknown_body = _mapping(change.after_unknown).get("body")
         unknown = _mapping(_mapping(unknown_body).get("properties"))
         role_definition_id = properties.get("roleDefinitionId")
+        scope = _mapping(change.after).get("parent_id")
         found.append(
             PlannedRoleAssignment(
                 address=change.address,
@@ -300,14 +303,28 @@ def role_assignments(changes: list[Change]) -> list[PlannedRoleAssignment]:
                 or unknown.get("condition") is True
                 or unknown_body is True,
                 principal_type=properties.get("principalType"),
+                scope=scope.lower() if isinstance(scope, str) else None,
             )
         )
     return found
 
 
-def owner_like(assignments: list[PlannedRoleAssignment]) -> list[PlannedRoleAssignment]:
-    """所有者に相当するロールの割り当て。ロールが決まっていないものも含める。"""
-    return [item for item in assignments if item.role is None or item.role in OWNER_LIKE_ROLES]
+def owner_like(
+    assignments: list[PlannedRoleAssignment], owned: Container[str | None] = ()
+) -> list[PlannedRoleAssignment]:
+    """所有者に相当するロールの割り当て。ロールが決まっていないものも含める。
+
+    `owned` は、所有者にしてよい範囲（小文字）。ここでの所有者は、一覧に入れない。
+    ユーザーアクセス管理者は、範囲によらず入れる。
+    """
+    return [
+        item
+        for item in assignments
+        if item.role is None
+        or (
+            item.role in OWNER_LIKE_ROLES and not (item.role == roles.OWNER and item.scope in owned)
+        )
+    ]
 
 
 def unconditional_delegations(

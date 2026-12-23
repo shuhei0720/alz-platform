@@ -16,7 +16,7 @@ from alzkit.paths import RepoPaths
 # かな、漢字、全角の記号。
 JAPANESE = re.compile(r"[\u3000-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff00-\uffef]")
 # 画面と文書に出す文言。英語の訳は、同じ場所の x-en に、同じキーで置く（ADR-0048）。
-TRANSLATED_KEYS = ("title", "description", "x-cost")
+TRANSLATED_KEYS = ("title", "description", "x-cost", "x-unavailable")
 
 
 def test_all_schemas_load(repo: RepoPaths) -> None:

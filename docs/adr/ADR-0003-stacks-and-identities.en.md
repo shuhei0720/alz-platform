@@ -2,8 +2,8 @@
 id: ADR-0003
 title: Separate stacks, state and identities by trust boundary
 status: approved
-updated: 2026-12-18
-source_hash: "7349ed4a0807"
+updated: 2026-12-23
+source_hash: "079af4e12849"
 ---
 
 # ADR-0003: Separate stacks, state and identities by trust boundary
@@ -39,4 +39,6 @@ If the whole platform is handled with one state and one identity, the following 
   The roles they can assign are narrowed with conditions, but the path cannot be removed. Bootstrap has unconditioned permissions
   on the top management group of the platform so that it can move subscriptions between management groups
   ([ADR-0021](ADR-0021-hierarchy-is-built-by-bootstrap.en.md)).
+- management and connectivity are made Owner of the platform subscriptions they are responsible for (without conditions). This is needed to enable
+  the protection of Defender for Cloud ([ADR-0016](ADR-0016-defender-for-cloud.en.md)). They cannot reach outside those subscriptions.
 - Changing the naming rules affects every stack that depends on them.

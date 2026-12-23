@@ -2,7 +2,7 @@
 id: DES-005
 title: 詳細設計書（ネットワーク）
 status: approved
-updated: 2026-12-22
+updated: 2026-12-23
 ---
 
 # 詳細設計書（ネットワーク）
@@ -507,12 +507,12 @@ flowchart LR
 
 | ID | 範囲 | ロール | 用途 |
 |:--|:--|:--|:--|
-| connectivity | 接続用サブスクリプション | 共同作成者 | このスタックのリソースの作成と削除 |
+| connectivity | 接続用サブスクリプション | 所有者 | このスタックのリソースの作成と削除、Defender for Cloud の「機密データの検出」の有効化（[ADR-0016](../adr/ADR-0016-defender-for-cloud.md)）、カスタムの Private DNS ゾーンの置き場所で vending に権限を渡すこと（6.2） |
 | connectivity | 最上位の管理グループ（`alz`） | `alz-network-manager-scope` | AVNM の範囲に、この管理グループを指定する |
 | connectivity | 管理用サブスクリプション | `alz-log-destination` | 接続用サブスクリプションのアクティビティログの送り先に、運用ログのワークスペースを指定する |
 | connectivity | 管理用サブスクリプション | `alz-flow-log-destination` | ハブのフローログの書き込み先に、運用ログのリソースグループのストレージを指定する。Traffic Analytics が有効なときは、そのデータ収集ルールとエンドポイントを作る |
 
-`production` の部品も、接続用サブスクリプションの共同作成者で作れる。払い出しごとのルールのまとまりと、GatewaySubnet の経路は、
+`production` の部品も、この権限で作れる。払い出しごとのルールのまとまりと、GatewaySubnet の経路は、
 vending の ID が作る（[DES-006](DES-006-vending.md)）。
 
 AVNM の範囲に管理グループを指定するには、その管理グループで「仮想ネットワークへの書き込み」を

@@ -2,7 +2,7 @@
 id: DES-002
 title: 詳細設計書（常設部分の土台）
 status: approved
-updated: 2026-12-22
+updated: 2026-12-23
 ---
 
 # 詳細設計書（常設部分の土台）
@@ -141,12 +141,11 @@ job_workflow_ref: <所有者>/<リポジトリ>/.github/workflows/terraform.yaml
 | governance | リソース ポリシー共同作成者 | `alz`、`alz-canary` | |
 | governance | ロールベースのアクセス制御の管理者 | `alz`、`alz-canary` | 下の 3 つをすべて満たす割り当てだけ |
 | governance | ストレージ BLOB データ共同作成者 | `tfstate-policy-canary`、`tfstate-policy` | |
-| management | 共同作成者 | 管理用、セキュリティ用のサブスクリプション | |
+| management | 所有者 | 管理用、セキュリティ用のサブスクリプション | なし。Defender for Cloud の「機密データの検出」を有効にするのに、ロールを割り当てる権限が要る（[ADR-0016](../adr/ADR-0016-defender-for-cloud.md)） |
 | management | コスト管理の共同作成者 | 接続用のサブスクリプション（ID 用があれば、それも） | |
 | management | 監視の共同作成者 | `alz` | 管理グループの診断設定のため |
 | management | ストレージ BLOB データ共同作成者 | `tfstate-log-archive`、`tfstate-management` | |
-| connectivity | 共同作成者 | 接続用のサブスクリプション | |
-| connectivity | ロールベースのアクセス制御の管理者 | 接続用のサブスクリプション | 割り当て先は vending だけ、ロールは `alz-vending-dns` と、ロールベースのアクセス制御の管理者だけ（条件）。カスタムの Private DNS ゾーンの置き場所で、vending に権限を渡すため（[ADR-0039](../adr/ADR-0039-private-dns-zones-in-landing-zones.md)） |
+| connectivity | 所有者 | 接続用のサブスクリプション | なし。理由は management と同じ。カスタムの Private DNS ゾーンの置き場所で、vending に権限を渡すのにも使う（[ADR-0039](../adr/ADR-0039-private-dns-zones-in-landing-zones.md)） |
 | connectivity | 閲覧者 | vending の ID（`id-alz-cicd-vending`） | 上の割り当てのため、オブジェクト ID を読む |
 | connectivity | `alz-network-manager-scope`（このスタックが作るロール） | `alz` | 操作は「仮想ネットワークへの書き込み」だけ。下の説明 |
 | connectivity | `alz-log-destination`（このスタックが作るロール） | 管理用のサブスクリプション | 操作は 2 個。アクティビティログの送り先に、運用ログのワークスペースを指定する。ログは読めない |
@@ -212,8 +211,10 @@ governance がロールを割り当て・削除できるのは、次をすべて
 - state がまだないスタックでは、`terraform init` が空の state を書き込もうとして、読み取り専用の ID では失敗する。
   plan のジョブは state の有無を先に確かめ、なければ手元の空の state から plan を作る。
   state を最初に作るのは、apply のジョブ（スタック用の ID）。
-- 所有者に相当するロールを持つ CI 用の ID は、bootstrap だけにする。`bootstrap` スタックは、
-  ほかの ID に所有者とユーザー アクセス管理者を与えない。plan の検査と実環境テストが確かめる。
+- 管理グループの範囲で、所有者に相当するロールを持つ CI 用の ID は、bootstrap だけにする。サブスクリプションの範囲で
+  所有者になるのは、management（管理用とセキュリティ用）、connectivity（接続用）、vending（払い出したもの）だけにする。
+  `bootstrap` スタックは、決めた 3 つの基盤用サブスクリプションの外では、ほかの ID に所有者を与えない。
+  ユーザー アクセス管理者は、どこでも与えない。plan の検査と実環境テストが確かめる。
 - 管理グループを作る ID と、サブスクリプションを動かす ID は bootstrap にする。governance には作らせない。
   管理グループを作った ID は、その管理グループの所有者になる。サブスクリプションを動かすには、
   条件のないロール割り当ての権限が要る。どちらも、governance の条件を無意味にする
@@ -223,9 +224,12 @@ governance がロールを割り当て・削除できるのは、次をすべて
   基盤用サブスクリプションは `alz` の下に置き、権限は階層から継承する。
 - スタックごとに、扱ってよいリソースの種類を `config/stacks.yaml` に書く。
   強い権限の ID で apply するスタックに、関係のないリソースを紛れ込ませないため。
-- management は、基盤のリソース（ログの保存先など）を作る。共同作成者は、ロールの割り当てと
-  ポリシーの変更ができないので、自分の権限を広げられない。予算だけを置くサブスクリプションには、
+- management は、基盤のリソース（ログの保存先など）を作る。予算だけを置くサブスクリプションには、
   予算を扱うロールだけを与える（[DES-004](DES-004-management.md)）。
+- management と connectivity は、はじめは共同作成者だった。共同作成者は自分の権限を広げられないので、そのほうが安全だが、
+  Defender for Cloud の「機密データの検出」が有効にならなかった（[ADR-0016](../adr/ADR-0016-defender-for-cloud.md)）。
+  所有者にしても、管理グループに割り当てたポリシーは変えられず、適用除外も作れない
+  （サブスクリプションの所有者だけの ID では、Azure が断る。[ADR-0033](../adr/ADR-0033-users-own-their-subscription.md)）。
 - ネットワークの管理（AVNM）の範囲に管理グループを指定するには、その管理グループで
   「仮想ネットワークへの書き込み」（`Microsoft.Network/virtualNetworks/write`）を許可されている必要がある
   （ないと、作成が `LinkedAuthorizationFailed` で失敗する。実環境で確かめた）。
@@ -249,9 +253,10 @@ governance がロールを割り当て・削除できるのは、次をすべて
   ほかの変更より慎重にレビューする。
 - connectivity は、`alz` の下のすべてのサブスクリプションで、仮想ネットワークを作成・変更できる
   （削除はできない）。AVNM の範囲に管理グループを指定するための Azure の要件で、AVNM を使う限りなくせない。
-- connectivity は、vending に、ロールを割り当てる権限を渡せる（割り当て先とロールは条件で絞る）。渡す権限に付ける
-  条件（vending が割り当てられるロール）までは、Azure の条件で縛れない。接続のスタックが書き、plan の検査が確かめる。
-  `stacks/connectivity/dns.tf` の変更は、慎重にレビューする。
+- management と connectivity は、受け持つ基盤用サブスクリプションの中で、だれにでも、どのロールでも割り当てられる。
+  使えるのは、`main` の内容で動く apply のジョブだけ（[ADR-0034](../adr/ADR-0034-apply-identities-trust-only-main.md)）。
+  割り当てを変える `.tf`（`stacks/connectivity/dns.tf` など）は、慎重にレビューする。接続のスタックが vending に渡すロールと、
+  その条件は、plan の検査が確かめる。
 - vending は、払い出したすべてのサブスクリプションの所有者で、利用者のリソースも変更できる。
   管理グループ共同作成者として、`alz` の下の管理グループを作成・変更・削除することもできる
   （サブスクリプションを動かせるのは、自分が所有者のものだけ）。`stacks/landing-zones` の変更は、慎重にレビューする。
@@ -324,12 +329,13 @@ flowchart LR
 | 作り直すと影響が大きい種類のリソースを、許可なく削除・作り直ししない。払い出しのスタックの許可は、払い出しの名前つきで書く。切り替え項目を無効にして消える部品（`TOGGLED_RESOURCES`）の削除は、許可がなくても通す（作り直しは止める） | すべて |
 | 宣言した種類（`config/stacks.yaml` の `resource_types`）のリソースだけを扱う | すべて |
 | 宣言したもの（同 `resource_providers`）のほかに、リソースプロバイダーを登録しない。登録のほかの操作を呼ばない | すべて |
-| CI 用の ID に、所有者に相当するロールを与えない | `bootstrap` |
+| CI 用の ID を所有者にするのは、決めた 3 つの基盤用サブスクリプションだけ。ユーザー アクセス管理者は与えない | `bootstrap`、`connectivity` |
 | ロールを割り当てる権限は、必ず条件つきで与える | `bootstrap` |
 | 作るロールは、操作を 1 つずつ列挙する（ワイルドカードと権限の管理を含まない。権限の管理で入れてよいのは、ポリシーの割り当ての読み取りと、適用除外の対象への指定だけ） | `bootstrap` |
 | 作るロールの操作と、ID ごとのロール割り当てが、実環境テストと同じ設計（`tests/spec/role_designs.py`）どおり | `bootstrap` |
 | 作るポリシーの適用除外に、期限がある | すべて |
 | ポリシーのマネージド ID に割り当てるロールが、`config/policy-roles.yaml` にある | `policy-canary`、`policy` |
+| ポリシーのマネージド ID が、割り当ての値で指す基盤のリソースの、どれにもロールを持つ | `policy` |
 | ロール割り当てに、割り当て先の種類を書いている | `policy-canary`、`policy` |
 | ポリシーの割り当てに、ライブラリの仮の値が残っていない | すべて |
 

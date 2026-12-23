@@ -5,7 +5,7 @@ status: approved
 updated: 2026-12-21
 summary: What this platform is, and why it has this shape. The always-on part, stacks, profiles, and principles
 minutes: 30
-source_hash: "4e17db77c5c7"
+source_hash: "ff53c9ff783b"
 ---
 
 # Overview and philosophy
@@ -242,7 +242,7 @@ The profile to use is chosen with `profile` in `config/settings.yaml`.
 Only the items you want to change from the profile are written in `toggles` in the same file.
 Making the input YAML and switching expensive parts by profile was decided in [ADR-0004](../adr/ADR-0004-yaml-and-profiles.en.md),
 and making each item changeable on its own was decided in [ADR-0035](../adr/ADR-0035-toggles-can-be-changed-one-by-one.en.md).
-With profiles alone, you could not "reduce only the Defender plans" or "stop only VM backups";
+With profiles alone, you could not "reduce only the Defender plans" or "stop only VM monitoring";
 the only way was to add another profile file. Overrides are limited to one place (`toggles`), so reading the two files tells you the current values.
 
 The code that reads the settings exists in both Terraform ([modules/config](../../modules/config/main.tf)) and Python ([src/alzkit/config.py](../../src/alzkit/config.py)).

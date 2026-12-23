@@ -1105,8 +1105,13 @@ def test_composition_writes_only_what_differs_from_the_profile(
     assert production["firewall"] is True
     assert production["vm_insights"] is True
 
-    # 画面は、しないにした項目（vm_backup）を送らない。
-    toggles = {key: item for key, item in production.items() if key != "vm_backup"}
+    # 有効にできない項目は、画面で選べない。その理由も出す。
+    assert production["vm_backup"] is False
+    fields = form["schema"]["properties"]["toggles"]["properties"]
+    assert [key for key, field in fields.items() if "x-unavailable" in field] == ["vm_backup"]
+
+    # 画面は、しないにした項目（change_tracking）を送らない。
+    toggles = {key: item for key, item in production.items() if key != "change_tracking"}
     wanted = {"profile": "production", "toggles": toggles}
     found = requests.submit(
         TANAKA, "toggles", "", wanted, "本番に近い構成で、ログの集め方を確かめる。"
@@ -1117,7 +1122,7 @@ def test_composition_writes_only_what_differs_from_the_profile(
     after = config.parse_yaml(pull["changed"][SETTINGS_FILE])
     assert after["profile"] == "production"
     # 書くのは、production の値から変えたものだけ。
-    assert after["toggles"] == {"vm_backup": False}
+    assert after["toggles"] == {"change_tracking": False}
     # 何が変わるかは、どの値になるかで出す。
     changes = [(change.label, change.before, change.after) for change in found.changes]
     assert ("プロファイル", "free", "production") in changes

@@ -5,7 +5,7 @@ status: approved
 updated: 2026-12-22
 summary: How logs are collected, per-subscription settings, Defender, Sentinel, AMBA, immutable export, budgets, and notices
 minutes: 35
-source_hash: "101820911e18"
+source_hash: "15ea2e28c502"
 ---
 
 # Logs and security
@@ -144,6 +144,7 @@ A data collection rule (an Azure Monitor setting that decides what to collect fr
 | `changetracking` | When the toggle `change_tracking` is enabled | Changes to files, software, and services, and inventory |
 
 Policies switched by the toggles `vm_insights` and `change_tracking` associate the rules with virtual machines and assign the identity for the monitor agent (`id-<root_id>-ama-<short name>`).
+The `policy` stack gives roles so that the remediation identities of the policies can use this identity and the rules (`vm_agent_role_assignments` in [modules/policy/main.tf](../../modules/policy/main.tf)).
 
 ### Entra ID logs
 

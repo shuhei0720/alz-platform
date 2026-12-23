@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import pytest
+import role_designs
 
-from alzkit import plan, roles
+from alzkit import config, plan, roles
+
+from .conftest import REPO_ROOT
 
 # CI 用の ID にロールを与えるスタック。接続のスタックは、カスタムの Private DNS ゾーンの置き場所で、
 # vending に権限を渡す（stacks/connectivity/dns.tf）。
@@ -18,16 +21,26 @@ def _lines(found: list[plan.PlannedRoleAssignment]) -> str:
 
 
 @pytest.mark.req("FR-IAM-04")
-def test_cicd_identities_do_not_get_owner_like_roles(
+def test_cicd_identities_own_only_their_platform_subscriptions(
     changes: list[plan.Change], stack: str | None
 ) -> None:
-    """CI 用の ID に、所有者とユーザーアクセス管理者を与えないこと。"""
+    """CI 用の ID を所有者にするのは、決めた基盤用サブスクリプションだけであること。
+
+    どの ID を、どのサブスクリプションの所有者にするかは、test_bootstrap_roles.py が確かめる。
+    ユーザーアクセス管理者は、どこでも与えない。接続のスタックは、所有者も与えない。
+    """
     if stack not in CICD_STACKS:
         pytest.skip("CI 用の ID にロールを与えるスタックだけが対象")
-    found = plan.owner_like(plan.role_assignments(changes))
+    owned = (
+        role_designs.owned_subscription_scopes(config.load(REPO_ROOT / "config"))
+        if stack == "bootstrap"
+        else set()
+    )
+    found = plan.owner_like(plan.role_assignments(changes), owned)
 
-    assert not found, "CI 用の ID に、所有者に相当するロールを与えようとしています:\n" + _lines(
-        found
+    assert not found, (
+        "CI 用の ID に、決めた範囲の外で、所有者に相当するロールを与えようとしています:\n"
+        + _lines(found)
     )
 
 

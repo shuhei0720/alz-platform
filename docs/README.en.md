@@ -10,7 +10,7 @@ The same content can also be read in the self-service portal ("Documents" and "L
 |:--|:--|:--|:--|
 | ADR-0001 | [Make the repository public](adr/ADR-0001-public-repository.en.md) | Approved | 2026-12-17 |
 | ADR-0002 | [Use only the azapi provider for Terraform](adr/ADR-0002-azapi-only.en.md) | Approved | 2026-12-19 |
-| ADR-0003 | [Separate stacks, state and identities by trust boundary](adr/ADR-0003-stacks-and-identities.en.md) | Approved | 2026-12-18 |
+| ADR-0003 | [Separate stacks, state and identities by trust boundary](adr/ADR-0003-stacks-and-identities.en.md) | Approved | 2026-12-23 |
 | ADR-0004 | [Input is written in YAML, and costly parts are switched with profiles](adr/ADR-0004-yaml-and-profiles.en.md) | Approved | 2026-12-19 |
 | ADR-0005 | [Manage the network with Azure Virtual Network Manager](adr/ADR-0005-network-manager.en.md) | Approved | 2026-12-19 |
 | ADR-0006 | [Enable fallback to the internet for Private DNS](adr/ADR-0006-dns-internet-fallback.en.md) | Approved | 2026-12-18 |
@@ -23,12 +23,12 @@ The same content can also be read in the self-service portal ("Documents" and "L
 | ADR-0013 | [Keep documents in the repository and show them in the portal](adr/ADR-0013-documentation.en.md) | Approved | 2026-12-22 |
 | ADR-0014 | [Keep the always-on part outside the platform, so that the platform can be created and destroyed](adr/ADR-0014-control-plane-outside-landing-zone.en.md) | Approved | 2026-12-17 |
 | ADR-0015 | [Allocate the platform cost in proportion to each user's cost](adr/ADR-0015-platform-cost-allocation.en.md) | Approved | 2026-12-18 |
-| ADR-0016 | [Terraform sets the Defender for Cloud plans and notification contacts, and exemptions are managed with requests and pull requests](adr/ADR-0016-defender-for-cloud.en.md) | Approved | 2026-12-20 |
+| ADR-0016 | [Terraform sets the Defender for Cloud plans and notification contacts, and exemptions are managed with requests and pull requests](adr/ADR-0016-defender-for-cloud.en.md) | Approved | 2026-12-23 |
 | ADR-0017 | [The portal builds the cost and compliance dashboards and the scheduled notifications by reading Azure](adr/ADR-0017-dashboards-and-notifications.en.md) | Approved | 2026-12-19 |
 | ADR-0018 | [Choose the cheaper method when it meets the same requirements](adr/ADR-0018-cost-efficiency.en.md) | Approved | 2026-12-19 |
 | ADR-0019 | [Check the whole path from request to use with mock users and a sample app](adr/ADR-0019-mock-users-and-sample-apps.en.md) | Approved | 2026-12-20 |
 | ADR-0020 | [The architecture diagram is drawn every time from the live environment and the run status](adr/ADR-0020-live-architecture-diagram.en.md) | Approved | 2026-12-18 |
-| ADR-0021 | [Build the management group hierarchy with the bootstrap identity, and let governance handle only policies](adr/ADR-0021-hierarchy-is-built-by-bootstrap.en.md) | Approved | 2026-12-18 |
+| ADR-0021 | [Build the management group hierarchy with the bootstrap identity, and let governance handle only policies](adr/ADR-0021-hierarchy-is-built-by-bootstrap.en.md) | Approved | 2026-12-23 |
 | ADR-0022 | [The state storage is protected from deletion by a policy, not a delete lock](adr/ADR-0022-state-storage-protected-by-policy.en.md) | Approved | 2026-12-18 |
 | ADR-0023 | [Each stack declares and registers its resource providers](adr/ADR-0023-resource-providers-declared-per-stack.en.md) | Approved | 2026-12-20 |
 | ADR-0024 | [Deploy policies after the platform resources, and destroy them first](adr/ADR-0024-policy-after-platform-resources.en.md) | Approved | 2026-12-20 |
@@ -46,10 +46,10 @@ The same content can also be read in the self-service portal ("Documents" and "L
 | ADR-0036 | [Agents use Foundry projects as the unit of read scope, and their definitions and models are decided in the repository](adr/ADR-0036-agents-on-foundry-projects.en.md) | Approved | 2026-12-21 |
 | ADR-0037 | [Reservation purchases are written in the landing zone definition and bought by a dedicated stack after approval](adr/ADR-0037-reservation-purchases.en.md) | Approved | 2026-12-19 |
 | ADR-0038 | [Teams and app registrations are created from definitions with the msgraph provider, and team administrators change the members in the portal](adr/ADR-0038-teams-in-entra.en.md) | Approved | 2026-12-22 |
-| ADR-0039 | [Users' subscriptions hold only the Private DNS zones that services create; the platform creates other zones in the connectivity subscription](adr/ADR-0039-private-dns-zones-in-landing-zones.en.md) | Approved | 2026-12-19 |
+| ADR-0039 | [Users' subscriptions hold only the Private DNS zones that services create; the platform creates other zones in the connectivity subscription](adr/ADR-0039-private-dns-zones-in-landing-zones.en.md) | Approved | 2026-12-23 |
 | ADR-0040 | [Enable Microsoft Sentinel on a dedicated workspace in the security subscription, and send it only free logs and Entra ID logs](adr/ADR-0040-sentinel.en.md) | Approved | 2026-12-21 |
 | ADR-0041 | [Collect VNet flow logs on every VNet, regardless of the profile. The destination is per-region storage in the operations log resource group](adr/ADR-0041-flow-logs.en.md) | Approved | 2026-12-19 |
-| ADR-0042 | [The immutable export destination for audit logs belongs to a stack that is kept when the platform is destroyed. Retention policies are locked only when export is on](adr/ADR-0042-log-archive.en.md) | Approved | 2026-12-19 |
+| ADR-0042 | [The immutable export destination for audit logs belongs to a stack that is kept when the platform is destroyed. Retention policies are locked only when export is on](adr/ADR-0042-log-archive.en.md) | Approved | 2026-12-23 |
 | ADR-0043 | [Do not put the platform's PaaS inside a Network Security Perimeter](adr/ADR-0043-no-network-security-perimeter.en.md) | Approved | 2026-12-19 |
 | ADR-0044 | [AMBA alerts are created by the library's policies; Terraform owns the notification recipients and the cleanup](adr/ADR-0044-amba.en.md) | Approved | 2026-12-21 |
 | ADR-0045 | [VNets for AI workloads keep the Azure default DNS and link directly to the zones and the ruleset](adr/ADR-0045-ai-workload-network.en.md) | Approved | 2026-12-20 |
@@ -57,11 +57,11 @@ The same content can also be read in the self-service portal ("Documents" and "L
 | ADR-0047 | [Before removing costly parts, the side that uses them lets go first](adr/ADR-0047-detach-before-removal.en.md) | Approved | 2026-12-20 |
 | ADR-0048 | [Provide the documents and the portal in two languages, Japanese and English](adr/ADR-0048-bilingual-documents-and-portal.en.md) | Approved | 2026-12-20 |
 | ADR-0049 | [Change the firewall SKU by creating the policy again](adr/ADR-0049-firewall-sku-change.en.md) | Approved | 2026-12-22 |
-| DES-001 | [Architecture (overall design)](design/DES-001-architecture.en.md) | Approved | 2026-12-22 |
-| DES-002 | [Detailed design (base of the always-on part)](design/DES-002-control-plane.en.md) | Approved | 2026-12-22 |
-| DES-003 | [Detailed design (management groups and policies)](design/DES-003-governance.en.md) | Approved | 2026-12-21 |
-| DES-004 | [Detailed design (log platform, notifications, budgets)](design/DES-004-management.en.md) | Approved | 2026-12-22 |
-| DES-005 | [Detailed design (network)](design/DES-005-network.en.md) | Approved | 2026-12-22 |
+| DES-001 | [Architecture (overall design)](design/DES-001-architecture.en.md) | Approved | 2026-12-23 |
+| DES-002 | [Detailed design (base of the always-on part)](design/DES-002-control-plane.en.md) | Approved | 2026-12-23 |
+| DES-003 | [Detailed design (management groups and policies)](design/DES-003-governance.en.md) | Approved | 2026-12-23 |
+| DES-004 | [Detailed design (log platform, notifications, budgets)](design/DES-004-management.en.md) | Approved | 2026-12-23 |
+| DES-005 | [Detailed design (network)](design/DES-005-network.en.md) | Approved | 2026-12-23 |
 | DES-006 | [Detailed design (vending)](design/DES-006-vending.en.md) | Approved | 2026-12-22 |
 | DES-007 | [Detailed design (portal)](design/DES-007-portal.en.md) | Approved | 2026-12-22 |
 | DES-008 | [Detailed design (teams and app registrations)](design/DES-008-teams.en.md) | Approved | 2026-12-22 |
@@ -72,16 +72,16 @@ The same content can also be read in the self-service portal ("Documents" and "L
 | LRN-003 | [Logs and security](learn/LRN-003-logs-and-security.en.md) | Approved | 2026-12-22 |
 | LRN-004 | [Network](learn/LRN-004-network.en.md) | Approved | 2026-12-22 |
 | LRN-005 | [Vending and teams](learn/LRN-005-vending-and-teams.en.md) | Approved | 2026-12-22 |
-| LRN-006 | [Pipelines and identities](learn/LRN-006-pipelines-and-identities.en.md) | Approved | 2026-12-22 |
+| LRN-006 | [Pipelines and identities](learn/LRN-006-pipelines-and-identities.en.md) | Approved | 2026-12-23 |
 | LRN-007 | [Finding your way around the code](learn/LRN-007-code-walkthrough.en.md) | Approved | 2026-12-22 |
 | LRN-008 | [Operations](learn/LRN-008-operations.en.md) | Approved | 2026-12-22 |
 | LRN-009 | [Using the portal](learn/LRN-009-portal-operations.en.md) | Approved | 2026-12-21 |
 | OPS-001 | [Initial setup procedure (seeding)](operations/OPS-001-initial-setup.en.md) | Approved | 2026-12-22 |
 | OPS-002 | [Deploying and destroying the platform](operations/OPS-002-landing-zone-lifecycle.en.md) | Approved | 2026-12-22 |
-| OPS-003 | [Operations design](operations/OPS-003-operations.en.md) | Approved | 2026-12-22 |
+| OPS-003 | [Operations design](operations/OPS-003-operations.en.md) | Approved | 2026-12-23 |
 | OPS-004 | [Vending procedures](operations/OPS-004-vending.en.md) | Approved | 2026-12-22 |
 | OPS-005 | [End-to-end check (mock users and a sample app)](operations/OPS-005-end-to-end-check.en.md) | Approved | 2026-12-20 |
-| REQ-001 | [Requirements](requirements/REQ-001-requirements.en.md) | Approved | 2026-12-22 |
+| REQ-001 | [Requirements](requirements/REQ-001-requirements.en.md) | Approved | 2026-12-23 |
 <!-- generated:index:end -->
 
 ## Kinds of documents and where they are kept

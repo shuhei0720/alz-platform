@@ -2,7 +2,7 @@
 id: ADR-0021
 title: 管理グループの階層は bootstrap の ID で作り、governance はポリシーだけを扱う
 status: approved
-updated: 2026-12-18
+updated: 2026-12-23
 ---
 
 # ADR-0021: 管理グループの階層は bootstrap の ID で作り、governance はポリシーだけを扱う
@@ -64,8 +64,8 @@ updated: 2026-12-18
 - bootstrap は、`alz` の下で所有者に相当する。自分が作った管理グループ（検証用の階層を含む）の所有者にもなる。
   [要件 FR-IAM-04](../requirements/REQ-001-requirements.md) の「条件で絞る」の例外として明記する。
 - 所有者になる割り当ては Azure が自動で作るので、Terraform の管理の外にある。管理グループを削除すれば一緒に消える。
-  実環境テストは、bootstrap 以外の CI 用の ID が所有者に相当するロールを持っていないことと、
-  bootstrap が持つものが決めた範囲に収まっていることを確かめる。
+  実環境テストは、bootstrap 以外の CI 用の ID が、決めたサブスクリプション（[ADR-0016](ADR-0016-defender-for-cloud.md)）の
+  ほかで所有者に相当するロールを持っていないことと、bootstrap が持つものが決めた範囲に収まっていることを確かめる。
 - `stacks/bootstrap` と `stacks/management-groups` の変更は、ほかの変更より慎重にレビューする。
 - ポリシーのロール割り当てのうち、対象が特定のリソース（ログの保存先、Private DNS ゾーン）のものは、
   `policy` スタックが割り当てる。対象を作るスタックを、ポリシーより先にデプロイする

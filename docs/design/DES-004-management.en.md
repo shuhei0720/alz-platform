@@ -2,8 +2,8 @@
 id: DES-004
 title: Detailed design (log platform, notifications, budgets)
 status: approved
-updated: 2026-12-22
-source_hash: "be924bcf1f22"
+updated: 2026-12-23
+source_hash: "6a87238dbfb2"
 ---
 
 # Detailed design (log platform, notifications, budgets)
@@ -203,6 +203,8 @@ This stack places the rules and the identity for the agent. Associating them wit
   in the workspace. It is installed under the same condition as the rule.
   After the solution is installed, it takes a few tens of seconds for the tables to exist, so creating the rule is retried.
 - The identity for the monitoring agent is protected from deletion by an ALZ policy (`DenyAction-DeleteUAMIAMA`).
+- The roles to attach the identity to virtual machines and to associate them with the change tracking rule are given to the remediation
+  identities by the `policy` stack (section 3.2 of [DES-003](DES-003-governance.en.md)).
 
 ## 6. Notification recipients
 
@@ -217,7 +219,7 @@ The same settings are placed once in every subscription (`modules/subscription-s
 They are placed by the stack responsible for the subscription. This stack places them in the management and security subscriptions.
 The `connectivity` stack places them in the connectivity subscription, and the `landing-zones` stack in vended subscriptions.
 No stack places them in the identity subscription (which can be omitted) yet. To use one, it has to be added to the targets of this stack,
-and the identity of this stack needs Contributor on the identity subscription.
+and the identity of this stack needs Owner on the identity subscription.
 They are not left to policy remediation ([ADR-0029](../adr/ADR-0029-subscription-settings-by-terraform.en.md)).
 The only differences by profile are the Defender for Cloud plans and the AMBA alerts.
 
@@ -268,9 +270,10 @@ A monthly budget is placed on each platform subscription. The amounts are `budge
 The `management` stack is applied with the CI identity `management`. Its roles are assigned by the `bootstrap` stack
 (the list is in "Identities and permissions" of [DES-002](DES-002-control-plane.en.md)).
 
-- Contributor on the management and security subscriptions, Cost Management Contributor on the connectivity subscription (and the identity subscription, if there is one) (budgets),
+- Owner on the management and security subscriptions, Cost Management Contributor on the connectivity subscription (and the identity subscription, if there is one) (budgets),
   and Monitoring Contributor on the production hierarchy (diagnostic settings of management groups).
-- None of the roles can assign roles or change policies. This identity cannot widen its own permissions.
+- It is Owner because enabling "sensitive data discovery" of Defender for Cloud needs permission to assign roles
+  ([ADR-0016](../adr/ADR-0016-defender-for-cloud.en.md)).
 - It registers the resource providers written in `resource_providers` in `config/stacks.yaml`
   ([ADR-0023](../adr/ADR-0023-resource-providers-declared-per-stack.en.md)).
 

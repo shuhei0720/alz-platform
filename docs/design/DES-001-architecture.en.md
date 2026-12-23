@@ -2,8 +2,8 @@
 id: DES-001
 title: Architecture (overall design)
 status: approved
-updated: 2026-12-22
-source_hash: "c2ea3d870c05"
+updated: 2026-12-23
+source_hash: "d50b11ef3eea"
 ---
 
 # Architecture (overall design)
@@ -128,7 +128,7 @@ without the costly parts. What costs money is written in the item definitions (t
 | Traffic Analytics | `traffic_analytics` | off | on | Analyzes VNet flow logs with Traffic Analytics. | Amount of flow logs analyzed |
 | VM Insights | `vm_insights` | off | on | Policies automatically collect performance and dependency data of virtual machines. Log ingestion costs money. When disabled, the deployment deletes the data collection rule associations that the policies made (the virtual machine extensions are kept). | Amount of logs ingested |
 | Change tracking and inventory | `change_tracking` | off | on | Policies automatically collect the configuration change history of virtual machines. Log ingestion costs money. When disabled, the deployment deletes the data collection rule associations that the policies made (the virtual machine extensions are kept). | Amount of logs ingested |
-| Automatic backup of virtual machines | `vm_backup` | off | on | Policies automatically configure backup for virtual machines that have none. Backup costs money. When disabled, the Recovery Services vaults and backups that the policy made are not deleted (deleting them loses the data). While they remain, the notices of their subscription say so. | Number of protected virtual machines, and the backup storage charge |
+| Automatic backup of virtual machines | `vm_backup` | off | off | Policies automatically configure backup for virtual machines that have none. Backup costs money. When disabled, the Recovery Services vaults and backups that the policy made are not deleted (deleting them loses the data). While they remain, the notices of their subscription say so. It cannot be enabled for now. The guardrails of this platform (no access from public networks, and encryption with customer-managed keys) deny the backup vault (Recovery Services vault) that the policy creates. For virtual machines that need backup, the users create a vault that satisfies the guardrails and configure the backup. | Number of protected virtual machines, and the backup storage charge |
 | Enforcement of service guardrails | `guardrails_enforced` | on | on | Changes the guardrails that the ALZ library assigns to only record violations (Enforce-GR-*, Enforce-Encrypt-CMK0, Enforce-Subnet-Private) so that they deny violations. When disabled, the library default (record only) is kept. This toggle lets you start with recording only when you bring the platform into an environment that already has resources. | none |
 <!-- generated:toggles:end -->
 
@@ -183,8 +183,8 @@ Values are passed between stacks in the following two ways. The state of other s
 | bootstrap | Apply of `bootstrap`, `management-groups-canary` and `management-groups` | Creating identities and the places for state in the always-on part, creating role assignments, creating the management group hierarchy and placing subscriptions. Equivalent to Owner on the top management group of the platform |
 | portal | Apply of `portal` | Managing Container Apps in the portal resource group of the always-on part's subscription, and writing to the place for releases |
 | governance | Apply of `policy-canary` and `policy` | Policy definitions and assignments, role assignments to policy managed identities (assignees and roles restricted by conditions). Cannot create management groups |
-| management | Apply of `management` | Managing resources in the management and security subscriptions, budgets of the platform subscriptions, diagnostic settings of the management groups |
-| connectivity | Apply of `connectivity` | Managing resources in the connectivity subscription |
+| management | Apply of `management` | Owner of the management and security subscriptions, budgets of the platform subscriptions, diagnostic settings of the management groups |
+| connectivity | Apply of `connectivity` | Owner of the connectivity subscription |
 | vending | Apply of `landing-zones` | Creating subscriptions and placing them in management groups, initial configuration of vended subscriptions (Owner inside them), connecting vended VNets to the shared network |
 | purchasing | Apply of `purchases` | Purchasing reservations. Only Reservation Purchaser on the subscriptions of vendings that have purchases (assigned by the vending stack) |
 | directory | Apply of `entra` | Creating team groups and app registrations (Microsoft Graph). It can change only what it created. In Azure, it only reads, apart from its own state |

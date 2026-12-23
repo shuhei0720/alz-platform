@@ -226,6 +226,8 @@ export type Schema = {
   "x-kept"?: boolean;
   /** 有効にしたときに、何に費用がかかるか（切り替え項目）。 */
   "x-cost"?: string;
+  /** いまは有効にできない理由（切り替え項目）。ある項目は、選べない。 */
+  "x-unavailable"?: string;
   /** 選んだ値ごとの、ほかの項目の値（プロファイルを選ぶと、切り替え項目の値が決まる）。 */
   "x-presets"?: Record<string, Record<string, unknown>>;
   /** 選択肢の、画面に出す名前（チームの表示名など）。ないものは、値のまま出す。 */

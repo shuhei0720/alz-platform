@@ -12,6 +12,8 @@
 # （modules/policy/amba.tf）。
 # IPAM Pool User は、VNet を DDoS 保護プランに関連付ける修復が、IPAM のプールから範囲を受けた VNet を
 # 書き戻すのに使う（modules/policy/main.tf の ddos_join_role_assignments。ライブラリは出さない）。
+# Managed Identity Operator と Monitoring Contributor は、仮想マシンに監視エージェントの ID を付け、変更履歴の
+# ルールに関連付ける修復にも使う（同じファイルの vm_agent_role_assignments。対象は、その ID とルールだけ）。
 
 roles:
   - id: 312a565d-c81f-4fd8-895a-4e21e48d571c

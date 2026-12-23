@@ -5,7 +5,7 @@ test_policy.py と test_policy_canary.py が `PolicySpec` を継承し、対象�
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, ClassVar
@@ -13,7 +13,7 @@ from typing import Any, ClassVar
 import pytest
 from conftest import POLICY_EXEMPTION_API, benchmark_members
 
-from alzkit import config, naming, plan
+from alzkit import config, naming, plan, roles
 from alzkit.arm import ArmClient
 from alzkit.config import Platform
 
@@ -90,6 +90,34 @@ def list_assigned(arm: ArmClient, hierarchy: Mapping[str, Any]) -> list[Assigned
             **{"$filter": "atExactScope()"},
         )
     ]
+
+
+def held_on(
+    arm: ArmClient, platform: Platform, items: Iterable[Assigned], scopes: Collection[str]
+) -> set[tuple[str, str, str]]:
+    """割り当ての修復用の ID が、`scopes`（小文字のリソース ID）に直接持つロール。
+
+    （ID のオブジェクト ID、ロールの ID、範囲）の一覧。どれも小文字。
+    """
+    principals = {item.principal_id.lower() for item in items if item.principal_id}
+    rows = arm.graph(
+        "authorizationresources"
+        " | where type =~ 'microsoft.authorization/roleassignments'"
+        f" | where tolower(tostring(properties.scope)) in ({_quoted(scopes)})"
+        " | project principal = tolower(tostring(properties.principalId)),"
+        " role = tolower(tostring(properties.roleDefinitionId)),"
+        " scope = tolower(tostring(properties.scope))",
+        management_groups=[platform.tenant_id],
+    )
+    return {
+        (row["principal"], row["role"].rsplit("/", 1)[-1], row["scope"])
+        for row in rows
+        if row["principal"] in principals
+    }
+
+
+def _quoted(values: Iterable[str]) -> str:
+    return ", ".join(f"'{value}'" for value in sorted(values))
 
 
 def would_be_denied(
@@ -252,26 +280,45 @@ class PolicySpec:
         }
 
         def check() -> None:
-            principals = ", ".join(f"'{item.principal_id}'" for item in joins)
-            rows = arm.graph(
-                "authorizationresources"
-                " | where type =~ 'microsoft.authorization/roleassignments'"
-                f" | where properties.principalId in~ ({principals})"
-                f" | where tolower(tostring(properties.scope)) in ('{plan}', '{manager}')"
-                " | project principal = tostring(properties.principalId),"
-                " role = tostring(properties.roleDefinitionId),"
-                " scope = tostring(properties.scope)",
-                management_groups=[platform.tenant_id],
-            )
-            held = {
-                (
-                    row["principal"].lower(),
-                    row["role"].rsplit("/", 1)[-1].lower(),
-                    row["scope"].lower(),
-                )
-                for row in rows
-            }
+            held = held_on(arm, platform, joins, {plan, manager})
             assert held == (expected if wanted else set())
+
+        eventually(check)
+
+    @pytest.mark.req("FR-MGT-05", "FR-IAM-04")
+    def test_vm_agent_assignments_can_use_the_shared_resources(
+        self,
+        arm: ArmClient,
+        platform: Platform,
+        assigned: dict[tuple[str, str], Assigned],
+        eventually: Callable[..., Any],
+    ) -> None:
+        """仮想マシンの監視と変更履歴を配る割り当ての ID が、基盤のリソースを使えること。
+
+        監視エージェントの ID を仮想マシンに付けるロールと、変更履歴のデータ収集ルールに
+        関連付けるロール（modules/policy の vm_agent_role_assignments）。切り替え項目が無効の
+        ときは割り当てがなく、検証用の階層ではロールを与えない。どちらも、何も持たないこと。
+        """
+        resources = naming.platform_resources(platform)
+        shared = {
+            resources["monitor_agent_identity_id"].lower(): roles.MANAGED_IDENTITY_OPERATOR,
+            resources["data_collection_rule_ids"][
+                "changetracking"
+            ].lower(): roles.MONITORING_CONTRIBUTOR,
+        }
+        expected = {
+            (item.principal_id.lower(), shared[value.lower()], value.lower())
+            for item in assigned.values()
+            if item.principal_id
+            for parameter in (item.properties.get("parameters") or {}).values()
+            if isinstance(value := parameter.get("value"), str) and value.lower() in shared
+        }
+        if platform.toggles["vm_insights"] or platform.toggles["change_tracking"]:
+            assert expected
+
+        def check() -> None:
+            held = held_on(arm, platform, assigned.values(), shared)
+            assert held == (expected if self.hierarchy_key == "root" else set())
 
         eventually(check)
 

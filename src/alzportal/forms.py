@@ -41,7 +41,7 @@ ACCOUNT_NAME = r"^(?!.*\.\.)[a-z0-9](?:[a-z0-9._-]{0,38}[a-z0-9])?$"
 PLATFORM_FILE = f"config/{config.SETTINGS_FILE}"
 _FOLDER = "config/landing-zones/"
 _TEAM_FOLDER = f"config/{config.TEAMS_DIR}/"
-LOCALIZED = ("title", "description", "x-cost")
+LOCALIZED = ("title", "description", "x-cost", "x-unavailable")
 """スキーマの項目のうち、言語ごとに書くもの。英語は、同じ項目の `x-en` に書く（ADR-0048）。"""
 
 
