@@ -169,8 +169,10 @@ jobs:
         uses: $/.github/actions/setup
 
       # 初期設定がまだのリポジトリ（ひな形から作った直後）では、Azure につながない。
+      # ひな形そのものは、配布物を公開するだけなので、聞かない（手で起動しても失敗にしない）。
       - name: Find whether this repository is set up
         id: ready
+        if: ${{ !github.event.repository.is_template }}
         run: uv run alzkit ci ready >> "$GITHUB_OUTPUT"
 
       # 手で起動したときは、いつも評価する。
