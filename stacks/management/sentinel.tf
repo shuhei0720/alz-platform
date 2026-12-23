@@ -7,7 +7,7 @@
 # 入れるログ:
 # - アクティビティログ（すべてのサブスクリプション。modules/subscription-settings の sentinel.tf）と、
 #   管理グループでの操作の記録（下）。Sentinel では、取り込みに費用が掛からない
-# - Entra ID の監査ログとサインインログ（テナント全体の設定なので、種まきが置く）
+# - Entra ID の監査ログとサインインログ（entra-logs.tf）
 # - Defender for Cloud のアラートは、Defender ポータルの統合で届く（ワークスペースには入れない）
 #
 # 分析用の保持は 90 日（Sentinel を有効にしたワークスペースでは、90 日まで保持の費用が掛からない）。

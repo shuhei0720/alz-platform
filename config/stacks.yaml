@@ -8,7 +8,9 @@
 #                 plan にこれ以外の種類があれば、plan の検査が失敗する
 # resource_providers: このスタックが、デプロイ先のサブスクリプションに登録するリソースプロバイダー。
 #                 plan にこれ以外の登録があれば、plan の検査が失敗する
-# kept:           true なら、基盤の削除で、このスタックを削除しない（取り消せないものを持つスタック）
+# destroy:        基盤を削除するときの扱い。書かなければ、削除する。
+#                 on_request = ふだんは残し、「残すものも消す」を選んだときだけ削除する
+#                 never      = 削除しない（取り消せないものを持つスタック）
 #
 # bootstrap スタックが、ここにあるスタックの state の置き場所と ID を作る。
 # スタックを足すときは、ここに足し、stacks/<名前>/ を作り、
@@ -54,13 +56,13 @@ stacks:
     layer: landing-zone
     resource_types: *hierarchy_resource_types
 
-  # 不変ストレージへのログの書き出し先（ADR-0042）。書き出したログは、保持の期間が過ぎるまで消せないので、
-  # 基盤を削除しても、このスタックは削除しない。書き出しのルールは、ワークスペースと一緒に、管理のスタックが持つ。
+  # 不変ストレージへのログの書き出し先（ADR-0042）。監査のログなので、基盤を削除しても、ふだんは残す。
+  # 書き出しのルールは、ワークスペースと一緒に、管理のスタックが持つ。
   # 管理のスタックより先に置く（書き出しのルールは、書き出し先がないと作れない）。
   - name: log-archive
     identity: management
     layer: landing-zone
-    kept: true
+    destroy: on_request
     resource_providers:
       - Microsoft.Storage
     resource_types:
@@ -74,6 +76,7 @@ stacks:
   # 運用ログの保存先、仮想マシンの監視に使うデータ収集ルール、基盤管理者への通知、予算、
   # 管理用とセキュリティ用のサブスクリプションの共通の設定（Defender for Cloud、アクティビティログの送信、
   # サービス正常性の通知）。Microsoft Sentinel のワークスペース（セキュリティ用サブスクリプション）。
+  # Entra ID のログを送る診断設定（テナントに 1 つの範囲。権限は種まきが与える）。
   # VNet のフローログの書き込み先（リージョンごとのストレージ、ADR-0041）。
   # ポリシーより先に置く。ポリシーは、ここで作るリソースを参照し、削除から守る。
   - name: management
@@ -107,6 +110,7 @@ stacks:
       - Microsoft.Storage/storageAccounts
       - Microsoft.Storage/storageAccounts/blobServices
       - Microsoft.Storage/storageAccounts/managementPolicies
+      - microsoft.aadiam/diagnosticSettings
 
   # ネットワークの土台。ネットワークの管理（AVNM）、アドレスのプール、ハブ VNet、Private DNS ゾーン。
   # 接続用サブスクリプションの共通の設定。
@@ -174,11 +178,11 @@ stacks:
   # チームとアプリの登録（Entra ID）。config/teams/ の定義から、チームのセキュリティグループと、
   # アプリの登録を作る（docs/design/DES-008-teams.md）。Azure のリソースではないので、種類は Microsoft.Graph/ と書く。
   # 払い出しのスタックより前に置く。払い出しは、チームのグループにロールを割り当てる。
-  # グループを消すと、メンバーとロールの割り当てが失われるので、基盤を削除しても、このスタックは削除しない。
+  # グループを消すと、メンバーとロールの割り当てが失われるので、基盤を削除しても、ふだんは残す。
   - name: entra
     identity: directory
     layer: landing-zone
-    kept: true
+    destroy: on_request
     resource_types:
       - Microsoft.Graph/applications
       - Microsoft.Graph/applications/federatedIdentityCredentials
@@ -245,7 +249,7 @@ stacks:
   - name: purchases
     identity: purchasing
     layer: landing-zone
-    kept: true
+    destroy: never
     resource_types:
       - Microsoft.BillingBenefits/reservationOrderAliases
 

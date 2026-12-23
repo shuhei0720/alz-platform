@@ -37,3 +37,10 @@ def test_production_parts_fit_together(
     client = TestClient(create_app(services))
     # サインインしていない人には、何も見せない（Azure に聞く前に断る）。
     assert client.get("/api/subscriptions").status_code == 401
+
+
+def test_demo_parts_fit_together(repo: RepoPaths, monkeypatch: pytest.MonkeyPatch) -> None:
+    """見本の組み立ても、引数の過不足がないこと。画面のテストを待たずに分かる。"""
+    monkeypatch.setenv("ALZPORTAL_REPO", str(repo.root))
+    services = main.build(argparse.Namespace(demo=True, as_user=None, admin=True))
+    assert services.demo is not None

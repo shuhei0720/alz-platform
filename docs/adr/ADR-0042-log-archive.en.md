@@ -3,7 +3,7 @@ id: ADR-0042
 title: The immutable export destination for audit logs belongs to a stack that is kept when the platform is destroyed. Retention policies are locked only when export is on
 status: approved
 updated: 2026-12-23
-source_hash: "65edb68e5317"
+source_hash: "9a118f85ed6f"
 ---
 
 # ADR-0042: The immutable export destination for audit logs belongs to a stack that is kept when the platform is destroyed. Retention policies are locked only when export is on
@@ -32,8 +32,9 @@ are kept in the workspace for 365 days (FR-MGT-02). In `production`, they are al
 - The destination is the storage account `st<root_id>la<primary region><6 characters>`, placed in the resource group `rg-<root_id>-archive-<primary region>` of the management subscription
   (the suffix is derived the same way as for the flow log destination).
   A new stack `log-archive` creates it.
-  - This stack is not destroyed when the platform is destroyed (`kept` in `config/stacks.yaml`). Exported logs cannot be deleted until the retention period has passed, so
-    an attempt to destroy it would fail. When the platform is rebuilt, the same destination continues to be used.
+  - Normally, this stack is not destroyed when the platform is destroyed. These are audit logs, so when the platform is rebuilt, the same destination continues to be used.
+    It is destroyed only when "Also delete what normally stays" is chosen (`destroy: on_request` in `config/stacks.yaml`). The retention policies are removed first.
+    If they are locked, nobody can remove them until the retention period has passed, so the destination is left in place and the rest of the destroy continues.
   - Its place in the order is after `management-groups` and before `management`. The export rules cannot be created without the destination.
 - The destination is created regardless of the profile. An empty storage account costs nothing (NFR-CST-07).
   - Public access is off, shared keys are forbidden, and the only firewall exception is "trusted Azure services". All other guardrails are met.

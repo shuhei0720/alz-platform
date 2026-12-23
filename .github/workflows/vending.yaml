@@ -66,13 +66,20 @@ jobs:
       - name: Set up tools
         uses: $/.github/actions/setup
 
+      # 初期設定がまだのリポジトリ（ひな形から作った直後）では、Azure につながない。
+      - name: Find whether this repository is set up
+        id: ready
+        run: uv run alzkit ci ready >> "$GITHUB_OUTPUT"
+
       - name: Sign-in settings
+        if: steps.ready.outputs.ready == 'true'
         run: uv run alzkit ci env >> "$GITHUB_ENV"
 
       # plan か apply。マージでは、基盤がデプロイ済みなら apply、なければ plan になる。
       # 基盤のデプロイの途中と、削除でポリシーを消した後は、デプロイ済みと見ない。
       - name: Decide what to do
         id: mode
+        if: steps.ready.outputs.ready == 'true'
         env:
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref }}
@@ -82,6 +89,7 @@ jobs:
       # PR は取り込み先との差分、マージは前のコミットとの差分。
       - name: List changed landing zones
         id: landing-zones
+        if: steps.ready.outputs.ready == 'true'
         env:
           BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
         run: uv run alzkit ci landing-zones --changed-from "$BASE" >> "$GITHUB_OUTPUT"
@@ -109,7 +117,7 @@ jobs:
     # 条件を自分で決めるので、settings が動いたことも条件にする（フォークと Dependabot の PR では飛ぶ）。
     if: >-
       ${{ !cancelled() && !failure() && needs.settings.result == 'success' &&
-          needs.settings.outputs.landing_zones != '[]' }}
+          needs.settings.outputs.mode != '' && needs.settings.outputs.landing_zones != '[]' }}
     strategy:
       fail-fast: false
       matrix:
@@ -132,7 +140,7 @@ jobs:
     # 前の entra が動かなかった（skipped）ときも進む。GitHub は、既定では、それより前のジョブも見る。
     if: >-
       ${{ !cancelled() && !failure() && needs.settings.result == 'success' &&
-          needs.settings.outputs.purchases != '[]' }}
+          needs.settings.outputs.mode != '' && needs.settings.outputs.purchases != '[]' }}
     strategy:
       fail-fast: false
       matrix:

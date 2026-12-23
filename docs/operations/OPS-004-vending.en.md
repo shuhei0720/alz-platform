@@ -3,7 +3,7 @@ id: OPS-004
 title: Vending procedures
 status: approved
 updated: 2026-12-22
-source_hash: "2d50a05f021e"
+source_hash: "ba0f9d14364a"
 ---
 
 # Vending procedures
@@ -78,21 +78,21 @@ If you close one, the portal treats it as rejected.
 
 Do the following once, at the start.
 
-1. Write the billing scope in `config/platform.yaml` (as a PR; it cannot be changed from the portal).
+If you chose "Billing scope for new subscriptions" in the initial setup screens, this is already done. If not, do the following 2 things.
 
-   ```yaml
-   billing:
-     # Microsoft Customer Agreement: invoice section
-     scope: /providers/Microsoft.Billing/billingAccounts/<ID>/billingProfiles/<ID>/invoiceSections/<ID>
-     # Enterprise Agreement: enrollment account
-     # scope: /providers/Microsoft.Billing/billingAccounts/<ID>/enrollmentAccounts/<ID>
+1. Write `new_subscriptions: true` in `config/platform.yaml` (as a PR; it cannot be changed from the portal).
+2. An owner of the billing scope runs seeding once, passing the ID of the billing scope. The vending identity (`id-<root_id>-cicd-vending`) gets
+   a role that can only create subscriptions in the billing scope. The ID is kept in a tag of the state resource group, so it is not needed from the second time.
+   Do not make billing IDs public. Do not write them in the repository or in Issues.
+
+   ```bash
+   uv run alzkit seed apply --billing-scope <billing scope ID>
    ```
 
-2. A billing administrator assigns to the vending identity (`id-<root_id>-cicd-vending`) a role that can create subscriptions in the billing scope.
-   - Microsoft Customer Agreement: In the Azure portal, "Cost Management + Billing" → invoice section → "Access control (IAM)",
-     assign "Azure subscription creator".
-   - Enterprise Agreement: On the enrollment account, assign `SubscriptionCreator`
-     (Microsoft documentation "Assign roles to Azure Enterprise Agreement service principal names").
+   | Agreement | Form of the billing scope ID |
+   |:--|:--|
+   | Microsoft Customer Agreement (invoice section) | `/providers/Microsoft.Billing/billingAccounts/<ID>/billingProfiles/<ID>/invoiceSections/<ID>` |
+   | Enterprise Agreement (enrollment account) | `/providers/Microsoft.Billing/billingAccounts/<ID>/enrollmentAccounts/<ID>` |
 
 After that, if `subscription_id` is left out of the definition file, a subscription named `<root_id>-<vending name>` is created.
 The steps are the same as 3 to 5 above.

@@ -5,7 +5,7 @@ status: approved
 updated: 2026-12-21
 summary: What this platform is, and why it has this shape. The always-on part, stacks, profiles, and principles
 minutes: 30
-source_hash: "ff53c9ff783b"
+source_hash: "3fd3ab50f502"
 ---
 
 # Overview and philosophy
@@ -98,8 +98,8 @@ Rules such as tags and regions are kept by the always-on part's stacks themselve
 
 ### What remains after the platform is destroyed
 
-What remains is not only the always-on part. Inside the platform, too, there are stacks that are not destroyed because they hold things that cannot be undone.
-`layer` and `kept` in [config/stacks.yaml](../../config/stacks.yaml) express this distinction.
+What remains is not only the always-on part. Inside the platform, too, there are stacks that a normal destroy leaves, and a stack that is always left.
+`layer` and `destroy` in [config/stacks.yaml](../../config/stacks.yaml) express this distinction.
 
 ```yaml
 # identity:       The name of the CI identity used for apply. The same as the name of the GitHub environment
@@ -110,23 +110,25 @@ What remains is not only the always-on part. Inside the platform, too, there are
 #                 If the plan has any other type, the plan checks fail
 # resource_providers: The resource providers this stack registers in the target subscription.
 #                 If the plan has any other registration, the plan checks fail
-# kept:           If true, destroying the platform does not destroy this stack (a stack that holds things that cannot be undone)
+# destroy:        What happens when the platform is destroyed. If not written, the stack is destroyed.
+#                 on_request = normally kept, and destroyed only when "Also delete what normally stays" is chosen
+#                 never      = not destroyed (a stack that holds things that cannot be undone)
 ```
 
-(lines 3 to 11 of [config/stacks.yaml](../../config/stacks.yaml))
+(lines 3 to 13 of [config/stacks.yaml](../../config/stacks.yaml))
 
 | What remains | Who creates it | Category | Why it is kept |
 |:--|:--|:--|:--|
-| The storage for the state, the first identities (plan, bootstrap, directory) | Seeding | Always-on part | The base of the pipelines. Without it, nothing can run |
+| The storage for the state, the first identities (plan, bootstrap, directory, management, vending, the portal) | Seeding | Always-on part | The base of the pipelines. Without it, nothing can run |
 | The top management groups `<root_id>` and `<root_id>-canary` | Seeding | Always-on part | Where the platform is placed. The pipelines' permissions are limited to these two |
 | The remaining CI identities, the state location for each stack, role assignments | The `bootstrap` stack | Always-on part (`control-plane`) | Used by the later stacks |
 | The portal | Seeding (its location) and the `portal` stack | Always-on part (`portal`) | Runs without the platform, and is the entry point that starts the platform deployment |
-| The immutable export destination for logs | The `log-archive` stack | Platform (`kept: true`) | Exported logs cannot be deleted until the retention period has passed |
-| Teams and app registrations (Entra ID) | The `entra` stack | Platform (`kept: true`) | Deleting a group loses its members and role assignments |
-| Reservation purchases | The `purchases` stack | Platform (`kept: true`) | A reservation is a transaction that cannot be undone. So that a rebuilt platform does not treat reservations already bought as new purchases |
+| The immutable export destination for logs | The `log-archive` stack | Platform (`destroy: on_request`) | Audit logs. A rebuilt platform keeps using the same export destination |
+| Teams and app registrations (Entra ID) | The `entra` stack | Platform (`destroy: on_request`) | Deleting a group loses its members and role assignments |
+| Reservation purchases | The `purchases` stack | Platform (`destroy: never`) | A reservation is a transaction that cannot be undone. So that a rebuilt platform does not treat reservations already bought as new purchases |
 
-**Seeding** is the initial setup that a person does by hand only once (`uv run alzkit seed apply`).
-It creates, with a person's permissions, the base the pipelines need to run. [LRN-006](LRN-006-pipelines-and-identities.en.md) covers it in detail.
+**Seeding** is the initial setup done only once, with a person's permissions. It is done in the screens of the initial setup app opened from the button in the README
+(on the command line, `uv run alzkit seed apply`). It creates the base the pipelines need to run. [LRN-006](LRN-006-pipelines-and-identities.en.md) covers it in detail.
 
 The portal's "architecture diagram" reads the management groups, subscriptions, network, and main resources from the live environment and draws them.
 Each element shows a state such as Healthy, Drifted, or Not deployed, so you can see how much of the platform exists right now.
@@ -193,7 +195,7 @@ The input for the whole platform is written in two files.
 
 | File | What it holds | How it is changed |
 |:--|:--|:--|
-| [config/platform.yaml](../../config/platform.yaml) | The tenant, the platform subscriptions and the control plane subscription, the repository, the billing account | A PR, and running seeding again |
+| [config/platform.yaml](../../config/platform.yaml) | The tenant, the platform subscriptions and the control plane subscription, the repository, whether new subscriptions can be created | A PR, and running seeding again |
 | [config/settings.yaml](../../config/settings.yaml) | Regions and address spaces, budgets, notification recipients, common tags, the platform configuration (profile and toggles), and more | A request in the portal (can also be changed by a PR) |
 
 What is decided at seeding is separated from what is changed in operations. Requests in the portal can change only the latter.
@@ -375,7 +377,7 @@ The following chapters cover each area of the map in this chapter in depth.
 + The hub VNet
 - Reservations already bought (the purchases stack)
 > The hub VNet belongs to the connectivity stack and goes away with the platform.
-> The storage for the state and the portal are the always-on part. A reservation is a transaction that cannot be undone, so the purchases stack is kept: true and is not destroyed.
+> The storage for the state and the portal are the always-on part. A reservation is a transaction that cannot be undone, so the purchases stack is destroy: never and is not destroyed.
 ```
 
 ```quiz

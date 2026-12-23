@@ -77,11 +77,18 @@ jobs:
       - name: Set up tools
         uses: $/.github/actions/setup
 
+      # 初期設定がまだのリポジトリ（ひな形から作った直後）では、Azure につながない。
+      - name: Find whether this repository is set up
+        id: ready
+        run: uv run alzkit ci ready >> "$GITHUB_OUTPUT"
+
       - name: Sign-in settings
+        if: steps.ready.outputs.ready == 'true'
         run: uv run alzkit ci env >> "$GITHUB_ENV"
 
       # 知らせることがあると 1 で終わり、「- 」で始まる行に出す。それ以外の失敗は、このジョブの失敗にする。
       - name: Check the agent models
+        if: steps.ready.outputs.ready == 'true'
         run: |
           set +e
           uv run alzkit models check > "$RUNNER_TEMP/found.md"

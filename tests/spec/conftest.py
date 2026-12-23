@@ -24,6 +24,7 @@ import defender_checks
 import pytest
 
 from alzkit import config, naming, seed
+from alzkit.api_versions import ROLE_ASSIGNMENT_API
 from alzkit.arm import ArmClient
 from alzkit.credential import default_credential
 from alzkit.graph import GraphClient
@@ -38,6 +39,11 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption("--live", action="store_true", help="実環境に接続してテストする")
     parser.addoption(
         "--after-destroy", action="store_true", help="基盤を削除した後の状態を確かめる"
+    )
+    parser.addoption(
+        "--everything",
+        action="store_true",
+        help="--after-destroy と一緒に。ふだんは残すものも消した後の状態を確かめる",
     )
     parser.addoption(
         "--instance", default="", help="払い出しのテストを、この名前の払い出しだけにする"
@@ -325,10 +331,21 @@ def granted(arm: ArmClient, platform: config.Platform) -> Callable[[str], list[G
             " condition = tostring(properties.condition)",
             management_groups=[platform.tenant_id],
         )
-        return [
+        found = [
             Granted(row["scope"], row["role"].rsplit("/", 1)[-1].lower(), row["condition"] or None)
             for row in rows
         ]
+        # Entra ID の診断設定の範囲。管理グループの外にあるので、直接読む。
+        scope = seed.ENTRA_DIAGNOSTICS_SCOPE
+        entra = [
+            Granted(scope, item["properties"]["roleDefinitionId"].rsplit("/", 1)[-1].lower(), None)
+            for item in arm.list(
+                f"{scope}/providers/Microsoft.Authorization/roleAssignments", ROLE_ASSIGNMENT_API
+            )
+            if item["properties"]["principalId"] == principal_id
+            and item["properties"]["scope"].lower() == scope.lower()
+        ]
+        return found + [item for item in entra if item not in found]
 
     return find
 

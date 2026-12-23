@@ -31,6 +31,9 @@ PLATFORM_STACKS = [
 # ログの書き出し先）を除いたものと、最後の確認。
 DEPLOY_STEPS = len(PLATFORM_STACKS)
 DESTROY_STEPS = len([stack for stack in PLATFORM_STACKS if stack.removable]) + 1
+DESTROY_ALL_STEPS = DESTROY_STEPS + len(
+    [stack for stack in PLATFORM_STACKS if stack.removable_on_request]
+)
 
 
 def _days_left(days: int) -> re.Pattern[str]:
@@ -382,6 +385,29 @@ def test_administrator_destroys_and_deploys_the_platform(
     expect(main.get_by_text("デプロイ済み")).to_be_visible(timeout=30_000)
     expect(page.get_by_role("heading", name="最後のデプロイ")).to_contain_text("成功")
     expect(page.get_by_role("progressbar")).to_have_attribute("aria-valuenow", str(DEPLOY_STEPS))
+
+
+@pytest.mark.req("FR-PRT-12", "FR-CICD-09")
+def test_administrator_also_deletes_what_normally_stays(
+    page: Page, sign_in: Any, platform_state: Any
+) -> None:
+    """基盤をやめるとき。ログの書き出し先とチームも、同じボタンから消せること。"""
+    sign_in("tanaka")
+    page.goto("/admin")
+    page.get_by_role("button", name="基盤を削除する").click()
+    dialog = page.get_by_role("dialog", name="基盤を削除しますか")
+    choice = dialog.get_by_role("checkbox", name="ふだんは残すものも消す")
+    # 選ばなければ、残る。何が消えるかは、選ぶ前に読める。
+    expect(choice).not_to_be_checked()
+    expect(choice).to_have_accessible_description(re.compile("ログの書き出し先.*チームのグループ"))
+    choice.check()
+    dialog.get_by_role("textbox").fill("alz")
+    dialog.get_by_role("button", name="削除を始める").click()
+
+    main = page.get_by_role("main")
+    expect(main.get_by_text("未デプロイ")).to_be_visible(timeout=30_000)
+    progress = page.get_by_role("progressbar")
+    expect(progress).to_have_attribute("aria-valuenow", str(DESTROY_ALL_STEPS))
 
 
 @pytest.mark.req("FR-PRT-12")
@@ -2003,7 +2029,7 @@ def test_links_between_documents_stay_in_the_portal(page: Page) -> None:
     page.get_by_role("article").get_by_role("link", name="OPS-001").first.click()
 
     expect(page).to_have_url(re.compile("/docs/OPS-001$"))
-    expect(page.get_by_role("heading", level=1)).to_contain_text("初期構築の手順")
+    expect(page.get_by_role("heading", level=1)).to_contain_text("初期設定の手順")
 
 
 @pytest.mark.req("FR-PRT-10")

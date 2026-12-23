@@ -3,7 +3,7 @@ id: DES-006
 title: Detailed design (vending)
 status: approved
 updated: 2026-12-22
-source_hash: "f22b7cd2c792"
+source_hash: "0ffaf5dfa1e5"
 ---
 
 # Detailed design (vending)
@@ -49,7 +49,7 @@ flowchart LR
 |:--|:--|:--|
 | Definition | `config/landing-zones/<name>.yaml` | Repository |
 | State | `<name>.tfstate` | `tfstate-landing-zones` in the state storage |
-| Subscription (when newly created) | `<root_id>-<name>` | Billing scope (`billing.scope` in `config/platform.yaml`) |
+| Subscription (when newly created) | `<root_id>-<name>` | Billing scope (chosen in the initial setup and kept in Azure; chapter 4) |
 | Budget | `budget-<name>` | The vended subscription |
 | Resource group (network) | `rg-<name>-network-<region short name>` | Same as above |
 | VNet | `vnet-<name>-<short name>` | The resource group above |
@@ -149,7 +149,7 @@ purchases: # Optional. Reservation purchases (chapter 9)
 What the configuration check (`uv run alzkit validate`) confirms:
 
 - The file name has a form that can be used as the name of a vending
-- If there are vendings that create new subscriptions, a billing scope is set
+- If there are vendings that create new subscriptions, `config/platform.yaml` allows creating them (`new_subscriptions`)
 - It does not point to a platform or always-on part subscription, or to the same subscription as another vending
 - The same role is not written twice for the same principal
 - The teams (`team`) and apps (`application`) in `access` point to ones in the team definitions (`config/teams/`)
@@ -213,7 +213,7 @@ There are two pipelines that run it ([ADR-0028](../adr/ADR-0028-pipelines-by-who
 | How it is used | Definition | Prerequisite |
 |:--|:--|:--|
 | Use an existing one | Write `subscription_id` | The subscription is under the top-level management group (`alz`), and the vending identity (vending) is its Owner |
-| Create a new one | Do not write `subscription_id` | There is a billing scope in `billing.scope` in `config/platform.yaml`, and vending can create subscriptions there |
+| Create a new one | Do not write `subscription_id` | `new_subscriptions` in `config/platform.yaml` is `true`, and a billing scope was chosen in the initial setup (seeding) |
 
 When creating a new one:
 
@@ -224,10 +224,11 @@ When creating a new one:
   This is because an Azure subscription remains for 90 days after it is cancelled, and the same one cannot be
   recreated.
 - The billing scope is an invoice section for a Microsoft Customer Agreement, and an enrollment account for an
-  Enterprise Agreement.
-  In both cases, the ID is written in the same field.
+  Enterprise Agreement. The ID is not written in the public repository. Seeding keeps it in the tag `billing_scope`
+  of the state resource group, and the vending stack reads it from there.
 - vending needs the "subscription creator" role on the billing scope. Billing roles are separate from Azure roles,
-  and a billing administrator assigns it once ([OPS-002](../operations/OPS-002-landing-zone-lifecycle.en.md)).
+  so seeding assigns it with the billing API (the person who runs it must be an owner of the billing scope;
+  [OPS-004](../operations/OPS-004-vending.en.md)).
 
 When using an existing one:
 
@@ -553,7 +554,7 @@ purchases:
 | Changes and removal | Not possible. The plan checks refuse them. To buy more, add a new item. Returns and exchanges are done by a platform administrator in the Azure portal |
 | Limit | The total of new purchases is compared with `purchases.limit` in the platform settings. The plan of a pull request uses an estimate from the retail price; the plan just before apply uses Azure's quote. If it is over the limit, the run stops without buying |
 | Estimate | Retail price, in the billing currency, of the meter listed in the reservation catalog item × quantity. SKUs not in the catalog, and terms and billing plans that cannot be chosen for that SKU, are refused in the plan of the pull request |
-| Platform destroy | The `purchases` stack is not destroyed (`kept` in `config/stacks.yaml`). Its state is also kept |
+| Platform destroy | The `purchases` stack is not destroyed (`destroy: never` in `config/stacks.yaml`). Its state is also kept |
 
 - In a request that creates a new subscription, the subscription does not exist at the time of the pull request's
   plan, so the purchase does not show in the plan.
@@ -699,4 +700,4 @@ What was verified live with a service principal that has the same permissions as
 | Item | When |
 |:--|:--|
 | Verifying the creation of new subscriptions (MCA). The limit needs to be raised | As soon as the limit is raised |
-| Including the role assignment on the billing scope in seeding. Verifying with an Enterprise Agreement | Same as above |
+| Verifying with an Enterprise Agreement (assigning the billing role, and creating) | When an environment to verify it in is available |

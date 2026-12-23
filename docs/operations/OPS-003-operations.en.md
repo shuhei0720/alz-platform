@@ -3,7 +3,7 @@ id: OPS-003
 title: Operations design
 status: approved
 updated: 2026-12-23
-source_hash: "0363286005a6"
+source_hash: "bb36608e073d"
 ---
 
 # Operations design
@@ -63,7 +63,7 @@ done
 
 The key the portal uses to operate GitHub (the private key of the GitHub App) has no expiry. It cannot be taken out of the key vault,
 so it is not rotated regularly either. It is replaced only when the App is recreated. If the App is deleted in GitHub, "Administration" in the portal
-guides you through recreating it (step 6 of [OPS-001](OPS-001-initial-setup.en.md)).
+guides you through recreating it ("Create a GitHub App" in [OPS-001](OPS-001-initial-setup.en.md)).
 
 ## 3. What runs automatically
 

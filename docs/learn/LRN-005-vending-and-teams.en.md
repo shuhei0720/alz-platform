@@ -5,7 +5,7 @@ status: approved
 updated: 2026-12-22
 summary: From landing zone and team definitions to subscriptions, VNets and access
 minutes: 40
-source_hash: "d6014e090e43"
+source_hash: "1fdbc36a6b79"
 ---
 
 # Vending and teams
@@ -228,16 +228,20 @@ resource "azapi_resource_action" "subscription" {
 
   body = {
     properties = {
-      displayName  = "${local.root_id}-${var.name}"
-      workload     = try(local.definition.workload, "Production")
-      billingScope = module.config.billing_scope
+      displayName = "${local.root_id}-${var.name}"
+      workload    = try(local.definition.workload, "Production")
     }
+  }
+  # The run records are public, so the billing scope is not shown.
+  sensitive_body = {
+    properties = { billingScope = sensitive(data.azapi_resource.billing[0].output.scope) }
   }
 ```
 
 - It only creates; it never deletes. Even when the platform is rebuilt, the same subscription keeps being used under the same name.
-- The billing scope (`billingScope`) comes from `billing` in `config/platform.yaml`. A billing administrator must give the vending identity
-  a role that can create subscriptions in that billing scope ([OPS-004](../operations/OPS-004-vending.en.md)).
+- The ID of the billing scope (`billingScope`) is not made public, so it is not in the settings files. Seeding keeps the one chosen in the initial setup
+  in a tag of the state resource group, and the stack reads it from there. Seeding also gives the vending identity the role that can create subscriptions
+  in that billing scope ([OPS-004](../operations/OPS-004-vending.en.md)).
 - The flow that creates new subscriptions has not yet been verified live, because the billing account used for testing has reached its limit on
   the number of subscriptions (OPS-004 says so).
 - To use an existing subscription, a person assigns Owner of that subscription to the vending identity (`vending`) once.
@@ -393,7 +397,7 @@ assignment is made when the group already exists.
   write a permission with an expiry date in [config/destroy-allowlist.yaml](../../config/destroy-allowlist.yaml).
 - A deleted app stays in "Deleted items" for 30 days, and during that time no app can be created with the same unique name. If you put it back
   in the definition, the entra stack first deletes the remaining one completely and then creates it. The application ID changes.
-- The entra stack is not destroyed when the platform is destroyed (`kept` in `config/stacks.yaml`).
+- Normally, the entra stack is not destroyed when the platform is destroyed (`destroy: on_request` in `config/stacks.yaml`).
 
 ### 6.5 Account creation
 
@@ -480,7 +484,7 @@ send it through request and approval like any other change. This was decided in 
   ([tests/plan/test_purchases.py](../../tests/plan/test_purchases.py)) refuses it. To buy more, add a new item.
 - The total of new purchases in one request has a limit (`purchases` in `config/settings.yaml`; currently 300,000 yen). The PR plan compares it with
   an estimate from retail prices, and the plan right before the apply compares it with Azure's quote.
-- The `purchases` stack is not destroyed when the platform is destroyed (`kept`). This is so that a rebuilt platform does not count reservations that
+- The `purchases` stack is not destroyed when the platform is destroyed (`destroy: never`). This is so that a rebuilt platform does not count reservations that
   were already bought as new purchases.
 
 ## 9. Decommissioning and cancelling

@@ -229,17 +229,17 @@ flowchart LR
 `verify-destroyed` のジョブが、`tests/spec/test_tenant.py`、`test_destroyed.py`、`test_bootstrap.py` で、残っているものがないことと、
 常設部分が無事なことを確かめます。
 
-削除しないものがあります。
+削除しないものがあります。印（※）の付いたものは、「ふだんは残すものも消す」を選ぶと消えます。
 
 | もの | 残す理由 |
 |:--|:--|
 | 常設部分（state、CI 用の ID、最上位の管理グループ、ポータル） | パイプラインとポータルが動くための土台。削除のジョブに入っていない |
-| `log-archive` スタック（ログの書き出し先） | 書き出したログは、保持の期間が過ぎるまで消せない（[ADR-0042](../adr/ADR-0042-log-archive.md)） |
-| `entra` スタック（チームとアプリの登録） | グループを消すと、メンバーとロールの割り当てが戻らない |
+| `log-archive` スタック（ログの書き出し先）※ | 監査のログ。作り直した基盤でも使い続ける。ロックしてあると、保持の期間が過ぎるまで消せない（[ADR-0042](../adr/ADR-0042-log-archive.md)） |
+| `entra` スタック（チームとアプリの登録）※ | グループを消すと、メンバーとロールの割り当てが戻らない |
 | `purchases` スタック（予約） | 予約は取り消せない。作り直した基盤で、二重に数えない |
 | サブスクリプションそのもの | 払い出しは、サブスクリプションを作るだけで消さない |
 
-基盤のスタックのうち、どれを残すかは、[config/stacks.yaml](../../config/stacks.yaml) の `kept` で決めています。
+基盤のスタックのうち、どれを残すかは、[config/stacks.yaml](../../config/stacks.yaml) の `destroy` で決めています。
 
 ### 5.3 待つもの
 
@@ -345,22 +345,25 @@ Terraform では管理しません。何度実行しても同じ結果になり�
 主に作るものは次のとおりです。
 
 - state 用のストレージと、それを削除させないポリシー
-- CI 用の ID のうち `plan`、`bootstrap`、`directory`。このリポジトリの GitHub Actions だけを信頼する
+- CI 用の ID のうち、テナントの管理者にしか与えられない権限が要るもの（`plan`、`bootstrap`、`directory`、`management`、`vending`）と、ポータルの ID
 - Microsoft Graph の権限（テナントの管理者にしか与えられない）、テナントの既定の利用者の権限
 - 最上位の管理グループと、テナント全体の管理グループの設定
 - ポータルの置き場所、サインイン用のアプリ登録、GitHub App の鍵を置くキーコンテナー
 - エージェントの置き場所（Foundry）と、共通と基盤管理者用のプロジェクト
-- Entra ID のログを運用ログのワークスペースへ送る診断設定（最初のデプロイの後の実行で）
+- 払い出しでサブスクリプションを新しく作るときの、請求先の控えと、請求のロール
 
 ### 9.2 初期設定の手順
 
 | 手順 | すること |
 |:--|:--|
-| 1〜3 | `az login` でサインインし、`uv run alzkit seed plan` で作るものを確かめ、`uv run alzkit seed apply` を実行する |
-| 4 | できた `config/seed.yaml` を PR にしてマージする（秘密は入っていない） |
-| 5 | マージで「Landing zone」の `bootstrap` が、残りのスタックの state と ID を作る。「Portal」がポータルをデプロイする |
-| 6 | ポータルの「管理」で GitHub App を作り、このリポジトリにインストールし、`main` を保護する（`.github/rulesets/main.json` を取り込む） |
-| 7（任意） | GitHub の環境に、apply 前の承認者を設定する |
+| 1 | README のボタンを押し、Azure の画面で「作成」を押す。初期設定アプリができる |
+| 2 | 初期設定アプリにサインインする。使えるのは、「作成」を押した人だけ |
+| 3 | ひな形から自分のリポジトリを作り、GitHub App を作って入れる |
+| 4 | 設定を決めて「実行する」を押す。種まき、設定のコミット、最初のパイプライン（`bootstrap` とポータル）が、順に進む |
+| 5 | できたポータルを開き、初期設定アプリを消し、`main` を保護する（`.github/rulesets/main.json` を取り込む） |
+| 任意 | GitHub の環境に、apply 前の承認者を設定する |
+
+コマンド（`uv run alzkit seed apply`）でも、同じものを作れます。中で動くコードは同じです（[ADR-0050](../adr/ADR-0050-setup-from-a-button.md)）。
 
 ポータルの ID が GitHub を操作するための鍵には、期限がありません。キーコンテナーから取り出せないので、定期の交換もしません。
 GitHub で App を削除すると、「管理」が作り直しを案内します。
@@ -369,10 +372,8 @@ GitHub で App を削除すると、「管理」が作り直しを案内しま�
 
 種まきを、もう一度実行するのは、次のときです。
 
-- `config/platform.yaml`（サブスクリプション、リポジトリ、請求先など）を変えたとき。`config/settings.yaml` の変更では要りません
+- `config/platform.yaml`（サブスクリプション、リポジトリなど）を変えたとき。`config/settings.yaml` の変更では要りません
 - 種まきが作るもの（`src/alzkit/seed.py`）が変わったとき。`main` にマージする前に実行します（マージ後のパイプラインが、新しい権限を前提に動くため）
-- 最初のデプロイの後（Entra ID のログを送り始める）
-- 切り替え項目 `sentinel` を変えた後のデプロイの後（Entra ID のログを Sentinel へ送る設定を、置くか消す）
 
 主リージョンと、その短縮名は、種まきの後は変えられません。常設部分の場所と名前に入っていて、検証が `config/seed.yaml` の記録と違う設定を通しません。
 
@@ -429,7 +430,7 @@ OPS-001、OPS-002、OPS-003 に書いてある、実際に起きたことと、�
 | 定期通知の記録が「失敗」か「途中で止まった」 | Azure ポータルで、ジョブ `caj-<root_id>-notify` の実行の記録とログを確かめる。一時的なものなら「いますぐ実行する」 |
 | 評価の Issue が開いたが、Azure が混み合って最後まで動かなかった | Actions の「Agents」を手で動かす |
 | 基盤用サブスクリプションを `config/platform.yaml` から外したら、apply が失敗した | パイプラインの ID が、そのサブスクリプションの予算を消せない。予算 `budget-<root_id>-<名前>` を手で消して、ジョブをやり直す |
-| デプロイし直した後、Entra ID のログが届かない | 診断設定を消してから、種まきをもう一度実行する（OPS-002） |
+| デプロイし直した後、Entra ID のログが届かない | 届き始めるまで 15 分ほどかかる。続くなら、「Landing zone」の `management` の実環境テストを見る（[OPS-002](../operations/OPS-002-landing-zone-lifecycle.md)） |
 | 削除を始められない | 払い出しの適用（「Vending」）が `main` で動いている。終わってから、もう一度押す |
 | 定期実行が動かない | 60 日間動きがなく、GitHub が止めた。Actions の画面で有効に戻す |
 
@@ -487,7 +488,7 @@ OPS-001、OPS-002、OPS-003 に書いてある、実際に起きたことと、�
 
 - [OPS-003 運用設計](../operations/OPS-003-operations.md): 人に残る作業、自動で動くもの、通知が来たときの対応
 - [OPS-002 基盤のデプロイと削除の手順](../operations/OPS-002-landing-zone-lifecycle.md): デプロイ、変更の反映、削除、消えるものと残るもの
-- [OPS-001 初期構築の手順（種まき）](../operations/OPS-001-initial-setup.md): 種まき、GitHub との連携、やり直し、取り除く
+- [OPS-001 初期設定の手順](../operations/OPS-001-initial-setup.md): 種まき、GitHub との連携、やり直し、取り除く
 - [DES-002 詳細設計書（常設部分の土台）](../design/DES-002-control-plane.md): 種まきと bootstrap が作るもの、ID と権限
 - [DES-007 詳細設計書（ポータル）](../design/DES-007-portal.md): 定期通知（9.4）と、デプロイと削除の起動（7.2）
 - [ADR-0017](../adr/ADR-0017-dashboards-and-notifications.md): ダッシュボードと定期通知

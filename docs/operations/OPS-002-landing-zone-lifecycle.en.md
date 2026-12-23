@@ -2,8 +2,8 @@
 id: OPS-002
 title: Deploying and destroying the platform
 status: approved
-updated: 2026-12-22
-source_hash: "3fed2ea1593a"
+updated: 2026-12-24
+source_hash: "b12bbb98eea3"
 ---
 
 # Deploying and destroying the platform
@@ -17,7 +17,7 @@ the top-level management groups) is out of scope and remains after destroy. The 
 |:--|:--|
 | Seeding and the `bootstrap` stack are done | "Verify" in [OPS-001](OPS-001-initial-setup.en.md) |
 | In the last run of the workflow "Landing zone" on `main`, `bootstrap` succeeded | Actions in GitHub |
-| You are a platform administrator of the portal. The initial setup of the portal (GitHub App) is done | "Administration" in the portal shows "Initial setup is complete" (step 6 of [OPS-001](OPS-001-initial-setup.en.md)) |
+| You are a platform administrator of the portal. The initial setup of the portal (GitHub App) is done | "Administration" in the portal shows "Initial setup is complete" ([OPS-001](OPS-001-initial-setup.en.md)) |
 
 To start from GitHub without the portal, instead of the portal you need permission to run the repository's workflows manually.
 
@@ -72,7 +72,7 @@ Changes to settings and code are made with a PR merged into `main`.
 2. Open "Administration" in the portal and press "Destroy the platform".
 3. Check the explanation that appears and the list of user resources in the network resource groups of the vended subscriptions (see after the table below),
    enter the top-level management group ID (`root_id` in `config/platform.yaml`), and
-   press "Start destroy". It cannot be started while a vending apply (a run of "Vending") is running. Press it again after that finishes.
+   press "Start destroy". When you stop using the platform, also choose "Also delete what normally stays" (see "Also delete what normally stays" below). It cannot be started while a vending apply (a run of "Vending") is running. Press it again after that finishes.
 4. The stacks are destroyed from the bottom in order (vending → policies → network → log platform → management groups,
    then the policies → management groups of the canary hierarchy). At the end, it checks that nothing remains and
    that the always-on part is intact.
@@ -80,6 +80,7 @@ Changes to settings and code are made with a PR merged into `main`.
 
 To start from GitHub (when the portal cannot be used): first check that no run of "Vending" is in progress.
 Actions → "Landing zone" → Run workflow, select `main` as the branch and `destroy` as `action`, and enter the top-level management group ID in `confirm`.
+To also delete what normally stays, select `everything` too.
 
 ```bash
 gh workflow run landing-zone.yaml --ref main -f action=destroy -f confirm=<root_id>
@@ -94,12 +95,14 @@ What destroy deletes, and what remains:
 | The placement of the platform subscriptions (they go back directly under `alz`) | The subscriptions themselves |
 | The resource group of the log destination (workspace, data collection rules, notification recipients, alerts) | The logs of the workspace. For 14 days after deletion, creating it again with the same name brings them back |
 | Budgets of the platform subscriptions, diagnostic settings of the management groups | Actual costs, resource provider registrations |
-| Paid Defender for Cloud plans (they go back to the free tier) and the notification recipient settings | The free foundational features of Defender for Cloud |
-| The settings that send the activity log, service health notifications (`rg-<root_id>-service-health-<region>`) | The log export destination (`rg-<root_id>-archive-<region>`). Exported logs cannot be deleted until the retention period has passed ([ADR-0042](../adr/ADR-0042-log-archive.en.md)) |
+| Paid Defender for Cloud plans (they go back to the free tier), the notification recipient settings, and the scan settings and roles that Defender placed by itself | The free foundational features of Defender for Cloud |
+| The settings that send the activity log and Entra ID logs, service health notifications (`rg-<root_id>-service-health-<region>`) | The log export destination (`rg-<root_id>-archive-<region>`) * |
 | AMBA alerts (when `amba` is on). Their location (`rg-<root_id>-amba-<region>`) and the rules the policies created | |
 | The network resource groups of the vended subscriptions (`rg-<landing zone>-network-<region>`) and what is placed in them | The vended subscriptions, and the resources that users created in other resource groups |
-| What vending created (permissions, budgets, exemptions, the connection to the hub, firewall rules, flow logs) | |
+| What vending created (permissions, budgets, exemptions, the connection to the hub, firewall rules, flow logs, subscription tags) | Team groups (with their members) and app registrations * |
 | Custom Private DNS zones (with the records that users wrote) | |
+
+\* is deleted when "Also delete what normally stays" is chosen.
 
 The network resource group of a vended subscription is created by the vending stack, and is deleted with what users placed in it.
 The destroy confirmation lists the resources that users placed there (the VNet, NSG and route table that the vending stack created, and the AMBA rules, are not listed).
@@ -111,16 +114,28 @@ The rules that the AMBA policies created are not deleted when the assignments ar
 Before deleting the `management` stack, the pipeline looks for them under the top-level management group and deletes them (`alzkit amba cleanup --destroy`,
 [ADR-0044](../adr/ADR-0044-amba.en.md)).
 
-Nothing the platform placed in the platform subscriptions remains, except the log export destination. The live spec after destroy (`tests/spec/test_destroyed.py`)
-checks that nothing remains (and that the export destination does remain).
+Even after the plans go back to the free tier, what Defender for Cloud placed by itself (scan settings, data discovery settings, and roles for their identities)
+and the tags of the vended subscriptions remain in Azure. Terraform did not create them, so the pipeline looks for them and deletes them
+after destroying the stacks (`alzkit leftovers`). Only the tag of a landing zone that bought reservations is kept (the reservations stay, and they are found by the tag).
+
+Nothing the platform placed in the platform subscriptions remains, except those marked *. The live spec after destroy (`tests/spec/test_destroyed.py`)
+checks that nothing remains (and that those marked * do remain, or are gone).
 For the settings that send the activity log, Azure can return old content for about 30 minutes, both after they are placed and after they are deleted.
 During that time, the test waits (up to 35 minutes). Even if you deploy again right after destroying, it does not fail
 ([ADR-0029](../adr/ADR-0029-subscription-settings-by-terraform.en.md)).
 
-The log export destination is not deleted by the pipeline. To delete it, for example when cleaning up a verification environment, a person deletes it in the Azure portal or with the CLI.
-If the retention policies are not locked, you can delete the retention policy of each container and then delete the storage. If they are locked,
-neither the containers nor the storage can be deleted until the period of every blob has passed and the blobs are gone ([ADR-0042](../adr/ADR-0042-log-archive.en.md)).
-The deleted storage is recreated by the next deployment.
+### Also delete what normally stays
+
+A normal destroy leaves the log export destination, and the team groups and app registrations. The export destination holds audit logs, so it continues to be used when the platform is rebuilt.
+Deleting a group loses its members for good.
+
+When you stop using the platform, choose "Also delete what normally stays" in the destroy screen. They are deleted in the same run, in the order teams → … → export destination.
+The export destination is deleted after the retention policies of its containers are removed. **If the retention policies are locked (`immutable_export.locked` in `config/logging.yaml`),
+nobody can delete it until the retention period has passed** ([ADR-0042](../adr/ADR-0042-log-archive.en.md)). In that case only the export destination is left, and the rest of the destroy continues.
+
+The record of reservation purchases (the state of the `purchases` stack) is not deleted even then. A reservation is a transaction that cannot be undone, so the record is deleted together with the always-on part.
+
+To delete the always-on part too (the portal, the state, the CI identities, the top-level management groups), continue with "Delete everything" in [OPS-001](OPS-001-initial-setup.en.md).
 
 If the plan waits for 5 minutes and fails with `context deadline exceeded, last retryable error: GET … ResourceGroupNotFound`,
 a resource group that the platform created has been deleted by hand. Create an empty resource group with the same name, and run it again
@@ -133,31 +148,13 @@ az group create --subscription <subscription ID> --name <resource group name> --
 If the confirmation input does not match, the portal refuses to start. When started from GitHub, if `confirm` does not match,
 or if it is run from a branch other than `main`, it stops in the first job and deletes nothing.
 
-## Send Entra ID logs (once, after the first deploy)
+## Entra ID logs
 
 The Entra ID audit logs (records of changes to users, groups, apps, and roles) and sign-in logs are sent to the operations log
 workspace and kept for 365 days. The kinds to send are set in `entra_id_logs` of `config/logging.yaml`.
-This is a tenant-wide setting and needs tenant administrator permissions (Global Administrator or Security Administrator), so
-seeding creates it, not the pipeline. The destination workspace is created in the first deploy, so it cannot be created in the seeding
-of the initial setup (it shows `… デプロイ後`).
-
-After the first deploy is finished, the person who ran seeding runs it again.
-
-```bash
-uv run alzkit seed apply
-```
+This is a tenant-wide setting, but the `management` stack places it together with the other settings, and destroying removes it. There is nothing for a person to do.
 
 Check whether the logs are arriving in "Administration" → "Entra ID logs" in the portal. It takes about 15 minutes until they start arriving.
-
-- Seeding deletes other Entra ID diagnostic settings that send to the same workspace (such as ones made by hand).
-  This is so that the same logs are not ingested twice.
-- Destroying the platform leaves the setting in place (like the always-on part). After deploying again, check in the portal that the logs are arriving.
-  If they are not, delete the setting and run seeding again.
-
-  ```bash
-  az rest --method delete \
-    --url "https://management.azure.com/providers/microsoft.aadiam/diagnosticSettings/to-law-<root_id>-<region short name>?api-version=2017-04-01"
-  ```
 
 - Audit logs, and sign-in logs of people and managed identities, arrive even in a tenant without Entra ID licenses
   (checked in the verification tenant on 2026-12-19). There are no app sign-ins unless there is an app that signs in
@@ -165,6 +162,8 @@ Check whether the logs are arriving in "Administration" → "Entra ID logs" in t
   added to `entra_id_logs` when there are licenses.
 - The volume in the verification tenant is about 6 MB per day (mostly managed identity sign-ins). It fits within the free ingestion allowance
   (5 GB every month).
+- If another Entra ID diagnostic setting made by hand sends to the same workspace, the logs are ingested twice. If you do not need it,
+  delete it in the Entra admin center under "Monitoring & health" → "Diagnostic settings".
 
 ## Verify
 

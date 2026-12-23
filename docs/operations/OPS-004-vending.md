@@ -77,21 +77,21 @@ updated: 2026-12-22
 
 最初に 1 回だけ行うこと。
 
-1. `config/platform.yaml` に、請求先を書く（PR にする。ポータルからは変えられない）。
+初期設定の画面で「新しいサブスクリプションの請求先」を選んでいれば、済んでいる。選んでいなければ、次の 2 つをする。
 
-   ```yaml
-   billing:
-     # Microsoft Customer Agreement: 請求書セクション
-     scope: /providers/Microsoft.Billing/billingAccounts/<ID>/billingProfiles/<ID>/invoiceSections/<ID>
-     # Enterprise Agreement: 登録アカウント
-     # scope: /providers/Microsoft.Billing/billingAccounts/<ID>/enrollmentAccounts/<ID>
+1. `config/platform.yaml` に `new_subscriptions: true` を書く（PR にする。ポータルからは変えられない）。
+2. 請求先の所有者が、請求先の ID を渡して、種まきを 1 回実行する。払い出し用の ID（`id-<root_id>-cicd-vending`）に、
+   請求先でサブスクリプションを作ることだけができるロールが付く。ID は state のリソースグループのタグに控えるので、2 回目からは要らない。
+   請求の ID は公開しない。リポジトリや Issue に書かない。
+
+   ```bash
+   uv run alzkit seed apply --billing-scope <請求先の ID>
    ```
 
-2. 請求の管理者が、払い出し用の ID（`id-<root_id>-cicd-vending`）に、請求先でサブスクリプションを作れるロールを割り当てる。
-   - Microsoft Customer Agreement: Azure ポータルの「コストの管理と請求」→ 請求書セクション →「アクセス制御 (IAM)」で、
-     「Azure サブスクリプション作成者」を割り当てる。
-   - Enterprise Agreement: 登録アカウントで、`SubscriptionCreator` を割り当てる
-     （Microsoft の文書「Azure Enterprise Agreement サービス プリンシパル名にロールを割り当てる」）。
+   | 契約 | 請求先の ID の形 |
+   |:--|:--|
+   | Microsoft Customer Agreement（請求書セクション） | `/providers/Microsoft.Billing/billingAccounts/<ID>/billingProfiles/<ID>/invoiceSections/<ID>` |
+   | Enterprise Agreement（登録アカウント） | `/providers/Microsoft.Billing/billingAccounts/<ID>/enrollmentAccounts/<ID>` |
 
 その後は、定義のファイルから `subscription_id` を省くと、名前 `<root_id>-<払い出しの名前>` のサブスクリプションが作られる。
 手順は、上の 3 から 5 と同じ。

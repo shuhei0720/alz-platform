@@ -99,28 +99,15 @@
       "type": "string",
       "pattern": "^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$"
     },
-    "billing": {
-      "title": "請求先",
-      "description": "払い出しでサブスクリプションを新しく作るときだけ書く。既存のサブスクリプションだけを使うなら省略する。書いたら、課金の権限を持つ人が種まき（uv run alzkit seed apply）をもう一度実行する。",
+    "new_subscriptions": {
+      "title": "サブスクリプションの新規作成",
+      "description": "払い出しで、サブスクリプションを新しく作れるようにするか。請求先の ID は公開しないので、ここには書かない。初期設定の画面で選ぶと、Azure に控える（コマンドなら uv run alzkit seed apply --billing-scope <ID>）。省略すると、既存のサブスクリプションだけを使う。",
       "x-en": {
-        "title": "Billing scope",
-        "description": "Write this only when vending creates new subscriptions. Omit it if only existing subscriptions are used. After writing it, a person with billing permissions runs seeding again (uv run alzkit seed apply)."
+        "title": "New subscriptions",
+        "description": "Whether vending can create new subscriptions. The billing scope ID must not be public, so do not write it here. Choose it in the initial setup screens and it is kept in Azure (on the command line: uv run alzkit seed apply --billing-scope <ID>). If omitted, only existing subscriptions are used."
       },
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["scope"],
-      "properties": {
-        "scope": {
-          "title": "請求先の ID",
-          "description": "Microsoft Customer Agreement では請求セクション、Enterprise Agreement では登録アカウントの ID。",
-          "x-en": {
-            "title": "Billing scope ID",
-            "description": "The ID of the invoice section for a Microsoft Customer Agreement, or of the enrollment account for an Enterprise Agreement."
-          },
-          "type": "string",
-          "pattern": "^/providers/Microsoft\\.Billing/billingAccounts/[^/]+/(billingProfiles/[^/]+/invoiceSections/[^/]+|enrollmentAccounts/[^/]+)$"
-        }
-      }
+      "type": "boolean",
+      "default": false
     },
     "github": {
       "title": "このリポジトリ",

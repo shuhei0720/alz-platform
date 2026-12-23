@@ -4,10 +4,14 @@
 
 - state 用のストレージアカウントと、`bootstrap` スタックの state を置くコンテナー
 - state 用のストレージアカウントを削除させないポリシー
-- CI 用の ID のうち `plan`、`bootstrap`、`directory`。このリポジトリの GitHub Actions だけを信頼する
-- CI 用の ID とポータルの ID への、Microsoft Graph の権限（チームとアプリの登録。
-  docs/adr/ADR-0038）。Graph の権限を与えられるのは、テナントの管理者だけ。`directory` は、
-  この権限を使ってすぐに動けるように、bootstrap スタックではなく、ここで作る
+- CI 用の ID のうち、テナントの管理者にしか与えられない権限が要るもの（`plan`、`bootstrap`、
+  `directory`、`management`、`vending`）と、ポータルの ID。CI 用の ID は、このリポジトリの
+  GitHub Actions だけを信頼する。ほかの CI 用の ID は、bootstrap スタックが作る
+- 上の ID への、Microsoft Graph の権限（チームとアプリの登録。docs/adr/ADR-0038）
+- `management` への、Entra ID の診断設定を変える権限（監査ログとサインインログの送信。
+  テナント全体の設定だが、中身は management スタックが持つ）
+- サブスクリプションの請求先。`vending` に、新しいサブスクリプションを作る権限を与え、請求先を、
+  state のリソースグループのタグに控える（公開のリポジトリには書かない）
 - テナントの既定の利用者の権限。グループ、アプリの登録、テナントは、申請（チームの定義）で
   だけ作る
 - 最上位の管理グループ（基盤の置き場所）と、テナント全体の管理グループの設定
@@ -19,9 +23,6 @@
   署名だけができるロール。CI 用の ID には、キーコンテナーやロールを作る権限を与えない
 - エージェントの置き場所（Foundry のリソース）と、共通と基盤管理者用のプロジェクト、その ID の権限
   （docs/adr/ADR-0036）。最上位の管理グループへのロールの割り当てを、CI 用の ID にさせない
-- Entra ID のログ（監査ログ、サインインログ）を、運用ログのワークスペースへ送る診断設定。
-  テナント全体の設定で、テナントの管理者の権限が要る。ワークスペースは最初のデプロイで
-  management スタックが作るので、デプロイの後に、もう一度実行したときに作る
 
 基盤用サブスクリプションが最上位の管理グループの外にあれば、その直下へ移す。
 
@@ -34,10 +35,12 @@ Terraform の state を置く場所そのものを作るので、Terraform で�
 
 from __future__ import annotations
 
+import re
 import time
 import uuid
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -49,8 +52,8 @@ from alzkit.api_versions import (
     RESOURCE_GROUP_API,
     ROLE_ASSIGNMENT_API,
 )
-from alzkit.arm import PROVIDER_API_VERSION, ArmError, ArmWriter
-from alzkit.config import Platform
+from alzkit.arm import PROVIDER_API_VERSION, ArmClient, ArmError, ArmWriter
+from alzkit.config import SEED_FILE, Platform
 from alzkit.graph import GRAPH_BETA, GraphClient, GraphError
 
 STORAGE_API = "2026-09-01"
@@ -63,10 +66,8 @@ CONTAINER_APPS_API = "2026-07-01"
 KEY_VAULT_API = "2026-05-15"
 ROLE_DEFINITION_API = "2022-04-01"
 COGNITIVE_SERVICES_API = "2026-11-01"
-# Entra ID の診断設定。Azure が受け付けるのは、この版だけ。
-ENTRA_DIAGNOSTICS_API = "2017-04-01"
-ENTRA_DIAGNOSTICS = "/providers/microsoft.aadiam/diagnosticSettings"
-WORKSPACE_API = "2026-03-01"
+# Entra ID の診断設定（監査ログとサインインログの送信）を変えられる範囲。テナントに 1 つ。
+ENTRA_DIAGNOSTICS_SCOPE = "/providers/Microsoft.aadiam"
 
 # Azure Resource Manager の MCP サーバー。エージェントが、プロジェクトの ID で Azure を読む。
 # テナントにサービスプリンシパルがないと、ID がこの MCP サーバーあてのトークンを取れない。
@@ -74,8 +75,9 @@ ARM_MCP_APP_ID = "22bfbae3-f4e7-485f-be43-8cee15065084"
 ARM_MCP_URL = "https://mcp.management.azure.com"
 ARM_MCP_CONNECTION = "arm-mcp"
 
-# 種まきが作る ID。ほかの ID は bootstrap スタックが作る。
-IDENTITIES = ("plan", "bootstrap", "directory")
+# 種まきが作る CI 用の ID。テナントの管理者にしか与えられない権限（Microsoft Graph、Entra ID の
+# 診断設定、請求）が要るもの。ほかの ID は bootstrap スタックが作る。
+IDENTITIES = ("plan", "bootstrap", "directory", "management", "vending")
 
 # Microsoft Graph の権限（アプリケーションの権限）。ID ごとに、ここにあるものだけを与え、
 # ほかは外す。
@@ -85,6 +87,8 @@ IDENTITIES = ("plan", "bootstrap", "directory")
 #              グループも、名前と説明をテナント全体で読む。読めないと、手で消されたグループが
 #              404 ではなく 403 になり、Terraform が「消えた」と分からず、apply が止まる
 #              （実環境で確認）
+# - vending:   払い出しの使う人に書いたチームの、グループの ID を、一意な名前で探す。チームの
+#              アプリは、アプリの登録を一意な名前で探し、そのサービスプリンシパルの ID を読む
 # - ポータル:  チームのメンバーの足し引き（所有者のグループだけ）、アカウントの作成
 GRAPH_PERMISSIONS = {
     "plan": ("Application.Read.All", "Group.ReadBasic.All", "User.ReadBasic.All"),
@@ -95,11 +99,6 @@ GRAPH_PERMISSIONS = {
         "Group.ReadBasic.All",
         "User.ReadBasic.All",
     ),
-}
-# 最初のデプロイで bootstrap スタックが作る CI 用の ID。それまでは与えられない。
-# - vending: 払い出しの使う人に書いたチームの、グループの ID を、一意な名前で探す。
-#            チームのアプリは、アプリの登録を一意な名前で探し、そのサービスプリンシパルの ID を読む
-DEPLOYED_GRAPH_PERMISSIONS = {
     "vending": ("Application.Read.All", "Group.ReadBasic.All"),
 }
 PORTAL_GRAPH_PERMISSIONS = (
@@ -125,6 +124,18 @@ AUTHORIZATION_POLICY = {
         "allowedToCreateTenants": False,
     },
 }
+# サブスクリプションの請求先（請求セクションか、登録アカウントの ID）を控えるタグ。state の
+# リソースグループに付ける。リポジトリは公開することがあるので、設定のファイルには書かない。
+# 払い出しのスタックと、ポータルが読む。
+BILLING_TAG = "billing_scope"
+BILLING_SCOPE = re.compile(
+    r"^/providers/Microsoft\.Billing/billingAccounts/[^/]+/"
+    r"(billingProfiles/[^/]+/invoiceSections/[^/]+|enrollmentAccounts/[^/]+)$"
+)
+BILLING_API = "2024-04-01"
+# 請求先の中で、サブスクリプションを作ることだけができる、請求のロール。契約の種類で名前が違う。
+SUBSCRIPTION_CREATOR_ROLES = ("Azure subscription creator", "SubscriptionCreator")
+
 # 作ったばかりの ID は、Graph からまだ見えないことがある。見えるまで待つ回数と間隔（秒）。
 GRAPH_WAIT_TRIES = 12
 GRAPH_WAIT_SECONDS = 10
@@ -143,7 +154,6 @@ PROVIDERS = (
 # ネットワークの管理（AVNM）が、管理グループを範囲にするのに要る。
 GROUP_PROVIDERS = ("Microsoft.Network",)
 STATE_RETENTION_DAYS = 30
-SEED_FILE = "seed.yaml"
 SEED_FILE_HEADER = (
     "# `alzkit seed apply` が書く。手で編集しない。どれも秘密ではない。\n"
     "#\n"
@@ -168,8 +178,6 @@ NONE = "none"
 DELETE = "delete"
 PENDING = "pending"
 ALWAYS = "always"
-# 最初のデプロイで作るものが要るので、デプロイが終わるまで作れないもの。
-AFTER_DEPLOY = "after-deploy"
 
 SYMBOLS = {
     CREATE: "+ 作成    ",
@@ -178,7 +186,6 @@ SYMBOLS = {
     DELETE: "- 削除    ",
     PENDING: "+ 作成    ",
     ALWAYS: "> 毎回実行",
-    AFTER_DEPLOY: "… デプロイ後",
 }
 
 
@@ -219,16 +226,17 @@ class Result:
     client_ids: dict[str, str] = field(default_factory=dict)
     portal_client_id: str | None = None
     portal_hostname: str | None = None
+    report: Callable[[Change], None] | None = None
+    """1 件ごとに呼ぶ。初期設定の画面が、進み具合を出すのに使う。"""
+
+    def add(self, change: Change) -> None:
+        self.changes.append(change)
+        if self.report:
+            self.report(change)
 
     @property
     def pending(self) -> list[Change]:
-        return [
-            change for change in self.changes if change.action not in (NONE, ALWAYS, AFTER_DEPLOY)
-        ]
-
-    @property
-    def after_deploy(self) -> list[Change]:
-        return [change for change in self.changes if change.action == AFTER_DEPLOY]
+        return [change for change in self.changes if change.action not in (NONE, ALWAYS)]
 
 
 # --- あるべき姿 -------------------------------------------------------------
@@ -238,13 +246,15 @@ def tags(platform: Platform) -> dict[str, str]:
     return {**platform.tags, "deployed_by": "alzkit-seed"}
 
 
-def resource_group(platform: Platform) -> Resource:
+def resource_group(platform: Platform, billing_scope: str | None = None) -> Resource:
+    """state と CI 用の ID のリソースグループ。請求先があれば、タグに控える。"""
     control = naming.control_plane(platform)
+    billing = {BILLING_TAG: billing_scope} if billing_scope else {}
     return Resource(
         title=f"リソースグループ {control.resource_group_name}",
         path=control.resource_group_id,
         api_version=RESOURCE_GROUP_API,
-        body={"location": control.location, "tags": tags(platform)},
+        body={"location": control.location, "tags": {**tags(platform), **billing}},
     )
 
 
@@ -466,6 +476,25 @@ def portal_vault(platform: Platform) -> Resource:
                 "networkAcls": {"defaultAction": "Allow", "bypass": "None"},
             },
         },
+    )
+
+
+def deleted_vault_path(platform: Platform) -> str:
+    """消してから 7 日の間、削除済みとして残っているキーコンテナー。"""
+    control, portal = naming.control_plane(platform), naming.portal(platform)
+    return (
+        f"/subscriptions/{control.subscription_id}/providers/Microsoft.KeyVault"
+        f"/locations/{control.location}/deletedVaults/{portal.vault_name}"
+    )
+
+
+def deleted_foundry_path(platform: Platform) -> str:
+    """消した後、しばらく削除済みとして残っている、エージェントの置き場所。"""
+    control, portal = naming.control_plane(platform), naming.portal(platform)
+    return (
+        f"/subscriptions/{control.subscription_id}/providers/Microsoft.CognitiveServices"
+        f"/locations/{control.location}/resourceGroups/{portal.resource_group_name}"
+        f"/deletedAccounts/{portal.foundry_name}"
     )
 
 
@@ -746,40 +775,21 @@ def registration(platform: Platform, hostname: str) -> dict[str, Any]:
     }
 
 
-def entra_logs_setting(
-    platform: Platform, categories: Sequence[str], *, sentinel: bool = False
-) -> Resource:
-    """Entra ID のログを、ワークスペースへ送る診断設定（テナント全体に、送り先ごとに 1 つ）。
-
-    送り先は、運用ログのワークスペース。`sentinel` なら、Microsoft Sentinel のワークスペース。
-    """
-    resources = naming.platform_resources(platform)
-    settings = resources["subscription_settings"]
-    if sentinel:
-        name = settings["sentinel_setting_name"]
-        workspace = resources["sentinel_workspace_id"]
-        title = "Entra ID のログを、Sentinel のワークスペースへ送る診断設定"
-    else:
-        name = settings["activity_log_setting_name"]
-        workspace = resources["log_analytics_workspace_id"]
-        title = "Entra ID のログを、運用ログのワークスペースへ送る診断設定"
-    return Resource(
-        title=title,
-        path=f"{ENTRA_DIAGNOSTICS}/{name}",
-        api_version=ENTRA_DIAGNOSTICS_API,
-        body={
-            "properties": {
-                "workspaceId": workspace,
-                "logs": [{"category": category, "enabled": True} for category in categories],
-            }
-        },
-    )
-
-
 def identity(platform: Platform, name: str) -> Resource:
     return Resource(
         title=f"CI 用の ID {naming.cicd_identity_name(platform, name)}",
         path=naming.cicd_identity_id(platform, name),
+        api_version=IDENTITY_API,
+        body={"location": naming.control_plane(platform).location, "tags": tags(platform)},
+    )
+
+
+def portal_identity(platform: Platform) -> Resource:
+    """ポータル（Container App）が使う ID。GitHub Actions からは使えない（信頼を作らない）。"""
+    portal = naming.portal(platform)
+    return Resource(
+        title=f"ポータルの ID {portal.identity_name}",
+        path=portal.identity_id,
         api_version=IDENTITY_API,
         body={"location": naming.control_plane(platform).location, "tags": tags(platform)},
     )
@@ -871,6 +881,11 @@ def role_assignments(platform: Platform) -> list[RoleAssignment]:
         # plan: 全体を読めるが、何も変更できない。
         RoleAssignment("plan", tenant_root_id(platform), roles.READER),
         RoleAssignment("plan", control.state_storage_account_id, roles.STORAGE_BLOB_DATA_READER),
+        # Entra ID の診断設定（ログの送信）は、管理グループの外にある。management が変え、
+        # plan が読む。書き込みには、監視共同作成者では足りない（実環境で確かめた）。
+        # この範囲にあるのは、Entra ID の診断設定だけ。
+        RoleAssignment("plan", ENTRA_DIAGNOSTICS_SCOPE, roles.READER),
+        RoleAssignment("management", ENTRA_DIAGNOSTICS_SCOPE, roles.CONTRIBUTOR),
         # bootstrap: state コンテナーと CI 用の ID を作る。
         RoleAssignment(
             "bootstrap", control.state_storage_account_id, roles.STORAGE_BLOB_DATA_CONTRIBUTOR
@@ -930,6 +945,10 @@ def role_assignment(assignment: RoleAssignment, principal_id: str) -> Resource:
     )
 
 
+def _last(resource_id: str) -> str:
+    return resource_id.rsplit("/", 1)[-1].lower()
+
+
 def _short_scope(scope: str) -> str:
     parts = scope.strip("/").split("/")
     return "/".join(parts[-2:])
@@ -979,6 +998,10 @@ def _same(path: str, desired: Any, actual: Any) -> bool:
 # --- 実行 -------------------------------------------------------------------
 
 
+class BillingRoleRefused(Exception):
+    """選んだ請求先で、ロールを割り当てられない人が、種まきをした。"""
+
+
 class Seeder:
     def __init__(
         self,
@@ -999,9 +1022,9 @@ class Seeder:
         title = f"リソースプロバイダー {namespace} の登録"
         state = self._arm.get(path, PROVIDER_API_VERSION).get("registrationState")
         if state == "Registered":
-            self.result.changes.append(Change(NONE, title, path))
+            self.result.add(Change(NONE, title, path))
             return
-        self.result.changes.append(
+        self.result.add(
             Change(UPDATE, title, path, (f"registrationState: {state!r} → 'Registered'",))
         )
         if self._apply:
@@ -1014,7 +1037,7 @@ class Seeder:
         """
         path = f"{naming.management_group_resource_id(group_id)}/providers/{namespace}"
         title = f"管理グループ {group_id} への、リソースプロバイダー {namespace} の登録"
-        self.result.changes.append(Change(ALWAYS, title, path))
+        self.result.add(Change(ALWAYS, title, path))
         if self._apply:
             self._arm.post(f"{path}/register", MANAGEMENT_GROUP_API)
 
@@ -1023,10 +1046,27 @@ class Seeder:
         current = self._arm.get_or_none(resource.path, resource.api_version)
         found = () if current is None else tuple(differences(resource.body, current))
         action = CREATE if current is None else UPDATE if found else NONE
-        self.result.changes.append(Change(action, resource.title, resource.path, found))
+        self.result.add(Change(action, resource.title, resource.path, found))
         if action != NONE and self._apply:
             current = self._arm.put(resource.path, resource.api_version, dict(resource.body))
         return current
+
+    def revive(self, resource: Resource, deleted: str, how: Mapping[str, Any]) -> None:
+        """消してから日が浅く、Azure が名前を押さえているものを、元に戻す。
+
+        キーコンテナーとエージェントの置き場所は、消してもしばらく「削除済み」として残り、その間は
+        同じ名前で作れない。`deleted` は、削除済みのものを読むパス。`how` は、元に戻すときに足す
+        プロパティ。戻した後の中身は、続けて `ensure` があるべき姿にする。
+        """
+        if self._arm.get_or_none(resource.path, resource.api_version) is not None:
+            return
+        if self._arm.get_or_none(deleted, resource.api_version) is None:
+            return
+        self.result.add(Change(UPDATE, f"{resource.title}（削除済みのものを元に戻す）", deleted))
+        if self._apply:
+            properties = {**resource.body["properties"], **how}
+            body = {**resource.body, "properties": properties}
+            self._arm.put(resource.path, resource.api_version, body)
 
     def inside(self, platform: Platform) -> set[str] | None:
         """最上位の管理グループの下（子孫を含む）にあるサブスクリプション。
@@ -1049,9 +1089,9 @@ class Seeder:
         """
         resource = subscription_placement(platform, subscription_id)
         if inside is not None and subscription_id.lower() in inside:
-            self.result.changes.append(Change(NONE, resource.title, resource.path))
+            self.result.add(Change(NONE, resource.title, resource.path))
             return
-        self.result.changes.append(Change(UPDATE, resource.title, resource.path))
+        self.result.add(Change(UPDATE, resource.title, resource.path))
         if self._apply:
             self._arm.put(resource.path, resource.api_version, dict(resource.body))
 
@@ -1071,7 +1111,7 @@ class Seeder:
         )
         title = f"自動で割り当てられた MCSB（{DEFAULT_BENCHMARK}）: {subscription_id}"
         found = self._arm.get_or_none(path, POLICY_ASSIGNMENT_API) is not None
-        self.result.changes.append(Change(DELETE if found else NONE, title, path))
+        self.result.add(Change(DELETE if found else NONE, title, path))
         if found and self._apply:
             self._arm.delete(path, POLICY_ASSIGNMENT_API)
 
@@ -1086,6 +1126,7 @@ class Seeder:
         self.service_principal(ARM_MCP_APP_ID, "ARM MCP サーバーのサービスプリンシパル")
         self.ensure(agent_projects_role(platform))
         self.ensure(agent_models_role(platform))
+        self.revive(foundry(platform), deleted_foundry_path(platform), {"restore": True})
         if self.ensure(foundry(platform)) is None:
             for name in (naming.SHARED_PROJECT, naming.ADMIN_PROJECT):
                 self.pending(f"エージェントのプロジェクト {name} と、ARM MCP サーバーへの接続")
@@ -1110,30 +1151,84 @@ class Seeder:
             assignment = RoleAssignment(f"{name} のプロジェクトの ID", root, roles.READER)
             self.ensure(role_assignment(assignment, current["identity"]["principalId"]))
 
+    def subscription_creator(
+        self, platform: Platform, billing_scope: str, principal_id: str | None
+    ) -> None:
+        """vending に、請求先の中でサブスクリプションを作ることだけができる、請求のロールを与える。
+
+        請求のロールは、Azure のロールとは別の仕組み。与えられるのは、請求先の所有者。
+        """
+        title = "vending に、サブスクリプションを作る請求のロール"
+        if principal_id is None:
+            self.pending(title)
+            return
+        try:
+            self._subscription_creator(platform, billing_scope, principal_id, title)
+        except ArmError as error:
+            if error.status_code in (401, 403):
+                raise BillingRoleRefused(str(error)) from error
+            raise
+
+    def _subscription_creator(
+        self, platform: Platform, billing_scope: str, principal_id: str, title: str
+    ) -> None:
+        path = f"{billing_scope}/billingRoleAssignments"
+        role = next(
+            item["id"]
+            for item in self._arm.list(f"{billing_scope}/billingRoleDefinitions", BILLING_API)
+            if item["properties"]["roleName"] in SUBSCRIPTION_CREATOR_ROLES
+        )
+        held = any(
+            item["properties"].get("principalId") == principal_id
+            and _last(item["properties"]["roleDefinitionId"]) == _last(role)
+            for item in self._arm.list(path, BILLING_API)
+        )
+        self.result.add(Change(NONE if held else CREATE, title, path))
+        if held or not self._apply:
+            return
+        body = {
+            "principalId": principal_id,
+            "principalTenantId": platform.tenant_id,
+            "roleDefinitionId": role,
+        }
+        if "/enrollmentAccounts/" in billing_scope:
+            # 企業契約（EA）。名前（GUID）を自分で決めて、置く。
+            name = uuid.uuid5(uuid.NAMESPACE_URL, f"{billing_scope}/{principal_id}/{role}")
+            assignment = f"{path}/{name}"
+            self._when_visible(lambda: self._arm.put(assignment, BILLING_API, {"properties": body}))
+            return
+        action = f"{billing_scope}/createBillingRoleAssignment"
+        self._when_visible(lambda: self._arm.post(action, BILLING_API, body))
+
+    def _when_visible[T](self, call: Callable[[], T]) -> T:
+        """作ったばかりのものが、請求の仕組みや、Graph の別の複製から見えるまで、待ってやり直す。"""
+        for _ in range(GRAPH_WAIT_TRIES - 1):
+            try:
+                return call()
+            except (ArmError, GraphError) as error:
+                if error.status_code not in (400, 404):
+                    raise
+                self._sleep(GRAPH_WAIT_SECONDS)
+        return call()
+
     def service_principal(self, app_id: str, title: str) -> None:
         """Microsoft のアプリの、テナントの中での実体。なければ作る。"""
         path = f"/servicePrincipals(appId='{app_id}')"
         found = self._graph.get_or_none(path) is not None
-        self.result.changes.append(Change(NONE if found else CREATE, title, path))
+        self.result.add(Change(NONE if found else CREATE, title, path))
         if not found and self._apply:
             self._graph.post("/servicePrincipals", {"appId": app_id})
 
     def graph_permissions(
-        self, name: str, principal_id: str | None, permissions: Sequence[str], *, deployed: bool
+        self, name: str, principal_id: str | None, permissions: Sequence[str]
     ) -> None:
         """ID に、Microsoft Graph の権限（アプリケーションの権限）を与える。
 
-        ほかの Graph の権限は外す。
-
-        `principal_id` が None なら、ID がまだない。
-        `deployed` が False なら、その ID は最初のデプロイで作る（それまでは与えられない）。
+        ほかの Graph の権限は外す。`principal_id` が None なら、ID がまだない。
         """
         title = f"{name} に Microsoft Graph の権限: {', '.join(permissions)}"
         if principal_id is None:
-            if deployed:
-                self.pending(title)
-            else:
-                self.result.changes.append(Change(AFTER_DEPLOY, title, ""))
+            self.pending(title)
             return
         graph = self._graph.get(
             f"/servicePrincipals(appId='{MICROSOFT_GRAPH_APP_ID}')", **{"$select": "id,appRoles"}
@@ -1143,7 +1238,7 @@ class Seeder:
         path = f"/servicePrincipals/{principal_id}/appRoleAssignments"
         held = {
             item["appRoleId"]: item["id"]
-            for item in self._wait_for(path)
+            for item in self._when_visible(lambda: self._graph.list(path))
             if item["resourceId"] == graph["id"]
         }
         missing = [permission for permission in permissions if role_ids[permission] not in held]
@@ -1155,25 +1250,18 @@ class Seeder:
             + [f"外す: {names.get(role_id, role_id)}" for role_id in extra]
         )
         action = CREATE if not held else UPDATE if found else NONE
-        self.result.changes.append(Change(action, title, path, found))
+        self.result.add(Change(action, title, path, found))
         if not self._apply:
             return
         for permission in missing:
-            body = {"principalId": principal_id, "resourceId": graph["id"]}
-            self._graph.post(path, {**body, "appRoleId": role_ids[permission]})
+            body = {
+                "principalId": principal_id,
+                "resourceId": graph["id"],
+                "appRoleId": role_ids[permission],
+            }
+            self._when_visible(partial(self._graph.post, path, body))
         for item in extra.values():
             self._graph.delete(f"{path}/{item}")
-
-    def _wait_for(self, path: str) -> list[dict[str, Any]]:
-        """作ったばかりの ID のサービスプリンシパルが、Graph から見えるまで待って、一覧を読む。"""
-        for _ in range(GRAPH_WAIT_TRIES - 1):
-            try:
-                return self._graph.list(path)
-            except GraphError as error:
-                if error.status_code != 404:
-                    raise
-                self._sleep(GRAPH_WAIT_SECONDS)
-        return self._graph.list(path)
 
     def tenant_defaults(self) -> None:
         """テナントの既定の利用者の権限。グループ、アプリの登録、テナント、ブループリントを作らせない。
@@ -1183,84 +1271,13 @@ class Seeder:
         title = "テナントの既定の利用者の権限（作成できるものと、ゲストの招待）"
         current = self._graph.get(AUTHORIZATION_POLICY_PATH)
         found = tuple(differences(AUTHORIZATION_POLICY, current))
-        self.result.changes.append(
-            Change(UPDATE if found else NONE, title, AUTHORIZATION_POLICY_PATH, found)
-        )
+        self.result.add(Change(UPDATE if found else NONE, title, AUTHORIZATION_POLICY_PATH, found))
         if found and self._apply:
             self._graph.patch(AUTHORIZATION_POLICY_PATH, AUTHORIZATION_POLICY)
 
     def pending(self, title: str) -> None:
         """前のリソースがまだないので、中身を決められないもの。plan でだけ起こる。"""
-        self.result.changes.append(Change(PENDING, title, ""))
-
-    def entra_logs(self, platform: Platform, categories: Sequence[str]) -> None:
-        """Entra ID のログを、運用ログのワークスペースへ送る。
-
-        Microsoft Sentinel（切り替え項目 sentinel）が有効なら、Sentinel のワークスペースへも送る。
-        無効なら、Sentinel のワークスペースへ送る設定を消す（ワークスペースは、デプロイで消える）。
-        """
-        self._entra_logs_to(entra_logs_setting(platform, categories))
-        sentinel = entra_logs_setting(platform, categories, sentinel=True)
-        if platform.toggles.get("sentinel"):
-            self._entra_logs_to(sentinel)
-        elif self._arm.get_or_none(sentinel.path, sentinel.api_version) is not None:
-            self.result.changes.append(Change(DELETE, sentinel.title, sentinel.path))
-            if self._apply:
-                self._arm.delete(sentinel.path, sentinel.api_version)
-
-    def _entra_logs_to(self, resource: Resource) -> None:
-        """Entra ID のログを、1 つのワークスペースへ送る。
-
-        送り先のワークスペースがないと、Azure は診断設定を作らせない（実環境で確かめた）。
-        ワークスペースは最初のデプロイで作るので、それまでは作らずに、デプロイの後の実行を促す。
-        Entra ID からこのワークスペースへの送信は、この設定 1 つにまとめる。同じワークスペースへ
-        送る、ほかの設定（手で作ったものなど）は消す。送る種類は config/logging.yaml で決める。
-        基盤を削除しても残す（テナント全体の設定で、パイプラインの ID には変えられない）。
-        """
-        workspace = resource.body["properties"]["workspaceId"]
-        categories = [log["category"] for log in resource.body["properties"]["logs"]]
-        if self._arm.get_or_none(workspace, WORKSPACE_API) is None:
-            self.result.changes.append(Change(AFTER_DEPLOY, resource.title, resource.path))
-            return
-        removed: list[str] = []
-        for other in self._arm.list(ENTRA_DIAGNOSTICS, ENTRA_DIAGNOSTICS_API):
-            path = f"{ENTRA_DIAGNOSTICS}/{other['name']}"
-            sends_here = str(other["properties"].get("workspaceId") or "").lower()
-            if path.lower() == resource.path.lower() or sends_here != workspace.lower():
-                continue
-            title = f"同じワークスペースへ送る、ほかの Entra ID の診断設定: {other['name']}"
-            self.result.changes.append(Change(DELETE, title, path))
-            if self._apply:
-                self._arm.delete(path, ENTRA_DIAGNOSTICS_API)
-                removed.append(path)
-        current = self._arm.get_or_none(resource.path, resource.api_version)
-        found: list[str] = []
-        if current is not None:
-            # Azure は、送らない種類も enabled: false で返す。送る種類の集まりで比べる。
-            properties = current["properties"]
-            sent = sorted(log["category"] for log in properties.get("logs", []) if log["enabled"])
-            now = str(properties.get("workspaceId") or "")
-            if now.lower() != workspace.lower():
-                found.append(f"workspaceId: {now!r} → {workspace!r}")
-            if sent != sorted(categories):
-                found.append(f"logs: {sent!r} → {sorted(categories)!r}")
-        action = CREATE if current is None else UPDATE if found else NONE
-        self.result.changes.append(Change(action, resource.title, resource.path, tuple(found)))
-        if action != NONE and self._apply:
-
-            def busy(error: ArmError) -> bool:
-                # 消した設定が送り先を使っている、と Azure が断る（409）。1 回の削除では
-                # 消えきらず、何度か消すと消えた（2026-12-19、実環境）。断られている間は、
-                # 消し直してから、やり直す。
-                if error.status_code != 409 or "Data sink" not in error.message:
-                    return False
-                for path in removed:
-                    self._arm.delete(path, ENTRA_DIAGNOSTICS_API)
-                return True
-
-            self._arm.put_when_free(
-                resource.path, resource.api_version, dict(resource.body), busy=busy
-            )
+        self.result.add(Change(PENDING, title, ""))
 
     def sign_in(self, platform: Platform, hostname: str | None) -> None:
         """ポータルのサインイン用のアプリ登録と、その使い始めに要るもの。
@@ -1286,10 +1303,10 @@ class Seeder:
         application = self._graph.get_or_none(app_path)
         found = () if application is None else tuple(differences(desired, application))
         action = CREATE if application is None else UPDATE if found else NONE
-        self.result.changes.append(Change(action, titles[0], app_path, found))
+        self.result.add(Change(action, titles[0], app_path, found))
         if action != NONE and self._apply:
             self._graph.upsert(app_path, desired)
-            application = self._graph.get(app_path)
+            application = self._when_visible(lambda: self._graph.get(app_path))
         if application is None:
             for title in titles[1:]:
                 self.pending(title)
@@ -1299,15 +1316,12 @@ class Seeder:
 
         principal_path = f"/servicePrincipals(appId='{application['appId']}')"
         principal = self._graph.get_or_none(principal_path)
-        self.result.changes.append(
-            Change(CREATE if principal is None else NONE, titles[1], principal_path)
-        )
+        self.result.add(Change(CREATE if principal is None else NONE, titles[1], principal_path))
         if principal is None and self._apply:
             # このタグがあると、Azure ポータルの「エンタープライズ アプリケーション」の一覧に出る。
-            self._graph.upsert(
-                principal_path, {"tags": ["WindowsAzureActiveDirectoryIntegratedApp"]}
-            )
-            principal = self._graph.get(principal_path)
+            tags = {"tags": ["WindowsAzureActiveDirectoryIntegratedApp"]}
+            self._when_visible(lambda: self._graph.upsert(principal_path, tags))
+            principal = self._when_visible(lambda: self._graph.get(principal_path))
         if principal is None:
             for title in titles[2:]:
                 self.pending(title)
@@ -1317,14 +1331,12 @@ class Seeder:
         assigned_path = f"/servicePrincipals/{principal['id']}/appRoleAssignedTo"
         assigned = any(
             item["principalId"] == me and item["appRoleId"] == ADMIN_ROLE_ID
-            for item in self._graph.list(assigned_path)
+            for item in self._when_visible(lambda: self._graph.list(assigned_path))
         )
-        self.result.changes.append(Change(NONE if assigned else CREATE, titles[2], assigned_path))
+        self.result.add(Change(NONE if assigned else CREATE, titles[2], assigned_path))
         if not assigned and self._apply:
-            self._graph.post(
-                assigned_path,
-                {"principalId": me, "resourceId": principal["id"], "appRoleId": ADMIN_ROLE_ID},
-            )
+            role = {"principalId": me, "resourceId": principal["id"], "appRoleId": ADMIN_ROLE_ID}
+            self._when_visible(lambda: self._graph.post(assigned_path, role))
 
         graph_id = self._graph.get(
             f"/servicePrincipals(appId='{MICROSOFT_GRAPH_APP_ID}')", **{"$select": "id"}
@@ -1343,15 +1355,15 @@ class Seeder:
             "scope": SIGN_IN_SCOPES,
         }
         if not grants:
-            self.result.changes.append(Change(CREATE, titles[3], "/oauth2PermissionGrants"))
+            self.result.add(Change(CREATE, titles[3], "/oauth2PermissionGrants"))
             if self._apply:
-                self._graph.post("/oauth2PermissionGrants", consent)
+                self._when_visible(lambda: self._graph.post("/oauth2PermissionGrants", consent))
             return
         wanted = set(SIGN_IN_SCOPES.split())
         held = set(str(grants[0].get("scope", "")).split())
         grant_path = f"/oauth2PermissionGrants/{grants[0]['id']}"
         found = (f"scope: {' '.join(sorted(wanted - held))} を足す",) if wanted - held else ()
-        self.result.changes.append(Change(UPDATE if found else NONE, titles[3], grant_path, found))
+        self.result.add(Change(UPDATE if found else NONE, titles[3], grant_path, found))
         if found and self._apply:
             self._graph.patch(grant_path, {"scope": " ".join(sorted(wanted | held))})
 
@@ -1362,21 +1374,27 @@ def run(
     graph: GraphClient,
     *,
     apply: bool,
-    entra_id_logs: Sequence[str] = (),
+    billing_scope: str | None = None,
+    report: Callable[[Change], None] | None = None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> Result:
     """種まきを実行する。`apply` が False なら、読み取りだけで差分を返す。
 
-    `entra_id_logs` は、Entra ID から運用ログのワークスペースへ送るログの種類
-    （config/logging.yaml）。空なら、Entra ID の診断設定には触れない。
+    `billing_scope` は、払い出しで新しく作るサブスクリプションの請求先。省略すると、前に控えたもの
+    （なければ、新しくは作れない）。`report` は、変更の 1 件ごとに呼ぶ。
     """
     seeder = Seeder(arm, graph, apply=apply, sleep=sleep)
+    seeder.result.report = report
     control = naming.control_plane(platform)
+    known_scope = billing_scope_of(platform, arm)
+    billing_scope = billing_scope or known_scope
 
     for namespace in PROVIDERS:
         seeder.provider(control.subscription_id, namespace)
 
-    seeder.ensure(resource_group(platform))
+    # 請求先は、ロールを割り当てられた後に控える。先に控えると、割り当てられない請求先が残り、
+    # 選び直しても、次の種まきが同じところで止まる。
+    seeder.ensure(resource_group(platform, known_scope if apply else billing_scope))
     seeder.ensure(storage_account(platform))
     seeder.ensure(blob_service(platform))
     seeder.ensure(state_container(platform, "bootstrap"))
@@ -1390,6 +1408,11 @@ def run(
             principal_ids[name] = current["properties"]["principalId"]
             seeder.result.client_ids[name] = current["properties"]["clientId"]
         seeder.ensure(federated_credential(platform, name))
+    portal = seeder.ensure(portal_identity(platform))
+    if billing_scope:
+        seeder.subscription_creator(platform, billing_scope, principal_ids.get("vending"))
+        if apply and billing_scope != known_scope:
+            seeder.ensure(resource_group(platform, billing_scope))
 
     for group in management_groups(platform):
         seeder.ensure(group)
@@ -1416,6 +1439,7 @@ def run(
     seeder.ensure(releases_container(platform))
     seeder.ensure(records_table(platform))
     seeder.ensure(portal_protection_assignment(platform))
+    seeder.revive(portal_vault(platform), deleted_vault_path(platform), {"createMode": "recover"})
     seeder.ensure(portal_vault(platform))
     seeder.ensure(portal_signing_role(platform))
     seeder.ensure(portal_mail_role(platform))
@@ -1423,26 +1447,21 @@ def run(
     seeder.sign_in(platform, environment and portal_hostname(platform, environment))
     seeder.agents(platform)
 
-    # Graph の権限。vending とポータルの ID は、最初のデプロイで bootstrap スタックが作る。
     seeder.tenant_defaults()
     for name, permissions in GRAPH_PERMISSIONS.items():
-        seeder.graph_permissions(name, principal_ids.get(name), permissions, deployed=True)
-    for name, permissions in DEPLOYED_GRAPH_PERMISSIONS.items():
-        deployed = arm.get_or_none(naming.cicd_identity_id(platform, name), IDENTITY_API)
-        seeder.graph_permissions(
-            name, deployed and deployed["properties"]["principalId"], permissions, deployed=False
-        )
-    portal = arm.get_or_none(naming.portal(platform).identity_id, IDENTITY_API)
+        seeder.graph_permissions(name, principal_ids.get(name), permissions)
     seeder.graph_permissions(
-        "ポータルの ID",
-        portal and portal["properties"]["principalId"],
-        PORTAL_GRAPH_PERMISSIONS,
-        deployed=False,
+        "ポータルの ID", portal and portal["properties"]["principalId"], PORTAL_GRAPH_PERMISSIONS
     )
-    if entra_id_logs:
-        seeder.entra_logs(platform, entra_id_logs)
 
     return seeder.result
+
+
+def billing_scope_of(platform: Platform, arm: ArmClient) -> str | None:
+    """控えてある請求先。なければ None（新しいサブスクリプションは作れない）。"""
+    path = naming.control_plane(platform).resource_group_id
+    group = arm.get_or_none(path, RESOURCE_GROUP_API)
+    return ((group or {}).get("tags") or {}).get(BILLING_TAG)
 
 
 def write_seed_file(config_dir: Path, platform: Platform, result: Result) -> bool:

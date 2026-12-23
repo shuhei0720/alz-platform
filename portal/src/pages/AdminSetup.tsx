@@ -30,7 +30,7 @@ const TEXT = defineText(
         の「うまくいかないとき」を見てください。
       </>
     ),
-    setupLink: "初期構築の手順",
+    setupLink: "初期設定の手順",
     refused:
       "GitHub が、作成を受け付けませんでした。GitHub に App ができていたら削除して、はじめからやり直してください。",
     loading: "初期設定の状態を確かめています",
@@ -108,7 +108,7 @@ const TEXT = defineText(
         it happens again, see "When it does not work" in {link}.
       </>
     ),
-    setupLink: "Initial setup (seeding)",
+    setupLink: "Initial setup procedure",
     refused:
       "GitHub did not accept the creation. If the App was created on GitHub, delete it and start again from the beginning.",
     loading: "Checking the state of the initial setup",

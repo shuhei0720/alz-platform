@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import dataclasses
 import json
 from pathlib import Path
 
@@ -29,10 +28,9 @@ def _assignments(fake_arm, identity_suffix: str) -> list[dict]:
     ]
 
 
-def _always_or_after_deploy(platform: config.Platform) -> int:
-    """変更の一覧のうち、作るものに数えない項目の数（毎回実行する登録と、デプロイの後に行うもの）。"""
-    graph_after_deploy = len(seed.DEPLOYED_GRAPH_PERMISSIONS) + 1  # 1 はポータルの ID
-    return len(seed.GROUP_PROVIDERS) + len(platform.subscriptions) + graph_after_deploy
+def _always(platform: config.Platform) -> int:
+    """変更の一覧のうち、作るものに数えない項目（毎回実行する登録）の数。"""
+    return len(seed.GROUP_PROVIDERS) + len(platform.subscriptions)
 
 
 @pytest.mark.req("FR-IAM-06")
@@ -51,18 +49,14 @@ def test_plan_reads_only_and_lists_everything_to_create(
         seed.PENDING,
         seed.ALWAYS,
         seed.NONE,
-        seed.AFTER_DEPLOY,
     }
-    # vending とポータルの ID の Graph の権限は、デプロイの後（どちらも bootstrap スタックが作る）。
-    unchanged = _always_or_after_deploy(platform)
-    assert len(result.pending) == len(result.changes) - unchanged
+    assert len(result.pending) == len(result.changes) - _always(platform)
     # ID がまだないので、ロール割り当てと Graph の権限は中身を決められない。
     # Container Apps の環境がまだないので、サインインまわりの 4 つも決められない。
     # Foundry のリソースがまだないので、2 つのプロジェクトと、admin の ID のロールも決められない。
     pending = [change for change in result.changes if change.action == seed.PENDING]
-    assert (
-        len(pending) == len(seed.role_assignments(platform)) + len(seed.GRAPH_PERMISSIONS) + 4 + 3
-    )
+    graph_permissions = len(seed.GRAPH_PERMISSIONS) + 1  # 1 はポータルの ID
+    assert len(pending) == len(seed.role_assignments(platform)) + graph_permissions + 4 + 3
 
 
 @pytest.mark.req("FR-IAM-06")
@@ -70,9 +64,8 @@ def test_apply_is_idempotent(
     platform: config.Platform, arm_writer: ArmWriter, graph: GraphClient, fake_arm, fake_graph
 ) -> None:
     first = seed.run(platform, arm_writer, graph, apply=True)
-    unchanged = _always_or_after_deploy(platform)
-    assert len(first.pending) == len(first.changes) - unchanged
-    assert set(first.client_ids) == {"plan", "bootstrap", "directory"}
+    assert len(first.pending) == len(first.changes) - _always(platform)
+    assert set(first.client_ids) == set(seed.IDENTITIES)
 
     writes_after_first = len(fake_arm.writes)
     graph_writes_after_first = len(fake_graph.writes)
@@ -219,6 +212,7 @@ def test_plan_identity_can_only_read(
     assert granted == {
         (seed.tenant_root_id(platform).lower(), roles.READER),
         (control.state_storage_account_id.lower(), roles.STORAGE_BLOB_DATA_READER),
+        (seed.ENTRA_DIAGNOSTICS_SCOPE.lower(), roles.READER),
     }
 
 
@@ -599,144 +593,170 @@ def test_agent_roles_cannot_call_models_or_grant_access(platform: config.Platfor
     )
 
 
-ENTRA_ID_LOGS = ["AuditLogs", "SignInLogs", "ManagedIdentitySignInLogs"]
-
-
-def _entra_setting(platform: config.Platform) -> str:
-    return seed.entra_logs_setting(platform, ENTRA_ID_LOGS).path.lower()
-
-
-def _deploy_workspace(platform: config.Platform, fake_arm) -> str:
-    """最初のデプロイで、management スタックがワークスペースを、bootstrap スタックが vending と
-    ポータルの ID を作ったことにする。"""
-    workspace = naming.platform_resources(platform)["log_analytics_workspace_id"]
-    fake_arm.resources[workspace.lower()] = {"id": workspace, "properties": {}}
-    _deploy_identities(platform, fake_arm)
-    return workspace
-
-
-def _deploy_identities(platform: config.Platform, fake_arm) -> None:
-    identities = {naming.portal(platform).identity_id: "portal-app"} | {
-        naming.cicd_identity_id(platform, name): name for name in seed.DEPLOYED_GRAPH_PERMISSIONS
-    }
-    for identity_id, principal_id in identities.items():
-        fake_arm.resources[identity_id.lower()] = {
-            "id": identity_id,
-            "properties": {"principalId": principal_id},
-        }
+INVOICE_SECTION = (
+    "/providers/Microsoft.Billing/billingAccounts/example:account_2024-01-01"
+    "/billingProfiles/PROFILE/invoiceSections/SECTION"
+)
+# 請求先の 2 つの形。Microsoft 顧客契約（MCA）の請求セクションと、企業契約（EA）の登録アカウント。
+BILLING_SCOPES = (
+    INVOICE_SECTION,
+    "/providers/Microsoft.Billing/billingAccounts/1234567/enrollmentAccounts/7654321",
+)
 
 
 @pytest.mark.req("FR-MGT-04")
-def test_entra_id_logs_wait_for_the_workspace_and_then_go_to_it(
+def test_only_the_management_identity_can_change_where_entra_id_logs_go(
     platform: config.Platform, arm_writer: ArmWriter, graph: GraphClient, fake_arm
 ) -> None:
-    before = seed.run(platform, arm_writer, graph, apply=True, entra_id_logs=ENTRA_ID_LOGS)
+    seed.run(platform, arm_writer, graph, apply=True)
 
-    # 送り先がないと Azure が断るので、作らない。デプロイの後の実行を促し、変更には数えない。
-    logs = "Entra ID のログを、運用ログのワークスペースへ送る診断設定"
-    assert logs in [change.title for change in before.after_deploy]
-    assert not set(before.after_deploy) & set(before.pending)
-    assert _entra_setting(platform) not in fake_arm.resources
-
-    workspace = _deploy_workspace(platform, fake_arm)
-    after = seed.run(platform, arm_writer, graph, apply=True, entra_id_logs=ENTRA_ID_LOGS)
-
-    assert after.after_deploy == []
-    assert [change.title for change in after.pending if change.title == logs] == [logs]
-    properties = fake_arm.resources[_entra_setting(platform)]["properties"]
-    assert properties["workspaceId"] == workspace
-    assert properties["logs"] == [
-        {"category": category, "enabled": True} for category in ENTRA_ID_LOGS
-    ]
-    again = seed.run(platform, arm_writer, graph, apply=True, entra_id_logs=ENTRA_ID_LOGS)
-    assert again.pending == []
-
-
-@pytest.mark.req("FR-MGT-04")
-def test_entra_id_logs_are_repaired_and_other_settings_to_the_workspace_are_removed(
-    platform: config.Platform, arm_writer: ArmWriter, graph: GraphClient, fake_arm
-) -> None:
-    workspace = _deploy_workspace(platform, fake_arm)
-    seed.run(platform, arm_writer, graph, apply=True, entra_id_logs=ENTRA_ID_LOGS)
-    # Azure は、送らない種類も enabled: false で返す。手で、サインインログを止めた。
-    fake_arm.resources[_entra_setting(platform)]["properties"]["logs"] = [
-        {"category": category, "enabled": category == "AuditLogs"}
-        for category in [*ENTRA_ID_LOGS, "ProvisioningLogs"]
-    ]
-    # 手で作った設定。同じワークスペースへ送るものは、同じ種類を二重に取り込むので消す。
-    settings = "/providers/microsoft.aadiam/diagnosticsettings"
-    fake_arm.resources[f"{settings}/to-law"] = {
-        "name": "to-law",
-        "properties": {"workspaceId": workspace.upper(), "logs": []},
+    held = {
+        name: role
+        for name in seed.IDENTITIES
+        for assignment in _assignments(fake_arm, f"id-alz-cicd-{name}")
+        if assignment["scope"] == "/providers/microsoft.aadiam"
+        for role in [assignment["roleDefinitionId"].rsplit("/", 1)[-1]]
     }
-    fake_arm.resources[f"{settings}/to-siem"] = {
-        "name": "to-siem",
-        "properties": {"workspaceId": "/subscriptions/x/elsewhere", "logs": []},
-    }
+    assert held == {"plan": roles.READER, "management": roles.CONTRIBUTOR}
 
-    # 消した設定が送り先を使っていると、Azure は、しばらく作り直しを断る。待ってやり直す。
-    fake_arm.conflicts[_entra_setting(platform)] = 2
 
-    planned = seed.run(platform, arm_writer, graph, apply=False, entra_id_logs=ENTRA_ID_LOGS)
-    assert [(change.action, change.path) for change in planned.pending] == [
-        (seed.DELETE, "/providers/microsoft.aadiam/diagnosticSettings/to-law"),
-        (seed.UPDATE, seed.entra_logs_setting(platform, ENTRA_ID_LOGS).path),
-    ]
-    assert planned.pending[1].differences == (f"logs: ['AuditLogs'] → {sorted(ENTRA_ID_LOGS)!r}",)
+@pytest.mark.req("FR-VND-02")
+@pytest.mark.parametrize("scope", BILLING_SCOPES)
+def test_billing_scope_is_kept_in_azure_and_vending_can_only_create_subscriptions(
+    platform: config.Platform, arm_writer: ArmWriter, graph: GraphClient, fake_arm, scope: str
+) -> None:
+    fake_arm.billing_scopes.add(scope.lower())
+    assert seed.billing_scope_of(platform, arm_writer) is None
 
-    seed.run(platform, arm_writer, graph, apply=True, entra_id_logs=ENTRA_ID_LOGS)
-    assert fake_arm.conflicts[_entra_setting(platform)] == 0
-    # 断られるたびに、消した設定を消し直す（Azure が消し損ねることがある）。
-    deletes = [
-        request
-        for request in fake_arm.requests
-        if request.method == "DELETE" and request.url.path.endswith("/to-law")
-    ]
-    assert len(deletes) == 3
-    assert f"{settings}/to-law" not in fake_arm.resources
-    assert f"{settings}/to-siem" in fake_arm.resources
-    again = seed.run(platform, arm_writer, graph, apply=False, entra_id_logs=ENTRA_ID_LOGS)
+    first = seed.run(platform, arm_writer, graph, apply=True, billing_scope=scope)
+
+    title = "vending に、サブスクリプションを作る請求のロール"
+    assert title in [change.title for change in first.pending]
+    assert seed.billing_scope_of(platform, arm_writer) == scope
+    vending = _principal(fake_arm, naming.cicd_identity_id(platform, "vending"))
+    assert [
+        (item["principalId"], item["principalTenantId"], item["roleDefinitionId"])
+        for item in fake_arm.billing_assignments
+    ] == [(vending, platform.tenant_id, f"{scope}/billingRoleDefinitions/creator")]
+
+    # 請求先を省略してやり直しても、控えた請求先も、ロールも変わらない。
+    again = seed.run(platform, arm_writer, graph, apply=True)
     assert again.pending == []
+    assert seed.billing_scope_of(platform, arm_writer) == scope
+    assert len(fake_arm.billing_assignments) == 1
 
 
-@pytest.mark.req("FR-SEC-01")
-def test_entra_id_logs_also_go_to_sentinel_while_it_is_enabled(
+@pytest.mark.req("FR-VND-02")
+@pytest.mark.parametrize("scope", BILLING_SCOPES)
+def test_billing_role_waits_until_the_new_identity_is_visible(
+    platform: config.Platform, arm_writer: ArmWriter, graph: GraphClient, fake_arm, scope: str
+) -> None:
+    fake_arm.billing_scopes.add(scope.lower())
+    fake_arm.billing_refusals = 2
+    sleeps: list[float] = []
+
+    seed.run(
+        platform,
+        arm_writer,
+        graph,
+        apply=True,
+        billing_scope=scope,
+        sleep=sleeps.append,
+    )
+
+    assert sleeps == [seed.GRAPH_WAIT_SECONDS] * 2
+    assert len(fake_arm.billing_assignments) == 1
+
+
+@pytest.mark.req("FR-VND-02", "FR-SET-04")
+def test_refused_billing_scope_is_not_remembered(
+    platform: config.Platform, credential, graph: GraphClient, fake_arm
+) -> None:
+    """ロールを割り当てられない請求先を控えると、選び直しても、次の種まきが同じところで止まる。"""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/createBillingRoleAssignment"):
+            return httpx.Response(403, json={"error": {"code": "Forbidden"}})
+        return fake_arm.handler(request)
+
+    fake_arm.billing_scopes.add(INVOICE_SECTION.lower())
+    transport = httpx.MockTransport(handler)
+    with ArmWriter(credential, transport=transport, sleep=lambda _: None) as arm:
+        with pytest.raises(seed.BillingRoleRefused):
+            seed.run(platform, arm, graph, apply=True, billing_scope=INVOICE_SECTION)
+        assert seed.billing_scope_of(platform, arm) is None
+
+        # 請求先なしで選び直せば、進む。
+        seed.run(platform, arm, graph, apply=True)
+        assert seed.billing_scope_of(platform, arm) is None
+
+
+@pytest.mark.req("FR-SET-04")
+def test_objects_not_yet_visible_in_graph_are_waited_for(
+    platform: config.Platform, arm_writer: ArmWriter, credential, fake_graph
+) -> None:
+    """作った直後のものは、Graph の別の複製から、しばらく見えない。"""
+    late = {"/servicePrincipals(appId=": 2, "/appRoleAssignedTo": 1, "/oauth2PermissionGrants": 2}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        for part, count in late.items():
+            if count and part in request.url.path and request.method != "GET":
+                late[part] -= 1
+                code = {"error": {"code": "Request_ResourceNotFound"}}
+                return httpx.Response(400, json=code)
+        return fake_graph.handler(request)
+
+    waited: list[float] = []
+    transport = httpx.MockTransport(handler)
+    with GraphClient(credential, transport=transport) as graph:
+        seed.run(platform, arm_writer, graph, apply=True, sleep=waited.append)
+
+    assert set(late.values()) == {0}
+    assert waited == [seed.GRAPH_WAIT_SECONDS] * 5
+
+
+def test_billing_is_left_alone_without_a_billing_scope(
     platform: config.Platform, arm_writer: ArmWriter, graph: GraphClient, fake_arm
 ) -> None:
-    production = dataclasses.replace(platform, toggles={**platform.toggles, "sentinel": True})
-    sentinel = seed.entra_logs_setting(production, ENTRA_ID_LOGS, sentinel=True)
-    _deploy_workspace(production, fake_arm)
+    seed.run(platform, arm_writer, graph, apply=True)
 
-    # Sentinel のワークスペースは、management スタックが作るまでない。デプロイの後の実行を促す。
-    before = seed.run(production, arm_writer, graph, apply=True, entra_id_logs=ENTRA_ID_LOGS)
-    assert sentinel.title in [change.title for change in before.after_deploy]
-
-    workspace = naming.platform_resources(production)["sentinel_workspace_id"]
-    fake_arm.resources[workspace.lower()] = {"id": workspace, "properties": {}}
-    after = seed.run(production, arm_writer, graph, apply=True, entra_id_logs=ENTRA_ID_LOGS)
-
-    assert after.after_deploy == []
-    properties = fake_arm.resources[sentinel.path.lower()]["properties"]
-    assert properties["workspaceId"] == workspace
-    assert [log["category"] for log in properties["logs"]] == ENTRA_ID_LOGS
-    # 運用ログのワークスペースへ送る設定は、そのまま。
-    assert _entra_setting(production) in fake_arm.resources
-
-    # sentinel を無効にすると、Sentinel へ送る設定を消す。
-    off = seed.run(platform, arm_writer, graph, apply=True, entra_id_logs=ENTRA_ID_LOGS)
-    assert (seed.DELETE, sentinel.path) in [(change.action, change.path) for change in off.pending]
-    assert sentinel.path.lower() not in fake_arm.resources
-    assert _entra_setting(platform) in fake_arm.resources
+    assert not [r for r in fake_arm.requests if "microsoft.billing" in r.url.path.lower()]
 
 
-def test_entra_id_logs_are_left_alone_unless_asked(
+@pytest.mark.req("NFR-OPS-07")
+def test_recently_deleted_vault_and_foundry_are_restored(
     platform: config.Platform, arm_writer: ArmWriter, graph: GraphClient, fake_arm
 ) -> None:
-    _deploy_workspace(platform, fake_arm)
-    result = seed.run(platform, arm_writer, graph, apply=True)
+    """消した直後に作り直せる。名前を押さえている、削除済みのものを元に戻す。"""
+    deleted = {seed.deleted_vault_path(platform), seed.deleted_foundry_path(platform)}
+    for path in deleted:
+        fake_arm.resources[path.lower()] = {"id": path}
 
-    assert result.after_deploy == []
-    assert not [request for request in fake_arm.requests if "aadiam" in request.url.path]
+    planned = seed.run(platform, arm_writer, graph, apply=False)
+    assert deleted <= {change.path for change in planned.pending if change.action == seed.UPDATE}
+
+    seed.run(platform, arm_writer, graph, apply=True)
+
+    portal = naming.portal(platform)
+    puts = {
+        path: json.loads(request.content)["properties"]
+        for request in reversed(fake_arm.writes)
+        if request.method == "PUT"
+        for path in [request.url.path]
+        if path in (portal.vault_id, portal.foundry_id)
+    }
+    assert puts[portal.vault_id]["createMode"] == "recover"
+    assert puts[portal.foundry_id]["restore"] is True
+    # 戻した後の中身は、あるべき姿。
+    assert seed.run(platform, arm_writer, graph, apply=False).pending == []
+
+
+def test_every_change_is_reported_as_it_happens(
+    platform: config.Platform, arm_writer: ArmWriter, graph: GraphClient
+) -> None:
+    seen: list[seed.Change] = []
+    result = seed.run(platform, arm_writer, graph, apply=False, report=seen.append)
+    assert seen == result.changes
 
 
 def _principal(fake_arm, identity_id: str) -> str:
@@ -747,23 +767,16 @@ def _principal(fake_arm, identity_id: str) -> str:
 def test_identities_get_exactly_the_documented_graph_permissions(
     platform: config.Platform, arm_writer: ArmWriter, graph: GraphClient, fake_arm, fake_graph
 ) -> None:
-    first = seed.run(platform, arm_writer, graph, apply=True, sleep=lambda _: None)
+    seed.run(platform, arm_writer, graph, apply=True, sleep=lambda _: None)
 
-    for name, permissions in seed.GRAPH_PERMISSIONS.items():
-        principal = _principal(fake_arm, naming.cicd_identity_id(platform, name))
-        assert fake_graph.permissions(principal) == set(permissions)
-    # vending とポータルの ID は、最初のデプロイで bootstrap スタックが作る。
-    deployed_titles = {
-        f"{name} に Microsoft Graph の権限: {', '.join(permissions)}": permissions
-        for name, permissions in seed.DEPLOYED_GRAPH_PERMISSIONS.items()
+    portal = _principal(fake_arm, naming.portal(platform).identity_id)
+    expected = {portal: set(seed.PORTAL_GRAPH_PERMISSIONS)} | {
+        _principal(fake_arm, naming.cicd_identity_id(platform, name)): set(permissions)
+        for name, permissions in seed.GRAPH_PERMISSIONS.items()
     }
-    portal_title = (
-        f"ポータルの ID に Microsoft Graph の権限: {', '.join(seed.PORTAL_GRAPH_PERMISSIONS)}"
-    )
-    assert [change.title for change in first.after_deploy] == [*deployed_titles, portal_title]
+    assert {name: fake_graph.permissions(name) for name in expected} == expected
 
-    # デプロイの後。手で足した権限は外す。
-    _deploy_identities(platform, fake_arm)
+    # 手で足した権限は外す。
     plan = _principal(fake_arm, naming.cicd_identity_id(platform, "plan"))
     fake_graph.app_role_assignments[plan].append(
         {
@@ -779,18 +792,10 @@ def test_identities_get_exactly_the_documented_graph_permissions(
         f"plan に Microsoft Graph の権限: {', '.join(seed.GRAPH_PERMISSIONS['plan'])}": (
             "外す: Directory.Read.All",
         ),
-        **{
-            title: tuple(f"足す: {name}" for name in permissions)
-            for title, permissions in deployed_titles.items()
-        },
-        portal_title: tuple(f"足す: {name}" for name in seed.PORTAL_GRAPH_PERMISSIONS),
     }
 
     seed.run(platform, arm_writer, graph, apply=True)
     assert fake_graph.permissions(plan) == set(seed.GRAPH_PERMISSIONS["plan"])
-    for name, permissions in seed.DEPLOYED_GRAPH_PERMISSIONS.items():
-        assert fake_graph.permissions(name) == set(permissions)
-    assert fake_graph.permissions("portal-app") == set(seed.PORTAL_GRAPH_PERMISSIONS)
     assert seed.run(platform, arm_writer, graph, apply=False).pending == []
 
 

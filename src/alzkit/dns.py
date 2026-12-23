@@ -23,10 +23,15 @@ SHARED_ZONES_FILE = "private-dns-zones.yaml"
 RESERVED_LABELS = ("privatelink",)
 
 
+def region_codes(config_dir: Path) -> dict[str, str]:
+    """リージョンの略号。Azure Backup のゾーンの名前に入る。"""
+    return dict(config.read_yaml(config_dir / SHARED_ZONES_FILE)["backup_region_codes"])
+
+
 def shared_zone_names(config_dir: Path, primary_region: str) -> list[str]:
     """基盤の共有のゾーンの名前。{regionName} と {regionCode} は主リージョンに置き換える。"""
     data = config.read_yaml(config_dir / SHARED_ZONES_FILE)
-    code = data["backup_region_codes"][primary_region]
+    code = region_codes(config_dir)[primary_region]
     return [
         name.replace("{regionName}", primary_region).replace("{regionCode}", code)
         for name in data["zones"]

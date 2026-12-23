@@ -133,8 +133,9 @@ def build(
         directory = Directory(platform, arm, hub.definitions, remember=quick)
         local_url = f"http://127.0.0.1:{port()}"
         github = GitHubApp(
-            platform,
+            platform.github,
             SigningKey(portal.vault_uri, credential, transport=vault.transport()),
+            root_id=platform.root_id,
             portal_url=local_url,
             web_url=demo.GITHUB_WEB,
             transport=hub.transport(),
@@ -202,7 +203,7 @@ def build(
             hub.definitions,
             portal_url=local_url,
             mail=demo_mail,
-            followups=Followups(platform, arm, entra_id_logs),
+            followups=Followups(platform, arm),
         )
 
         # 見本のエージェントは、決まった筋書きで答える。待つ間の画面が見えるよう、少し待たせる。
@@ -301,7 +302,10 @@ def build(
         arm = ArmClient(credential, language=LANGUAGE, max_attempts=3)
         directory = Directory(platform, arm, landing_zones)
         github = GitHubApp(
-            platform, SigningKey(portal.vault_uri, credential), portal_url=portal_url
+            platform.github,
+            SigningKey(portal.vault_uri, credential),
+            root_id=platform.root_id,
+            portal_url=portal_url,
         )
         records = Records(portal.tables_uri, portal.records_table_name, credential)
         pipeline = Pipeline(github, records, stacks, on_finish=lambda: forget_azure())
@@ -319,7 +323,7 @@ def build(
             landing_zones,
             portal_url=portal_url,
             mail=mail_sender(platform, credential),
-            followups=Followups(platform, arm, entra_id_logs),
+            followups=Followups(platform, arm),
             # 基盤管理者が画面から始めた実行は、定期ジョブを起動して、そちらで動かす。
             start=lambda: ArmWriter(credential).begin(f"{portal.notify_job_id}/start", JOB_API),
         )

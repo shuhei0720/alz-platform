@@ -62,7 +62,7 @@ done
 
 ポータルが GitHub を操作するための鍵（GitHub App の秘密鍵）には、期限がない。キーコンテナーから取り出せないので、
 定期の交換もしない。交換するのは、App を作り直すときだけ。GitHub で App を削除すると、ポータルの「管理」が
-作り直しを案内する（[OPS-001](OPS-001-initial-setup.md) の手順 6）。
+作り直しを案内する（[OPS-001](OPS-001-initial-setup.md) の「GitHub App を作る」）。
 
 ## 3. 自動で動くもの
 

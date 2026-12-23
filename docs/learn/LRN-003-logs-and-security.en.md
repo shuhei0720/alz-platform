@@ -5,7 +5,7 @@ status: approved
 updated: 2026-12-22
 summary: How logs are collected, per-subscription settings, Defender, Sentinel, AMBA, immutable export, budgets, and notices
 minutes: 35
-source_hash: "15ea2e28c502"
+source_hash: "a753aac9115f"
 ---
 
 # Logs and security
@@ -50,11 +50,10 @@ Where each of them is created:
 | Created by | What it creates |
 |:--|:--|
 | `log-archive` stack | The storage that receives the immutable export (kept even when the platform is destroyed) |
-| `management` stack | The operations log workspace, data collection rules, the identity for the monitor agent, management group diagnostic settings, the export rule, Sentinel, flow log storage, budgets of the platform subscriptions, and the common settings of the management and security subscriptions |
+| `management` stack | The operations log workspace, data collection rules, the identity for the monitor agent, diagnostic settings for management groups and Entra ID, the export rule, Sentinel, flow log storage, budgets of the platform subscriptions, and the common settings of the management and security subscriptions |
 | `connectivity` stack | Hub flow logs, and the common settings of the connectivity subscription |
 | `landing-zones` stack | Spoke flow logs, and the common settings and budgets of vended subscriptions |
 | `policy` stack | Resource diagnostic logs, association of data collection rules to virtual machines, and AMBA alerts (all of them policy assignments) |
-| Seeding | The setting that sends Entra ID logs (tenant-wide) |
 | Portal | Dashboards, scheduled notifications, and cost allocation |
 
 ## 2. The operations log workspace
@@ -111,7 +110,7 @@ long_term_retention:
   AADManagedIdentitySignInLogs: 365
 ```
 
-(Lines 27-36 of [config/logging.yaml](../../config/logging.yaml))
+(Lines 26-35 of [config/logging.yaml](../../config/logging.yaml))
 
 Azure provides the tables, so Terraform only changes their settings (`azapi_update_resource.long_term_table` in `main.tf`).
 Data in long-term retention is read with search jobs or restore.
@@ -130,7 +129,7 @@ The live specs ([tests/spec/test_management.py](../../tests/spec/test_management
 | Records of operations on management groups | A diagnostic setting per management group (`Administrative` and `Policy`) | [stacks/management/diagnostics.tf](../../stacks/management/diagnostics.tf) | Ingestion is free |
 | Resource diagnostic logs | Policy. When `resource_logs_all` is disabled, only the audit categories (`Deploy-Diag-LogsAudit`); when enabled, all of them (`Deploy-Diag-LogsCat`) | `gated_assignments` in `config/policy.yaml` | Depends on the amount ingested |
 | Virtual machine performance and configuration | Policy associates the data collection rules with virtual machines | `data_collection_rules` in `stacks/management/main.tf` | Not associated in `free` |
-| Entra ID audit logs and sign-in logs | A tenant-wide diagnostic setting (seeding) | `entra_logs` in [src/alzkit/seed.py](../../src/alzkit/seed.py) | Depends on the amount (about 6 MB a day in the test tenant) |
+| Entra ID audit logs and sign-in logs | A tenant-wide diagnostic setting | [stacks/management/entra-logs.tf](../../stacks/management/entra-logs.tf) | Depends on the amount (about 6 MB a day in the test tenant) |
 
 Management group records do not appear in subscription activity logs. Policy cannot configure them, so the `management` stack places them.
 Note that the comment at the top of [stacks/management/diagnostics.tf](../../stacks/management/diagnostics.tf) says "the subscription activity log and resource diagnostic logs are sent by policy",
@@ -148,10 +147,13 @@ The `policy` stack gives roles so that the remediation identities of the policie
 
 ### Entra ID logs
 
-The setting that sends Entra ID logs is a tenant-wide setting. It needs tenant administrator rights, so the CI identities are not given them, and seeding places it.
+The setting that sends Entra ID logs is a tenant-wide setting. It belongs to no subscription and no management group.
+The `management` stack places it ([stacks/management/entra-logs.tf](../../stacks/management/entra-logs.tf)). Seeding gives the CI identity `management`
+rights on a scope that holds only this setting (`/providers/Microsoft.aadiam`). They are not rights to change users or groups.
 The kinds sent are the 5 listed in `entra_id_logs` in [config/logging.yaml](../../config/logging.yaml). It has been confirmed that they can be sent even from a tenant without Entra ID licenses.
 
-Azure does not let you create the diagnostic setting while the destination workspace does not exist. So you run `uv run alzkit seed apply` once more after the first deploy ([OPS-002](../operations/OPS-002-landing-zone-lifecycle.en.md)).
+Azure does not let you create the diagnostic setting while the destination workspace does not exist. It is placed in the same stack as the workspace, so Terraform keeps the order,
+and destroying removes them together. When `sentinel` is enabled, the same logs are also sent to the Sentinel workspace.
 You can see whether they arrive in "Administration" → "Entra ID logs" in the portal ([src/alzportal/entra_logs.py](../../src/alzportal/entra_logs.py) reads the amount that arrived and the last time).
 
 ## 4. Per-subscription settings
@@ -284,10 +286,10 @@ It is placed only when the toggle `sentinel` is enabled (`production`). This was
 |:--|:--|:--|
 | Activity log (all subscriptions) | `modules/subscription-settings/sentinel.tf` | None |
 | Records of operations on management groups | `stacks/management/sentinel.tf` | None |
-| Entra ID audit logs and sign-in logs | Seeding (when `sentinel` is enabled, it also places the setting that sends them to the Sentinel workspace) | Yes |
+| Entra ID audit logs and sign-in logs | `stacks/management/entra-logs.tf` | Yes |
 | Defender for Cloud alerts | Integration in the Defender portal (not put in the workspace) | None |
 
-After enabling `sentinel`, run seeding again to send the Entra ID logs, and connect the workspace in the Defender portal ([OPS-001](../operations/OPS-001-initial-setup.en.md)).
+After enabling `sentinel`, connect the workspace in the Defender portal ([OPS-001](../operations/OPS-001-initial-setup.en.md)).
 Analytics rules start from the one Azure places when Sentinel is enabled (Fusion); the security team chooses the others in the Defender portal. Terraform does not hold them.
 
 ## 7. AMBA (Azure Monitor Baseline Alerts)
@@ -347,9 +349,10 @@ resource "azapi_update_resource" "archive_retention" {
   }
 ```
 
-(Lines 164-176 of [stacks/log-archive/main.tf](../../stacks/log-archive/main.tf))
+(Lines 165-177 of [stacks/log-archive/main.tf](../../stacks/log-archive/main.tf))
 
-- The `log-archive` stack is not destroyed even when the platform is destroyed (`kept` in [config/stacks.yaml](../../config/stacks.yaml)). Exported logs cannot be deleted until their period passes, so destroying it would fail. A rebuilt platform keeps using the same export destination.
+- Normally, the `log-archive` stack is not destroyed when the platform is destroyed (`destroy: on_request` in [config/stacks.yaml](../../config/stacks.yaml)). A rebuilt platform keeps using the same export destination.
+  Only when "Also delete what normally stays" is chosen is it destroyed, after its retention policies are removed. If they are locked, nobody can delete it until the period passes, so it is left and the destroy continues.
 - It is placed after `management-groups` and before `management`. The export rule cannot be created without the destination.
 - The lock cannot be undone. Disabling the export does not remove it, and the period can be extended but not shortened. To try the export, set `locked` to `false` before enabling it, check it, and then set it to `true`.
 - After Terraform first sets the period, it does not change it (`ignore_changes`). Extending it is manual work ([OPS-003](../operations/OPS-003-operations.en.md)). The live specs check that the configuration file and the actual period are the same.
@@ -472,11 +475,12 @@ When a part that was enabled is disabled, a step that makes the users of it let 
 ```
 
 ```quiz
-? Why is the setting that sends Entra ID logs placed by seeding rather than by a CI identity?
-- Because Entra ID logs cannot be handled by Terraform
-- Because seeding is faster
-+ Because it is a tenant-wide setting that needs tenant administrator rights. CI identities are not given those rights
-> Seeding runs with a person's rights. It needs the destination workspace, so you run uv run alzkit seed apply once more after the first deploy.
+? Why can the management stack place the setting that sends Entra ID logs, which is a tenant-wide setting?
+- Because the CI identity is given the Global Administrator role
+- Because anyone can send Entra ID logs
++ Because seeding gives the management identity rights on a scope that holds only this setting
+> The scope is /providers/Microsoft.aadiam. These rights cannot change users or groups.
+> The setting is in the same stack as the destination workspace, so Terraform keeps the order, and destroying removes them together.
 > You check whether they arrive in "Entra ID logs" in "Administration" in the portal.
 ```
 
@@ -502,7 +506,7 @@ When a part that was enabled is disabled, a step that makes the users of it let 
 
 - The center of logging is the single operations log workspace in the management subscription: pay-as-you-go, 30-day retention, no cap, Entra ID authentication only. The audit tables are kept for 365 days.
 - The activity log, service health, and Defender for Cloud are placed by `modules/subscription-settings`, from the stack responsible for each subscription. They are not left to policy remediation.
-- Management group records are sent by the `management` stack, resource diagnostic logs and virtual machine monitoring by policy, and Entra ID logs by seeding.
+- Management group records and Entra ID logs are sent by the `management` stack, and resource diagnostic logs and virtual machine monitoring by policy.
 - Sentinel, AMBA, the export to immutable storage, Traffic Analytics, all-category diagnostic logs, and most paid plans are toggles enabled only in `production`.
 - Budgets only notify; they do not stop billing. Cost allocation, dashboards, and scheduled notifications are computed by the portal from what it reads from Azure.
 
@@ -521,5 +525,5 @@ Next, [LRN-004 (Network)](LRN-004-network.en.md) covers the hub and spoke, DNS, 
 - [ADR-0015](../adr/ADR-0015-platform-cost-allocation.en.md): The formula for allocating the platform's costs
 - [ADR-0017](../adr/ADR-0017-dashboards-and-notifications.en.md): The decision that the portal builds dashboards and scheduled notifications from what it reads from Azure
 - [ADR-0035](../adr/ADR-0035-toggles-can-be-changed-one-by-one.en.md): The decision to let toggles be changed item by item in the portal
-- [OPS-002](../operations/OPS-002-landing-zone-lifecycle.en.md): Seeding after the first deploy, and how to check the Entra ID logs
+- [OPS-002](../operations/OPS-002-landing-zone-lifecycle.en.md): Deploying and destroying the platform, and how to check the Entra ID logs
 - [OPS-003](../operations/OPS-003-operations.en.md): Everyday operations, such as the placement number and how to extend the retention period

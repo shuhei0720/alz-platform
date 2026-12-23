@@ -100,6 +100,25 @@ locals {
 
 # --- サブスクリプション ---------------------------------------------------------
 
+# 請求先。請求の ID は公開しないので、設定のファイルではなく、state のリソースグループのタグにある（種まきが控える）。
+data "azapi_resource" "billing" {
+  count = local.create ? 1 : 0
+
+  type        = "Microsoft.Resources/resourceGroups@2025-04-01"
+  resource_id = module.config.control_plane.resource_group_id
+
+  response_export_values = { scope = "tags.billing_scope" }
+
+  retry = { error_message_regex = module.config.retry.transport }
+
+  lifecycle {
+    postcondition {
+      condition     = try(self.output.scope, null) != null
+      error_message = "サブスクリプションの請求先が控えられていない。初期設定で請求先を選ぶか、uv run alzkit seed apply --billing-scope <ID> を実行する。"
+    }
+  }
+}
+
 # 新しく作る。名前は <root_id>-<払い出しの名前>。
 # 作る操作だけを行い、削除はしない。基盤を作り直しても、同じ名前で同じサブスクリプションを使い続ける。
 resource "azapi_resource_action" "subscription" {
@@ -111,10 +130,13 @@ resource "azapi_resource_action" "subscription" {
 
   body = {
     properties = {
-      displayName  = "${local.root_id}-${var.name}"
-      workload     = try(local.definition.workload, "Production")
-      billingScope = module.config.billing_scope
+      displayName = "${local.root_id}-${var.name}"
+      workload    = try(local.definition.workload, "Production")
     }
+  }
+  # 実行の記録は公開されるので、請求先は出さない。
+  sensitive_body = {
+    properties = { billingScope = sensitive(data.azapi_resource.billing[0].output.scope) }
   }
 
   response_export_values = ["properties.subscriptionId"]

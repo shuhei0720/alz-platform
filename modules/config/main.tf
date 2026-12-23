@@ -197,8 +197,6 @@ locals {
       resource_types = stack.resource_types
       # このスタックが、デプロイ先のサブスクリプションに登録するリソースプロバイダー。
       resource_providers = try(stack.resource_providers, [])
-      # 基盤を削除しても、このスタックを削除しないか。
-      kept = try(stack.kept, false)
     }
   ]
 }

@@ -14,28 +14,53 @@ import httpx
 import pytest
 import yaml
 
-from alzkit import config
+from alzkit import config, library
 from alzkit.arm import ArmWriter
 from alzkit.graph import GraphClient
 from alzkit.paths import RepoPaths
+from alzportal import demo
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 @pytest.fixture
-def repo() -> RepoPaths:
-    """このリポジトリそのもの。読むだけのテストに使う。"""
+def repository() -> RepoPaths:
+    """このリポジトリそのもの。設定が正しいことや、文書を確かめるテストに使う。"""
     return RepoPaths(REPO_ROOT)
 
 
+@pytest.fixture(scope="session")
+def sample_repo(tmp_path_factory: pytest.TempPathFactory) -> RepoPaths:
+    """このリポジトリの、設定（config/）と、設定から作るもの（lib/）だけを見本にしたもの。
+
+    ほかは、このリポジトリのものを指す。
+    """
+    root = tmp_path_factory.mktemp("sample")
+    for path in REPO_ROOT.iterdir():
+        if path.name not in ("config", "lib"):
+            (root / path.name).symlink_to(path)
+    shutil.copytree(REPO_ROOT / "lib", root / "lib")
+    demo.sample_repo(RepoPaths(REPO_ROOT), root)
+    paths = RepoPaths(root)
+    library.generate(paths)
+    return paths
+
+
 @pytest.fixture
-def scratch_repo(tmp_path: Path) -> RepoPaths:
-    """config/、schemas/、lib/ を写した作業用のリポジトリ。書き換えるテストに使う。"""
+def repo(sample_repo: RepoPaths) -> RepoPaths:
+    """見本の設定を持つリポジトリ。読むだけのテストに使う。
+
+    リポジトリの設定（テナント、リージョン、払い出しの定義など）は、写した人ごとに違い、運用でも
+    変わる。どの設定でも同じ結果になるよう、テストは見本の設定で動く。
+    """
+    return sample_repo
+
+
+@pytest.fixture
+def scratch_repo(sample_repo: RepoPaths, tmp_path: Path) -> RepoPaths:
+    """見本の設定を持つ、作業用のリポジトリ。書き換えるテストに使う。"""
     for name in ("config", "schemas", "lib"):
-        shutil.copytree(REPO_ROOT / name, tmp_path / name)
-    # 払い出しとチームの定義は、1 つもないことがある（git は、空のフォルダを持たない）。
-    for name in ("landing-zones", config.TEAMS_DIR):
-        (tmp_path / "config" / name).mkdir(exist_ok=True)
+        shutil.copytree(sample_repo.root / name, tmp_path / name)
     (tmp_path / "docs").mkdir()
     return RepoPaths(tmp_path)
 
@@ -101,8 +126,15 @@ class FakeArm:
         self.resources: dict[str, dict[str, Any]] = {}
         self.registered: set[str] = set()
         self.requests: list[httpx.Request] = []
-        self.conflicts: dict[str, int] = {}
-        """パスから、PUT を 409 で断る残りの回数。消したものを、Azure がまだ使用中と扱う間。"""
+        self.billing_scopes: set[str] = set()
+        """請求先（小文字）。"""
+        self.billing_assignments: list[dict[str, Any]] = []
+        self.billing_refusals = 0
+        """請求のロールの割り当てを断る残りの回数。作ったばかりの ID が、まだ見えない間。"""
+        self.refusals: dict[str, int] = {}
+        """ID（小文字）ごとの、削除を断る残りの回数。"""
+        self.rows: list[dict[str, Any]] = []
+        """Resource Graph の答え。"""
 
     @property
     def writes(self) -> list[httpx.Request]:
@@ -115,17 +147,43 @@ class FakeArm:
         return found[0]
 
     def descendants(self, group: str) -> list[dict[str, Any]]:
-        """管理グループの下にあるサブスクリプション（PUT で関連付けたもの）。"""
+        """管理グループの下にあるサブスクリプション（PUT で関連付けたもの）と、子の管理グループ。"""
         prefix = f"{group.lower()}/subscriptions/"
-        return [
+        subscriptions = [
             {
                 "name": key.removeprefix(prefix),
                 "type": "Microsoft.Management/managementGroups/subscriptions",
-                "properties": {"parent": {"id": group}},
+                "properties": {"parent": {"id": group}, "displayName": key.removeprefix(prefix)},
             }
             for key in self.resources
             if key.startswith(prefix)
         ]
+        children = [
+            {"name": item["name"], "type": "Microsoft.Management/managementGroups"}
+            for key, item in self.resources.items()
+            if key.count("/") == 4
+            and key.startswith("/providers/microsoft.management/managementgroups/")
+            and item["properties"]["details"]["parent"]["id"].lower() == group.lower()
+        ]
+        return subscriptions + children
+
+    def _children(self, key: str) -> list[dict[str, Any]] | None:
+        """一覧の答え。ロールの割り当ては、範囲の中（下の階層を含む）のもの全部。"""
+        parent, kind = key.rsplit("/", 1)
+        if kind == "roleassignments":
+            scope = parent.removesuffix("/providers/microsoft.authorization")
+            return [
+                item
+                for name, item in self.resources.items()
+                if name.startswith(f"{scope}/") and "/roleassignments/" in name
+            ]
+        if kind in ("userassignedidentities", "projects"):
+            return [
+                item
+                for name, item in self.resources.items()
+                if name.startswith(f"{key}/") and "/" not in name.removeprefix(f"{key}/")
+            ]
+        return None
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
@@ -145,26 +203,27 @@ class FakeArm:
                 return httpx.Response(404, json={"error": {"code": "NotFound"}})
             return httpx.Response(200, json={"value": self.descendants(group)})
 
-        if request.method == "GET" and key == "/providers/microsoft.aadiam/diagnosticsettings":
-            # テナント全体の、Entra ID の診断設定の一覧。
-            prefix = f"{key}/"
-            found = [value for name, value in self.resources.items() if name.startswith(prefix)]
-            return httpx.Response(200, json={"value": found})
+        if any(key.startswith(f"{scope}/") for scope in self.billing_scopes):
+            return self._billing(request, path)
+
+        if key == "/providers/microsoft.resourcegraph/resources":
+            return httpx.Response(200, json={"data": self.rows})
 
         if request.method == "GET":
+            if (found := self._children(key)) is not None:
+                return httpx.Response(200, json={"value": found})
             if key not in self.resources:
                 return httpx.Response(404, json={"error": {"code": "ResourceNotFound"}})
             return httpx.Response(200, json=self.resources[key])
 
         if request.method == "DELETE":
-            self.resources.pop(key, None)
+            if self.refusals.get(key):
+                self.refusals[key] -= 1
+                return httpx.Response(403, json={"error": {"code": "RequestDisallowedByPolicy"}})
+            # 中にあるものも、一緒に消える。
+            for name in [name for name in self.resources if f"{name}/".startswith(f"{key}/")]:
+                del self.resources[name]
             return httpx.Response(200)
-
-        if request.method == "PUT" and self.conflicts.get(key):
-            self.conflicts[key] -= 1
-            # Entra ID の診断設定の API は、エラーを error で包まずに返す。
-            error = {"code": "Conflict", "message": "Data sink 'x' is already used in 'y'."}
-            return httpx.Response(409, json=error)
 
         if request.method == "PUT":
             created = key not in self.resources
@@ -178,6 +237,12 @@ class FakeArm:
                 # システム割り当てのマネージド ID。Azure が作り、ID を返す。
                 principal = str(uuid.uuid5(uuid.NAMESPACE_URL, f"principal:{key}"))
                 resource["identity"] = {**resource["identity"], "principalId": principal}
+            if re.fullmatch(r"/subscriptions/[^/]+/resourcegroups/[^/]+", key):
+                resource["properties"] = {"provisioningState": "Succeeded"}
+            if moved := re.fullmatch(r"(/providers/[^/]+/managementgroups/)[^/]+(/subs.+)", key):
+                # サブスクリプションが入る管理グループは、1 つだけ。
+                for name in [name for name in self.resources if name.endswith(moved[2])]:
+                    del self.resources[name]
             if "/managedenvironments/" in key:
                 # 環境ごとに決まるドメイン。Azure が決める。
                 resource["properties"]["defaultDomain"] = "fake-0a1b2c3d.japaneast.example.io"
@@ -185,6 +250,41 @@ class FakeArm:
             return httpx.Response(201 if created else 200, json=resource)
 
         return httpx.Response(405)
+
+    def _billing(self, request: httpx.Request, path: str) -> httpx.Response:
+        """請求先のロール。請求のロールの仕組みは、Azure のロールとは別にある。"""
+        if request.method == "DELETE":
+            self.billing_assignments.pop(int(path.rsplit("/", 1)[-1]))
+            return httpx.Response(200)
+        scope, kind = path.rsplit("/", 1)
+        if kind == "billingRoleDefinitions":
+            names = {"owner": "Invoice section owner", "creator": "Azure subscription creator"}
+            found = [
+                {"id": f"{scope}/{kind}/{name}", "properties": {"roleName": title}}
+                for name, title in names.items()
+            ]
+            return httpx.Response(200, json={"value": found})
+        if kind == "billingRoleAssignments":
+            assert request.method == "GET"
+            found = [
+                {"id": f"{path}/{index}", "properties": item}
+                for index, item in enumerate(self.billing_assignments)
+            ]
+            return httpx.Response(200, json={"value": found})
+        # 企業契約（EA）は、名前を決めて PUT する。ほかの契約は、POST で頼む。
+        enterprise = "/enrollmentaccounts/" in scope.lower()
+        if enterprise and request.method == "GET":
+            return httpx.Response(200, json={})
+        assert request.method == ("PUT" if enterprise else "POST")
+        assert (scope.rsplit("/", 1)[-1] if enterprise else kind) == (
+            "billingRoleAssignments" if enterprise else "createBillingRoleAssignment"
+        )
+        if self.billing_refusals:
+            self.billing_refusals -= 1
+            return httpx.Response(400, json={"error": {"code": "PrincipalNotFound"}})
+        body = json.loads(request.content)
+        self.billing_assignments.append(body["properties"] if enterprise else body)
+        return httpx.Response(200, json={})
 
 
 class FakeGraph:
@@ -224,6 +324,8 @@ class FakeGraph:
                 "allowedToReadOtherUsers": True,
             },
         }
+        self.deleted: set[str] = set()
+        """削除済みの項目の ID。"""
         self.requests: list[httpx.Request] = []
 
     @classmethod
@@ -251,6 +353,22 @@ class FakeGraph:
 
         if match := re.fullmatch(r"/applications\(uniqueName='([^']+)'\)", path):
             return self._keyed(request, self.applications, match[1], body, missing, with_app=True)
+        if match := re.fullmatch(r"/applications/([^/]+)", path):
+            assert request.method == "DELETE"
+            key = next(name for name, item in self.applications.items() if item["id"] == match[1])
+            del self.applications[key]
+            self.deleted.add(match[1])
+            return httpx.Response(204)
+        if path == "/directory/deletedItems/microsoft.graph.application":
+            found = [{"id": item} for item in sorted(self.deleted)]
+            return httpx.Response(200, json={"value": found})
+        if match := re.fullmatch(r"/directory/deletedItems/([^/]+)", path):
+            if match[1] not in self.deleted:
+                return missing
+            if request.method == "DELETE":
+                self.deleted.remove(match[1])
+                return httpx.Response(204)
+            return httpx.Response(200, json={"id": match[1]})
         if match := re.fullmatch(r"/servicePrincipals\(appId='([^']+)'\)", path):
             if match[1] == "00000003-0000-0000-c000-000000000000":
                 roles = [

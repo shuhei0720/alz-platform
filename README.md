@@ -23,6 +23,25 @@ What the portal does is shown with real screen recordings on the
   <img src="portal/public/media/request.en.gif" width="49%" alt="Request and approval: a user requests, a platform administrator approves, and the pipeline applies it to Azure">
 </p>
 
+## Getting started
+
+Create the portal in your own tenant. No local tools are needed.
+
+[![Deploy to Azure](https://aka.ms/deploytoazurebutton)](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fshuhei0720%2Falz-platform%2Fmain%2Fsetup%2Fazuredeploy.json)
+
+1. Press the button above, then "Create" on the Azure page (about 3 minutes). A small setup app is created.
+2. On the screens of the setup app: sign in, connect a repository, choose the settings, run
+   (about 10 minutes of screens, then about an hour of automated work).
+3. Your portal is ready. Choose the composition of the platform (`free` or `production`) and press "Deploy the platform".
+   Everything after that is done in the portal.
+
+![The initial setup app: sign in, connect GitHub, choose the settings and run, and the portal is created](portal/public/media/setup.en.gif)
+
+You need a Global Administrator account, four subscriptions and a GitHub account.
+Up to the portal, it costs a few dollars a month (see [Configuration](#configuration) for the cost after deploying the platform).
+To stop using it, destroy the platform in the portal, then press the same button and choose "Delete everything".
+The details are in the [initial setup procedure](docs/operations/OPS-001-initial-setup.en.md).
+
 ## Highlights
 
 - **Terraform with Microsoft providers only**: `azapi`, `alz` and `msgraph`. No third-party modules.
@@ -40,7 +59,7 @@ What the portal does is shown with real screen recordings on the
 
 ## Status
 
-**All phases are built. Both the `free` and the `production` configurations were deployed to a live
+**Phases 0 to 7 are done. Both the `free` and the `production` configurations were deployed to a live
 tenant and verified. The environment normally runs on `free`.**
 
 | Phase | Content | Status |
@@ -53,6 +72,7 @@ tenant and verified. The environment normally runs on `free`.**
 | 5 | Subscription vending | Done (vending to existing subscriptions verified live: create, change, decommission, cancel. Creating new subscriptions not verified because of an account limit) |
 | 6 | Self-service portal, user guides, introduction page, course for platform administrators | Done (the GitHub App was created and installed from the portal's setup page. Pressing "Deploy the platform" in the portal started the pipeline through the GitHub App, and the run passed on the first attempt in the live environment (2026-12-21). Requests were also submitted and approved in the portal: the GitHub App created and merged the PR, and the vending pipeline applied it (a request to vend and grow a VNet, 2026-12-21). Destroying has not been started from the button yet. The pipelines after the start were verified with the same start the portal sends. [Section 13 of the portal detailed design](docs/design/DES-007-portal.en.md)) |
 | 7 | End-to-end check with mock users and a sample app, overall review | Done |
+| 8 | Initial setup from a button, and removing everything ([ADR-0050](docs/adr/ADR-0050-setup-from-a-button.en.md)) | Built. The end-to-end check in a live environment is next |
 
 - Switching configurations: `free` → `production` → `free` was verified live on 2026-12-20
   ([ADR-0047](docs/adr/ADR-0047-detach-before-removal.en.md)).
@@ -70,7 +90,7 @@ behind its Japanese source is marked in the portal and reported every week (see
 
 - [Requirements](docs/requirements/REQ-001-requirements.en.md)
 - [Architecture](docs/design/DES-001-architecture.en.md)
-- [Initial setup (seeding)](docs/operations/OPS-001-initial-setup.en.md)
+- [Initial setup](docs/operations/OPS-001-initial-setup.en.md)
 - [Deploying and destroying the landing zone](docs/operations/OPS-002-landing-zone-lifecycle.en.md)
 - [Operations design (what runs automatically, and what is left to people)](docs/operations/OPS-003-operations.en.md)
 
@@ -88,6 +108,7 @@ What each directory holds is described in
 | `schemas/` | JSON schemas for the configuration |
 | `src/alzkit/` | Python tooling: seeding, validation, CI helpers, documents |
 | `src/alzportal/`, `portal/` | The self-service portal: API (FastAPI) and screens (React) |
+| `src/alzsetup/`, `setup/` | The initial setup app, and the template that creates it (the button in this README) |
 | `tests/` | Unit tests, plan checks, live specs, end-to-end tests, agent evaluations |
 | `docs/` | Requirements, design, ADRs, operations, user guides |
 
@@ -98,7 +119,7 @@ addresses written there can be read by anyone.
 
 | File | What to write | How to change it |
 |:--|:--|:--|
-| `config/platform.yaml` | Tenant, platform and control plane subscriptions, repository, billing scope | Pull request, then seed again |
+| `config/platform.yaml` | Tenant, platform and control plane subscriptions, repository, whether new subscriptions can be created | The initial setup screens. Later, a pull request, then seed again |
 | `config/settings.yaml` | Regions and address spaces, address reservations, budgets, contacts, notifications, common tags, the platform configuration (profile and toggles) | A request in the portal (a pull request also works) |
 
 There are two profiles. They differ only in the parts that cost money; no-cost settings such as policy

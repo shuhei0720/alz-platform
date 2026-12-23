@@ -55,7 +55,7 @@ flowchart TB
 | 管理グループでの操作の記録 | このスタックの診断設定。ポリシーでは設定できない | 取り込みは無料（アクティビティログと同じテーブル） |
 | リソースの診断ログ | ポリシー。`free` は監査の種類だけ、`production` はすべて（切り替え項目 `resource_logs_all`） | 取り込んだ量に応じてかかる |
 | 仮想マシンの性能と構成 | ポリシーが、5 章のデータ収集ルールを仮想マシンに関連付ける | `free` は関連付けない |
-| Entra ID の監査ログとサインインログ | テナント全体の診断設定 1 つ。送る種類は `config/logging.yaml` の `entra_id_logs`。テナントの管理者の権限が要るので、CI の ID には持たせず、種まきが、最初のデプロイの後の実行で置く（[OPS-002](../operations/OPS-002-landing-zone-lifecycle.md)）。届いているかは、ポータルの「管理」で見る | 取り込んだ量に応じてかかる。検証用テナントで 1 日 6 MB ほどで、無料枠に収まる |
+| Entra ID の監査ログとサインインログ | テナント全体の診断設定 1 つ。送る種類は `config/logging.yaml` の `entra_id_logs`。`management` スタックが置く。テナントの設定に書く権限（範囲 `/providers/Microsoft.aadiam` の共同作成者）は、種まきが management の ID に与える（[DES-002](DES-002-control-plane.md) の 4 章）。届いているかは、ポータルの「管理」で見る | 取り込んだ量に応じてかかる。検証用テナントで 1 日 6 MB ほどで、無料枠に収まる |
 
 利用者のサブスクリプションからも、同じ仕組みで、同じワークスペースに集める（FR-MGT-09）。
 
@@ -127,7 +127,7 @@ flowchart TB
 | `AADManagedIdentitySignInLogs` | 365 日 | Entra ID の、マネージド ID のサインイン |
 
 - テーブルは Azure が用意している。Terraform は、設定（合計の保持期間）だけを変える。
-- 送り元の設定（アクティビティログはサブスクリプションごとの診断設定、Entra ID の診断設定は、最初のデプロイの後に種まきが置く設定）ができるまでは、テーブルは空のまま。
+- 送り元の設定（アクティビティログはサブスクリプションごとの診断設定、Entra ID のログはテナント全体の診断設定）ができるまでは、テーブルは空のまま。
 - 不変ストレージへの書き出し（`log_immutable_export`）は、`production` 向けの追加の手段。次の節。
 
 ### 不変ストレージへの書き出し
@@ -168,12 +168,12 @@ flowchart TB
 | キーでの認証、読める範囲、公開の接続口 | 運用ログのワークスペースと同じ |
 | アクティビティログ | すべてのサブスクリプションから、診断設定 `to-law-<root_id>-sentinel-<リージョンの短縮名>` で送る（取り込みの費用なし） |
 | 管理グループでの操作の記録 | 本番の階層の管理グループから、同じ名前の診断設定で送る（取り込みの費用なし） |
-| Entra ID のログ | `config/logging.yaml` の `entra_id_logs`。種まきが、同じ名前のテナントの診断設定で送る |
+| Entra ID のログ | `config/logging.yaml` の `entra_id_logs`。テナントの診断設定（同じ名前）で送る |
 | Defender for Cloud のアラート | Defender ポータルの統合で届く。ワークスペースのデータ コネクタは置かない |
 | 分析ルール | Sentinel を有効にしたときに Azure が置くもの（Fusion）。ほかは、Defender ポータルで選ぶ |
 
-運用ログのワークスペースへ送る設定は、そのまま残す。Sentinel を有効にしたあとの手順（種まきと、
-Defender ポータルでの接続）は、[OPS-001](../operations/OPS-001-initial-setup.md) の「Sentinel を使い始める」にある。
+運用ログのワークスペースへ送る設定は、そのまま残す。Sentinel を有効にしたあとの手順
+（Defender ポータルでの接続）は、[OPS-001](../operations/OPS-001-initial-setup.md) の「Sentinel を使い始める」にある。
 
 ## 4. 取り込み量
 

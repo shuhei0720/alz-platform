@@ -335,7 +335,7 @@ def _check_optional_files(paths: RepoPaths) -> list[Problem]:
             found = _check_agent_models(data, source)
         problems += found
 
-    seed_path = paths.config / "seed.yaml"
+    seed_path = paths.config / config.SEED_FILE
     if seed_path.is_file():
         problems += schema.validate(
             config.read_yaml(seed_path),
@@ -717,16 +717,17 @@ def _check_landing_zones(
 
         subscription_id = definition.get("subscription_id")
         if subscription_id is None:
-            if "billing" not in platform:
+            if not platform.get("new_subscriptions", False):
                 problems.append(
                     Problem(
                         source,
                         "/subscription_id",
-                        "新しく作るには、config/platform.yaml の billing が要ります。"
-                        "既存のサブスクリプションを使うなら、その ID を書いてください",
+                        "この基盤では、サブスクリプションを新しく作れません"
+                        "（config/platform.yaml の new_subscriptions）。"
+                        "使うサブスクリプションの ID を書いてください",
                         english=(
-                            "A new subscription needs billing in config/platform.yaml. "
-                            "To use an existing subscription, write its ID"
+                            "This platform cannot create new subscriptions (new_subscriptions in "
+                            "config/platform.yaml). Write the ID of the subscription to use"
                         ),
                     )
                 )

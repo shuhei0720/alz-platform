@@ -42,10 +42,10 @@
     },
     "entra_id_logs": {
       "title": "Entra ID から送るログの種類",
-      "description": "Entra ID の診断設定の種類。テナントの管理者が種まきで設定する。AuditLogs と、サインインの 4 つ（SignInLogs など）は、ライセンスがなくても送れる。MicrosoftGraphActivityLogs は Entra ID P1 以上、リスクの 4 つ（RiskyUsers など）は P2 が要る。",
+      "description": "Entra ID の診断設定の種類。AuditLogs と、サインインの 4 つ（SignInLogs など）は、ライセンスがなくても送れる。MicrosoftGraphActivityLogs は Entra ID P1 以上、リスクの 4 つ（RiskyUsers など）は P2 が要る。",
       "x-en": {
         "title": "Log types sent from Entra ID",
-        "description": "Categories of the Entra ID diagnostic setting. A tenant administrator sets them at seeding. AuditLogs and the four sign-in categories (SignInLogs and others) can be sent without a license. MicrosoftGraphActivityLogs needs Entra ID P1 or higher, and the four risk categories (RiskyUsers and others) need P2."
+        "description": "Categories of the Entra ID diagnostic setting. AuditLogs and the four sign-in categories (SignInLogs and others) can be sent without a license. MicrosoftGraphActivityLogs needs Entra ID P1 or higher, and the four risk categories (RiskyUsers and others) need P2."
       },
       "type": "array",
       "uniqueItems": true,

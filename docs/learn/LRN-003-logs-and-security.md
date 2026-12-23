@@ -49,11 +49,10 @@ flowchart LR
 | 作るところ | 作るもの |
 |:--|:--|
 | `log-archive` スタック | 不変の書き出し先のストレージ（基盤を削除しても残す） |
-| `management` スタック | 運用ログのワークスペース、データ収集ルール、監視エージェント用の ID、管理グループの診断設定、書き出しのルール、Sentinel、フローログのストレージ、基盤用サブスクリプションの予算、管理用とセキュリティ用サブスクリプションの共通の設定 |
+| `management` スタック | 運用ログのワークスペース、データ収集ルール、監視エージェント用の ID、管理グループと Entra ID の診断設定、書き出しのルール、Sentinel、フローログのストレージ、基盤用サブスクリプションの予算、管理用とセキュリティ用サブスクリプションの共通の設定 |
 | `connectivity` スタック | ハブのフローログ、接続用サブスクリプションの共通の設定 |
 | `landing-zones` スタック | スポークのフローログ、払い出したサブスクリプションの共通の設定と予算 |
 | `policy` スタック | リソースの診断ログ、仮想マシンへのデータ収集ルールの関連付け、AMBA のアラート（どれもポリシーの割り当て） |
-| 種まき | Entra ID のログを送る設定（テナント全体） |
 | ポータル | ダッシュボード、定期通知、費用の配賦 |
 
 ## 2. 運用ログのワークスペース
@@ -110,7 +109,7 @@ long_term_retention:
   AADManagedIdentitySignInLogs: 365
 ```
 
-（[config/logging.yaml](../../config/logging.yaml) の 27〜36 行目）
+（[config/logging.yaml](../../config/logging.yaml) の 26〜35 行目）
 
 テーブルは Azure が用意しているので、Terraform は設定だけを変えます（`main.tf` の `azapi_update_resource.long_term_table`）。
 長期保管のデータは、検索ジョブか復元で読みます。
@@ -129,7 +128,7 @@ long_term_retention:
 | 管理グループでの操作の記録 | 管理グループごとの診断設定（`Administrative` と `Policy`） | [stacks/management/diagnostics.tf](../../stacks/management/diagnostics.tf) | 取り込みは無料 |
 | リソースの診断ログ | ポリシー。`resource_logs_all` が無効なら監査の種類だけ（`Deploy-Diag-LogsAudit`）、有効ならすべて（`Deploy-Diag-LogsCat`） | `config/policy.yaml` の `gated_assignments` | 取り込んだ量に応じる |
 | 仮想マシンの性能と構成 | ポリシーが、データ収集ルールを仮想マシンに関連付ける | `stacks/management/main.tf` の `data_collection_rules` | `free` では関連付けない |
-| Entra ID の監査ログとサインインログ | テナント全体の診断設定（種まき） | [src/alzkit/seed.py](../../src/alzkit/seed.py) の `entra_logs` | 量に応じる（検証用テナントで 1 日 6 MB ほど） |
+| Entra ID の監査ログとサインインログ | テナント全体の診断設定 | [stacks/management/entra-logs.tf](../../stacks/management/entra-logs.tf) | 量に応じる（検証用テナントで 1 日 6 MB ほど） |
 
 管理グループの記録は、サブスクリプションのアクティビティログには出ません。ポリシーでは設定できないので、`management` スタックが置きます。
 なお [stacks/management/diagnostics.tf](../../stacks/management/diagnostics.tf) の先頭のコメントは「サブスクリプションのアクティビティログと、リソースの診断ログは、ポリシーが送る」と書いていますが、
@@ -147,10 +146,13 @@ long_term_retention:
 
 ### Entra ID のログ
 
-Entra ID のログを送る設定は、テナント全体の設定です。テナントの管理者の権限が要るので、CI 用の ID には持たせず、種まきが置きます。
+Entra ID のログを送る設定は、テナント全体の設定で、どのサブスクリプションにも、管理グループにも入りません。
+`management` スタックが置きます（[stacks/management/entra-logs.tf](../../stacks/management/entra-logs.tf)）。CI 用の ID `management` には、
+この設定だけがある範囲（`/providers/Microsoft.aadiam`）の権限を、種まきが与えています。ユーザーやグループを変える権限ではありません。
 送る種類は [config/logging.yaml](../../config/logging.yaml) の `entra_id_logs` に書いた 5 つで、Entra ID のライセンスがないテナントでも送れることを確かめています。
 
-送り先のワークスペースがないと、Azure は診断設定を作らせません。そこで、最初のデプロイの後にもう一度 `uv run alzkit seed apply` を実行します（[OPS-002](../operations/OPS-002-landing-zone-lifecycle.md)）。
+送り先のワークスペースがないと、Azure は診断設定を作らせません。同じスタックにワークスペースと一緒に置くので、順番は Terraform が守り、
+削除でも一緒に消えます。`sentinel` が有効なら、Sentinel のワークスペースへも同じものを送ります。
 届いているかは、ポータルの「管理」の「Entra ID のログ」で見られます（[src/alzportal/entra_logs.py](../../src/alzportal/entra_logs.py) が、届いた量と最後の時刻を読みます）。
 
 ## 4. サブスクリプションごとの設定
@@ -283,10 +285,10 @@ Microsoft Sentinel は、ログからセキュリティの脅威を見つける 
 |:--|:--|:--|
 | アクティビティログ（すべてのサブスクリプション） | `modules/subscription-settings/sentinel.tf` | なし |
 | 管理グループでの操作の記録 | `stacks/management/sentinel.tf` | なし |
-| Entra ID の監査ログとサインインログ | 種まき（`sentinel` が有効なら、Sentinel のワークスペースへも送る設定を置く） | あり |
+| Entra ID の監査ログとサインインログ | `stacks/management/entra-logs.tf` | あり |
 | Defender for Cloud のアラート | Defender ポータルの統合（ワークスペースには入れない） | なし |
 
-`sentinel` を有効にした後は、種まきをもう一度実行して Entra ID のログを送り、Defender ポータルでワークスペースを接続します（[OPS-001](../operations/OPS-001-initial-setup.md)）。
+`sentinel` を有効にした後は、Defender ポータルでワークスペースを接続します（[OPS-001](../operations/OPS-001-initial-setup.md)）。
 分析ルールは、有効にしたときに Azure が置くもの（Fusion）から始め、ほかはセキュリティの担当が Defender ポータルで選びます。Terraform では持ちません。
 
 ## 7. AMBA（Azure Monitor Baseline Alerts）
@@ -346,9 +348,10 @@ resource "azapi_update_resource" "archive_retention" {
   }
 ```
 
-（[stacks/log-archive/main.tf](../../stacks/log-archive/main.tf) の 164〜176 行目）
+（[stacks/log-archive/main.tf](../../stacks/log-archive/main.tf) の 165〜177 行目）
 
-- `log-archive` スタックは、基盤を削除しても削除しません（[config/stacks.yaml](../../config/stacks.yaml) の `kept`）。書き出したログは期間が過ぎるまで消せないので、削除しようとすると失敗します。作り直した基盤も、同じ書き出し先を使い続けます。
+- `log-archive` スタックは、基盤を削除しても、ふだんは削除しません（[config/stacks.yaml](../../config/stacks.yaml) の `destroy: on_request`）。作り直した基盤も、同じ書き出し先を使い続けます。
+  「ふだんは残すものも消す」を選んだときだけ、保持の設定を外してから消します。ロックしてあると、期間が過ぎるまでだれにも消せないので、残したまま進みます。
 - 置く順は、`management-groups` の後、`management` の前です。書き出しのルールは、書き出し先がないと作れません。
 - ロックは取り消せません。書き出しを無効にしても外れず、期間は延ばせても縮められません。書き出しを試すときは、`locked` を `false` にしてから有効にし、確かめてから `true` にします。
 - 期間は Terraform が最初に設定した後は変えません（`ignore_changes`）。延ばすのは人の作業です（[OPS-003](../operations/OPS-003-operations.md)）。実環境テストが、設定ファイルと実際の期間が同じことを確かめます。
@@ -471,11 +474,12 @@ VNet フローログは、VNet を流れた通信の記録です。すべての 
 ```
 
 ```quiz
-? Entra ID のログを送る設定を、CI 用の ID ではなく種まきが置くのは、なぜですか。
-- Entra ID のログは、Terraform で扱えないから
-- 種まきのほうが速いから
-+ テナント全体の設定で、テナントの管理者の権限が要るから。CI 用の ID には、その権限を持たせない
-> 種まきは人の権限で動きます。送り先のワークスペースが要るので、最初のデプロイの後にもう一度 uv run alzkit seed apply を実行します。
+? Entra ID のログを送る設定（テナント全体の設定）を、management スタックが置けるのは、なぜですか。
+- CI 用の ID に、グローバル管理者のロールを与えているから
+- Entra ID のログは、だれでも送れるから
++ この設定だけがある範囲の権限を、種まきが、management の ID に与えているから
+> 範囲は /providers/Microsoft.aadiam です。ユーザーやグループは、この権限では変えられません。
+> 送り先のワークスペースと同じスタックにあるので、順番は Terraform が守り、削除でも一緒に消えます。
 > 届いているかは、ポータルの「管理」の「Entra ID のログ」で確かめます。
 ```
 
@@ -501,7 +505,7 @@ VNet フローログは、VNet を流れた通信の記録です。すべての 
 
 - ログの中心は、管理用サブスクリプションの運用ログのワークスペース 1 つです。従量課金、30 日の保持、上限なし、Entra ID の認証だけ。監査のテーブルは 365 日残します。
 - アクティビティログ、サービス正常性、Defender for Cloud は、`modules/subscription-settings` が、そのサブスクリプションを受け持つスタックから置きます。ポリシーの修復には任せません。
-- 管理グループの記録は `management` スタック、リソースの診断ログと仮想マシンの監視はポリシー、Entra ID のログは種まきが送ります。
+- 管理グループの記録と Entra ID のログは `management` スタック、リソースの診断ログと仮想マシンの監視はポリシーが送ります。
 - Sentinel、AMBA、不変ストレージへの書き出し、Traffic Analytics、全種類の診断ログ、有料のプランの大半は、`production` だけの切り替え項目です。
 - 予算は通知だけで、課金は止めません。費用の配賦、ダッシュボード、定期通知は、ポータルが Azure から読んで計算します。
 
@@ -520,5 +524,5 @@ VNet フローログは、VNet を流れた通信の記録です。すべての 
 - [ADR-0015](../adr/ADR-0015-platform-cost-allocation.md): 基盤の費用の配賦の式
 - [ADR-0017](../adr/ADR-0017-dashboards-and-notifications.md): ダッシュボードと定期通知を、ポータルが Azure から読んで作る判断
 - [ADR-0035](../adr/ADR-0035-toggles-can-be-changed-one-by-one.md): 切り替え項目を、ポータルで項目ごとに変えられるようにした判断
-- [OPS-002](../operations/OPS-002-landing-zone-lifecycle.md): 最初のデプロイの後の種まきと、Entra ID のログの確かめ方
+- [OPS-002](../operations/OPS-002-landing-zone-lifecycle.md): 基盤のデプロイと削除と、Entra ID のログの確かめ方
 - [OPS-003](../operations/OPS-003-operations.md): 置き直しの番号、保持の期間を延ばす手順など、ふだんの運用

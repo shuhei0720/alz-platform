@@ -5,7 +5,8 @@
 # - main へのマージ: 上に加えて、配布物をストレージに置き、ポータルのスタックを apply し、
 #                   デプロイしたポータルを、ブラウザーを自動で操作して確かめる。エージェントの振る舞いを
 #                   変えうるもの（指示文、ツール、モデル、評価の質問）が変わったときは、配る前に
-#                   エージェントを評価し（agents.yaml）、落ちたら配らない
+#                   エージェントを評価し（agents.yaml）、落ちたら配らない。
+#                   ひな形のリポジトリでは、同じ配布物を、README のボタンのために、リリースにも置く
 #
 # ポータルは、基盤をデプロイしていなくても動く。基盤と払い出しのパイプラインは起動しない。
 # ポータルの ID と権限は bootstrap スタックが作るので、デプロイの前に、bootstrap スタックを apply する。
@@ -114,31 +115,48 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # ポータルの ID と権限、state の置き場所を作る。基盤のパイプラインも同じスタックを apply する
-  # （同時には動かない）。先に動いたほうが作り、後のほうは差分なしで通る。
-  bootstrap:
-    name: bootstrap
+  # 初期設定アプリの配布物を、GitHub のリリースに置く。README のボタン（setup/azuredeploy.json）が、
+  # ここから読む。ひな形のリポジトリだけで動き、Azure は使わない。
+  setup:
+    name: Publish setup
     needs: screens
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: >-
+      github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
+      github.event.repository.is_template
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
-      contents: read # リポジトリを読む
-      id-token: write # Azure へ OIDC でサインインする
-    uses: $/.github/workflows/terraform.yaml
-    with:
-      stack: bootstrap
-      identity: bootstrap
-      mode: apply
+      contents: write # リリースを作り、ファイルを置く
+    steps:
+      - name: Download the release
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}
 
-  # エージェントの振る舞いを変えうるものが変わったか（main だけ）。評価は本物のモデルに聞くので、
-  # 費用がかかる。ほかの変更では評価せず、週 1 回の評価（agents.yaml）に任せる。
-  changes:
-    name: Changes
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+      # 1 つのリリースのファイルを、いつも最新に置き換える。
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mv "$RUNNER_TEMP/release.tar.gz" "$RUNNER_TEMP/alz-setup.tar.gz"
+          gh release view setup > /dev/null 2>&1 ||
+            gh release create setup --target "$GITHUB_SHA" --latest=false --title "Setup app" \
+              --notes "README のボタンが使う、初期設定アプリの配布物。Used by the button in the README."
+          gh release upload setup "$RUNNER_TEMP/alz-setup.tar.gz" --clobber
+
+  # 初期設定が済んでいるか。エージェントの振る舞いを変えうるものが変わったか（main だけ）。
+  # エージェントの評価は本物のモデルに聞くので、費用がかかる。ほかの変更では評価せず、
+  # 週 1 回の評価（agents.yaml）に任せる。
+  settings:
+    name: Settings
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read # リポジトリを読む
     outputs:
+      ready: ${{ steps.ready.outputs.ready }}
       agents: ${{ steps.agents.outputs.changed }}
     steps:
       - name: Checkout
@@ -150,9 +168,15 @@ jobs:
       - name: Set up tools
         uses: $/.github/actions/setup
 
+      # 初期設定がまだのリポジトリ（ひな形から作った直後）では、Azure につながない。
+      - name: Find whether this repository is set up
+        id: ready
+        run: uv run alzkit ci ready >> "$GITHUB_OUTPUT"
+
       # 手で起動したときは、いつも評価する。
       - name: Find whether the agents changed
         id: agents
+        if: steps.ready.outputs.ready == 'true' && github.event_name != 'pull_request'
         env:
           BEFORE: ${{ github.event.before }}
         run: |
@@ -162,11 +186,28 @@ jobs:
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
 
+  # ポータルの ID と権限、state の置き場所を作る。基盤のパイプラインも同じスタックを apply する
+  # （同時には動かない）。先に動いたほうが作り、後のほうは差分なしで通る。
+  bootstrap:
+    name: bootstrap
+    needs: [screens, settings]
+    if: >-
+      needs.settings.outputs.ready == 'true' &&
+      github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read # リポジトリを読む
+      id-token: write # Azure へ OIDC でサインインする
+    uses: $/.github/workflows/terraform.yaml
+    with:
+      stack: bootstrap
+      identity: bootstrap
+      mode: apply
+
   # 配る前に、エージェントを評価する。ポータルの CI 用の ID と権限は、bootstrap スタックが作る。
   agents:
     name: agents
-    needs: [bootstrap, changes]
-    if: needs.bootstrap.result == 'success' && needs.changes.outputs.agents == 'true'
+    needs: [bootstrap, settings]
+    if: needs.bootstrap.result == 'success' && needs.settings.outputs.agents == 'true'
     permissions:
       contents: read # リポジトリを読む
       id-token: write # Azure へ OIDC でサインインする
@@ -177,9 +218,9 @@ jobs:
   # フォークと Dependabot の PR には、Azure を読む ID を使わせない（画面の検査とビルドまでで終わる）。
   portal:
     name: portal
-    needs: [screens, bootstrap, agents]
+    needs: [screens, settings, bootstrap, agents]
     if: >-
-      !cancelled() && needs.screens.result == 'success' &&
+      !cancelled() && needs.screens.result == 'success' && needs.settings.outputs.ready == 'true' &&
       (needs.bootstrap.result == 'success' || needs.bootstrap.result == 'skipped') &&
       (needs.agents.result == 'success' || needs.agents.result == 'skipped') &&
       (github.event_name != 'pull_request' ||
@@ -245,7 +286,7 @@ jobs:
   # エージェントの評価（agents）は、自分で Issue を開くので、ここでは見ない。
   report:
     name: Report
-    needs: [screens, bootstrap, portal, deployed]
+    needs: [screens, setup, bootstrap, portal, deployed]
     if: always() && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 5

@@ -148,6 +148,24 @@ def test_destroy_goes_bottom_up_and_ends_with_the_check(
     assert {step.state for step in pipeline.steps(finished)} == {SUCCEEDED}
 
 
+@pytest.mark.req("FR-CICD-09")
+def test_destroy_of_everything_shows_the_stacks_that_normally_stay(
+    pipeline: Pipeline, repo: RepoPaths, later: Any
+) -> None:
+    """「残すものも消す」を選んだ削除では、ログの書き出し先とチームも、進み具合に並ぶこと。"""
+    pipeline.start(TANAKA, DESTROY, "alz", everything=True)
+
+    # 起動した直後（ポータルが覚えているもの）と、GitHub の題から読んだもので、同じ。
+    for _ in range(2):
+        shown = pipeline.shown()
+        assert shown and shown.action == DESTROY and shown.everything and shown.operation
+        names = [step.name for step in pipeline.steps(shown)]
+        assert {"entra", "log-archive"} <= set(names)
+        assert "purchases" not in names
+        assert set(names) - {"entra", "log-archive"} == {*_removable(repo), "verify"}
+        later(1.5)
+
+
 def test_second_operation_waits_for_the_first(pipeline: Pipeline, later: Any) -> None:
     pipeline.start(TANAKA, DEPLOY)
 
@@ -436,11 +454,13 @@ def test_workflow_titles_its_runs_the_way_the_portal_reads_them(repo: RepoPaths)
     # YAML は、キーの on を真偽値の True として読む。
     inputs = workflow[True]["workflow_dispatch"]["inputs"]
 
-    assert {"action", "confirm", "request"} <= set(inputs)
+    assert {"action", "confirm", "everything", "request"} <= set(inputs)
     assert {DEPLOY, DESTROY} <= set(inputs["action"]["options"])
-    expected = "${{ inputs.action }}${{ inputs.request && format(' {0}', inputs.request) || '' }}"
-    assert workflow["run-name"] == expected
-    for title in ("deploy 0a1b2c3d", "destroy 0a1b2c3d", "plan"):
+    assert workflow["run-name"] == (
+        "${{ inputs.action }}${{ inputs.everything && ' everything' || '' }}"
+        "${{ inputs.request && format(' {0}', inputs.request) || '' }}"
+    )
+    for title in ("deploy 0a1b2c3d", "destroy 0a1b2c3d", "destroy everything 0a1b2c3d", "plan"):
         assert pipeline._TITLE.fullmatch(title)
 
 

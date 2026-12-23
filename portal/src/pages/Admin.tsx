@@ -42,7 +42,7 @@ const TEXT = defineText(
     togglesBody:
       "基盤の構成では、プロファイル（free、production）を選び、部品を置くか、どの SKU にするかを、項目ごとに変えられます。費用のかかる項目には、何に費用がかかるかが出ます。",
     seeded:
-      "最上位の管理グループ、テナント、基盤用のサブスクリプション、リポジトリ、請求先は、種まきで決めるもので、ここからは変えられません。変えるときは、リポジトリの config/platform.yaml を変えて、種まきをやり直します。主リージョンも、種まきの後は変えられません。",
+      "最上位の管理グループ、テナント、基盤用のサブスクリプション、リポジトリは、初期設定（種まき）で決めるもので、ここからは変えられません。変えるときは、リポジトリの config/platform.yaml を変えて、種まきをやり直します。主リージョンも、種まきの後は変えられません。",
   },
   {
     adminsOnly: "Only platform administrators can use this",
@@ -75,7 +75,7 @@ const TEXT = defineText(
     togglesBody:
       "In the platform configuration, choose a profile (free, production), then change for each toggle whether a part is deployed and which SKU it uses. Toggles that cost money show what the cost is for.",
     seeded:
-      "The top-level management group, tenant, platform subscriptions, repository and billing scope are decided at seeding and cannot be changed here. To change them, change config/platform.yaml in the repository and seed again. The primary region also cannot be changed after seeding.",
+      "The top-level management group, tenant, platform subscriptions and repository are decided in the initial setup (seeding) and cannot be changed here. To change them, change config/platform.yaml in the repository and seed again. The primary region also cannot be changed after seeding.",
   },
 );
 

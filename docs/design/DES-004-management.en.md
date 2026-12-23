@@ -3,7 +3,7 @@ id: DES-004
 title: Detailed design (log platform, notifications, budgets)
 status: approved
 updated: 2026-12-23
-source_hash: "6a87238dbfb2"
+source_hash: "2cf9f1b39b75"
 ---
 
 # Detailed design (log platform, notifications, budgets)
@@ -56,7 +56,7 @@ Names follow from the naming rules. The policy stacks build IDs with the same ru
 | Records of operations on management groups | Diagnostic settings of this stack. Cannot be set by policy | Ingestion is free (the same table as the activity log) |
 | Resource diagnostic logs | Policies. `free` sends only the audit categories, `production` sends all (toggle `resource_logs_all`) | Costs according to the amount ingested |
 | Performance and configuration of virtual machines | Policies associate the data collection rules of chapter 5 with virtual machines | Not associated on `free` |
-| Entra ID audit logs and sign-in logs | One tenant-wide diagnostic setting. The categories sent are `entra_id_logs` in `config/logging.yaml`. It needs tenant administrator permissions, so the CI identities are not given them; seeding places it in the run after the first deployment ([OPS-002](../operations/OPS-002-landing-zone-lifecycle.en.md)). Whether logs arrive is shown in "Administration" in the portal | Costs according to the amount ingested. About 6 MB per day in the verification tenant, within the free grant |
+| Entra ID audit logs and sign-in logs | One tenant-wide diagnostic setting. The categories sent are `entra_id_logs` in `config/logging.yaml`. The `management` stack places it. Seeding grants the management identity the permission to write this tenant setting (Contributor on the scope `/providers/Microsoft.aadiam`; chapter 4 of [DES-002](DES-002-control-plane.en.md)). Whether logs arrive is shown in "Administration" in the portal | Costs according to the amount ingested. About 6 MB per day in the verification tenant, within the free grant |
 
 Logs from users' subscriptions are also collected in the same workspace, with the same mechanism (FR-MGT-09).
 
@@ -128,7 +128,7 @@ Data past the analytics retention moves to long-term retention. Data in long-ter
 | `AADManagedIdentitySignInLogs` | 365 days | Entra ID sign-ins of managed identities |
 
 - The tables are provided by Azure. Terraform changes only their settings (the total retention period).
-- Until the settings at the source exist (the diagnostic setting per subscription for the activity log, and the setting that seeding places after the first deployment for the Entra ID diagnostic setting), the tables stay empty.
+- Until the settings at the source exist (the diagnostic setting per subscription for the activity log, and the tenant-wide diagnostic setting for the Entra ID logs), the tables stay empty.
 - Export to immutable storage (`log_immutable_export`) is an additional measure for `production`. See the next section.
 
 ### Export to immutable storage
@@ -169,12 +169,12 @@ so it is separate from the operations log workspace, and only logs used for secu
 | Key-based authentication, access scope, public endpoints | Same as the operations log workspace |
 | Activity log | Sent from all subscriptions with the diagnostic setting `to-law-<root_id>-sentinel-<short name of the region>` (no ingestion cost) |
 | Records of operations on management groups | Sent from the management groups of the production hierarchy with a diagnostic setting of the same name (no ingestion cost) |
-| Entra ID logs | `entra_id_logs` in `config/logging.yaml`. Seeding sends them with a tenant diagnostic setting of the same name |
+| Entra ID logs | `entra_id_logs` in `config/logging.yaml`. Sent with a tenant diagnostic setting of the same name |
 | Defender for Cloud alerts | Arrive through the Microsoft Defender portal integration. No data connector is placed in the workspace |
 | Analytics rules | What Azure places when Sentinel is enabled (Fusion). Others are chosen in the Microsoft Defender portal |
 
-The settings that send to the operations log workspace are kept as they are. The steps after enabling Sentinel (seeding, and
-connecting it in the Microsoft Defender portal) are in "Starting to use Sentinel" of [OPS-001](../operations/OPS-001-initial-setup.en.md).
+The settings that send to the operations log workspace are kept as they are. The step after enabling Sentinel
+(connecting it in the Microsoft Defender portal) is in "Start using Sentinel" of [OPS-001](../operations/OPS-001-initial-setup.en.md).
 
 ## 4. Ingestion volume
 

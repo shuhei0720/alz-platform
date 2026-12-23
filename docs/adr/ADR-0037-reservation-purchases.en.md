@@ -3,7 +3,7 @@ id: ADR-0037
 title: Reservation purchases are written in the landing zone definition and bought by a dedicated stack after approval
 status: approved
 updated: 2026-12-19
-source_hash: "97f8c632e3a5"
+source_hash: "a8e33eae914a"
 ---
 
 # ADR-0037: Reservation purchases are written in the landing zone definition and bought by a dedicated stack after approval
@@ -78,7 +78,7 @@ The identities that can change Azure only trust the apply jobs of `terraform.yam
   - In the plan just before apply (purchasing identity), the comparison uses Azure's quote. If it is over the limit,
     the run stops before apply.
   - If the quote's currency differs from the currency in the settings, the run stops.
-- **Not destroyed**: Even when the platform is destroyed, the `purchases` stack is not destroyed (`kept` in
+- **Not destroyed**: Even when the platform is destroyed, the `purchases` stack is not destroyed (`destroy: never` in
   `config/stacks.yaml`). Its state is also kept.
   This is so that a recreated platform does not count reservations already bought as new purchases.
 - **Savings plans are not requestable for now**. We wait until the purchase validation passes (chapter 8 of the

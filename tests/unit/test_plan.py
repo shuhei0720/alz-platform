@@ -666,7 +666,7 @@ def _destroyed() -> list[tuple[config.Stack, str]]:
     return [
         (stack, zone)
         for stack in config.load_stacks(_CONFIG)
-        if stack.removable
+        if stack.removable or stack.removable_on_request
         for zone in (zones if stack.name == ci.LANDING_ZONES_STACK else [""])
     ]
 

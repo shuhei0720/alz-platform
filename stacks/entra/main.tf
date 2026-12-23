@@ -7,7 +7,8 @@
 #
 # このスタックを apply する ID（directory）は、種まきが作り、Microsoft Graph の権限を与える。
 # 自分で作ったグループとアプリしか変えられない（docs/adr/ADR-0038-teams-in-entra.md）。
-# グループは消すとメンバーとロールの割り当てが失われるので、基盤を削除しても、このスタックは削除しない。
+# グループは消すとメンバーとロールの割り当てが失われるので、基盤を削除しても、ふだんは残す
+# （config/stacks.yaml の destroy）。
 
 module "config" {
   source     = "../../modules/config"

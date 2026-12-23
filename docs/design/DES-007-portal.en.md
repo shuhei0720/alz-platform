@@ -3,7 +3,7 @@ id: DES-007
 title: Detailed design (portal)
 status: approved
 updated: 2026-12-22
-source_hash: "a631fc31f01a"
+source_hash: "541fd7b9db5a"
 ---
 
 # Detailed design (portal)
@@ -119,7 +119,7 @@ Unauthenticated requests are sent to the sign-in screen before they reach the ap
 - Platform administrators are not decided by Azure roles ([ADR-0031](../adr/ADR-0031-portal-on-container-apps.en.md)).
   The work of platform administrators (approval, starting deployments, changing settings) is completed in the portal and the pipeline,
   so people do not need to hold strong Azure roles permanently.
-- The first platform administrator is the person who ran the seeding. Adding and removing is done in "Enterprise applications" in Entra ID.
+- The first platform administrator is the person who ran the seeding (in the initial setup app, the person who signed in). Adding and removing is done in "Enterprise applications" in Entra ID.
 - User permissions are asked of Azure by the portal's managed identity (a query of role assignments per subscription).
   The portal has no ledger of permissions per user. If a role is removed in Azure, it can no longer be seen in the portal either.
 - The results of permission queries are kept for only 5 minutes per user.
@@ -1064,7 +1064,7 @@ The portal can be used from the internet. Even if it is hijacked, it must not be
 | A change the App was involved in fails the checks if it changes anything other than `config/landing-zones/`, `config/teams/`, and `config/settings.yaml` | The first step of `.github/workflows/ci.yaml`. It is written directly in the workflow, before any repository code runs. It looks only at the locations of the changed files (it does not decide by reading their content) |
 | A landing zone definition can express only a fixed range | Schemas and validation. Platform subscriptions cannot be used for vending. Only 3 fixed roles can be assigned |
 | A team definition can express only a fixed range | Schemas and validation. App registrations cannot have secrets, and get no API permissions. Changes that delete groups and app registrations are stopped by the plan checks ([DES-008](DES-008-teams.en.md) chapter 7) |
-| The platform settings can change only items changed in operations | The input for the whole platform is split into 2 files (10.6). The tenant, platform subscriptions, trusted repository, and billing scope are in `config/platform.yaml`, and cannot be changed by a change the App was involved in. If the primary region and its short name differ from the seeding record, validation fails |
+| The platform settings can change only items changed in operations | The input for the whole platform is split into 2 files (10.6). The tenant, platform subscriptions, and trusted repository are in `config/platform.yaml`, and cannot be changed by a change the App was involved in. If the primary region and its short name differ from the seeding record, validation fails |
 | A change that does not pass the checks does not get into `main` | The protection of `main` (PRs and passing the check `Static checks` are required). A repository administrator sets it once, and the portal checks whether it exists and reports it (7.1) |
 | Code placed on a branch cannot use the identities that make changes | The trust conditions of the identities. Entra ID accepts only apply jobs that run the content of `main` ([ADR-0034](../adr/ADR-0034-apply-identities-trust-only-main.en.md)) |
 
@@ -1095,7 +1095,7 @@ The input for the whole platform is split into 2 files (FR-PRT-27).
 
 | File | Content | How to change it |
 |:--|:--|:--|
-| `config/platform.yaml` | What is decided at seeding. Top-level management group, tenant, platform subscriptions and the always-on part's subscription, repository, billing scope | Change it with a PR and seed again ([OPS-001](../operations/OPS-001-initial-setup.en.md)). It cannot be changed from the portal |
+| `config/platform.yaml` | What is decided at seeding. Top-level management group, tenant, platform subscriptions and the always-on part's subscription, repository, whether new subscriptions can be created | Change it with a PR and seed again ([OPS-001](../operations/OPS-001-initial-setup.en.md)). It cannot be changed from the portal |
 | `config/settings.yaml` | What is changed in operations. Regions and address spaces, address reservations, budgets, notification recipients, scheduled notifications, AI models, common tags, the platform configuration (the profile, and toggles changed from it), platform-wide exemptions, firewall common rules and DNS forwarding rules | Portal requests (the 5 kinds below). It can also be changed with a PR |
 
 They are split so that what the portal can change is decided per file (10.5). If it were decided per item, CI would have to
@@ -1248,8 +1248,8 @@ The only things people do outside the portal are the following 2 (FR-PRT-26). Th
 
 | Work | Why a person is needed |
 |:--|:--|
-| Run seeding (`alzkit seed apply`) once | The first identity and place for state are needed before the pipeline can run. App registrations cannot be created with Azure Resource Manager |
-| In "Initial setup" in the portal, create and install the GitHub App, and protect `main` | GitHub requires a person to confirm creation and installation. Only a repository administrator can protect `main` (if the portal could, it would not be a protection) |
+| Run seeding once, in the screens of the initial setup app (or with the command `alzkit seed apply`) | The first identity and place for state are needed before the pipeline can run. App registrations cannot be created with Azure Resource Manager |
+| Create and install the GitHub App (in the initial setup app, or in "Initial setup" in the portal), and protect `main` | GitHub requires a person to confirm creation and installation. Only a repository administrator can protect `main` (if the portal could, it would not be a protection) |
 
 Seeding creates the following for the portal.
 
