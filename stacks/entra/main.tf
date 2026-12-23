@@ -119,7 +119,7 @@ resource "msgraph_resource" "team" {
   read_query_parameters = { "$select" = ["displayName,description,mailNickname,mailEnabled,securityEnabled"] }
 
   # テナントへの書き込みが重なると、Graph が一時的に断る。
-  retry = { error_message_regex = ["concurrent requests"] }
+  retry = { error_message_regex = concat(module.config.retry.transport, ["concurrent requests"]) }
 
   lifecycle {
     ignore_changes = [body]
@@ -151,7 +151,7 @@ resource "msgraph_update_resource" "team_properties" {
   read_query_parameters = { "$select" = ["displayName,description"] }
 
   # 作った直後は、所有者であることが Graph の全体に伝わっておらず、変更が断られる（30 秒ほど）。
-  retry = { error_message_regex = ["concurrent requests", "Authorization_RequestDenied"] }
+  retry = { error_message_regex = concat(module.config.retry.transport, ["concurrent requests", "Authorization_RequestDenied"]) }
 
   timeouts {
     create = "10m"
@@ -186,7 +186,7 @@ resource "msgraph_resource_action" "purge_deleted_application" {
   )
   method = contains(keys(local.deleted_applications), each.value.unique_name) ? "DELETE" : "GET"
 
-  retry = { error_message_regex = ["concurrent requests"] }
+  retry = { error_message_regex = concat(module.config.retry.transport, ["concurrent requests"]) }
 
   lifecycle {
     ignore_changes = [resource_url, method]
@@ -218,7 +218,7 @@ resource "msgraph_resource" "application" {
 
   response_export_values = { app_id = "appId" }
 
-  retry = { error_message_regex = ["concurrent requests"] }
+  retry = { error_message_regex = concat(module.config.retry.transport, ["concurrent requests"]) }
 
   depends_on = [msgraph_resource_action.purge_deleted_application]
 }
@@ -232,7 +232,7 @@ resource "msgraph_resource" "service_principal" {
   body = { appId = msgraph_resource.application[each.key].output.app_id }
 
   # 作ったばかりのアプリが、まだ見えないことがある。
-  retry = { error_message_regex = ["concurrent requests", "does not reference a valid application object"] }
+  retry = { error_message_regex = concat(module.config.retry.transport, ["concurrent requests", "does not reference a valid application object"]) }
 
   lifecycle {
     ignore_changes       = [body]
@@ -255,7 +255,7 @@ resource "msgraph_resource" "federated_credential" {
 
   # 同じアプリに同時に足すと、まれに「同じ値のプロパティがある」と断られる（やり直せば通る）。
   # 本当の重複は、定義の検査（alzkit validate）が先に止める。
-  retry = { error_message_regex = ["concurrent requests", "property with duplicate values"] }
+  retry = { error_message_regex = concat(module.config.retry.transport, ["concurrent requests", "property with duplicate values"]) }
 
   timeouts {
     create = "5m"

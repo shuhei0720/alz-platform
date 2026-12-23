@@ -1,6 +1,7 @@
-"""azapi の再試行の設定の確認。
+"""azapi と msgraph の再試行の設定の確認。
 
-azapi は、retry.error_message_regex を、作成・更新・読み取り・削除のすべての要求に使う。
+どちらのプロバイダーも、retry.error_message_regex を、作成・更新・読み取り・削除の
+すべての要求に使う。
 
 - 手で消されたものの読み取りを、待ち続けない。ないものを読んだときに返るエラーコードを、そのまま
   再試行の対象にすると、手で消されたリソースを、plan が時間切れ（5 分）まで待って失敗し、
@@ -71,9 +72,10 @@ TRANSPORT_ERRORS = (
     "stream error: stream ID 7; INTERNAL_ERROR; received from peer",
 )
 
-# azapi が再試行を書けるもの。Graph のプロバイダー（msgraph）は、retry を書いても、通信のエラーを
-# 自分でやり直す（0.6.0 のソースで確認）ので、対象にしない。
-AZAPI_BLOCK = re.compile(r'^(?:resource|data) "(azapi_[a-z_]+)"')
+# 再試行を書けるもの。Graph のプロバイダー（msgraph）も入れる。応答の前に切れたときは、retry を
+# 書いても自分でやり直すが、本文の途中で切れたときは、azapi と同じで、書いたエラーしかやり直さない
+# （0.6.0 のソースで確認）。
+RETRY_BLOCK = re.compile(r'^(?:resource|data) "((?:azapi|msgraph)_[a-z_]+)"')
 TOP_LEVEL = re.compile(r"^[a-z]")
 TRANSPORT = "module.config.retry.transport"
 # モジュールの中で共通の設定（local.retry）から作るものは、もとの local.retry が確かめられる。
@@ -167,7 +169,7 @@ def test_a_response_that_quotes_a_network_error_is_not_a_transport_error(repo: R
     assert not any(re.search(pattern, error) for pattern in _transport(repo))
 
 
-def test_every_azapi_retry_includes_transport_errors(repo: RepoPaths) -> None:
+def test_every_retry_includes_transport_errors(repo: RepoPaths) -> None:
     missing: list[str] = []
     included = 0
     for directory in (repo.root / "stacks", repo.root / "modules"):
@@ -175,12 +177,12 @@ def test_every_azapi_retry_includes_transport_errors(repo: RepoPaths) -> None:
             if ".terraform" in path.parts or path.parent.name == "config":
                 continue
             lines = path.read_text(encoding="utf-8").splitlines()
-            azapi = True
+            checked = True
             for index, line in enumerate(lines):
                 if TOP_LEVEL.match(line):
-                    # locals に置いた共通の設定も確かめる（azapi のリソースが使う）。
-                    azapi = bool(AZAPI_BLOCK.match(line)) or line.startswith("locals")
-                if not azapi or line.lstrip().startswith("#"):
+                    # locals に置いた共通の設定も確かめる（リソースが使う）。
+                    checked = bool(RETRY_BLOCK.match(line)) or line.startswith("locals")
+                if not checked or line.lstrip().startswith("#"):
                     continue
                 if not re.search(r"\berror_message_regex\s*=", line):
                     continue
@@ -191,8 +193,8 @@ def test_every_azapi_retry_includes_transport_errors(repo: RepoPaths) -> None:
                     missing.append(f"{repo.relative(path)}:{index + 1}")
 
     assert missing == []
-    # 探し方が合っていることの確認（2026-12-23 の時点で 76 か所）。
-    assert included >= 70
+    # 探し方が合っていることの確認（2026-12-23 の時点で 81 か所。azapi が 75、msgraph が 6）。
+    assert included >= 80
 
 
 def test_shared_retry_in_a_module_includes_transport_errors(repo: RepoPaths) -> None:
