@@ -256,8 +256,8 @@ output "retry" {
     # PolicySetDefinitionNotFound は、必ずこれを前に付ける（tests/unit/test_terraform_retry.py が確かめる）。
     # Private DNS ゾーンの ResourceNotFound だけは、付けない（作成の完了を待つ途中の読み取りで要る）。
     on_write = local.retry_on_write
-    # 通信のエラーは、いつもやり直す。azapi の retry に書く error_message_regex には、必ずこれを入れる
-    # （tests/unit/test_terraform_retry.py が確かめる）。
+    # 通信のエラーは、いつもやり直す。azapi と msgraph の retry に書く error_message_regex には、必ず
+    # これを入れる（tests/unit/test_terraform_retry.py が確かめる）。
     # azapi は、retry を書いたリソースでは、ここに書いたエラーと、混雑の応答（408、429、5xx）しか
     # やり直さない。retry を書かなければやり直す通信のエラーも、書くとやり直さなくなる
     # （azapi 2.14.0 で確認。2026-12-23 に、plan の読み取りが接続のリセット 1 回で失敗した）。
@@ -265,6 +265,8 @@ output "retry" {
     # 本文の途中で切れたときにやり直せるのは、GET、PUT、DELETE だけ（POST と PATCH は、azapi が使う
     # azcore が、やり直せないエラーとして扱う）。HTTP/2 の文面は、Go のソースから取った（手元では
     # 再現していない）。
+    # msgraph（0.6.0）は、応答の前に切れたときは、retry を書いても自分でやり直す。本文の途中で切れた
+    # ときは、azapi と同じで、ここに書いたエラーしかやり直さない（ソースで確認）。
     transport = local.retry_transport
     # 作ったばかりのリソースグループや、登録したばかりのリソースプロバイダーは、反映されるまで少し時間がかかる。
     not_ready = ["MissingSubscriptionRegistration", "${local.retry_on_write}ResourceGroupNotFound"]
