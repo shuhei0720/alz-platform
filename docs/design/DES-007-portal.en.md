@@ -3,7 +3,7 @@ id: DES-007
 title: Detailed design (portal)
 status: approved
 updated: 2026-12-22
-source_hash: "1c4ba86eb97d"
+source_hash: "1f0a502484fb"
 ---
 
 # Detailed design (portal)
@@ -1233,7 +1233,8 @@ There are 2 kinds of browser tests.
 
 Starting with sample data also works locally with the same command. Neither Azure nor GitHub is needed.
 The sample always runs with the `free` configuration, regardless of the profile chosen in the platform settings (`alzportal.demo.PROFILE`).
-Switching to `production` does not change the assumptions of the browser tests and unit tests.
+Switching to `production` does not change the assumptions of the browser tests and unit tests. For the unit tests,
+CI also runs them with the settings switched to the profiles that are not chosen ([ADR-0007](../adr/ADR-0007-testing.en.md)).
 
 ## 12. Initial setup done by people
 

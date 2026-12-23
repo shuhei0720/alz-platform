@@ -472,7 +472,8 @@ def test_gateways_and_the_resolver_need_the_firewall(
 ) -> None:
     """ゲートウェイと DNS Private Resolver は、ファイアウォールなしでは役に立たないので断る。"""
     # 基盤の設定で変えたとき（ポータルの「基盤の構成」の申請）。
-    edit_platform(lambda data: data.update(toggles=toggles))
+    # リポジトリの設定によらず、ファイアウォールのない free から始める。
+    edit_platform(lambda data: data.update(profile="free", toggles=toggles))
     assert any(words in message for message in _messages(scratch_repo))
 
     edit_platform(lambda data: data.update(toggles={**toggles, "firewall": True}))
