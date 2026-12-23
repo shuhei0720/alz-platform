@@ -33,6 +33,14 @@ DEPLOY_STEPS = len(PLATFORM_STACKS)
 DESTROY_STEPS = len([stack for stack in PLATFORM_STACKS if stack.removable]) + 1
 
 
+def _days_left(days: int) -> re.Pattern[str]:
+    """「あと N 日」。見本の期限は、サーバーを起動した日から数える。
+
+    テストの途中で日付（協定世界時）が変わると、1 日減る。その 1 日も認める。
+    """
+    return re.compile(f"あと ({days - 1}|{days}) 日")
+
+
 def _cards(page: Page) -> Any:
     return page.get_by_role("main").get_by_role("article")
 
@@ -136,13 +144,15 @@ def test_home_notices_tell_an_exemption_near_its_end(page: Page, sign_in: Any) -
     page.goto("/")
     recruit = page.get_by_role("region", name="お知らせ").get_by_role("region", name="採用サイト")
     exemption = recruit.get_by_role("listitem").filter(has_text="campaign-site-without-cmk")
-    expect(exemption).to_contain_text(re.compile(r"適用除外・期限 \d{4}-\d{2}-\d{2}（あと 20 日）"))
+    expect(exemption).to_contain_text(
+        re.compile(rf"適用除外・期限 \d{{4}}-\d{{2}}-\d{{2}}（{_days_left(20).pattern}）")
+    )
 
     # 項目から、期限の分かる適用除外の台帳へ。
     exemption.get_by_role("link").click()
     expect(page).to_have_url(re.compile(r"/ledger/exemptions$"))
     row = _exemptions(page).get_by_role("row").filter(has_text="campaign-site-without-cmk")
-    expect(row).to_contain_text("あと 20 日")
+    expect(row).to_contain_text(_days_left(20))
 
 
 @pytest.mark.req("FR-PRT-17", "FR-PRT-11")
@@ -3370,7 +3380,7 @@ def test_administrator_reads_every_exemption(page: Page, sign_in: Any) -> None:
     expect(disks).to_contain_text("営業ポータル")
     expect(disks).to_contain_text("landingzones/Enforce-Encrypt-CMK0")
     expect(disks).to_contain_text("有効")
-    expect(disks).to_contain_text("あと 180 日")
+    expect(disks).to_contain_text(_days_left(180))
     # 基盤全体のもの（MCSB）も、同じ表に出る。
     expect(table.get_by_role("button", name="alz-overlap", exact=True)).to_be_visible()
 
