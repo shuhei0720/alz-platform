@@ -33,6 +33,9 @@ def scratch_repo(tmp_path: Path) -> RepoPaths:
     """config/、schemas/、lib/ を写した作業用のリポジトリ。書き換えるテストに使う。"""
     for name in ("config", "schemas", "lib"):
         shutil.copytree(REPO_ROOT / name, tmp_path / name)
+    # 払い出しとチームの定義は、1 つもないことがある（git は、空のフォルダを持たない）。
+    for name in ("landing-zones", config.TEAMS_DIR):
+        (tmp_path / "config" / name).mkdir(exist_ok=True)
     (tmp_path / "docs").mkdir()
     return RepoPaths(tmp_path)
 

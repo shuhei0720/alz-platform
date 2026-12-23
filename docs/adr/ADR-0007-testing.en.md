@@ -3,7 +3,7 @@ id: ADR-0007
 title: Tests are written with pytest, and live specs are written first
 status: approved
 updated: 2026-12-17
-source_hash: "1d832b7238e4"
+source_hash: "2807acc85793"
 ---
 
 # ADR-0007: Tests are written with pytest, and live specs are written first
@@ -33,6 +33,13 @@ Tests are divided into five kinds, and all are written with pytest.
   (`config/settings.yaml`). A test sets the toggles it assumes by itself. CI switches to the profiles that are not
   chosen and runs the unit tests once more (`ci.yaml`). This keeps a pull request that changes the profile from
   failing the tests and becoming impossible to merge.
+- Tests do not depend on the settings that change in operation (the platform settings, the landing zone
+  definitions and the team definitions; portal requests rewrite all of them). This keeps the pull request of
+  a request that changes a budget or the frequency of notifications, or that decommissions or removes a
+  landing zone, from failing the tests and becoming impossible to merge. The tests of the portal (unit tests
+  and tests through the screen) run on a configuration where these are replaced with those of the sample
+  (`alzportal.demo.sample_repo`). Other tests place the definitions they need themselves. The settings of
+  the repository themselves are checked by the validation of the configuration (`alzkit validate`).
 - There are no Terraform mock tests (`terraform test`; there were at first, but they were dropped). Stacks are
   checked by the static checks (`uv run alzkit terraform check`: formatting, `validate`, TFLint) and the plan checks.
   That the module that reads the settings (`modules/config`) produces the same values as Python is checked by a

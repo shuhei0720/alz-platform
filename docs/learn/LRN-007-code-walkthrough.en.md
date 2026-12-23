@@ -5,7 +5,7 @@ status: approved
 updated: 2026-12-22
 summary: A map of the repository, how settings connect to deployment, the test layers, and examples of changes
 minutes: 40
-source_hash: "a0e27b59aeaa"
+source_hash: "b91a133cb1fc"
 ---
 
 # Finding your way around the code
@@ -269,7 +269,7 @@ exemptions:
   expires: '2027-06-30'
 ```
 
-(From [config/landing-zones/sales-portal.yaml](../../config/landing-zones/sales-portal.yaml). Requests rewrite this file, so it is not pinned to line numbers.)
+(From `config/landing-zones/sales-portal.yaml`. Requests rewrite this file, so it is neither linked nor pinned to line numbers.)
 
 - The meaning of the fields is in `exemption` of [schemas/landing-zone.schema.json](../../schemas/landing-zone.schema.json). `expires` is optional.
 - `uv run alzkit validate` stops entries that name a management group that does not cover that landing zone.

@@ -38,7 +38,14 @@ JAPANESE_ONLY: dict[str, set[str]] = {
     # 見本の人の名前、払い出しの定義（申請の中身）、Azure にあるサブスクリプションの名前、
     # 実行の題（コミットメッセージ）、検査の落ちた理由（パイプラインが基盤の言語で書く注釈）。
     # どれもデータ
-    "demo.py": {"_personas", "_landing_zones", "subscriptions", "reset_runs", "_annotations"},
+    "demo.py": {
+        "_personas",
+        "_landing_zones",
+        "_settings",
+        "subscriptions",
+        "reset_runs",
+        "_annotations",
+    },
     # 予約の説明（基盤の設定）と、connectivity スタックが Azure に書くプールの説明。
     # データ
     "demo_addresses.py": {"reservations", "Pools"},

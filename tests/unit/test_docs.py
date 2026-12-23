@@ -149,6 +149,23 @@ def test_broken_and_escaping_links_are_reported(scratch_repo: RepoPaths) -> None
     assert any("リポジトリの外を指す" in message for message in messages)
 
 
+def test_links_to_files_that_requests_remove_are_reported(scratch_repo: RepoPaths) -> None:
+    """払い出しとチームの定義には、リンクしない。
+
+    取り消した払い出しの定義は、消してよい（OPS-004）。リンクがあると、消す PR の検査が落ちる。
+    """
+    zone = "../../config/landing-zones/sales-portal.yaml"
+    team = "../../config/teams/new-team.yaml"
+    body = f"[払い出し]({zone}) [チーム]({team}) [設定](../../config/settings.yaml) `{zone}`\n"
+    _doc(scratch_repo, "design/DES-001-x.md", "DES-001", body)
+
+    messages = _messages(scratch_repo)
+
+    assert len(messages) == 2
+    assert any(f"パスだけを書いてください: {zone}" in message for message in messages)
+    assert any(f"パスだけを書いてください: {team}" in message for message in messages)
+
+
 def test_links_inside_code_are_ignored(scratch_repo: RepoPaths) -> None:
     body = "`[x](missing.md)`\n\n```\n[y](missing-too.md)\n```\n"
     _doc(scratch_repo, "design/DES-001-x.md", "DES-001", body)
@@ -530,14 +547,12 @@ def test_code_excerpts_must_match_the_lines_they_name(scratch_repo: RepoPaths) -
 
 
 @pytest.mark.req("FR-DOC-02")
-@pytest.mark.parametrize(
-    "target",
-    ["config/settings.yaml", "config/landing-zones/sales-portal.yaml", "config/teams/sales.yaml"],
-)
-def test_files_that_requests_rewrite_are_not_named_by_line(
-    scratch_repo: RepoPaths, target: str
-) -> None:
-    """申請がファイルを書き換えると、行がずれる。申請の PR は、文書を一緒に直せない。"""
+def test_files_that_requests_rewrite_are_not_named_by_line(scratch_repo: RepoPaths) -> None:
+    """申請がファイルを書き換えると、行がずれる。申請の PR は、文書を一緒に直せない。
+
+    払い出しとチームの定義は、リンクもしない（抜き出しの元として書けない）ので、ここでは設定のファイルで見る。
+    """
+    target = "config/settings.yaml"
     file = scratch_repo.root / target
     file.parent.mkdir(parents=True, exist_ok=True)
     file.write_text(CODE, encoding="utf-8")

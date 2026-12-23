@@ -3,7 +3,7 @@ id: ADR-0013
 title: Keep documents in the repository and show them in the portal
 status: approved
 updated: 2026-12-22
-source_hash: "43ba91d0c2ce"
+source_hash: "c983bebae1be"
 ---
 
 # ADR-0013: Keep documents in the repository and show them in the portal
@@ -22,6 +22,9 @@ to the documents.
   request as the code change.
 - At the top of each document, write the ID, title, status, audience and update date. CI checks the front matter,
   that IDs match file names, and broken links.
+- Documents do not link to the landing zone and team definitions (`config/landing-zones/`, `config/teams/`).
+  Write only the path. Requests add these files, and they may be deleted after a removal, so a link would fail
+  the checks of the pull request that deletes a definition. CI checks this.
 - Content that follows from the configuration (the document list, the table of toggles) is generated from the
   configuration and the schemas. CI also checks that the generated content is up to date.
 - Design decisions are recorded in this format (ADR). To replace a decision, write a new record and mark the old one

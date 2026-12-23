@@ -13,10 +13,12 @@ import ipaddress
 import json
 import os
 import re
+import shutil
 import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -28,6 +30,7 @@ from fastapi import Request
 
 from alzkit import config, exemptions, firewall, naming, roles
 from alzkit.config import Hierarchy, Platform, Stack
+from alzkit.paths import RepoPaths
 from alzportal import demo_access
 from alzportal.auth import Principal, encode_principal
 from alzportal.demo_addresses import Pools, reservations
@@ -1642,6 +1645,109 @@ MAIL_ENDPOINT = "https://demo.japan.communication.azure.com"
 MAIL_SENDER = "DoNotReply@demo.azurecomm.net"
 DEMO_POLICIES = ("landingzones/Enforce-GR-Storage0",)
 """見本で、定期通知が非準拠を知らせるポリシー（重要と定めたもの）。"""
+
+
+def _settings() -> dict[str, Any]:
+    """基盤の設定（config/settings.yaml に当たるもの）。
+
+    見本は、リポジトリの設定を使わない。運用で設定を変えても、見本の画面は変わらない。
+    基盤管理者が申請で書く中身なので、訳さない。
+    """
+    return {
+        "regions": {
+            "japaneast": {"role": "primary", "short_name": "jpe", "address_space": "10.10.0.0/16"},
+            "japanwest": {
+                "role": "secondary",
+                "short_name": "jpw",
+                "address_space": "10.20.0.0/16",
+            },
+        },
+        "reservations": [
+            {
+                "name": "onprem-osaka",
+                "prefix": "10.10.252.0/22",
+                "description": "大阪の事業所で使っている範囲",
+            }
+        ],
+        "custom_dns_suffixes": ["internal"],
+        "budgets": {
+            "management": 3000,
+            "connectivity": 5000,
+            "security": 1000,
+            "control_plane": 5000,
+        },
+        # 設定の検証（CI と同じ、厳しい検証）は、仮のメールアドレス（.example など）を誤りにする。
+        # 検証のもとに置くこのファイルには、検証を通る宛先を書く。画面と申請に出すのは、見本の
+        # GitHub（DemoGitHub）が持つ、見本の宛先。
+        "contacts": {
+            "security": ["security@contoso.com"],
+            "platform_alerts": ["platform@contoso.com"],
+        },
+        "notifications": {"frequency": "weekly", "email": True},
+        "agents": {"window_hours": 5, "window_yen": 100, "weekly_yen": 500},
+        "purchases": {"currency": "JPY", "limit": 300000},
+        "ai_models": {"publishers": ["OpenAI", "Microsoft"]},
+        "tags": {"deployed_by": "terraform"},
+        "profile": PROFILE,
+        "firewall_rules": [
+            {
+                "name": "azure-monitor",
+                "description": "Azure Monitor エージェントが、ログと性能のデータを送る",
+                "type": "network",
+                "protocols": ["TCP"],
+                "addresses": ["AzureMonitor"],
+                "ports": ["443"],
+            },
+            {
+                "name": "windows-update",
+                "description": "Windows Update と、Microsoft Update からの更新の取得",
+                "type": "application",
+                "fqdn_tags": ["WindowsUpdate"],
+                "protocols": ["Https", "Http"],
+            },
+            {
+                "name": "windows-activation",
+                "description": "Windows のライセンス認証（KMS）",
+                "type": "network",
+                "protocols": ["TCP"],
+                "fqdns": ["azkms.core.windows.net", "kms.core.windows.net"],
+                "ports": ["1688"],
+            },
+            {
+                "name": "time",
+                "description": "時刻の同期（NTP）",
+                "type": "network",
+                "protocols": ["UDP"],
+                "fqdns": ["time.windows.com"],
+                "ports": ["123"],
+            },
+        ],
+    }
+
+
+SETTINGS = _settings()
+
+
+def sample_repo(repo: RepoPaths, into: Path) -> RepoPaths:
+    """見本が使う設定のフォルダを `into` に作り、それを設定として読むリポジトリを返す。
+
+    ポータルの申請が書き換えるファイル（基盤の設定、払い出しの定義、チームの定義）を、見本の
+    ものにする。運用で設定を変えても、見本の画面と、それを確かめるテストは変わらない。
+    設計で決めたもの（ポリシー、階層、プロファイルなど）と、種まきで決めたものは、リポジトリのまま。
+    """
+    target = into / "config"
+    shutil.copytree(repo.config, target)
+    for folder, definitions in (("landing-zones", LANDING_ZONES), (config.TEAMS_DIR, TEAMS)):
+        shutil.rmtree(target / folder, ignore_errors=True)
+        (target / folder).mkdir()
+        for name, definition in definitions.items():
+            (target / folder / f"{name}.yaml").write_text(
+                yaml.safe_dump(definition, allow_unicode=True, sort_keys=False), encoding="utf-8"
+            )
+    (target / config.SETTINGS_FILE).write_text(
+        yaml.safe_dump(SETTINGS, allow_unicode=True, sort_keys=False), encoding="utf-8"
+    )
+    return RepoPaths(repo.root, target)
 
 
 def demo_platform(platform: Platform) -> Platform:

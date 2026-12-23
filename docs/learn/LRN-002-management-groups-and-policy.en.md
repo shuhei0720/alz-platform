@@ -5,7 +5,7 @@ status: approved
 updated: 2026-12-22
 summary: The management group hierarchy, the ALZ library, guardrails, remediation, exemptions, and MCSB
 minutes: 35
-source_hash: "47ef37428910"
+source_hash: "6f512e9c5a55"
 ---
 
 # Management groups and policy
@@ -408,7 +408,7 @@ exemptions:
   expires: '2027-06-30'
 ```
 
-(From [config/landing-zones/sales-portal.yaml](../../config/landing-zones/sales-portal.yaml). Requests rewrite this file, so it is not pinned to line numbers.)
+(From `config/landing-zones/sales-portal.yaml`. Requests rewrite this file, so it is neither linked nor pinned to line numbers.)
 
 [stacks/landing-zones/exemptions.tf](../../stacks/landing-zones/exemptions.tf) creates them.
 

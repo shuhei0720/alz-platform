@@ -268,7 +268,7 @@ exemptions:
   expires: '2027-06-30'
 ```
 
-（[config/landing-zones/sales-portal.yaml](../../config/landing-zones/sales-portal.yaml) から。申請で書き換わるファイルなので、行番号では指しません）
+（`config/landing-zones/sales-portal.yaml` から。申請で書き換わるファイルなので、リンクにも、行番号にもしません）
 
 - 項目の意味は [schemas/landing-zone.schema.json](../../schemas/landing-zone.schema.json) の `exemption` にあります。`expires` は任意です。
 - `uv run alzkit validate` が、その払い出しに掛からない管理グループを書いたものを止めます。

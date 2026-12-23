@@ -5,7 +5,7 @@ status: approved
 updated: 2026-12-22
 summary: From landing zone and team definitions to subscriptions, VNets and access
 minutes: 40
-source_hash: "81f72f0faa15"
+source_hash: "d6014e090e43"
 ---
 
 # Vending and teams
@@ -107,7 +107,7 @@ the CI validation, the portal's request forms and the explanatory text.
 
 The mock landing zone definition is a good example of how to write a VNet.
 
-From [config/landing-zones/sales-portal.yaml](../../config/landing-zones/sales-portal.yaml).
+From `config/landing-zones/sales-portal.yaml` (requests rewrite this file, so it is not linked).
 
 ```yaml
 networks:

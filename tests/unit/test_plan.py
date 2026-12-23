@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from alzkit import config, plan
+from alzkit import ci, config, plan
 from alzkit.paths import RepoPaths
 
 TODAY = datetime.date(2026, 12, 17)
@@ -614,13 +614,27 @@ def _destroy_plan(stack: config.Stack) -> dict:
     }
 
 
+def _destroyed() -> list[tuple[config.Stack, str]]:
+    """削除するスタックと、払い出しの名前の組。払い出しのスタックは、払い出しごとに削除する。
+
+    払い出しの定義は、申請で増え、取り消しの後には消える。1 つもなければ、払い出しの組はない。
+    """
+    zones = sorted(config.read_landing_zone_files(_CONFIG))
+    return [
+        (stack, zone)
+        for stack in config.load_stacks(_CONFIG)
+        if stack.removable
+        for zone in (zones if stack.name == ci.LANDING_ZONES_STACK else [""])
+    ]
+
+
 @pytest.mark.parametrize(
-    "stack",
-    [stack for stack in config.load_stacks(_CONFIG) if stack.removable],
-    ids=lambda stack: stack.name,
+    ("stack", "instance"),
+    _destroyed(),
+    ids=lambda value: value.name if isinstance(value, config.Stack) else value,
 )
 def test_plan_checks_pass_when_the_platform_is_destroyed(
-    stack: config.Stack, tmp_path: Path, repo: RepoPaths
+    stack: config.Stack, instance: str, tmp_path: Path, repo: RepoPaths
 ) -> None:
     """基盤の削除の plan で、plan の検査（tests/plan）が、削除するどのスタックでも落ちないこと。
 
@@ -630,7 +644,6 @@ def test_plan_checks_pass_when_the_platform_is_destroyed(
     """
     path = tmp_path / "tfplan.json"
     path.write_text(json.dumps(_destroy_plan(stack)), encoding="utf-8")
-    instance = sorted(config.read_landing_zone_files(repo.config))[0]
     result = subprocess.run(
         [
             sys.executable,
@@ -642,7 +655,7 @@ def test_plan_checks_pass_when_the_platform_is_destroyed(
             "--stack",
             stack.name,
             "--instance",
-            instance if stack.name == "landing-zones" else "",
+            instance,
             "--destroy",
             "-q",
             "-p",

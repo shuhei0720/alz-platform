@@ -20,10 +20,12 @@ def find_repo_root(start: Path | None = None) -> Path:
 @dataclass(frozen=True)
 class RepoPaths:
     root: Path
+    config_dir: Path | None = None
+    """設定のフォルダを、`root` の config/ とは別の場所にするとき（見本が使う）。"""
 
     @property
     def config(self) -> Path:
-        return self.root / "config"
+        return self.config_dir or self.root / "config"
 
     @property
     def schemas(self) -> Path:

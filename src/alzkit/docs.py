@@ -8,6 +8,7 @@
 - コードの抜き出し（コードブロックの直後に、元のファイルと行番号を書いたもの）は、
   そのファイルのその行と同じであることを確かめる。コードを変えて、抜き出しが古くなるのを防ぐ。
   申請で書き換わるファイル（設定、払い出しとチームの定義）は、行番号で指さない。
+  払い出しとチームの定義は、取り消しの後には消してよいので、リンクもしない。
 - 正本は日本語。英語版は同じ場所に `<名前>.en.md` で置き、訳したときの日本語の本文のハッシュ
   （`source_hash`）を見出し情報に書く。訳がない文書は問題に、訳が古い文書は注意にする（ADR-0048）。
 """
@@ -73,6 +74,12 @@ REQUEST_WRITTEN = ("config/settings.yaml", "config/landing-zones/", "config/team
 行がずれても、申請の PR は文書を一緒に直せないので、ここからの抜き出しは、行番号で指さない
 （`（[名前](パス) から）` と書く。中身は、書いたときの見本として読む）。
 ポータルが変えてよい範囲（.github/workflows/ci.yaml の「Limit what the portal may change」）と同じ。
+申請の PR は、テストも文書も直せない。テストと文書の検査は、これらの中身によらない（ADR-0007）。
+"""
+REQUEST_REMOVED = ("config/landing-zones/", "config/teams/")
+"""申請で増え、取り消しの後には消してよいファイル（払い出しとチームの定義）。
+
+リンクがあると、定義を消す PR の検査が落ちる。文書からはリンクせず、パスだけを書く。
 """
 REQUIREMENT_ROW = re.compile(r"^\|\s*((?:FR|NFR)-[A-Z]+-[0-9]{2,})\s*\|", re.MULTILINE)
 GENERATED = re.compile(
@@ -354,6 +361,15 @@ def _check_links(paths: RepoPaths, path: Path) -> list[Problem]:
         resolved = (path.parent / file_part).resolve()
         if not resolved.is_relative_to(paths.root.resolve()):
             problems.append(Problem(source, "", f"リポジトリの外を指すリンクです: {target}"))
+        elif paths.relative(resolved).startswith(REQUEST_REMOVED):
+            problems.append(
+                Problem(
+                    source,
+                    "",
+                    "申請で消えることがあるファイルへのリンクです。"
+                    f"パスだけを書いてください: {target}",
+                )
+            )
         elif not resolved.exists():
             problems.append(Problem(source, "", f"リンク先がありません: {target}"))
         elif english and (counterpart := _english_counterpart(paths, resolved, path)):
