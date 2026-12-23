@@ -1,0 +1,102 @@
+# 一時的な確認用。マージしない。
+#
+# production の接続のスタックの apply は、ゼロから作ると 1 時間を超える見込み（ゲートウェイ）。これまでの実行で
+# いちばん長いジョブは 50 分で、Azure のアクセストークンの期限（60〜90 分）をまたいだことがない。
+# 読み取り専用の ID（環境 plan）で、Azure を読む → 95 分待つ → もう一度読む、を 1 回の terraform apply で行い、
+# 途中でサインインを取り直せることを確かめる。Azure は変えない。
+name: Probe long sign-in
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/probe-long-sign-in.yaml
+
+permissions: {}
+
+concurrency:
+  group: probe-long-sign-in-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    name: Read Azure after 95 minutes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 130
+    environment: plan
+    permissions:
+      contents: read # リポジトリを読む
+      id-token: write # Azure へ OIDC でサインインする
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up tools
+        uses: $/.github/actions/setup
+
+      - name: Sign-in settings
+        run: uv run alzkit ci env >> "$GITHUB_ENV"
+
+      - name: Token lifetimes at the start
+        run: python3 "$GITHUB_WORKSPACE/.github/workflows/probe-long-sign-in.py"
+
+      - name: Apply that reads Azure before and after a long wait
+        run: |
+          set -o pipefail
+          mkdir "$RUNNER_TEMP/probe"
+          cd "$RUNNER_TEMP/probe"
+          cat > main.tf <<'HCL'
+          terraform {
+            required_providers {
+              azapi = {
+                source  = "azure/azapi"
+                version = "2.14.0"
+              }
+            }
+          }
+
+          provider "azapi" {}
+
+          data "azapi_client_config" "current" {}
+
+          # apply の最初に 1 回読む（plan のときではなく、apply のプロバイダーのプロセスで読ませる）。
+          resource "terraform_data" "start" {}
+
+          data "azapi_resource_action" "before" {
+            type        = "Microsoft.Resources/subscriptions@2022-12-01"
+            resource_id = "/subscriptions/${data.azapi_client_config.current.subscription_id}"
+            action      = "locations"
+            method      = "GET"
+
+            depends_on = [terraform_data.start]
+          }
+
+          # 95 分待つ。アクセストークンの期限（60〜90 分）を必ずまたぐ。
+          resource "terraform_data" "wait" {
+            depends_on = [data.azapi_resource_action.before]
+
+            provisioner "local-exec" {
+              command = "sleep 5700"
+            }
+          }
+
+          # 同じプロセスで、もう一度読む。
+          data "azapi_resource_action" "after" {
+            type        = "Microsoft.Resources/subscriptions@2022-12-01"
+            resource_id = "/subscriptions/${data.azapi_client_config.current.subscription_id}"
+            action      = "locations"
+            method      = "GET"
+
+            depends_on = [terraform_data.wait]
+          }
+          HCL
+          mask() { sed -u -E 's/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/<id>/g'; }
+          terraform init -input=false | mask
+          date -u
+          terraform apply -input=false -auto-approve | mask
+          date -u
+
+      - name: Token lifetimes at the end
+        if: always()
+        run: python3 "$GITHUB_WORKSPACE/.github/workflows/probe-long-sign-in.py"
