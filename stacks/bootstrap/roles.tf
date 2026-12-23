@@ -439,6 +439,6 @@ resource "azapi_resource" "role_assignment" {
 
   # 作ったばかりの ID やロールが、ロール割り当て側からまだ見えないことがある。
   retry = {
-    error_message_regex = ["PrincipalNotFound", "RoleDefinitionDoesNotExist"]
+    error_message_regex = concat(module.config.retry.transport, ["PrincipalNotFound", "RoleDefinitionDoesNotExist"])
   }
 }

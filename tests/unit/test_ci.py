@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
 import re
@@ -13,7 +14,7 @@ import pytest
 import yaml
 
 from alzkit import __main__ as cli
-from alzkit import ci, config, naming
+from alzkit import arm, ci, config, naming
 from alzkit.__main__ import main
 from alzkit.arm import ArmClient
 from alzkit.paths import RepoPaths
@@ -261,6 +262,32 @@ def test_state_exists_does_not_hide_other_failures(platform: config.Platform) ->
     transport = httpx.MockTransport(lambda request: httpx.Response(403))
     with pytest.raises(httpx.HTTPStatusError):
         ci.state_exists(platform, Credential(), "policy", transport=transport)
+
+
+def test_state_is_read_again_after_the_connection_drops(
+    platform: config.Platform, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """plan のジョブは、どれも最初に state の有無を読む。1 回の切断で落とさない。"""
+
+    class Credential:
+        def get_token(self, *scopes: str):
+            return type("Token", (), {"token": "t", "expires_on": 2**62})()
+
+    calls: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        if len(calls) == 1:
+            raise httpx.ReadError("connection reset by peer", request=request)
+        return httpx.Response(200)
+
+    sleeps: list[float] = []
+    monkeypatch.setattr(ci, "send", functools.partial(arm.send, sleep=sleeps.append))
+    transport = httpx.MockTransport(handler)
+
+    assert ci.state_exists(platform, Credential(), "policy", transport=transport) is True
+    assert len(calls) == 2
+    assert sleeps == [2.0]
 
 
 MAIN = "refs/heads/main"

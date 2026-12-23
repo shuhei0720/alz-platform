@@ -30,7 +30,7 @@ resource "azapi_resource" "amba_group" {
 
   body = {}
 
-  retry = { error_message_regex = var.retry_errors }
+  retry = { error_message_regex = concat(module.config.retry.transport, var.retry_errors) }
 }
 
 resource "azapi_resource" "amba_notification" {
@@ -65,5 +65,5 @@ resource "azapi_resource" "amba_notification" {
     }
   }
 
-  retry = { error_message_regex = var.retry_errors }
+  retry = { error_message_regex = concat(module.config.retry.transport, var.retry_errors) }
 }

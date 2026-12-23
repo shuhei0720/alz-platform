@@ -159,7 +159,7 @@ resource "azapi_resource" "exemption" {
 
   # 置いたばかりのサブスクリプションと、与えたばかりの権限は、反映されるまで少し時間がかかる。
   retry = {
-    error_message_regex = concat(local.retry_not_ready, [
+    error_message_regex = concat(module.config.retry.transport, local.retry_not_ready, [
       "LinkedAuthorizationFailed",
       "is not at or under the policy assignment scope",
     ])

@@ -42,6 +42,6 @@ resource "azapi_resource" "flow_log" {
 
   response_export_values = []
   retry = {
-    error_message_regex = concat(local.retry_not_ready, ["ParentResourceNotFound"])
+    error_message_regex = concat(module.config.retry.transport, local.retry_not_ready, ["ParentResourceNotFound"])
   }
 }

@@ -24,6 +24,32 @@ def test_github_oidc_token_is_requested_for_the_entra_audience() -> None:
     assert seen[0].headers["Authorization"] == "Bearer request-token"
 
 
+def test_github_oidc_token_is_requested_again_after_the_connection_drops() -> None:
+    """パイプラインの Python の手順は、どれも最初にここを通る。1 回の切断で落とさない。"""
+    calls: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        if len(calls) == 1:
+            raise httpx.ConnectError("connection reset by peer", request=request)
+        if len(calls) == 2:
+            return httpx.Response(503)
+        return httpx.Response(200, json={"value": "jwt"})
+
+    environ = {
+        "ACTIONS_ID_TOKEN_REQUEST_URL": "https://actions.example/token?api-version=2.0",
+        "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "request-token",
+    }
+    sleeps: list[float] = []
+    token = credential.github_oidc_token(
+        environ, transport=httpx.MockTransport(handler), sleep=sleeps.append
+    )
+
+    assert token == "jwt"
+    assert len(calls) == 3
+    assert sleeps == [2.0, 4.0]
+
+
 def test_github_actions_is_detected_only_with_a_client_id() -> None:
     url = {"ACTIONS_ID_TOKEN_REQUEST_URL": "https://actions.example/token"}
 

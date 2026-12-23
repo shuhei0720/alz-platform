@@ -16,7 +16,7 @@ resource "azapi_resource" "amba_identity" {
   body = {}
 
   retry = {
-    error_message_regex = local.retry_not_ready
+    error_message_regex = concat(module.config.retry.transport, local.retry_not_ready)
   }
 
   depends_on = [azapi_resource_action.provider]

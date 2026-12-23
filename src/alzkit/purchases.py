@@ -20,7 +20,7 @@ from typing import Any
 
 import httpx
 
-from alzkit.arm import ArmClient, ArmError
+from alzkit.arm import ArmClient, ArmError, send
 from alzkit.problems import Language
 
 ALIAS_TYPE = "Microsoft.BillingBenefits/reservationOrderAliases"
@@ -195,8 +195,12 @@ def retail_price(
             english=f"The catalog has no price meter for {item['sku']}",
         )
     with httpx.Client(transport=transport, timeout=30) as http:
-        response = http.get(
+        response = send(
+            http,
+            "GET",
             RETAIL_PRICES_URL,
+            headers=dict,
+            resend=True,
             params={
                 "api-version": RETAIL_PRICES_API,
                 "currencyCode": f"'{currency}'",

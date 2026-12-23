@@ -62,7 +62,7 @@ resource "azapi_resource_action" "plan" {
     )
   }
 
-  retry = { error_message_regex = local.retry_plan_busy }
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_plan_busy) }
 }
 
 # 削除のとき（設定からプランを外したときも）は、無料の段階に戻す。
@@ -78,7 +78,7 @@ resource "azapi_resource_action" "plan_off" {
     properties = { pricingTier = "Free" }
   }
 
-  retry = { error_message_regex = local.retry_plan_busy }
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_plan_busy) }
 }
 
 # --- 通知先 ---------------------------------------------------------------------
@@ -108,7 +108,7 @@ resource "azapi_resource_action" "contact" {
     }
   }
 
-  retry = { error_message_regex = var.retry_errors }
+  retry = { error_message_regex = concat(module.config.retry.transport, var.retry_errors) }
 }
 
 # 削除のときは、通知先の設定を消す。
@@ -137,7 +137,7 @@ resource "azapi_resource_action" "default_benchmark_off" {
   resource_id = "${var.subscription_id}/providers/Microsoft.Authorization/policyAssignments/SecurityCenterBuiltIn"
   method      = "DELETE"
 
-  retry = { error_message_regex = var.retry_errors }
+  retry = { error_message_regex = concat(module.config.retry.transport, var.retry_errors) }
 
   depends_on = [azapi_resource_action.plan]
 }

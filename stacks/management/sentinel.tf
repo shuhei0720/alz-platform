@@ -58,7 +58,7 @@ resource "azapi_resource" "sentinel_workspace" {
   }
 
   retry = {
-    error_message_regex = local.retry_not_ready
+    error_message_regex = concat(module.config.retry.transport, local.retry_not_ready)
   }
 
   depends_on = [azapi_resource_action.security_provider]
@@ -79,7 +79,7 @@ resource "azapi_resource" "sentinel" {
 
   # 登録したばかりのリソースプロバイダーが反映されるまでは、断られる（MissingSubscriptionRegistration）。
   retry = {
-    error_message_regex = local.retry_not_ready
+    error_message_regex = concat(module.config.retry.transport, local.retry_not_ready)
   }
 
   depends_on = [azapi_resource_action.security_provider]
@@ -121,7 +121,7 @@ resource "azapi_resource" "management_group_sentinel_logs" {
   }
 
   retry = {
-    error_message_regex = ["AuthorizationFailed"]
+    error_message_regex = concat(module.config.retry.transport, ["AuthorizationFailed"])
   }
 
   timeouts {

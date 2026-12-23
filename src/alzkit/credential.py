@@ -8,26 +8,33 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping
+import time
+from collections.abc import Callable, Mapping
 
 import httpx
 
-from alzkit.arm import TokenCredential
+from alzkit.arm import TokenCredential, send
 from alzkit.naming import ENTRA_TOKEN_EXCHANGE_AUDIENCE
 
 
 def github_oidc_token(
-    environ: Mapping[str, str], *, transport: httpx.BaseTransport | None = None
+    environ: Mapping[str, str],
+    *,
+    transport: httpx.BaseTransport | None = None,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> str:
-    """実行中のジョブの OIDC トークンを GitHub から受け取る。"""
+    """実行中のジョブの OIDC トークンを GitHub から受け取る。
+
+    パイプラインの Python の手順は、どれも最初にここを通る。
+    混雑の応答と通信の切断は、待ってやり直す。
+    """
     # GitHub が渡す URL には、すでに問い合わせ文字列がある。それを残して audience を足す。
     url = httpx.URL(environ["ACTIONS_ID_TOKEN_REQUEST_URL"]).copy_merge_params(
         {"audience": ENTRA_TOKEN_EXCHANGE_AUDIENCE}
     )
+    headers = {"Authorization": f"Bearer {environ['ACTIONS_ID_TOKEN_REQUEST_TOKEN']}"}
     with httpx.Client(transport=transport, timeout=30) as http:
-        response = http.get(
-            url, headers={"Authorization": f"Bearer {environ['ACTIONS_ID_TOKEN_REQUEST_TOKEN']}"}
-        )
+        response = send(http, "GET", url, headers=lambda: headers, resend=True, sleep=sleep)
     response.raise_for_status()
     return response.json()["value"]
 

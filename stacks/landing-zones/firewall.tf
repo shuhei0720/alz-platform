@@ -108,7 +108,7 @@ resource "azapi_resource" "gateway_route" {
   }
 
   # ほかの払い出しも、同じ経路表に経路を足す。
-  retry = { error_message_regex = ["AnotherOperationInProgress", "RetryableError"] }
+  retry = { error_message_regex = concat(module.config.retry.transport, ["AnotherOperationInProgress", "RetryableError"]) }
 }
 
 # --- ファイアウォールのルール -----------------------------------------------------
@@ -130,7 +130,7 @@ resource "azapi_resource" "ip_group" {
   }
 
   # IP グループを変えると、参照しているポリシーも更新される。その間は変えられない。
-  retry = { error_message_regex = local.retry_policy_busy }
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_policy_busy) }
 }
 
 module "firewall_rules" {
@@ -158,7 +158,7 @@ resource "azapi_resource" "firewall_rules" {
     }
   }
 
-  retry = { error_message_regex = local.retry_policy_busy }
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_policy_busy) }
 
   timeouts {
     create = "60m"

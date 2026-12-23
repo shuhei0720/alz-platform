@@ -97,7 +97,7 @@ resource "azapi_resource" "workspace" {
   }
 
   retry = {
-    error_message_regex = local.retry_not_ready
+    error_message_regex = concat(module.config.retry.transport, local.retry_not_ready)
   }
 
   depends_on = [azapi_resource_action.provider]
@@ -137,7 +137,7 @@ resource "azapi_resource" "monitor_agent_identity" {
   body = {}
 
   retry = {
-    error_message_regex = local.retry_not_ready
+    error_message_regex = concat(module.config.retry.transport, local.retry_not_ready)
   }
 
   depends_on = [azapi_resource_action.provider]
@@ -251,7 +251,7 @@ resource "azapi_resource" "solution" {
   schema_validation_enabled = false
 
   retry = {
-    error_message_regex = local.retry_not_ready
+    error_message_regex = concat(module.config.retry.transport, local.retry_not_ready)
   }
 
   depends_on = [azapi_resource_action.provider]
@@ -272,7 +272,7 @@ resource "azapi_resource" "data_collection_rule" {
 
   # ソリューションを入れてからテーブルができるまで、数十秒かかる（実環境で確認済み）。
   retry = {
-    error_message_regex = concat(local.retry_not_ready, ["InvalidOutputTable"])
+    error_message_regex = concat(module.config.retry.transport, local.retry_not_ready, ["InvalidOutputTable"])
   }
 
   depends_on = [azapi_resource_action.provider, azapi_resource.solution]

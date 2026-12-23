@@ -28,7 +28,7 @@ resource "azapi_resource_action" "sentinel_activity_log" {
 
   retry = {
     error_message_regex = distinct(concat(
-      var.retry_errors, ["AuthorizationFailed", "Data sinks can't be reused"]
+      module.config.retry.transport, var.retry_errors, ["AuthorizationFailed", "Data sinks can't be reused"]
     ))
   }
 

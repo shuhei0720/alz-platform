@@ -40,5 +40,5 @@ resource "azapi_resource" "purchaser" {
   # 割り当て先は更新できない。
   replace_triggers_refs = ["properties.principalId"]
 
-  retry = { error_message_regex = concat(local.retry_not_ready, ["PrincipalNotFound"]) }
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_not_ready, ["PrincipalNotFound"]) }
 }

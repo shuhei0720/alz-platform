@@ -7,11 +7,13 @@ Entra ID のオブジェクトは、Azure Resource Manager では作れない。
 
 from __future__ import annotations
 
+import time
+from collections.abc import Callable
 from typing import Any
 
 import httpx
 
-from alzkit.arm import Bearer, TokenCredential
+from alzkit.arm import Bearer, TokenCredential, send
 
 GRAPH_ENDPOINT = "https://graph.microsoft.com/v1.0"
 # v1.0 にない設定だけ、beta で読み書きする（パスに、この URL を付けて渡す）。
@@ -37,10 +39,17 @@ class GraphError(Exception):
 
 class GraphClient:
     def __init__(
-        self, credential: TokenCredential, *, transport: httpx.BaseTransport | None = None
+        self,
+        credential: TokenCredential,
+        *,
+        transport: httpx.BaseTransport | None = None,
+        max_attempts: int = 5,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self._bearer = Bearer(credential, GRAPH_SCOPE)
         self._http = httpx.Client(base_url=GRAPH_ENDPOINT, transport=transport, timeout=60)
+        self._max_attempts = max_attempts
+        self._sleep = sleep
 
     def close(self) -> None:
         self._http.close()
@@ -91,8 +100,20 @@ class GraphClient:
         self._request("DELETE", path)
 
     def _request(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
-        headers = {"Authorization": self._bearer(), **kwargs.pop("headers", {})}
-        response = self._http.request(method, url, headers=headers, **kwargs)
+        extra = kwargs.pop("headers", {})
+        # 待ってやり直すのは、読み取りだけ（混雑の応答と、通信の切断）。書き込みは、届いていたときに
+        # 二重になる（メンバーの追加は、2 回目が「すでにいる」で断られる）ので、1 回だけ送る。
+        read = method == "GET"
+        response = send(
+            self._http,
+            method,
+            url,
+            headers=lambda: {"Authorization": self._bearer(), **extra},
+            resend=read,
+            max_attempts=self._max_attempts if read else 1,
+            sleep=self._sleep,
+            **kwargs,
+        )
         if response.is_error:
             raise GraphError(response)
         return response

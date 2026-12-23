@@ -74,7 +74,7 @@ resource "azapi_resource" "network_group" {
   location  = each.key
   tags      = local.tags
 
-  retry = { error_message_regex = local.retry_not_ready }
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_not_ready) }
 
   depends_on = [azapi_resource_action.provider]
 }
@@ -102,7 +102,7 @@ resource "azapi_resource" "network" {
   # 使うのは、下の更新の結果（広げた後の範囲）。この設定を外すと、VNet 本体の更新（PUT）になるので残す。
   response_export_values = ["properties.addressSpace.addressPrefixes"]
 
-  retry = { error_message_regex = local.retry_not_ready }
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_not_ready) }
 
   # 作ったあとは、利用者が変えてよい（サブネットなど）。大きさと DNS サーバーは、下の更新が持つ。
   # タグも、ここでは書き直さない（書き直すと本体の PUT になり、利用者のサブネットが消える）。下の tags が持つ。
@@ -156,7 +156,7 @@ resource "azapi_update_resource" "network" {
 
   # 同じ VNet への変更は、同時に 1 つだけ。
   locks = [azapi_resource.network[each.key].id]
-  retry = { error_message_regex = ["AnotherOperationInProgress"] }
+  retry = { error_message_regex = concat(module.config.retry.transport, ["AnotherOperationInProgress"]) }
 }
 
 # 払い出したときの大きさ。広げた後の範囲を、この大きさの区切りに分けて、GatewaySubnet の経路にする（firewall.tf）。
@@ -229,7 +229,7 @@ resource "azapi_update_resource" "hub_peering_sync" {
   replace_triggers_external_values = each.value.size
 
   # 権限（bootstrap の vending_network）を足した直後は、ロールの定義が行き渡るまで断られることがある。
-  retry = { error_message_regex = ["AnotherOperationInProgress", "AuthorizationFailed"] }
+  retry = { error_message_regex = concat(module.config.retry.transport, ["AnotherOperationInProgress", "AuthorizationFailed"]) }
 
   # 広げた後に同期する。
   depends_on = [azapi_update_resource.network]
@@ -344,7 +344,7 @@ resource "azapi_update_resource" "subnet_route_table" {
 
   # 同じ VNet への変更は、同時に 1 つだけ。
   locks = [azapi_resource.network[each.value.region].id]
-  retry = { error_message_regex = ["AnotherOperationInProgress"] }
+  retry = { error_message_regex = concat(module.config.retry.transport, ["AnotherOperationInProgress"]) }
 }
 
 # --- タグ -------------------------------------------------------------------------
@@ -376,7 +376,7 @@ resource "azapi_update_resource" "tags" {
 
   # VNet への変更は、同時に 1 つだけ（NSG と経路表も、VNet のサブネットの変更と重なると待たされる）。
   locks = [azapi_resource.network[each.value.region].id]
-  retry = { error_message_regex = ["AnotherOperationInProgress"] }
+  retry = { error_message_regex = concat(module.config.retry.transport, ["AnotherOperationInProgress"]) }
 }
 
 # ネットワークグループに入れる。入れると、AVNM が 1〜2 分でハブとのピアリングを張る（corp）。

@@ -48,7 +48,7 @@ resource "azapi_resource_action" "activity_log" {
   # 「送り先がすでに使われている」と断られる。やり直すと、別の窓口に当たって通る。
   retry = {
     error_message_regex = distinct(concat(
-      var.retry_errors, ["AuthorizationFailed", "Data sinks can't be reused"]
+      module.config.retry.transport, var.retry_errors, ["AuthorizationFailed", "Data sinks can't be reused"]
     ))
   }
 
