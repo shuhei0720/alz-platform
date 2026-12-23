@@ -33,6 +33,9 @@ GRAPH_PERMISSIONS = (
     "DelegatedPermissionGrant.ReadWrite.All",
     # テナントの既定の利用者の権限を絞る
     "Policy.ReadWrite.Authorization",
+    # 全部消すときに、エージェントの ID と、そのブループリントを消す
+    "AgentIdentity.DeleteRestore.All",
+    "AgentIdentityBlueprint.DeleteRestore.All",
 )
 GRAPH_SCOPES = " ".join(
     f"https://graph.microsoft.com/{permission}" for permission in GRAPH_PERMISSIONS

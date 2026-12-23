@@ -33,6 +33,8 @@ var graphScopes = [
   'AppRoleAssignment.ReadWrite.All'
   'DelegatedPermissionGrant.ReadWrite.All'
   'Policy.ReadWrite.Authorization'
+  'AgentIdentity.DeleteRestore.All'
+  'AgentIdentityBlueprint.DeleteRestore.All'
 ]
 
 resource graphPrincipal 'Microsoft.Graph/servicePrincipals@v1.0' existing = {

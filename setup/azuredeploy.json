@@ -6,7 +6,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.50.24.23643",
-      "templateHash": "2393051781774051002"
+      "templateHash": "7766831674728625750"
     }
   },
   "parameters": {
@@ -38,7 +38,9 @@
       "Application.ReadWrite.All",
       "AppRoleAssignment.ReadWrite.All",
       "DelegatedPermissionGrant.ReadWrite.All",
-      "Policy.ReadWrite.Authorization"
+      "Policy.ReadWrite.Authorization",
+      "AgentIdentity.DeleteRestore.All",
+      "AgentIdentityBlueprint.DeleteRestore.All"
     ]
   },
   "imports": {

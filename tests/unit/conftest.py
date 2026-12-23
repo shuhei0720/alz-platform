@@ -326,6 +326,8 @@ class FakeGraph:
         }
         self.deleted: set[str] = set()
         """削除済みの項目の ID。"""
+        self.agent_objects: dict[str, dict[str, Any]] = {}
+        """エージェントの ID とブループリント。Graph のパス => 中身。"""
         self.requests: list[httpx.Request] = []
 
     @classmethod
@@ -351,6 +353,21 @@ class FakeGraph:
         body = json.loads(request.content) if request.content else {}
         missing = httpx.Response(404, json={"error": {"code": "Request_ResourceNotFound"}})
 
+        if path in ("/applications", "/servicePrincipals") and request.method == "GET":
+            prefix = re.fullmatch(
+                r"startswith\(displayName,'([^']+)'\)", request.url.params["$filter"]
+            )
+            assert prefix
+            found = [
+                item
+                for name, item in self.agent_objects.items()
+                if name.startswith(f"{path}/") and item["displayName"].startswith(prefix[1])
+            ]
+            return httpx.Response(200, json={"value": found})
+        if path in self.agent_objects:
+            assert request.method == "DELETE"
+            del self.agent_objects[path]
+            return httpx.Response(204)
         if match := re.fullmatch(r"/applications\(uniqueName='([^']+)'\)", path):
             return self._keyed(request, self.applications, match[1], body, missing, with_app=True)
         if match := re.fullmatch(r"/applications/([^/]+)", path):

@@ -3,7 +3,7 @@ id: OPS-001
 title: Initial setup procedure
 status: approved
 updated: 2026-12-24
-source_hash: "27ff112cae66"
+source_hash: "f8924361e0f5"
 ---
 
 # Initial setup procedure
@@ -52,13 +52,14 @@ Press "Deploy to Azure" in the [README](../../README.md#getting-started). The cu
 ### 2. Sign in
 
 Press "Sign in to Azure". Only the person who pressed "Create" in step 1 can use the app. The first time, you are asked to consent to the permissions the app uses.
-They are the following, which seeding needs. The app is deleted in step 5, so they do not stay.
+They are the following, which seeding and cleaning up need. The app is deleted in step 5, so they do not stay.
 
 | Permission | Used for |
 |:--|:--|
 | Access Azure as you | Creating the management groups, identities, role assignments and the place for the portal |
 | Manage app registrations, grant app permissions and consent | Creating the app for signing in to the portal, and giving the CI identities their Microsoft Graph permissions |
 | Change the authorization policy of the tenant | Keeping users from freely creating groups and app registrations |
+| Delete agent identities and their blueprints | Deleting the identities that the agents of the portal have in Entra ID, when everything is deleted |
 
 ### 3. Connect a repository
 
@@ -306,5 +307,5 @@ uv run alzkit seed remove --confirm <root_id>
 | The top management groups (`<root_id>`, `<root_id>-canary`) and the settings of management groups (kept if the place for new subscriptions points to another management group) | The subscriptions themselves (they move to the top of the tenant) and the resource provider registrations |
 | The resource groups of the portal, the storage for state and the CI identities | The key vault (it stays "deleted" for 7 days. During that time the same name cannot be created again. It can be recovered) |
 | Role assignments given to the CI identities and the portal, custom roles, the billing role | The default user permissions of the tenant (the original values are unknown, so they are not put back) |
-| The app registration for signing in to the portal, the budget of the always-on part | `NetworkWatcherRG` (created by Azure automatically. It costs nothing) |
+| The app registration for signing in to the portal, the identities of the agents in Entra ID and their blueprints, the budget of the always-on part | `NetworkWatcherRG` (created by Azure automatically. It costs nothing) |
 | | The repository and the App on GitHub |
