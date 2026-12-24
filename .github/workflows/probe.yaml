@@ -17,6 +17,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: $/.github/actions/setup
-      - run: uv run --locked --group e2e python tests/probe.py
+      - run: uv run --locked --group e2e python -u tests/probe.py
         env:
           GH_TOKEN: ${{ github.token }}
