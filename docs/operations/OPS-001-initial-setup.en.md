@@ -3,7 +3,7 @@ id: OPS-001
 title: Initial setup procedure
 status: approved
 updated: 2026-12-24
-source_hash: "da483a04b73b"
+source_hash: "def51bbc49d9"
 ---
 
 # Initial setup procedure
@@ -60,14 +60,22 @@ When the setup is done, it is also deleted from the browser.
 1. Copy the code on the page, press "Open the Microsoft page" and enter it there.
 2. Sign in with the Global Administrator account. "Microsoft Azure CLI" is shown (you sign in with the same Microsoft app as the Azure CLI).
 3. Return to the setup page. If you can use two or more tenants, choose one.
+4. If "Sign in once more" is shown, sign in again with the same account, using the new code.
+   It is shown when the tenant asks for a sign-in made for that tenant (multifactor authentication, for example).
+   In a tenant created with a personal Microsoft account, it is usually shown once.
 
-To use a personal Microsoft account, open "Use another account or another tenant", enter the name of the tenant and press "Get a new code".
+If "Write the tenant" is shown, you are signed in, but the tenant to use could not be decided.
+Write the name of the tenant (in the form `contoso.onmicrosoft.com`) or its ID in the open field, and press "Get a new code".
+The name and the ID are in "Overview" of "Microsoft Entra ID" in the Azure portal.
+To decide the tenant before you sign in, open "Use another account or another tenant" and write it in the same way.
 The sign-in exists only in the memory of the "Setup" run. It is never passed to the introduction page, and is gone when the run ends.
 
 ### 3. Choose the settings
 
 Choose the role of each subscription, the regions, the contacts, the budgets and the names. The primary region and the name prefix cannot be changed later.
 Regions come from the pairs where deployment and removal have been verified (currently Japan East, with Japan West as the optional second region).
+The contacts start with the address of the person who signed in. With a personal Microsoft account, the field starts empty
+(the user name in the tenant is not an address that mail reaches). Write an address that mail reaches. The address is committed to the repository.
 Everything else can be changed later on the Admin page of the portal.
 
 Press "Check and continue". If there is a mistake, it is shown at the field.
@@ -228,6 +236,8 @@ uv run pytest --live tests/spec/test_tenant.py tests/spec/test_bootstrap.py
 
 | What happens | Cause and fix |
 |:--|:--|
+| The setup page says "Sign in once more" | It is not a failure. The tenant asks for a sign-in made for that tenant (multifactor authentication, for example). Sign in with the same account, using the new code |
+| The setup page says "Write the tenant" | You are signed in, but the tenant to use could not be decided. Write the name or ID of the tenant in the open field, and press "Get a new code" (see "2. Sign in to Azure") |
 | The setup page says "Could not sign in" | The name of the tenant is wrong, or your company (Conditional Access) blocks signing in with a code. If it is blocked, use "With commands" |
 | The setup page says "The work ended before it finished" | There was no activity for an hour, or the run was stopped on GitHub. Press "Start again" and sign in again. What already exists in Azure is used as it is |
 | You pressed "Set up another environment" by mistake | Nothing was deleted. Press "Go back to that page" on the first page (for up to 24 hours) |

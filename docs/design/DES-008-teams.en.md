@@ -3,7 +3,7 @@ id: DES-008
 title: Detailed design (teams and app registrations)
 status: approved
 updated: 2026-12-22
-source_hash: "b2375f36b82d"
+source_hash: "da06f6410a7e"
 ---
 
 # Detailed design (teams and app registrations)
@@ -316,7 +316,7 @@ Like other definitions, team definitions are changed through request → PR → 
 
 | Kind | Items changed | Who can submit |
 |:--|:--|:--|
-| Create a team | A new file (name, display name, description, team administrators, app registrations) | Anyone who has signed in. The team administrator field starts with the person making the request |
+| Create a team | A new file (name, display name, description, team administrators, app registrations) | Anyone who has signed in. The team administrator field starts with the person making the request (by the sign-in name in the tenant; for a person with a personal Microsoft account, it differs from the address they sign in with) |
 | Change a team | `display_name`, `description`, `admins` | The administrators of that team and platform administrators |
 | App registrations | `applications` | Same as above |
 
