@@ -446,9 +446,13 @@ def test_deploy_held_for_approval_tells_where_to_approve(
     try:
         page.goto("/admin")
         page.get_by_role("button", name="基盤をデプロイする").click()
-        page.get_by_role("dialog", name="基盤をデプロイしますか").get_by_role(
-            "button", name="デプロイを始める"
-        ).click()
+        # 起動が済むのを待つ。前のデプロイにも「承認待ち」と答えているので、知らせは、
+        # 起動の前でも出る。待たないと、起動の途中で、このテストの後片付け（状態を戻す）が始まる。
+        with page.expect_response("**/api/platform/deploy") as started:
+            page.get_by_role("dialog", name="基盤をデプロイしますか").get_by_role(
+                "button", name="デプロイを始める"
+            ).click()
+        assert started.value.ok
 
         told = page.get_by_role("main").locator(".callout").filter(has_text="承認を待っています")
         expect(told).to_contain_text("GitHub で、承認を待っています")
