@@ -3,7 +3,7 @@ id: DES-007
 title: Detailed design (portal)
 status: approved
 updated: 2026-12-24
-source_hash: "1fc658724c21"
+source_hash: "6cc3aca810ca"
 ---
 
 # Detailed design (portal)
@@ -366,6 +366,8 @@ The screens do not stop when Azure or GitHub cannot be used.
   (the documents, the list of requests, and the progress of platform deployments do not read Azure). The notice goes away by itself when Azure can be read again
 - When an operation on GitHub fails, the portal tells apart what waiting fixes and what it does not. When the App was removed from the repository or deleted
   (the portal checks the state of the App again on every failure), it guides to redoing the initial setup. When GitHub refused (401, 403), it guides to checking the permissions of the App. Otherwise it says to wait a moment and try again
+- While a progress screen (platform deployment, a request, the list of requests) fails to read again, it keeps showing what it read last,
+  and says that the latest state could not be read and why (with nothing shown, the progress looks stopped). The notice goes away by itself once it can be read
 - When rendering a screen throws, the page does not go blank. The frame stays, and the portal says that the screen could not be shown and where to report it
 
 ## 9. Screens

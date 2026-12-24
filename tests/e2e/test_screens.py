@@ -619,6 +619,50 @@ def test_failed_change_tells_why_and_what_to_do(
     expect(told).to_be_hidden(timeout=30_000)
 
 
+@pytest.mark.req("FR-PRT-12")
+def test_progress_tells_when_it_cannot_be_read_again(
+    page: Page, sign_in: Any, browser_errors: list[str]
+) -> None:
+    """進み具合を読み直せない間は、止まって見える。読めていないことと、理由を出す。読めると、消える。"""
+    sign_in("tanaka")
+    busy = page.request.post("/api/demo/pipeline", data={"busy": True}, headers=REQUEST_MARK)
+    assert busy.ok
+    page.goto("/admin")
+    page.get_by_role("button", name="基盤をデプロイする").click()
+    page.get_by_role("dialog", name="基盤をデプロイしますか").get_by_role(
+        "button", name="デプロイを始める"
+    ).click()
+    current = page.get_by_role("heading", name="いまのデプロイ")
+    expect(current).to_be_visible()
+
+    refused = {"detail": "GitHub に接続できませんでした。少し待って、もう一度お試しください。"}
+
+    def unreachable(route: Any) -> None:
+        route.fulfill(status=502, json=refused)
+
+    told = page.get_by_role("main").get_by_role("status").filter(has_text="最新の状態を")
+    page.route("**/api/platform/pipeline", unreachable)
+    try:
+        expect(told).to_contain_text("最新の状態を、読めていません", timeout=30_000)
+        expect(told).to_contain_text("GitHub に接続できませんでした")
+        expect(told).to_contain_text("前に読めたときの内容です")
+        expect(told.get_by_role("button", name="もう一度読み込む")).to_be_visible()
+        # 前に読めた進み具合は、消さない。
+        expect(current).to_be_visible()
+        page.set_viewport_size({"width": 390, "height": 800})
+        assert page.evaluate("document.documentElement.scrollWidth") <= 390
+    finally:
+        page.unroute_all(behavior="ignoreErrors")
+
+    # 読めるようになると、知らせは消えて、続きが出る。
+    expect(told).to_have_count(0, timeout=30_000)
+    expect(page.get_by_role("heading", name="最後のデプロイ")).to_contain_text(
+        "成功", timeout=60_000
+    )
+    assert any("502" in error for error in browser_errors)
+    browser_errors.clear()
+
+
 @pytest.mark.req("FR-PRT-12", "FR-CICD-09")
 def test_administrator_also_deletes_what_normally_stays(
     page: Page, sign_in: Any, platform_state: Any

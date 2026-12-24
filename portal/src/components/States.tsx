@@ -4,6 +4,7 @@ import { Component, type ReactNode } from "react";
 import { useLocation } from "react-router";
 import { defineText, useText } from "../i18n";
 import { TEMPLATE } from "../template";
+import { Callout } from "./Callout";
 
 const TEXT = defineText(
   {
@@ -11,6 +12,9 @@ const TEXT = defineText(
     failed: "読み込めませんでした。",
     title: "表示できませんでした",
     retry: "もう一度読み込む",
+    staleTitle: "最新の状態を、読めていません",
+    staleBody:
+      "下に出ているのは、前に読めたときの内容です。読めるようになると、この知らせは消えます。",
     brokenTitle: "この画面を表示できませんでした",
     brokenBody: (link: ReactNode) => (
       <>
@@ -26,6 +30,9 @@ const TEXT = defineText(
     failed: "Could not load.",
     title: "Could not show this",
     retry: "Load again",
+    staleTitle: "The latest state could not be read",
+    staleBody:
+      "What is shown below is from the last time it could be read. This notice goes away once it can be read again.",
     brokenTitle: "This page could not be shown",
     brokenBody: (link: ReactNode) => (
       <>
@@ -59,6 +66,30 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
       <Inbox className="state__icon" size={28} aria-hidden="true" />
       <p className="state__title">{title}</p>
       {children && <div>{children}</div>}
+    </div>
+  );
+}
+
+/** 前に読めた内容を出したまま、読み直しに失敗しているときの知らせ（進み具合が、止まって見えるため）。 */
+export function Stale({
+  query,
+}: {
+  query: { isRefetchError: boolean; error: unknown; refetch: () => unknown };
+}) {
+  const text = useText(TEXT);
+  if (!query.isRefetchError) return null;
+  return (
+    <div role="status">
+      <Callout tone="warn" title={text.staleTitle}>
+        <p>{query.error instanceof Error ? query.error.message : text.failed}</p>
+        <p>{text.staleBody}</p>
+        <p>
+          <button type="button" className="button" onClick={() => query.refetch()}>
+            <RotateCw size={15} aria-hidden="true" />
+            {text.retry}
+          </button>
+        </p>
+      </Callout>
     </div>
   );
 }

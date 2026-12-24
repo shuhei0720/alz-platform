@@ -27,7 +27,7 @@ import {
 import { Badge } from "../components/Badge";
 import { Callout } from "../components/Callout";
 import { Confirm } from "../components/Confirm";
-import { Empty, ErrorState, Loading } from "../components/States";
+import { Empty, ErrorState, Loading, Stale } from "../components/States";
 import { defineText, useText } from "../i18n";
 import { TEMPLATE } from "../template";
 import { EstimateTable } from "./RequestPurchase";
@@ -500,6 +500,7 @@ export function RequestDetail({ session }: { session: Session }) {
       <p className="crumbs">
         <Link to="/requests">{text.requests}</Link> › <span className="mono">{item.id}</span>
       </p>
+      <Stale query={request} />
       <article className="entry">
         <h1 className="entry__title">{nameOf(item)}</h1>
         <div className="entry__body">
