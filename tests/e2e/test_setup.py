@@ -39,6 +39,9 @@ def _connect_repository(page: Page) -> None:
     page.get_by_role("button", name=re.compile("を使う$")).click()
 
 
+LEFT = "element => element.getBoundingClientRect().left"
+
+
 def _sign_in(page: Page) -> None:
     expect(page.get_by_text("SAMPLE123")).to_be_visible(timeout=30_000)
     with page.expect_popup():
@@ -162,6 +165,12 @@ def test_settings_are_chosen_again_after_a_failure(page: Page, site: str) -> Non
     billing.select_option(value=SECTION)
     _run(page)
     expect(page.get_by_text("請求先の所有者が要ります")).to_be_visible(timeout=60_000)
+    # スマホの幅では、段の状態を、名前の下に出す（番号の細い列に落とさない）。
+    page.set_viewport_size({"width": 390, "height": 800})
+    step = page.get_by_role("listitem").filter(has_text="常設部分を作る")
+    name = step.get_by_text("常設部分を作る")
+    state = step.get_by_text("止まりました", exact=True)
+    assert state.evaluate(LEFT) == name.evaluate(LEFT)
     page.get_by_role("button", name="設定を選び直す").click()
     expect(billing).to_have_value(SECTION, timeout=30_000)
     billing.select_option(value="")
