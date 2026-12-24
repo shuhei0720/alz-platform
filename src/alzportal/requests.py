@@ -38,7 +38,7 @@ from alzportal.accounts import Accounts, conflict, refusal
 from alzportal.auth import Principal
 from alzportal.cache import TtlCache
 from alzportal.forms import ACCOUNT, KINDS, Change, Forms, Invalid, Kind
-from alzportal.github import GitHubApp, GitHubError, Reason, failure_reasons
+from alzportal.github import GitHubApp, GitHubError, Reason, failure_reasons, run_jobs
 from alzportal.i18n import t
 from alzportal.prices import Estimate, Priced
 from alzportal.records import REQUEST, Records
@@ -1462,14 +1462,11 @@ class Requests:
 
         読めないときは、出さない（失敗した実行へのリンクは、いつも出している）。
         """
-        params = {"per_page": "100", "filter": "latest"}
         try:
             # 終わった実行のジョブは、やり直すまで変わらない。やり直しの回ごとに覚えておく。
             jobs = self._annotations.get(
                 ("jobs", run["id"], run.get("run_attempt")),
-                lambda: self._github.request(
-                    "GET", f"/actions/runs/{run['id']}/jobs", params=params
-                )["jobs"],
+                lambda: run_jobs(self._github, run["id"]),
             )
         except GitHubError as error:
             log.warning("失敗した適用のジョブを読めませんでした: %s", error)
