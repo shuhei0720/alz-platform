@@ -1437,6 +1437,22 @@ class DemoGitHub:
                 ),
             }
             return [exit_code, {"annotation_level": "failure", **reason}]
+        applied = self.pulls.get(check_id // _JOBS_PER_RUN - _VENDING_RUNS)
+        if applied is not None:
+            # 払い出しのパイプラインのジョブ。失敗するのは、適用だけ（`apply_fails`）。
+            names = [job["name"] for job in self._vending_jobs(applied) if job["id"] == check_id]
+            if not names:
+                return [exit_code]
+            name = names[0].split(" / ")[0]
+            stack = "entra" if name == "entra" else f"landing-zones {name}"
+            reason = {
+                "title": f"{stack} の適用: Failed to create/update resource",
+                "message": (
+                    "creating/updating Resource: PUT https://management.azure.com/...\n"
+                    "RESPONSE 429: 429 Too Many Requests\nERROR CODE: TooManyRequests"
+                ),
+            }
+            return [exit_code, {"annotation_level": "failure", **reason}]
         pull = self.pulls.get(check_id // 10)
         if pull is None or check_id % 10 == 0:
             return [exit_code]
@@ -1472,7 +1488,8 @@ class DemoGitHub:
         if not pull or not pull["merged"] or (PLATFORM_FILE in pull["changed"]) != platform:
             return []
         done = self.clock() - pull["at"] >= 4 * PACE
-        if done and not self.apply_fails and not pull["applied"]:
+        fails = self._apply_fails(pull)
+        if done and not fails and not pull["applied"]:
             pull["applied"] = True
             for path, text in pull["changed"].items():
                 self.on_applied(path, config.parse_yaml(text))
@@ -1483,17 +1500,21 @@ class DemoGitHub:
                 "event": "push",
                 "display_title": pull["title"],
                 "status": "completed" if done else "in_progress",
-                "conclusion": ("failure" if self.apply_fails else "success") if done else None,
+                "conclusion": ("failure" if fails else "success") if done else None,
                 "run_started_at": started,
                 "created_at": started,
                 "html_url": self._page(),
             }
         ]
 
+    def _apply_fails(self, pull: Mapping[str, Any]) -> bool:
+        """この PR の適用が、失敗するか。やり直すと、成功する（一時的な失敗の見本）。"""
+        return self.apply_fails and not pull.get("retried")
+
     def _vending_jobs(self, pull: dict[str, Any]) -> list[dict[str, Any]]:
         """払い出しの実行のジョブ。払い出しごとに、plan、apply、実環境テストの順に動く。"""
         elapsed = (self.clock() - pull["at"]) / PACE
-        jobs = []
+        jobs: list[dict[str, Any]] = []
         for path in pull["changed"]:
             # チームの定義は、entra スタックが適用する。
             name = (
@@ -1503,9 +1524,10 @@ class DemoGitHub:
                 if elapsed < start:
                     break
                 done = elapsed >= end
-                failed = self.apply_fails and phase == "Apply"
+                failed = self._apply_fails(pull) and phase == "Apply"
                 jobs.append(
                     {
+                        "id": (_VENDING_RUNS + pull["number"]) * _JOBS_PER_RUN + len(jobs),
                         "name": f"{name} / {phase}",
                         "status": "completed" if done else "in_progress",
                         "conclusion": ("failure" if failed else "success") if done else None,
@@ -1558,6 +1580,16 @@ class DemoGitHub:
                 other = {"id": _VENDING_RUNS, "event": "push", "status": "in_progress"}
                 runs.insert(0, {**other, "created_at": now, "html_url": self._page()})
             return _json({"workflow_runs": runs})
+        rerun = re.fullmatch(r"/runs/(\d+)/rerun-failed-jobs", path)
+        if rerun and request.method == "POST":
+            # 払い出しの適用の、やり直し。失敗して終わった実行だけ、受け付ける。
+            pull = self.pulls.get(int(rerun.group(1)) - _VENDING_RUNS)
+            run = self._applying_runs(f"merge{pull['number']}") if pull else []
+            if not run or run[0]["conclusion"] != "failure":
+                return _json({"message": "This workflow run cannot be retried"}, 403)
+            assert pull is not None
+            pull.update(retried=True, at=self.clock())
+            return _json({}, 201)
         jobs = re.fullmatch(r"/runs/(\d+)/jobs", path)
         if jobs:
             run_id = int(jobs.group(1))
