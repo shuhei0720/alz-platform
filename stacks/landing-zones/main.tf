@@ -152,6 +152,12 @@ resource "azapi_resource_action" "subscription" {
   }
 
   response_export_values = ["properties.subscriptionId"]
+
+  # 作るのは 1 回だけ。作った後に種類（workload）を書き換えても、作る操作はやり直さない
+  # （できたサブスクリプションの種類は、この操作では変わらない）。
+  lifecycle {
+    ignore_changes = [body]
+  }
 }
 
 # 新しく作った時刻。予算を作れるようになる時刻を、ここから数える（locals の budget_ready）。
