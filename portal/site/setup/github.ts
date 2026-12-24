@@ -1,7 +1,7 @@
 // GitHub の API。紹介ページで作った GitHub App として、ブラウザーから直接呼ぶ。
 //
 // App の権限は、ポータルが使うものと同じ（src/alzportal/github.py の permissions。
-// 同じことは、tests/unit/setup/test_page.py が確かめる）。
+// 同じことは、tests/unit/setup/test_site.py が確かめる）。
 import { defineText, textOf } from "../../src/i18n";
 import { SITE_URL } from "../../src/template";
 
