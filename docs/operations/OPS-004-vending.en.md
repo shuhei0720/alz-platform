@@ -3,7 +3,7 @@ id: OPS-004
 title: Vending procedures
 status: approved
 updated: 2026-12-24
-source_hash: "ab7af240ae52"
+source_hash: "a84ed6aa31a0"
 ---
 
 # Vending procedures
@@ -100,6 +100,10 @@ If you chose "Billing scope for new subscriptions" in the initial setup screens,
 
 After that, if `subscription_id` is left out of the definition file, a subscription named `<root_id>-<vending name>` is created.
 The steps are the same as 3 to 5 above.
+
+A newly created subscription gets its budget, and the notifications of that budget, two to three days after it is
+created. Azure does not allow a budget on a new subscription for up to 48 hours. The daily scheduled run creates it
+after those 48 hours, so there is nothing to do.
 
 ## Change
 
@@ -240,6 +244,7 @@ uv run pytest --live tests/spec/test_landing_zones.py --instance <name>    # jus
 | What happens | Cause and what to do |
 |:--|:--|
 | Placement (`placement`) keeps failing with `AuthorizationFailed` | The vending identity is not an owner of that subscription. Do step 2 above, and rerun the job |
+| A newly created landing zone has no budget | Azure does not allow a budget for 48 hours after creation. The daily scheduled run (the "Landing zone" workflow) adds it after that. If it is still missing after three days, look at the result of that run |
 | Subscription creation fails with `SubscriptionCountReachedLimit` | The account's limit on the number of subscriptions. Ask Azure support to raise it, or use an existing one |
 | A plan check fails with "deletion without permission" | The cancellation does not include the permission to delete. Step 2 of "Cancel" above |
 | The plan fails with `Resource not found` (`data.azapi_resource.exempted_assignment`) | The `assignment` of an exemption names an assignment that does not exist. Compare the management group and the name with the assignment ID |
