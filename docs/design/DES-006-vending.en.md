@@ -3,7 +3,7 @@ id: DES-006
 title: Detailed design (vending)
 status: approved
 updated: 2026-12-22
-source_hash: "0ffaf5dfa1e5"
+source_hash: "f15d0663241e"
 ---
 
 # Detailed design (vending)
@@ -590,6 +590,8 @@ The permissions held by the vending identity (vending). The `bootstrap` stack gi
 - Owner of existing subscriptions is not assigned from the portal. That would mean giving the portal's identity
   permission to assign Owner on any subscription.
   The owner of that subscription assigns it once, following [OPS-004](../operations/OPS-004-vending.en.md).
+  Instead, the portal shows the commands with the values filled in on the request page (only to platform
+  administrators, until the approval).
 - Management Group Contributor is not narrowed to a custom role that only moves subscriptions. When moving a
   subscription, Azure requires
   `Microsoft.Management/managementGroups/write` (which includes creating and changing management groups) on both the
