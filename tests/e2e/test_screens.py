@@ -983,7 +983,11 @@ def test_user_requests_a_subnet_and_an_administrator_approves_it(
     waiting = page.get_by_role("table", name="対応を待っているもの")
     expect(waiting.get_by_role("row").nth(1)).to_contain_text("佐藤 花子")
     waiting.get_by_role("link", name="VNet の払い出しと拡張（営業ポータル）").click()
-    expect(page.get_by_role("list").filter(has_text="Static checks")).to_contain_text("合格")
+    checks = page.get_by_role("list").filter(has_text="Static checks")
+    expect(checks).to_contain_text("合格")
+    # PR では動かないジョブ（適用など）は、検査に出さない。出すと、承認の前に、済んだように見える。
+    expect(checks.get_by_role("listitem")).to_have_count(2)
+    expect(checks).not_to_contain_text("Apply")
     page.get_by_role("button", name="承認する").click()
     page.get_by_role("dialog", name="この申請を承認しますか").get_by_role(
         "button", name="承認する"
