@@ -161,14 +161,9 @@ def test_deleted_team_objects_are_purged_and_nothing_else(
         "app": {
             "kind": "application",
             "uniqueName": naming.application_unique_name(platform, "sales-portal", "web"),
-            "owners": [],
         },
-        "group": {
-            "kind": "group",
-            "uniqueName": naming.team_group_name(platform, "sales-portal"),
-            "owners": [],
-        },
-        "other": {"kind": "application", "uniqueName": "contoso-app", "owners": []},
+        "group": {"kind": "group", "uniqueName": naming.team_group_name(platform, "sales-portal")},
+        "other": {"kind": "application", "uniqueName": "contoso-app"},
     }
 
     planned = unseed.run(platform, arm_writer, graph, apply=False)

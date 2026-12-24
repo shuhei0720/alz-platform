@@ -3,7 +3,7 @@ id: DES-008
 title: Detailed design (teams and app registrations)
 status: approved
 updated: 2026-12-22
-source_hash: "aa83c9a2210f"
+source_hash: "b2375f36b82d"
 ---
 
 # Detailed design (teams and app registrations)
@@ -214,7 +214,9 @@ When the platform is removed completely and built again, this identity is new, a
 the app registrations that the earlier platform deleted (apply stops with 403; confirmed in the live environment).
 So the two steps that run with a person's rights clean up. Removing the permanent part (`alzkit seed remove`) also
 removes the platform's team groups and app registrations from the deleted items. Seeding permanently deletes the
-platform's app registrations left in the deleted items that the current directory identity does not own.
+platform's app registrations left in the deleted items. It does not tell apart who deleted them (the owner of a
+deleted item cannot be read; confirmed in the live environment). All that is lost is the 30 days in which they
+could be restored, and the platform never restores.
 
 ## 8. Pipelines
 

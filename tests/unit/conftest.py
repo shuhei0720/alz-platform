@@ -327,7 +327,7 @@ class FakeGraph:
         self.deleted: set[str] = set()
         """削除済みの項目の ID。"""
         self.left: dict[str, dict[str, Any]] = {}
-        """削除済みの項目に残った、チームのグループとアプリの登録。ID => 種類、名前、所有者。"""
+        """削除済みの項目に残った、チームのグループとアプリの登録。ID => 種類、名前。"""
         self.agent_objects: dict[str, dict[str, Any]] = {}
         """エージェントの ID とブループリント。Graph のパス => 中身。"""
         self.requests: list[httpx.Request] = []
@@ -384,7 +384,7 @@ class FakeGraph:
             )
             if prefix:
                 found = [
-                    {"id": key, "uniqueName": item["uniqueName"], "owners": item["owners"]}
+                    {"id": key, "uniqueName": item["uniqueName"]}
                     for key, item in sorted(self.left.items())
                     if item["kind"] == match[1] and item["uniqueName"].startswith(prefix[1])
                 ]
