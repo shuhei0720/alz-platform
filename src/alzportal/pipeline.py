@@ -201,6 +201,17 @@ class Pipeline:
         active = [run for run in operations if run.state in ACTIVE]
         return next(iter(active or operations), None)
 
+    def broken(self) -> Run | None:
+        """いちばん新しい実行が、失敗した「変更の反映」か「毎日の実行」なら、それ。なければ None。
+
+        デプロイと削除の失敗は、`shown` が見せる。失敗のあとに始まった実行があれば、None
+        （基盤のパイプラインは、`main` の内容をまとめて適用するので、その実行が直す）。
+        """
+        newest = next(iter(self.runs()), None)
+        if newest and newest.state == FAILED and newest.action in (CHANGE, DAILY):
+            return newest
+        return None
+
     def ahead(self, run: Run) -> Run | None:
         """`run` が、順番を待っている相手。なければ None。
 
