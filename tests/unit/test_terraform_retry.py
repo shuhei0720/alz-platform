@@ -95,14 +95,19 @@ def _on_write(repo: RepoPaths) -> str:
     return _local(repo, "retry_on_write")
 
 
-def _transport(repo: RepoPaths) -> list[str]:
-    """共通の定義の、通信のエラーのパターン（文字列のリスト）。HCL のエスケープを外して返す。"""
+def _patterns(repo: RepoPaths, name: str) -> list[str]:
+    """共通の定義の、パターンのリスト（1 行に 1 つ）。HCL のエスケープを外して返す。"""
     text = (repo.root / "modules" / "config" / "outputs.tf").read_text(encoding="utf-8")
-    found = re.search(r"^\s*retry_transport\s*=\s*\[\n(.*?)^\s*\]$", text, re.MULTILINE | re.DOTALL)
-    assert found is not None, "modules/config/outputs.tf に retry_transport がない"
+    found = re.search(rf"^\s*{name}\s*=\s*\[\n(.*?)^\s*\]$", text, re.MULTILINE | re.DOTALL)
+    assert found is not None, f"modules/config/outputs.tf に {name} がない"
     patterns = re.findall(r'^\s*"((?:[^"\\]|\\.)*)",$', found.group(1), re.MULTILINE)
     assert len(patterns) == len(found.group(1).splitlines()), "読めない行がある"
     return [pattern.replace('\\"', '"') for pattern in patterns]
+
+
+def _transport(repo: RepoPaths) -> list[str]:
+    """共通の定義の、通信のエラーのパターン。"""
+    return _patterns(repo, "retry_transport")
 
 
 def _statement(lines: list[str], start: int) -> str:
@@ -198,8 +203,67 @@ def test_every_retry_includes_transport_errors(repo: RepoPaths) -> None:
     assert included >= 80
 
 
-# 登録したばかりのリソースプロバイダーは、行き渡るまで、作成が MissingSubscriptionRegistration で
-# 断られる（module.config.retry.not_ready）。スタックが自分で登録する名前空間の、リソースグループの
+# 登録を頼んだ直後に、実物の Azure が返した応答（2026-12-24、一度も登録していない
+# サブスクリプションで採った）。1 つ目は、登録を頼む前。2 つ目はネットワーク（NSG）、
+# 3 つ目は Private DNS ゾーン。
+# 2 つ目と 3 つ目を待たないと、新しいサブスクリプションへの最初のデプロイが、そこで失敗する。
+RIGHT_AFTER_REGISTRATION = (
+    (
+        "409 Conflict",
+        "MissingSubscriptionRegistration",
+        "The subscription is not registered to use namespace 'Microsoft.Network'. "
+        "See https://aka.ms/rps-not-found for how to register subscriptions.",
+    ),
+    ("409 Conflict", "SubscriptionNotRegistered", "Subscription 0000 is not registered with NRP."),
+    (
+        "400 Bad Request",
+        "BadRequest",
+        "The subscription state 'Unregistered' is invalid. It must be a value within 'Registered'.",
+    ),
+)
+RESPONSE = """PUT https://management.azure.com{network}/networkSecurityGroups/nsg-x
+--------------------------------------------------------------------------------
+RESPONSE {status}
+ERROR CODE: {code}
+--------------------------------------------------------------------------------
+{{
+  "error": {{
+    "code": "{code}",
+    "message": "{message}"
+  }}
+}}
+--------------------------------------------------------------------------------
+"""
+
+
+def _waits_for_registration(repo: RepoPaths, status: str, code: str, message: str) -> bool:
+    status = f"{status.split()[0]}: {status}"
+    text = RESPONSE.format(network=NETWORK, status=status, code=code, message=message)
+    return any(re.search(pattern, text) for pattern in _patterns(repo, "retry_registering"))
+
+
+@pytest.mark.parametrize(("status", "code", "message"), RIGHT_AFTER_REGISTRATION)
+def test_errors_right_after_a_registration_are_waited_for(
+    repo: RepoPaths, status: str, code: str, message: str
+) -> None:
+    assert _waits_for_registration(repo, status, code, message)
+
+
+def test_other_bad_requests_are_not_waited_for(repo: RepoPaths) -> None:
+    """400 というだけでは待たない。設定の誤りを、時間切れまで隠さない。"""
+    assert not _waits_for_registration(
+        repo, "400 Bad Request", "BadRequest", "The value of parameter addressPrefix is invalid."
+    )
+
+
+def test_not_ready_includes_the_errors_right_after_a_registration(repo: RepoPaths) -> None:
+    text = (repo.root / "modules" / "config" / "outputs.tf").read_text(encoding="utf-8")
+
+    assert re.search(r"^\s*not_ready\s*=\s*concat\(local\.retry_registering, ", text, re.MULTILINE)
+
+
+# 登録したばかりのリソースプロバイダーは、行き渡るまで、作成が断られる（上のエラー。
+# module.config.retry.not_ready）。スタックが自分で登録する名前空間の、リソースグループの
 # 直下に作るリソースは、それを待つ。待たないと、登録のないサブスクリプション（新しいテナントなど）
 # への最初のデプロイが、そこで失敗する。同じ名前空間の、待つリソースを参照していて、必ずその後に
 # 作るものと、サブスクリプションの登録によらないものだけ、理由を書いて除く。
