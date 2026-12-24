@@ -3,7 +3,7 @@ id: ADR-0016
 title: Terraform sets the Defender for Cloud plans and notification contacts, and exemptions are managed with requests and pull requests
 status: approved
 updated: 2026-12-24
-source_hash: "f9b6184609fe"
+source_hash: "7b039afa904a"
 ---
 
 # ADR-0016: Terraform sets the Defender for Cloud plans and notification contacts, and exemptions are managed with requests and pull requests
@@ -125,7 +125,8 @@ This approach had the following problems.
   - When it is added is not fixed. When the scanner was created for the first time (the feature was enabled in the subscription for the first time),
     it was added within seconds. When the scanner already existed, it was not added even after several hours (rehearsals, 2026-12-23 and 12-24).
   - The rule only lets the traffic through. Reading still needs the reader roles that Defender assigns to the scanner.
-  - Terraform does not declare resource instance rules. If it declared them as empty, the daily apply would remove the rule and Defender would add it again, over and over.
+  - Terraform does not declare resource instance rules. If it declared them as empty, every apply would remove the rule that Defender added
+    (the plan showed the removal). Without the rule, Defender cannot examine the storage account.
   - The live specs pass whether the rule is there or not. The only target they accept is the scanner of the same subscription in the same tenant;
     any other target fails the spec (`tests/spec/storage_checks.py`).
   - The guardrail (`Enforce-GR-Storage0`) denies targets in another tenant and targets that are not limited to one subscription.
