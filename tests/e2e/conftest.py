@@ -27,6 +27,8 @@ import httpx
 import pytest
 from playwright.sync_api import BrowserContext, Page, expect
 
+from tests.setup_world import published
+
 REPO = Path(__file__).resolve().parents[2]
 SCREENS = REPO / "src" / "alzportal" / "static" / "index.html"
 REQUEST_MARK = {"x-alzportal-request": "1"}
@@ -107,6 +109,13 @@ def _wait_until_up(url: str, process: subprocess.Popen[bytes], log: Path) -> Non
         except httpx.HTTPError:
             time.sleep(0.2)
     pytest.fail(f"ポータルが起動しませんでした:\n{log.read_text(encoding='utf-8')}")
+
+
+@pytest.fixture(scope="session")
+def site() -> Iterator[str]:
+    """紹介ページと、初期設定の画面の URL。"""
+    with published() as url:
+        yield url
 
 
 @pytest.fixture(scope="session")

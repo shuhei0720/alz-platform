@@ -1,9 +1,7 @@
-// ポータルの紹介ページ（FR-PRT-35、DES-007 の 9.7）。ポータルを使ったことのない人に、できることを見せる。
+// 紹介ページ（FR-PRT-35、DES-007 の 9.7）。使ったことのない人に、できることを見せ、初期設定（setup.html）へ案内する。
 //
-// - サインインなしで開ける。画面のうち、ここだけは、サインインを確かめる前に出す（app.tsx）。
-//   組み込み認証も、このページと、ページが読むファイル（/assets/*、/media/*）を除いている（stacks/portal）。
-// - API は、ボタンの文言を決めるために、サインインしているかを確かめるときだけ呼ぶ。
-// - 見た目は、ポータル本体（昔のブログ風）と分け、すっきりした 1 枚のページにする（styles/intro.css）。
+// - GitHub Pages に置く、静的なページ。ポータルがまだなくても、サインインしなくても、誰でも開ける。API は呼ばない。
+// - 見た目は、ポータル本体（昔のブログ風）と分け、すっきりした 1 枚のページにする（intro.css）。
 // - 画面の録画は portal/public/media/ にある。英語の画面では、英語の画面で撮ったもの（<名前>.en.gif）を出す。
 // - 文書へのリンクは、GitHub のファイルを指す（ポータルの文書は、サインインが要る）。
 import {
@@ -24,13 +22,12 @@ import {
   Users,
 } from "lucide-react";
 import { useEffect, useId, useState, useSyncExternalStore } from "react";
-import { Link, useLocation, useNavigationType } from "react-router";
-import { useSignedIn } from "../api";
-import { LanguageSwitch } from "../components/Shell";
-import { defineText, type Language, useLanguage, useText } from "../i18n";
+import { LanguageSwitch } from "../src/components/Shell";
+import { defineText, type Language, useLanguage, useText } from "../src/i18n";
+import { TEMPLATE } from "../src/template";
 
 /** このポータルと基盤のソース。ページは公開なので、文書も、ここにあるものを指す。 */
-const REPOSITORY = "https://github.com/shuhei0720/alz-platform";
+const REPOSITORY = `https://github.com/${TEMPLATE}`;
 
 /** 画面の録画（portal/public/media/）の名前と大きさ。大きさは、tests/unit/test_intro.py が確かめる。 */
 const RECORDINGS = {
@@ -157,8 +154,7 @@ const TEXT = defineText(
       cost: "費用",
       faq: "よくある質問",
     },
-    open: "ポータルを開く",
-    signIn: "サインイン",
+    begin: "はじめる",
     source: "ソースと設計書（GitHub）",
     play: "再生する",
     stop: "止める",
@@ -476,7 +472,7 @@ const TEXT = defineText(
     },
     openSource: {
       title: "オープンソース",
-      lead: "MIT ライセンスで公開しています。GitHub の README にあるボタンを押すと、初期設定の画面が開き、自分のリポジトリとポータルが、自分の環境にできます。環境に固有の値は config/ だけに置き、1 つのリポジトリが、1 つのテナントの 1 つの基盤に対応します。",
+      lead: "MIT ライセンスで公開しています。「はじめる」を押すと、初期設定の画面が開き、自分のリポジトリとポータルが、自分の環境にできます。環境に固有の値は config/ だけに置き、1 つのリポジトリが、1 つのテナントの 1 つの基盤に対応します。",
       points: [
         "Terraform は、Microsoft のプロバイダー（azapi、alz、msgraph）だけ。サードパーティのモジュールは使いません。",
         "単体テスト、plan の検査、実環境テスト、画面を通したテスト、エージェントの評価で、層ごとに確かめます。",
@@ -535,7 +531,7 @@ const TEXT = defineText(
         fork: {
           question: "自分の組織でも使えますか？",
           answer:
-            "使えます。GitHub の README のボタンから初期設定を始め、画面の案内に沿って、リポジトリと設定を決めます。ポータルができたら、基盤のデプロイは、ポータルのボタンから始めます。",
+            "使えます。「はじめる」から初期設定を始め、画面の案内に沿って、リポジトリと設定を決めます。ポータルができたら、基盤のデプロイは、ポータルのボタンから始めます。",
         },
         access: {
           question: "英語やスマホでも使えますか？",
@@ -545,14 +541,13 @@ const TEXT = defineText(
       },
     },
     start: {
-      title: "はじめる",
-      lead: "組織のアカウントでサインインすると、すぐに使えます。手元で、見本のデータで動かすこともできます（Azure にも GitHub にもつながりません）。",
+      title: "自分の環境に作る",
+      lead: "「はじめる」を押すと、初期設定の画面が開きます。画面の操作は 10 分ほど、その後の自動の作業は 1 時間ほどで、あなたのテナントにポータルができます。手元で、見本のデータで動かすこともできます（Azure にも GitHub にもつながりません）。",
       local: "手元で動かす（Node.js と uv が要ります）",
     },
     footer: {
       recorded: "画面の動きは、見本のデータ（架空の人と会社）でポータルを動かして撮ったものです。",
       links: "リンク",
-      portal: "ポータル",
       github: "GitHub",
       license: "MIT ライセンス",
       contributing: "貢献のしかた",
@@ -575,8 +570,7 @@ const TEXT = defineText(
       cost: "Cost",
       faq: "FAQ",
     },
-    open: "Open the portal",
-    signIn: "Sign in",
+    begin: "Get started",
     source: "Source and design (GitHub)",
     play: "Play",
     stop: "Stop",
@@ -903,7 +897,7 @@ const TEXT = defineText(
     },
     openSource: {
       title: "Open source",
-      lead: "Published under the MIT License. Press the button in the README on GitHub, and the initial setup screens create your own repository and portal in your environment. Values specific to an environment live only in config/, and one repository serves one platform in one tenant.",
+      lead: "Published under the MIT License. Choose Get started, and the initial setup screens create your own repository and portal in your environment. Values specific to an environment live only in config/, and one repository serves one platform in one tenant.",
       points: [
         "Terraform with Microsoft providers only (azapi, alz and msgraph). No third-party modules.",
         "Tested at every layer: unit tests, checks on plans, live specs, browser end-to-end tests and agent evaluations.",
@@ -962,7 +956,7 @@ const TEXT = defineText(
         fork: {
           question: "Can my organization use it?",
           answer:
-            "Yes. Start the initial setup from the button in the README on GitHub, and choose the repository and settings as the screens guide you. Once the portal is up, start deploying the platform from a button in the portal.",
+            "Yes. Choose Get started to begin the initial setup, and choose the repository and settings as the screens guide you. Once the portal is up, start deploying the platform from a button in the portal.",
         },
         access: {
           question: "Does it work in English, and on a phone?",
@@ -972,15 +966,14 @@ const TEXT = defineText(
       },
     },
     start: {
-      title: "Get started",
-      lead: "Sign in with your organization's account and start right away. You can also run it on your own machine with sample data (it connects to neither Azure nor GitHub).",
+      title: "Create your own",
+      lead: "Choose Get started to open the initial setup screens. The screens take about 10 minutes and the automated work after that about an hour, and then your tenant has its own portal. You can also run it on your own machine with sample data (it connects to neither Azure nor GitHub).",
       local: "Run it locally (needs Node.js and uv)",
     },
     footer: {
       recorded:
         "The screens were recorded by running the portal with sample data (fictional people and companies).",
       links: "Links",
-      portal: "Portal",
       github: "GitHub",
       license: "MIT License",
       contributing: "Contributing",
@@ -992,7 +985,7 @@ const TEXT = defineText(
 export function Intro() {
   const text = useText(TEXT);
   useHead(text.title, text.description);
-  useScrollOnArrival();
+  useScrollToHash();
   return (
     <div className="intro">
       <a className="skip-link" href="#intro-main">
@@ -1018,39 +1011,19 @@ export function Intro() {
   );
 }
 
-/** 題名と説明（検索や共有のときに出るもの）を、言語に合わせて置く。ページを離れたら、元に戻す。 */
+/** 題名と説明（検索や共有のときに出るもの）を、言語に合わせる。 */
 function useHead(title: string, description: string) {
   useEffect(() => {
-    const before = document.title;
-    let meta = document.querySelector<HTMLMetaElement>('meta[name="description"]');
-    const made = !meta;
-    if (!meta) {
-      meta = document.createElement("meta");
-      meta.name = "description";
-      document.head.append(meta);
-    }
-    const previous = meta.content;
     document.title = title;
-    meta.content = description;
-    return () => {
-      document.title = before;
-      if (made) meta.remove();
-      else meta.content = previous;
-    };
+    document.querySelector('meta[name="description"]')?.setAttribute("content", description);
   }, [title, description]);
 }
 
-/**
- * 開いたときは、先頭から見せる（ポータルの奥付から移ってきたときも）。節へのリンク（#）で開いたときは、その節へ。
- * 戻る・進むでは、読んでいた位置に戻す（arrival.ts）。
- */
-function useScrollOnArrival() {
-  const location = useLocation();
-  const navigation = useNavigationType();
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 開いたときにだけ動かす
+/** 節へのリンク（#）で開いたときは、その節へ動かす。中身は後から描くので、ブラウザーは動かせない。 */
+function useScrollToHash() {
   useEffect(() => {
-    if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
-    else if (navigation !== "POP") window.scrollTo({ top: 0 });
+    const { hash } = window.location;
+    if (hash) document.getElementById(hash.slice(1))?.scrollIntoView();
   }, []);
 }
 
@@ -1067,23 +1040,11 @@ function useReducedMotion() {
   );
 }
 
-/**
- * ポータルへのボタン。サインインしていれば「ポータルを開く」、していなければ（確かめている間も）「サインイン」。
- * サインインは、ページを読み込み直して、組み込み認証に任せる（サインインの画面へ送り、済んだらポータルに戻す）。
- */
-function PortalButton({ className }: { className: string }) {
-  const text = useText(TEXT);
-  const signedIn = useSignedIn();
-  if (signedIn.data) {
-    return (
-      <Link to="/" className={className}>
-        {text.open}
-      </Link>
-    );
-  }
+/** 初期設定の画面（setup.html）へのボタン。 */
+function StartButton({ className }: { className: string }) {
   return (
-    <a href="/" className={className}>
-      {text.signIn}
+    <a href="./setup.html" className={className}>
+      {useText(TEXT).begin}
     </a>
   );
 }
@@ -1112,7 +1073,7 @@ function Header() {
         </nav>
         <div className="intro-header__tools">
           <LanguageSwitch label={text.language} />
-          <PortalButton className="intro-button intro-button--primary" />
+          <StartButton className="intro-button intro-button--primary" />
         </div>
       </div>
     </header>
@@ -1129,7 +1090,7 @@ function Hero() {
         <p className="intro-hero__lead">{text.hero.lead}</p>
         <p className="intro-hero__lead">{text.hero.more}</p>
         <p className="intro-actions">
-          <PortalButton className="intro-button intro-button--light" />
+          <StartButton className="intro-button intro-button--light" />
           <a className="intro-button intro-button--outline" href={REPOSITORY}>
             {text.source}
           </a>
@@ -1240,7 +1201,7 @@ function Recording({ name }: { name: Recorded }) {
   const caption = useId();
   const { width, height } = RECORDINGS[name];
   const english = language === "en" && !untranslated;
-  const file = `/media/${name}${english ? ".en" : ""}.${moving ? "gif" : "png"}`;
+  const file = `./media/${name}${english ? ".en" : ""}.${moving ? "gif" : "png"}`;
   return (
     <figure className="intro-shot">
       <img
@@ -1327,7 +1288,7 @@ function Node({ area, title, detail }: { area: string; title: string; detail: st
   );
 }
 
-/** 構成図の矢印。向きは、画面の幅で変わる（styles/intro.css）。 */
+/** 構成図の矢印。向きは、画面の幅で変わる（intro.css）。 */
 function Arrow({ area, label }: { area: string; label: string }) {
   return (
     <div className={`intro-map__arrow intro-map__arrow--${area}`}>
@@ -1529,7 +1490,7 @@ function Start() {
       <div className="intro-start">
         <Heading id="start" title={text.start.title} lead={text.start.lead} />
         <p className="intro-actions">
-          <PortalButton className="intro-button intro-button--primary" />
+          <StartButton className="intro-button intro-button--primary" />
           <a className="intro-button intro-button--quiet" href={REPOSITORY}>
             {text.source}
           </a>
@@ -1551,9 +1512,6 @@ function Footer() {
       <div className="intro-wrap">
         <p>{text.recorded}</p>
         <ul className="intro-footer__links" aria-label={text.links}>
-          <li>
-            <a href="/">{text.portal}</a>
-          </li>
           <li>
             <a href={REPOSITORY}>{text.github}</a>
           </li>

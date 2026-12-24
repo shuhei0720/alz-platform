@@ -86,6 +86,7 @@ const TEXT = defineText(
       </>
     ),
     stepsLink: "基盤のデプロイと削除の手順",
+    setupLink: "初期設定の手順",
     history: "履歴",
     historyNote: "基盤のパイプラインの、最近の 10 回",
     when: "いつ",
@@ -120,6 +121,12 @@ const TEXT = defineText(
     everythingBody:
       "ログの書き出し先（書き出した監査のログごと）と、チームのグループ（メンバーごと）・アプリの登録も消します。基盤をやめるときに選んでください。書き出し先の保持の設定をロックしてあると、書き出し先だけは、保持の期間が過ぎるまでだれにも消せないので、残ります。",
     destroyList: (link: ReactNode) => <>消えるものと残るものの一覧は、{link} にあります。</>,
+    destroyPortal: (link: ReactNode) => (
+      <>
+        このポータルと常設部分も消すときは、基盤の削除が終わった後に、{link}
+        の「全部消す」を行ってください。
+      </>
+    ),
     destroyConfirm: (id: ReactNode) => (
       <>確かめのため、最上位の管理グループ ID（{id}）を入力してください</>
     ),
@@ -176,6 +183,7 @@ const TEXT = defineText(
       </>
     ),
     stepsLink: "Deploying and destroying the landing zone",
+    setupLink: "initial setup procedure",
     history: "History",
     historyNote: "The last 10 runs of the platform pipeline",
     when: "When",
@@ -212,6 +220,12 @@ const TEXT = defineText(
     everythingBody:
       "Also deletes the log archive (with the audit logs in it), the team groups (with their members) and the app registrations. Choose this when you stop using the platform. If the retention of the archive is locked, only the archive stays, because no one can delete it until the retention period ends.",
     destroyList: (link: ReactNode) => <>The list of what is removed and what stays is in {link}.</>,
+    destroyPortal: (link: ReactNode) => (
+      <>
+        To delete this portal and the always-on part too, follow “Delete everything” in the {link}{" "}
+        after the platform is destroyed.
+      </>
+    ),
     destroyConfirm: (id: ReactNode) => (
       <>To confirm, enter the ID of the top-level management group ({id})</>
     ),
@@ -584,6 +598,9 @@ function DestroyDialog({ rootId, onClose, onStarted }: DialogProps & { rootId: s
         </label>
         <p className="muted" id="everything-help">
           {text.everythingBody}
+        </p>
+        <p className="muted">
+          {text.destroyPortal(<Link to="/docs/OPS-001">{text.setupLink}</Link>)}
         </p>
       </div>
       <label className="dialog__field">

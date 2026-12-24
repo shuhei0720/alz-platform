@@ -185,19 +185,6 @@ def test_organization_repository_is_recorded(source, answers):
 
 
 @pytest.mark.req("FR-SET-02")
-def test_different_version_of_the_code_is_found(source, answers, tmp_path):
-    assert settings.mismatched(source) == []
-    code = tmp_path / "src" / "alzkit"
-    code.mkdir(parents=True)
-    for path in (source.root / "src" / "alzkit").glob("*.py"):
-        (code / path.name).write_bytes(path.read_bytes())
-    (code / "seed.py").write_text("old", encoding="utf-8")
-    (code / "arm.py").unlink()
-    found = settings.mismatched(type(source)(tmp_path))
-    assert found == ["src/alzkit/arm.py", "src/alzkit/seed.py"]
-
-
-@pytest.mark.req("FR-SET-02")
 def test_current_answers_come_back(source):
     """やり直すときに出す最初の値は、いまの設定のまま。"""
     found = settings.current_answers(source)

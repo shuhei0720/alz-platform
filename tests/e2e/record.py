@@ -1,4 +1,4 @@
-"""紹介ページ（/intro）と学習資料（/learn）が見せる、画面の録画を撮る。
+"""紹介ページ（portal/site/）と学習資料（/learn）が見せる、画面の録画を撮る。
 
 見本のデータでポータルを起動し、利用者と同じように画面を操作して撮る。写るのは見本の人と会社だけ。
 場面ごとに、日本語の画面と英語の画面を撮って、portal/public/media/ に置く。
@@ -13,7 +13,8 @@
     uv run --group e2e python tests/e2e/record.py deploy teams          場面を選んで撮る
     uv run --group e2e python tests/e2e/record.py learn --language en   学習資料の場面を英語で撮る
 
-場面 setup だけは、初期設定アプリ（python -m alzsetup --demo）の画面を撮る。
+場面 setup だけは、紹介ページから始める初期設定を撮る。GitHub と Azure は、偽のもの
+（tests/setup_world.py）。
 
 場面の名前の代わりに、intro（紹介ページの場面）か learn（学習資料の場面）とも書ける。
 ブラウザーは Playwright のもの。ほかのブラウザーを使うときは、ALZPORTAL_BROWSER にその場所を書く。
@@ -45,9 +46,12 @@ import httpx
 from PIL import Image, ImageChops
 from playwright.sync_api import Browser, Locator, Page, expect, sync_playwright
 
-from alzsetup.demo import SUBSCRIPTIONS as SETUP_SUBSCRIPTIONS
+from alzkit.paths import RepoPaths
 
 REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO))
+from tests.setup_world import SUBSCRIPTIONS, World, published  # noqa: E402
+
 MEDIA = REPO / "portal" / "public" / "media"
 DESKTOP = {"width": 1100, "height": 700}
 PHONE = {"width": 390, "height": 760}
@@ -336,8 +340,8 @@ class Film:
 
 
 @contextmanager
-def started(module: str, ready: str, pace: dict[str, str]) -> Iterator[str]:
-    """見本のアプリを起動し、応えるようになったら、その URL を渡す。"""
+def portal() -> Iterator[str]:
+    """見本のデータでポータルを起動し、応えるようになったら、その URL を渡す。"""
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
@@ -345,31 +349,27 @@ def started(module: str, ready: str, pace: dict[str, str]) -> Iterator[str]:
     log = Path(tempfile.mkstemp(suffix=".log")[1])
     with log.open("w", encoding="utf-8") as output:
         process = subprocess.Popen(
-            [sys.executable, "-m", module, "--demo"],
+            [sys.executable, "-m", "alzportal", "--demo"],
             cwd=REPO,
-            env={**os.environ, "PORT": str(port), **pace},
+            # 見本のパイプラインは、ジョブ 1 つを 0.6 秒で進める（デプロイの段階が進むのが見える）。
+            env={**os.environ, "PORT": str(port), "ALZPORTAL_DEMO_PACE": "0.6"},
             stdout=output,
             stderr=subprocess.STDOUT,
         )
         try:
             for _ in range(300):
                 try:
-                    if httpx.get(f"{url}{ready}", timeout=1).status_code == 200:
+                    if httpx.get(f"{url}/healthz", timeout=1).status_code == 200:
                         break
                 except httpx.HTTPError:
                     pass
                 time.sleep(0.2)
             else:
-                raise SystemExit(f"{module} が起動しませんでした: {log.read_text()}")
+                raise SystemExit(f"ポータルが起動しませんでした: {log.read_text()}")
             yield url
         finally:
             process.terminate()
             process.wait(timeout=10)
-
-
-# 見本のパイプラインは、ジョブ 1 つを 0.6 秒で進める（デプロイの段階が進むのが見える）。
-PORTAL = ("alzportal", "/healthz", {"ALZPORTAL_DEMO_PACE": "0.6"})
-SETUP = ("alzsetup", "/api/state", {"ALZSETUP_DEMO_PACE": "0.5"})
 
 
 def open_page(browser: Browser, url: str, persona: str, phone: bool, language: str) -> Page:
@@ -379,6 +379,8 @@ def open_page(browser: Browser, url: str, persona: str, phone: bool, language: s
         is_mobile=phone,
         has_touch=phone,
         locale=LANGUAGES[language][1],
+        # 初期設定の画面は、外からのスタイルを受け付けない。重ねる絵のために、撮るときだけ外す。
+        bypass_csp=True,
     )
     context.add_init_script(LANGUAGE_SETUP.replace("__LANGUAGE__", json.dumps(language)))
     context.add_init_script(OVERLAY.replace("__MODE__", "touch" if phone else "mouse"))
@@ -887,12 +889,15 @@ def docs(film: Film) -> None:
 
 
 def setup(film: Film) -> None:
-    """初期設定: サインインし、GitHub とつなぎ、設定を選んで、ポータルができるまで。"""
+    """初期設定: GitHub とつなぎ、サインインし、設定を選んで、ポータルができるまで。"""
     page = film.page
+    world = World(RepoPaths(REPO), pace=0.5)
+    world.site = film.url
+    world.browser(page)
     film.open("/")
     film.snap(1200)
-    enter = page.get_by_role("link", name=say("Azure にサインインする", "Sign in to Azure"))
-    film.click(enter, leaves=True)
+    start = page.get_by_role("main").get_by_role("link", name=say("はじめる", "Get started"))
+    film.click(start.first, leaves=True)
     create = page.get_by_role("button", name=say("GitHub App を作る", "Create the GitHub App"))
     expect(create).to_be_visible()
     film.snap(1200)
@@ -909,10 +914,14 @@ def setup(film: Film) -> None:
     expect(use).to_be_visible()
     film.snap(900)
     film.click(use)
+    enter = page.get_by_role("link", name=say("Microsoft の画面を開く", "Open the Microsoft page"))
+    expect(enter).to_be_visible(timeout=30_000)
+    film.snap(1500)
+    film.click(enter)
     roles = page.get_by_role("group", name=say("サブスクリプション", "Subscriptions"))
-    expect(roles).to_be_visible()
+    expect(roles).to_be_visible(timeout=30_000)
     film.snap(900)
-    ids = {name: key for key, name in SETUP_SUBSCRIPTIONS.items()}
+    ids = {name: key for key, name in SUBSCRIPTIONS.items()}
     for role, name in (
         (say("ポータルとパイプライン", "Portal and pipelines"), "contoso-portal"),
         (say("管理", "Management"), "contoso-management"),
@@ -924,7 +933,7 @@ def setup(film: Film) -> None:
     check = page.get_by_role("button", name=say("確かめて、次へ", "Check and continue"))
     film.click(check)
     run = page.get_by_role("button", name=say("実行する", "Run"), exact=True)
-    expect(run).to_be_visible()
+    expect(run).to_be_visible(timeout=30_000)
     film.snap(1200)
     film.click(run)
     opened = page.get_by_role("link", name=say("ポータルを開く", "Open the portal"))
@@ -940,7 +949,7 @@ class Scene:
     shown: tuple[str, ...]
     """見せるところ。intro（紹介ページ、Intro.tsx）と learn（学習資料の章、docs/learn/）。"""
     persona: str
-    """撮る人（見本の人の鍵）。空なら、初期設定アプリの画面。"""
+    """撮る人（見本の人の鍵）。空なら、紹介ページと初期設定の画面。"""
     phone: bool
     act: Callable[[Film], None]
 
@@ -1014,11 +1023,13 @@ def main() -> None:
             # （終わった実行のジョブを、実行の番号で。チームに足した人を、しばらく）。同じ
             # ポータルのままだと、デプロイの進み具合が撮れず（前の言語のデプロイと番号が同じ）、
             # 足した人も残る。
-            for app in (PORTAL, SETUP):
-                mine = [scene for scene in scenes if bool(scene.persona) == (app is PORTAL)]
+            for place, mine in (
+                (portal, [scene for scene in scenes if scene.persona]),
+                (published, [scene for scene in scenes if not scene.persona]),
+            ):
                 if not mine:
                     continue
-                with started(*app) as url:
+                with place() as url:
                     for scene in mine:
                         record(browser, url, scene, language)
         browser.close()

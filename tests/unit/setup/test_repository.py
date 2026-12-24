@@ -9,8 +9,8 @@ import httpx
 import pytest
 
 from alzportal.github import GitHubError
-from alzsetup import demo
 from alzsetup.repository import BRANCH, Commit, Hub, Workflow
+from tests.setup_world import pem
 from tests.unit.setup.conftest import NEW
 
 HEAD, TREE = "a" * 40, "b" * 40
@@ -79,13 +79,10 @@ def asked() -> list[str]:
 
 @pytest.fixture
 def hub(github: FakeGitHub, waited: list[float]) -> Hub:
-    hub = Hub(
-        "https://setup.example.com",
-        transport=httpx.MockTransport(github.handler),
-        sleep=waited.append,
-    )
-    hub.key.import_pem(demo._pem(), {"app_id": "1", "slug": "app"})
-    hub.choose(NEW)
+    hub = Hub(NEW, transport=httpx.MockTransport(github.handler), sleep=waited.append)
+    assert not hub.ready
+    hub.key.import_pem(pem(), {"app_id": "1", "slug": "app"})
+    assert hub.ready
     return hub
 
 
@@ -161,24 +158,3 @@ def test_newest_run_of_each_pipeline_is_watched(hub: Hub, github: FakeGitHub) ->
         Workflow("Landing zone", 2, "https://x/2", done=True, ok=True),
         Workflow("Portal", 3, "https://x/3", done=False, ok=False),
     ]
-
-
-@pytest.mark.parametrize(
-    ("organization", "page", "home"),
-    [
-        ("", "/settings/apps/new", ""),
-        ("fabrikam", "/organizations/fabrikam/settings/apps/new", "/fabrikam"),
-    ],
-)
-def test_app_is_created_where_the_repository_will_be(
-    hub: Hub, organization: str, page: str, home: str
-) -> None:
-    form = hub.registration("state", organization)
-    assert form["action"] == f"https://github.com{page}?state=state"
-    manifest = (
-        form["manifest"] if isinstance(form["manifest"], dict) else json.loads(form["manifest"])
-    )
-    assert manifest["url"] == f"https://github.com{home}"
-    assert manifest["redirect_url"] == "https://setup.example.com/github/callback"
-    # 前に作った App と、名前が重ならない。
-    assert hub.registration("other", organization)["manifest"] != form["manifest"]

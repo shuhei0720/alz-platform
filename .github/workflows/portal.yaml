@@ -6,7 +6,7 @@
 #                   デプロイしたポータルを、ブラウザーを自動で操作して確かめる。エージェントの振る舞いを
 #                   変えうるもの（指示文、ツール、モデル、評価の質問）が変わったときは、配る前に
 #                   エージェントを評価し（agents.yaml）、落ちたら配らない。
-#                   ひな形のリポジトリでは、同じ配布物を、README のボタンのために、リリースにも置く
+#                   ひな形のリポジトリでは、紹介ページを GitHub Pages に置く（Azure には、つながない）
 #
 # ポータルは、基盤をデプロイしていなくても動く。基盤と払い出しのパイプラインは起動しない。
 # ポータルの ID と権限は bootstrap スタックが作るので、デプロイの前に、bootstrap スタックを apply する。
@@ -103,6 +103,13 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+      # 確かめた紹介ページ。次のジョブ（site）が公開する。
+      - name: Keep the introduction for the publish job
+        if: github.event.repository.is_template
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: portal/dist
+
       # 確かめた画面を入れて、配布物を作る。デプロイのジョブが、これをストレージに置く。
       - name: Build the release
         run: uv run alzkit ci release build "$RUNNER_TEMP/release.tar.gz"
@@ -115,36 +122,26 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # 初期設定アプリの配布物を、GitHub のリリースに置く。README のボタン（setup/azuredeploy.json）が、
-  # ここから読む。ひな形のリポジトリだけで動き、Azure は使わない。
-  setup:
-    name: Publish setup
+  # 紹介ページと、初期設定の画面（portal/site/）を、GitHub Pages に置く。ひな形のリポジトリだけで動き、
+  # Azure は使わない。リポジトリの設定の Pages で、Source を「GitHub Actions」にしておく。
+  site:
+    name: Publish the introduction
     needs: screens
     if: >-
       github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
       github.event.repository.is_template
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
     permissions:
-      contents: write # リリースを作り、ファイルを置く
+      pages: write # GitHub Pages に置く
+      id-token: write # 置くのがこのワークフローだと、GitHub Pages に示す（Azure には使わない）
     steps:
-      - name: Download the release
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: release
-          path: ${{ runner.temp }}
-
-      # 1 つのリリースのファイルを、いつも最新に置き換える。
       - name: Publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          mv "$RUNNER_TEMP/release.tar.gz" "$RUNNER_TEMP/alz-setup.tar.gz"
-          gh release view setup > /dev/null 2>&1 ||
-            gh release create setup --target "$GITHUB_SHA" --latest=false --title "Setup app" \
-              --notes "README のボタンが使う、初期設定アプリの配布物。Used by the button in the README."
-          gh release upload setup "$RUNNER_TEMP/alz-setup.tar.gz" --clobber
+        id: pages
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
   # 初期設定が済んでいるか。エージェントの振る舞いを変えうるものが変わったか（main だけ）。
   # エージェントの評価は本物のモデルに聞くので、費用がかかる。ほかの変更では評価せず、
@@ -169,8 +166,10 @@ jobs:
         uses: $/.github/actions/setup
 
       # 初期設定がまだのリポジトリ（ひな形から作った直後）では、Azure につながない。
+      # ひな形そのものは、紹介ページを置くだけなので、聞かない（手で起動しても、失敗にしない）。
       - name: Find whether this repository is set up
         id: ready
+        if: ${{ !github.event.repository.is_template }}
         run: uv run alzkit ci ready >> "$GITHUB_OUTPUT"
 
       # 手で起動したときは、いつも評価する。
@@ -286,7 +285,7 @@ jobs:
   # エージェントの評価（agents）は、自分で Issue を開くので、ここでは見ない。
   report:
     name: Report
-    needs: [screens, setup, bootstrap, portal, deployed]
+    needs: [screens, site, bootstrap, portal, deployed]
     if: always() && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 5

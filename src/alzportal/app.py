@@ -938,9 +938,6 @@ def _serve_screens(app: FastAPI, static_dir: Path) -> None:
     """ビルド済みの画面を返す。画面の中の URL（/docs/… など）は、すべて同じ index.html を返す。
 
     ファイルがあれば、そのファイルを返す（録画の /media/… など）。
-    紹介ページ（/intro）も、画面の一つ。サインインなしで開けるのは、組み込み認証が /intro と、
-    画面のファイル（/assets）、録画（/media）、アイコンを除いているから（stacks/portal）。
-    API は除かない。
     """
     index = static_dir / "index.html"
     app.mount("/assets", StaticFiles(directory=static_dir / "assets"), name="assets")

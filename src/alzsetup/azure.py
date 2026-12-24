@@ -8,8 +8,8 @@ from collections.abc import Callable
 from typing import Any
 
 from alzkit.arm import ArmClient, ArmError, ArmWriter
-from alzkit.graph import GraphClient, GraphError
-from alzkit.seed import BILLING_API, RESOURCE_GROUP_API
+from alzkit.graph import GraphClient
+from alzkit.seed import BILLING_API
 
 AUTHORIZATION_API = "2022-04-01"
 ELEVATE = "/providers/Microsoft.Authorization/elevateAccess"
@@ -19,10 +19,10 @@ SUBSCRIPTION_API = "2022-12-01"
 OWNER = "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
 USER_ACCESS_ADMINISTRATOR = "18d7d88d-d35e-4fb5-a5c3-7773c20a72d9"
 ROOT_ASSIGNMENTS = "/providers/Microsoft.Authorization/roleAssignments"
-# 自分で付けた割り当ての名前を決める、このアプリの名前空間。
+# 自分で付けた割り当ての名前を決める、名前空間。
 NAMESPACE = uuid.UUID("5f0a5a0e-7a3e-4c0e-9d3b-0f6a2c1f7b11")
 # 自分で付けた所有者の割り当ての説明。後ろは、ユーザー アクセス管理者も付けたとき。
-MARK = "Azure Landing Zones setup app: only for the duration of the setup"
+MARK = "Azure Landing Zones setup: only for the duration of the work"
 ELEVATED = "(elevated)"
 WAIT_TRIES = 30
 WAIT_SECONDS = 10
@@ -38,7 +38,7 @@ class RootAccess:
     種まきは、テナントの最上位の管理グループと、管理グループの外（Entra ID の診断設定）にも書く。
     グローバル管理者は、自分をユーザー アクセス管理者にできる（elevateAccess）。
 
-    自分で付けた所有者の割り当ては、名前と説明で見分ける。アプリが途中で再起動しても、
+    自分で付けた所有者の割り当ては、名前と説明で見分ける。実行が途中で切れても、次の実行が、
     前から持っていたものと取り違えずに、外せる。
     """
 
@@ -133,32 +133,6 @@ class RootAccess:
 
 def _last(path: str) -> str:
     return path.rsplit("/", 1)[-1].lower()
-
-
-def remove_app(arm: ArmWriter, graph: GraphClient, client_id: str, group_id: str) -> None:
-    """このアプリ自身を消す。リソースグループを消し始めてから、アプリの登録を消す。
-
-    逆にすると、登録が先になくなって、Azure のトークンを受け取れなくなり、リソースグループが残る。
-    消し終わる前に、このアプリも止まる。
-    """
-    path = f"/applications(appId='{client_id}')"
-    # ここで両方のトークンを受け取る。この後は、消えかけのアプリの ID を使わずに済む。
-    application = graph.get_or_none(path)
-    try:
-        arm.begin_delete(group_id, RESOURCE_GROUP_API)
-    except ArmError as error:
-        # やり直し。もう消し始めている。
-        if error.status_code not in (404, 409):
-            raise
-    if application is None:
-        return
-    graph.delete(f"/applications/{application['id']}")
-    try:
-        # 「削除済み」に残すと、同じ名前で作り直せない。
-        graph.delete(f"/directory/deletedItems/{application['id']}")
-    except GraphError as error:
-        if error.status_code != 404:
-            raise
 
 
 def when_allowed[T](

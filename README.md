@@ -15,8 +15,7 @@ outside the landing zone as a permanent control plane, and the landing zone is d
 from the administrator pages of the portal.
 
 What the portal does is shown with real screen recordings on the
-[introduction page](https://ca-alz-portal.livelypond-470f0714.japaneast.azurecontainerapps.io/intro)
-(no sign-in needed). The recordings were taken with sample data (fictional people and companies).
+[introduction page](https://shuhei0720.github.io/alz-platform/). The recordings were taken with sample data (fictional people and companies).
 
 <p>
   <img src="portal/public/media/consult.en.gif" width="49%" alt="Configuration advice: describe what you want to build, and an agent proposes a configuration and a monthly estimate">
@@ -27,19 +26,19 @@ What the portal does is shown with real screen recordings on the
 
 Create the portal in your own tenant. No local tools are needed.
 
-[![Deploy to Azure](https://aka.ms/deploytoazurebutton)](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fshuhei0720%2Falz-platform%2Fmain%2Fsetup%2Fazuredeploy.json)
+**Open the [introduction page](https://shuhei0720.github.io/alz-platform/) and press "Get started".** It also works on a phone.
 
-1. Press the button above, then "Create" on the Azure page (about 3 minutes). A small setup app is created.
-2. On the screens of the setup app: sign in, connect a repository, choose the settings, run
-   (about 10 minutes of screens, then about an hour of automated work).
-3. Your portal is ready. Choose the composition of the platform (`free` or `production`) and press "Deploy the platform".
+1. Create your own repository and connect it.
+2. Sign in to Azure by entering the code on the page in a Microsoft page.
+3. Choose the settings and press "Run" (about 10 minutes of screens so far, then about an hour of automated work).
+4. Your portal is ready. Choose the composition of the platform (`free` or `production`) and press "Deploy the platform".
    Everything after that is done in the portal.
 
-![The initial setup app: sign in, connect GitHub, choose the settings and run, and the portal is created](portal/public/media/setup.en.gif)
+![The setup screens: connect GitHub, sign in, choose the settings and run, and the portal is created](portal/public/media/setup.en.gif)
 
 You need a Global Administrator account, four subscriptions and a GitHub account.
 Up to the portal, it costs a few dollars a month (see [Configuration](#configuration) for the cost after deploying the platform).
-To stop using it, destroy the platform in the portal, then press the same button and choose "Delete everything".
+To stop using it, destroy the platform in the portal, then delete the rest with "Setup" in GitHub Actions.
 The details are in the [initial setup procedure](docs/operations/OPS-001-initial-setup.en.md).
 
 ## Highlights
@@ -72,7 +71,7 @@ tenant and verified. The environment normally runs on `free`.**
 | 5 | Subscription vending | Done (vending to existing subscriptions verified live: create, change, decommission, cancel. Creating new subscriptions not verified because of an account limit) |
 | 6 | Self-service portal, user guides, introduction page, course for platform administrators | Done (the GitHub App was created and installed from the portal's setup page. Pressing "Deploy the platform" in the portal started the pipeline through the GitHub App, and the run passed on the first attempt in the live environment (2026-12-21). Requests were also submitted and approved in the portal: the GitHub App created and merged the PR, and the vending pipeline applied it (a request to vend and grow a VNet, 2026-12-21). Destroying has not been started from the button yet. The pipelines after the start were verified with the same start the portal sends. [Section 13 of the portal detailed design](docs/design/DES-007-portal.en.md)) |
 | 7 | End-to-end check with mock users and a sample app, overall review | Done |
-| 8 | Initial setup from a button, and removing everything ([ADR-0050](docs/adr/ADR-0050-setup-from-a-button.en.md)) | Built. The end-to-end check in a live environment is next |
+| 8 | Initial setup from the introduction page, and removing everything ([ADR-0051](docs/adr/ADR-0051-setup-from-the-introduction-page.en.md)) | Built. The end-to-end check in a live environment is next |
 
 - Switching configurations: `free` → `production` → `free` was verified live on 2026-12-20
   ([ADR-0047](docs/adr/ADR-0047-detach-before-removal.en.md)).
@@ -107,8 +106,8 @@ What each directory holds is described in
 | `config/` | Input for the whole platform, and one file per landing zone or team |
 | `schemas/` | JSON schemas for the configuration |
 | `src/alzkit/` | Python tooling: seeding, validation, CI helpers, documents |
-| `src/alzportal/`, `portal/` | The self-service portal: API (FastAPI) and screens (React) |
-| `src/alzsetup/`, `setup/` | The initial setup app, and the template that creates it (the button in this README) |
+| `src/alzportal/`, `portal/` | The self-service portal: API (FastAPI) and screens (React). Also the introduction page and the setup screens (`portal/site/`) |
+| `src/alzsetup/` | The work of the initial setup. It runs in GitHub Actions of the user's repository |
 | `tests/` | Unit tests, plan checks, live specs, end-to-end tests, agent evaluations |
 | `docs/` | Requirements, design, ADRs, operations, user guides |
 

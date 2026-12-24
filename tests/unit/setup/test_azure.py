@@ -141,36 +141,6 @@ def test_late_role_is_still_removed(credential: Any) -> None:
     assert not access.held
 
 
-def _entra(request: httpx.Request, calls: list[str], group: int) -> httpx.Response:
-    calls.append(f"{request.method} {request.url.path.rsplit('/', 1)[-1]}")
-    if request.method == "GET":
-        return httpx.Response(200, json={"id": "object"})
-    if "resourceGroups" in request.url.path:
-        return httpx.Response(group, json={"error": {"code": "x"}})
-    return httpx.Response(204)
-
-
-def test_app_deletes_its_registration_last(credential: Any) -> None:
-    """登録を先に消すと、Azure のトークンを受け取れず、リソースグループが残る。"""
-    calls: list[str] = []
-    group = "/subscriptions/s/resourceGroups/rg-alz-setup"
-    for status in (500, 202, 409):
-        transport = httpx.MockTransport(lambda request, code=status: _entra(request, calls, code))
-        with (
-            ArmWriter(credential, transport=transport, max_attempts=1) as arm,
-            GraphClient(credential, transport=transport) as graph,
-        ):
-            calls.clear()
-            if status == 500:
-                with pytest.raises(ArmError):
-                    azure.remove_app(arm, graph, "app", group)
-                # 登録が残っているので、やり直せる。
-                assert calls[-1] == "DELETE rg-alz-setup"
-                continue
-            azure.remove_app(arm, graph, "app", group)
-        assert calls[1:] == ["DELETE rg-alz-setup", "DELETE object", "DELETE object"]
-
-
 def test_primary_region_needs_zones_and_a_pair(credential: Any) -> None:
     def region(name: str, paired: list[str], zones: int) -> dict[str, Any]:
         return {

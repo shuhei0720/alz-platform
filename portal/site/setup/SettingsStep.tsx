@@ -1,13 +1,12 @@
 // 設定を決める。選ぶ値は Azure から読み、入力の誤りは、CI と同じ規則で確かめる。
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
-import { get, post } from "../api";
-import { Callout } from "../components/Callout";
-import { Confirm } from "../components/Confirm";
-import { ErrorState, Loading } from "../components/States";
-import { defineText, useText } from "../i18n";
-import { STATE_KEY } from "./SetupApp";
-import type { Answers, Fault, Options, Role, SetupState } from "./types";
+import { Callout } from "../../src/components/Callout";
+import { Confirm } from "../../src/components/Confirm";
+import { ErrorState, Loading } from "../../src/components/States";
+import { defineText, useText } from "../../src/i18n";
+import { session } from "./session";
+import type { Answers, Fault, Options, Role } from "./types";
 
 const ROLES: Role[] = ["control_plane", "management", "connectivity", "security"];
 /** 副リージョンのアドレスの初期値。 */
@@ -21,6 +20,9 @@ const TEXT = defineText(
     few: (count: number) => `サブスクリプションが 4 つ要ります（いまは ${count} つ）`,
     fewBody:
       "Azure ポータルの「サブスクリプション」→「追加」で足してから、この画面を読み直してください。",
+    installed: (names: string) => `このテナントには、もう基盤があります（${names}）`,
+    installedBody:
+      "「リソースの名前の先頭」を同じにすると、いまのポータルを、このリポジトリのものに置き換えます。別に作るなら、違う名前にしてください。",
     choose: "選んでください",
     roles: {
       control_plane: {
@@ -83,6 +85,9 @@ const TEXT = defineText(
     subscriptionsHelp: "Choose a different subscription for each role.",
     few: (count: number) => `You need 4 subscriptions (you have ${count})`,
     fewBody: "Add them in the Azure portal under Subscriptions > Add, then reload this page.",
+    installed: (names: string) => `This tenant already has a platform (${names})`,
+    installedBody:
+      "With the same prefix of resource names, the current portal is replaced with one that belongs to this repository. To create a separate one, choose a different prefix.",
     choose: "Choose one",
     roles: {
       control_plane: {
@@ -145,11 +150,11 @@ const TEXT = defineText(
   },
 );
 
-export function SettingsStep({ state }: { state: SetupState }) {
+export function SettingsStep({ tenant }: { tenant: string }) {
   const text = useText(TEXT);
   const options = useQuery({
-    queryKey: ["options"],
-    queryFn: () => get<Options>("/api/options"),
+    queryKey: ["options", tenant],
+    queryFn: () => session.command<Options>("options"),
     staleTime: Number.POSITIVE_INFINITY,
     // 実行した後に選び直すときは、前に実行した答えを、読み直す。
     gcTime: 0,
@@ -157,13 +162,11 @@ export function SettingsStep({ state }: { state: SetupState }) {
   if (options.error)
     return <ErrorState error={options.error} onRetry={() => void options.refetch()} />;
   if (!options.data) return <Loading label={text.loading} />;
-  // リポジトリを選び直したら、入力も初めからにする。
-  return <SettingsForm key={state.repository?.url} options={options.data} />;
+  return <SettingsForm options={options.data} />;
 }
 
 function SettingsForm({ options }: { options: Options }) {
   const text = useText(TEXT);
-  const queryClient = useQueryClient();
   const [answers, setAnswers] = useState(options.answers);
   const [contacts, setContacts] = useState(options.answers.contacts.join("\n"));
   const [faults, setFaults] = useState<Fault[]>([]);
@@ -204,7 +207,10 @@ function SettingsForm({ options }: { options: Options }) {
     setBusy(true);
     setError("");
     try {
-      const found = await post<{ faults: Fault[]; removed: string[] }>("/api/check", complete);
+      const found = await session.command<{ faults: Fault[]; removed: string[] }>(
+        "check",
+        complete,
+      );
       setFaults(found.faults);
       if (found.faults.length === 0) setRemoved(found.removed);
     } catch (failure) {
@@ -215,10 +221,9 @@ function SettingsForm({ options }: { options: Options }) {
   };
 
   const run = async () => {
-    const found = await post<{ faults: Fault[] }>("/api/run", complete);
+    const found = await session.command<{ faults: Fault[] }>("run", complete);
     setFaults(found.faults);
     setRemoved(null);
-    await queryClient.invalidateQueries({ queryKey: STATE_KEY });
   };
 
   return (
@@ -227,6 +232,11 @@ function SettingsForm({ options }: { options: Options }) {
         {options.subscriptions.length < ROLES.length && (
           <Callout tone="warn" title={text.few(options.subscriptions.length)}>
             <p>{text.fewBody}</p>
+          </Callout>
+        )}
+        {options.installed.length > 0 && (
+          <Callout tone="warn" title={text.installed(options.installed.join(", "))}>
+            <p>{text.installedBody}</p>
           </Callout>
         )}
         <fieldset className="form__group">

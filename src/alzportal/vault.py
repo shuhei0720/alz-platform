@@ -42,7 +42,7 @@ class Key:
 
 
 class Signer(Protocol):
-    """GitHub App の鍵の置き場所。ポータルではキーコンテナー、初期設定アプリではメモリー。"""
+    """GitHub App の鍵の置き場所。ポータルではキーコンテナー、初期設定の作業ではメモリー。"""
 
     def read(self) -> Key | None: ...
     def import_pem(self, pem: str, tags: Mapping[str, str]) -> None: ...

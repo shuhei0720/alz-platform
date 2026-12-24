@@ -3,7 +3,7 @@ id: DES-001
 title: Architecture (overall design)
 status: approved
 updated: 2026-12-23
-source_hash: "1e0b6ee9505c"
+source_hash: "d7f17c35abab"
 ---
 
 # Architecture (overall design)
@@ -195,7 +195,7 @@ Values are passed between stacks in the following two ways. The state of other s
   ([DES-007](DES-007-portal.en.md) chapter 3).
 - The federation of each apply identity is tied to a GitHub environment dedicated to that identity. Apply runs only from `main`.
   If approvers are set on the environment, it stops for approval before apply ([OPS-001](../operations/OPS-001-initial-setup.en.md)).
-- The only thing people do is seeding (in the screens of the initial setup app opened from the button in the README, or with a command; [ADR-0050](../adr/ADR-0050-setup-from-a-button.en.md)).
+- The only thing people do is seeding (in the setup screens started from the public introduction page, or with a command; [ADR-0051](../adr/ADR-0051-setup-from-the-introduction-page.en.md)).
   It creates, once, the storage for state, the identities that need permissions only a tenant administrator can grant (plan, bootstrap, directory, management, vending)
   and their federation, the portal identity, role assignments, and Microsoft Graph permissions. After that, the pipeline applies the `bootstrap` stack.
 - The workflows read the client IDs of the identities other than plan from Azure on every run. They are not written in configuration files.

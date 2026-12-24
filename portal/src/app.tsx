@@ -1,4 +1,4 @@
-import { Route, Routes, useLocation } from "react-router";
+import { Route, Routes } from "react-router";
 import { useRefreshAfterAway, useSession } from "./api";
 import { useScrollMemory } from "./arrival";
 import { Shell } from "./components/Shell";
@@ -12,7 +12,6 @@ import { AllocationPage } from "./pages/Allocation";
 import { Diagram } from "./pages/Diagram";
 import { Docs } from "./pages/Docs";
 import { Home } from "./pages/Home";
-import { Intro } from "./pages/Intro";
 import { Learn } from "./pages/Learn";
 import { LedgerPage } from "./pages/Ledger";
 import { NotFound } from "./pages/NotFound";
@@ -27,20 +26,10 @@ const TEXT = defineText(
   { loading: "Loading the portal" },
 );
 
-/** サインインなしで開ける画面（紹介ページ。FR-PRT-35）。組み込み認証も、このパスを除いている（stacks/portal）。 */
-const PUBLIC = new Set(["/intro", "/intro/"]);
-
 export function App() {
-  const { pathname } = useLocation();
-  useScrollMemory();
-  // サインインを確かめる前に出す。確かめると、サインインしていない人は、サインインの画面へ送られる。
-  if (PUBLIC.has(pathname)) return <Intro />;
-  return <Portal />;
-}
-
-function Portal() {
   const text = useText(TEXT);
   const session = useSession();
+  useScrollMemory();
   useRefreshAfterAway();
 
   if (session.isPending) {

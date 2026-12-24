@@ -356,14 +356,14 @@ Terraform では管理しません。何度実行しても同じ結果になり�
 
 | 手順 | すること |
 |:--|:--|
-| 1 | README のボタンを押し、Azure の画面で「作成」を押す。初期設定アプリができる |
-| 2 | 初期設定アプリにサインインする。使えるのは、「作成」を押した人だけ |
-| 3 | ひな形から自分のリポジトリを作り、GitHub App を作って入れる |
+| 1 | [紹介ページ](https://shuhei0720.github.io/alz-platform/)を開き、「はじめる」を押す |
+| 2 | ひな形から自分のリポジトリを作り、GitHub App を作って入れる。リポジトリで、ワークフロー「Setup」が始まる |
+| 3 | 画面に出たコードを Microsoft の画面に入れて、Azure にサインインする |
 | 4 | 設定を決めて「実行する」を押す。種まき、設定のコミット、最初のパイプライン（`bootstrap` とポータル）が、順に進む |
-| 5 | できたポータルを開き、初期設定アプリを消し、`main` を保護する（`.github/rulesets/main.json` を取り込む） |
+| 5 | できたポータルを開き、`main` を保護する（`.github/rulesets/main.json` を取り込む） |
 | 任意 | GitHub の環境に、apply 前の承認者を設定する |
 
-コマンド（`uv run alzkit seed apply`）でも、同じものを作れます。中で動くコードは同じです（[ADR-0050](../adr/ADR-0050-setup-from-a-button.md)）。
+コマンド（`uv run alzkit seed apply`）でも、同じものを作れます。中で動くコードは同じです（[ADR-0051](../adr/ADR-0051-setup-from-the-introduction-page.md)）。
 
 ポータルの ID が GitHub を操作するための鍵には、期限がありません。キーコンテナーから取り出せないので、定期の交換もしません。
 GitHub で App を削除すると、「管理」が作り直しを案内します。

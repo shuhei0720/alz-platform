@@ -57,7 +57,8 @@ The same content can also be read in the self-service portal ("Documents" and "L
 | ADR-0047 | [Before removing costly parts, the side that uses them lets go first](adr/ADR-0047-detach-before-removal.en.md) | Approved | 2026-12-20 |
 | ADR-0048 | [Provide the documents and the portal in two languages, Japanese and English](adr/ADR-0048-bilingual-documents-and-portal.en.md) | Approved | 2026-12-20 |
 | ADR-0049 | [Change the firewall SKU by creating the policy again](adr/ADR-0049-firewall-sku-change.en.md) | Approved | 2026-12-22 |
-| ADR-0050 | [Do the initial setup with a throw-away app that a README button creates](adr/ADR-0050-setup-from-a-button.en.md) | Approved | 2026-12-24 |
+| ADR-0050 | [Do the initial setup with a throw-away app that a README button creates](adr/ADR-0050-setup-from-a-button.en.md) | Superseded | 2026-12-24 |
+| ADR-0051 | [Start the initial setup from the public introduction page, and run it in GitHub Actions of the user's repository](adr/ADR-0051-setup-from-the-introduction-page.en.md) | Approved | 2026-12-24 |
 | DES-001 | [Architecture (overall design)](design/DES-001-architecture.en.md) | Approved | 2026-12-23 |
 | DES-002 | [Detailed design (base of the always-on part)](design/DES-002-control-plane.en.md) | Approved | 2026-12-23 |
 | DES-003 | [Detailed design (management groups and policies)](design/DES-003-governance.en.md) | Approved | 2026-12-23 |

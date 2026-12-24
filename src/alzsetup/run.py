@@ -1,4 +1,4 @@
-"""実行。画面の「実行」で始め、ポータルが動くまでを、順に進める（`Runner`）。
+"""作業。画面の「実行」で始め、ポータルが動くまでを、順に進める（`Runner`）。
 
 やめるときの、全部の片付けも、同じ仕組みで進める（`Removal`）。
 どの段も、何度実行しても結果は同じ。失敗したら、画面の「やり直す」で、その段から続ける。
@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+import traceback
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -23,7 +24,6 @@ from alzkit.graph import GraphClient, GraphError
 from alzkit.paths import RepoPaths
 from alzkit.seed import Change
 from alzportal.github import GitHubError
-from alzportal.i18n import t
 from alzportal.vault import SigningKey, VaultError
 from alzsetup import settings
 from alzsetup.azure import (
@@ -74,6 +74,7 @@ class Step:
     def report(self, change: Change) -> None:
         self.count += 1
         self.latest = change.title
+        log.info("  %s", change.title)
 
 
 @dataclass
@@ -122,15 +123,18 @@ class Work:
             if step.state == DONE:
                 continue
             step.state, step.count, step.latest, step.ask = RUNNING, 0, "", ""
+            log.info("%s: 始める", step.name)
             try:
                 self._actions[step.name](step)
             except Exception as error:
-                log.exception("%s が止まった", step.name)
+                # 記録は、公開のリポジトリでは誰でも読める。理由の文は、画面にだけ出す。
+                log.error("%s: 止まった（%s）", step.name, _where(error))
                 self._release()
-                step.error = _explain(error)
+                step.error = explain(error)
                 step.state = FAILED
                 return
             step.state, step.latest, step.ask = DONE, "", ""
+            log.info("%s: 済み", step.name)
 
     def _release(self) -> None:
         """途中で止まったとき、強い権限を持ったままにしない。やり直すときに、また付ける。"""
@@ -139,8 +143,8 @@ class Work:
             return
         try:
             self._access.restore()
-        except Exception:
-            log.exception("作業の間の権限を外せない")
+        except Exception as error:
+            log.error("作業の間の権限を外せない（%s）", _where(error))
         self.progress.held = self._access.held
         if steps["access"].state == DONE:
             steps["access"].state = WAITING
@@ -158,8 +162,8 @@ class Runner(Work):
         access: RootAccess,
         connect: Callable[[], ArmWriter],
         graph: GraphClient,
-        own_credential: TokenCredential,
-        own_principal_id: str,
+        credential: TokenCredential,
+        person_id: str,
         vault_transport: httpx.BaseTransport | None = None,
         portal_transport: httpx.BaseTransport | None = None,
         seeding: Callable[..., seed.Result] = seed.run,
@@ -167,7 +171,7 @@ class Runner(Work):
     ) -> None:
         """`source` はリポジトリの `main` の中身、`directory` は変更を当てた設定を作る場所。
 
-        `own_credential` と `own_principal_id` は、このアプリのマネージド ID。鍵の取り込みに使う。
+        `credential` と `person_id` は、サインインした人のもの。鍵の取り込みに使う。
         """
         super().__init__(
             access,
@@ -184,8 +188,8 @@ class Runner(Work):
         self._answers = answers
         self._connect = connect
         self._graph = graph
-        self._own_credential = own_credential
-        self._own_principal_id = own_principal_id
+        self._credential = credential
+        self._person_id = person_id
         self._vault_transport = vault_transport
         self._portal = httpx.Client(transport=portal_transport, timeout=60)
         self._seeding = seeding
@@ -219,19 +223,19 @@ class Runner(Work):
         self.progress.portal_url = f"https://{result.portal_hostname}"
 
     def _import_key(self, _: Step) -> None:
-        """GitHub App の鍵を、キーコンテナーに取り込む。取り込む間だけ、自分に権限を付ける。"""
+        """GitHub App の鍵を、キーコンテナーに取り込む。取り込む間だけ、本人に権限を付ける。"""
         app = self._hub.key.read()
         assert app
         portal = naming.portal(self._platform)
-        vault = SigningKey(portal.vault_uri, self._own_credential, transport=self._vault_transport)
+        vault = SigningKey(portal.vault_uri, self._credential, transport=self._vault_transport)
         arm = self._connect()
         role = portal.signing_role_id
-        path = roles.assignment_id(portal.vault_id, role.rsplit("/", 1)[-1], self._own_principal_id)
+        path = roles.assignment_id(portal.vault_id, role.rsplit("/", 1)[-1], self._person_id)
         body = {
             "properties": {
                 "roleDefinitionId": role,
-                "principalId": self._own_principal_id,
-                "principalType": "ServicePrincipal",
+                "principalId": self._person_id,
+                "principalType": "User",
             }
         }
         try:
@@ -335,9 +339,18 @@ class Removal(Work):
         self._sleep = sleep
 
     def _remove(self, step: Step) -> None:
+        arm = self._connect()
+        if left := unseed.remaining(arm, self.platform):
+            names = ", ".join(left)
+            raise Stopped(
+                f"基盤のリソースグループが残っています（{names}）。先に、ポータルで"
+                "「ふだんは残すものも消す」を選んで、基盤を削除してください。",
+                f"Resource groups of the platform are still there ({names}). First destroy the "
+                "platform in the portal with “Also delete what normally stays” selected.",
+            )
         self._removing(
             self.platform,
-            self._connect(),
+            arm,
             self._graph,
             apply=True,
             report=step.report,
@@ -345,24 +358,22 @@ class Removal(Work):
         )
 
 
-def _explain(error: Exception) -> tuple[str, str]:
+def explain(error: Exception) -> tuple[str, str]:
     """画面に出す、止まった理由。"""
     if isinstance(error, Stopped):
         return error.ja, error.en
     if isinstance(error, unseed.StillDeployed):
         return (
-            "基盤がまだ残っています。ポータルの「管理」にある「基盤のデプロイ」で、"
-            "「ふだんは残すものも消す」を選んで基盤を削除してから、もう一度始めてください。",
-            "The platform is still deployed. In the portal, open Admin, then Platform deployment, "
-            "and destroy the platform with “Also delete what normally stays” selected. "
-            "Then start again.",
+            "基盤が残っています。先に、ポータルの「管理」にある「基盤のデプロイ」で、"
+            "「ふだんは残すものも消す」を選んで基盤を削除してください。",
+            "The platform is still deployed. First, in the portal, open Admin, then Platform "
+            "deployment, and destroy the platform with “Also delete what normally stays” selected.",
         )
     if isinstance(error, NotAllowed):
         return (
-            "グローバル管理者のロールがないので、進められません。グローバル管理者でサインインして、"
-            "はじめからやり直してください。",
-            "The Global Administrator role is needed. Sign in as a Global Administrator "
-            "and start over.",
+            "グローバル管理者のロールがないので、進められません。グローバル管理者のアカウントで、"
+            "サインインし直してください。",
+            "The Global Administrator role is needed. Sign in again as a Global Administrator.",
         )
     if isinstance(error, SignInError):
         return (
@@ -384,11 +395,19 @@ def _explain(error: Exception) -> tuple[str, str]:
         return (reason, reason)
     if isinstance(error, GitHubError):
         return f"GitHub: {error}", f"GitHub: {error}"
-    # 中身は、記録（コンテナーのログ）にだけ書く。
-    return (
-        f"思いがけないエラーです（{type(error).__name__}）。",
-        f"Unexpected error ({type(error).__name__}).",
-    )
+    where = _where(error)
+    return f"思いがけないエラーです（{where}）。", f"Unexpected error ({where})."
+
+
+def _where(error: Exception) -> str:
+    """エラーの種類と、起きた場所。中身は書かない。鍵やアカウントが入っていることがある。"""
+    frames = [
+        frame
+        for frame in traceback.extract_tb(error.__traceback__)
+        if Path(frame.filename).parent.name in ("alzsetup", "alzkit", "alzportal")
+    ]
+    place = f" {Path(frames[-1].filename).name}:{frames[-1].lineno}" if frames else ""
+    return f"{type(error).__name__}{place}"
 
 
 def describe(progress: Progress) -> dict[str, Any]:
@@ -402,7 +421,7 @@ def describe(progress: Progress) -> dict[str, Any]:
                 "count": step.count,
                 "latest": step.latest,
                 "ask": step.ask,
-                "error": t(*step.error) if step.error else "",
+                "error": step.error and {"ja": step.error[0], "en": step.error[1]},
             }
             for step in progress.steps
         ],

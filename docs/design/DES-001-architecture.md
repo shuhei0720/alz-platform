@@ -194,7 +194,7 @@ plan にそれ以外があれば、検査が失敗する。詳細は [DES-002](D
   （[DES-007](DES-007-portal.md) の 3 章）。
 - apply 用の ID のフェデレーションは、その ID 専用の GitHub の環境に結び付ける。apply は `main` からだけ行う。
   環境に承認者を設定すると、apply の前に承認で止まる（[OPS-001](../operations/OPS-001-initial-setup.md)）。
-- 人が行うのは種まきだけ（README のボタンから開く初期設定アプリの画面か、コマンド。[ADR-0050](../adr/ADR-0050-setup-from-a-button.md)）。
+- 人が行うのは種まきだけ（公開の紹介ページから始める初期設定の画面か、コマンド。[ADR-0051](../adr/ADR-0051-setup-from-the-introduction-page.md)）。
   state 用のストレージ、テナントの管理者にしか与えられない権限が要る ID（plan、bootstrap、directory、management、vending）と
   そのフェデレーション、ポータルの ID、ロール割り当て、Microsoft Graph の権限を 1 回作る。それより後の `bootstrap` スタックはパイプラインが適用する。
 - plan 用以外の ID のクライアント ID は、ワークフローが実行のたびに Azure から読む。設定ファイルには書かない。

@@ -1,7 +1,8 @@
 ---
 id: ADR-0050
 title: 初期設定は、README のボタンが置く使い捨てのアプリで行う
-status: approved
+status: superseded
+superseded_by: ADR-0051
 updated: 2026-12-24
 ---
 

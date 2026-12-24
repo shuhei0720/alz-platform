@@ -162,7 +162,7 @@ def test_github_key_sits_in_a_vault_that_only_roles_open(
     assert sorted(permission["dataActions"]) == sorted(SIGNING_ACTIONS)
 
 
-@pytest.mark.req("FR-PRT-01", "NFR-SEC-01", "FR-PRT-35")
+@pytest.mark.req("FR-PRT-01", "NFR-SEC-01")
 def test_sign_in_is_required_and_uses_no_secret(
     platform: Platform, auth: dict[str, Any], seed: dict[str, str]
 ) -> None:
@@ -170,15 +170,8 @@ def test_sign_in_is_required_and_uses_no_secret(
 
     assert auth["platform"]["enabled"] is True
     assert auth["globalValidation"]["unauthenticatedClientAction"] == "RedirectToLoginPage"
-    # サインインなしで開けるのは、紹介ページと、それが読むもの（画面のファイル、録画、アイコン）だけ
-    # （FR-PRT-35）。API は除かない。
-    assert auth["globalValidation"]["excludedPaths"] == [
-        "/intro",
-        "/intro/*",
-        "/assets/*",
-        "/media/*",
-        "/favicon.svg",
-    ]
+    # サインインなしで開けるものは、ない。
+    assert not auth["globalValidation"].get("excludedPaths")
     assert auth["httpSettings"]["requireHttps"] is True
     # このテナントの人だけ。シークレットは持たない。
     assert provider["registration"]["clientId"] == seed["portal_client_id"]

@@ -374,33 +374,6 @@ export function useSession() {
   });
 }
 
-/**
- * サインインしているか。サインインなしで開ける紹介ページが、ボタンの文言を決めるのに使う。
- *
- * サインインしていなければ、組み込み認証は、API への要求をサインインの画面へ転送する。転送には従わず
- * （従うと、ほかのサイトを読みに行き、ブラウザーに止められる）、答えが返ったかだけを見る。
- * ポータルの中から移ってきたときは、読み込み済みのセッションで分かる。
- */
-export function useSignedIn() {
-  const queryClient = useQueryClient();
-  return useQuery({
-    queryKey: ["signed-in"],
-    queryFn: async () => {
-      try {
-        const response = await fetch("/api/session", {
-          redirect: "manual",
-          headers: { Accept: "application/json" },
-        });
-        return response.ok;
-      } catch {
-        return false;
-      }
-    },
-    initialData: () => (queryClient.getQueryData(["session"]) ? true : undefined),
-    retry: false,
-  });
-}
-
 const ACTIVE: RunState[] = ["queued", "running"];
 
 export function isActive(state: RunState | undefined) {

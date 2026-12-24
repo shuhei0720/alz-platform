@@ -57,7 +57,8 @@
 | ADR-0047 | [費用のかかる部品を外す前に、使っている側から手放す](adr/ADR-0047-detach-before-removal.md) | 承認済み | 2026-12-20 |
 | ADR-0048 | [文書とポータルを、日本語と英語の 2 つの言語で提供する](adr/ADR-0048-bilingual-documents-and-portal.md) | 承認済み | 2026-12-20 |
 | ADR-0049 | [ファイアウォールの SKU は、ポリシーを作り直して変える](adr/ADR-0049-firewall-sku-change.md) | 承認済み | 2026-12-22 |
-| ADR-0050 | [初期設定は、README のボタンが置く使い捨てのアプリで行う](adr/ADR-0050-setup-from-a-button.md) | 承認済み | 2026-12-24 |
+| ADR-0050 | [初期設定は、README のボタンが置く使い捨てのアプリで行う](adr/ADR-0050-setup-from-a-button.md) | 廃止 | 2026-12-24 |
+| ADR-0051 | [初期設定は、公開の紹介ページから始め、利用者のリポジトリの GitHub Actions で行う](adr/ADR-0051-setup-from-the-introduction-page.md) | 承認済み | 2026-12-24 |
 | DES-001 | [基本設計書（全体方式）](design/DES-001-architecture.md) | 承認済み | 2026-12-23 |
 | DES-002 | [詳細設計書（常設部分の土台）](design/DES-002-control-plane.md) | 承認済み | 2026-12-23 |
 | DES-003 | [詳細設計書（管理グループとポリシー）](design/DES-003-governance.md) | 承認済み | 2026-12-23 |

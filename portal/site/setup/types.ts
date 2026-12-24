@@ -1,9 +1,8 @@
-// 初期設定アプリの API（src/alzsetup/web.py）が返す形。
+// 作業（src/alzsetup/session.py）が返す形。
 
 export type StepState = "waiting" | "running" | "done" | "failed";
 
-export type StepName =
-  "access" | "seed" | "key" | "restore" | "commit" | "pipelines" | "portal" | "remove";
+export type StepName = "access" | "seed" | "key" | "restore" | "commit" | "pipelines" | "portal";
 
 export type RunView = {
   state: StepState;
@@ -14,7 +13,7 @@ export type RunView = {
     latest: string;
     /** サインインした人に、開いてもらう URL（`main` が保護されているときの PR）。 */
     ask: string;
-    error: string;
+    error: { ja: string; en: string } | null;
   }[];
   workflows: { name: string; url: string; done: boolean; ok: boolean }[];
   portal_url: string;
@@ -22,29 +21,23 @@ export type RunView = {
   held: boolean;
 };
 
-export type SetupState = {
-  person: { name: string; account: string } | null;
-  finished: boolean;
-  demo: boolean;
-  /** ひな形のリポジトリ（`<所有者>/<名前>`）。サインインの後だけある。 */
-  template?: string;
-  app?: { slug: string; owner: string; owner_type: string; install_url: string } | null;
-  repository?: { name: string; url: string; own: boolean } | null;
-  run?: RunView | null;
-  /** 全部消す作業。始めた後だけある。 */
-  removal?: { root_id: string; run: RunView } | null;
+/** 作業の、いまの状態。 */
+export type WorkState = {
+  /** GitHub App の鍵を受け取っている。 */
+  connected: boolean;
+  /** この作業の、GitHub の画面。 */
+  run_url: string;
+  /** 設定が、もうこのリポジトリのものになっている（やり直し）。 */
+  own: boolean;
+  signin: {
+    prompt: { url: string; code: string } | null;
+    /** 選んでもらうテナント。2 つ以上あるときだけ。 */
+    tenants: { id: string; name: string }[];
+    problem: "" | "tenant" | "person";
+  };
+  person: { name: string; account: string; tenant: string } | null;
+  run: RunView | null;
 };
-
-/** このテナントにすでにある常設部分。 */
-export type Installed = {
-  id: string;
-  root_id: string;
-  subscription: string;
-  /** 基盤のリソースグループで、まだ残っているもの。 */
-  remaining: string[];
-};
-
-export type Repository = { id: number; name: string };
 
 export type Role = "control_plane" | "management" | "connectivity" | "security";
 
@@ -64,6 +57,8 @@ export type Options = {
   regions: { name: string; display_name: string; paired: string; primary: boolean }[];
   billing_scopes: { id: string; name: string }[];
   domains: string[];
+  /** このテナントにもうある、ほかの基盤の、リソースの名前の先頭。 */
+  installed: string[];
   answers: Answers;
 };
 

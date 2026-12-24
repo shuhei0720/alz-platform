@@ -5,7 +5,7 @@ status: approved
 updated: 2026-12-23
 summary: How a change reaches Azure. Workflows, plan and apply, CI identities, and seeding
 minutes: 40
-source_hash: "44bf53bfd532"
+source_hash: "dccb6c0f1e97"
 ---
 
 # Pipelines and identities
@@ -327,11 +327,11 @@ It outputs only the tenant ID, the control plane subscription, the client ID, an
 ### Seeding
 
 **Seeding** is the work of creating once, with a person's permissions, the minimum needed until the pipelines can run on their own.
-The permission to grant permissions is needed first, so the pipelines cannot do it. It is done in the screens of the initial setup app opened from the button in the README
-([ADR-0050](../adr/ADR-0050-setup-from-a-button.en.md)). The same can be done with commands. The steps are in [OPS-001](../operations/OPS-001-initial-setup.en.md).
+The permission to grant permissions is needed first, so the pipelines cannot do it. It is done on the setup screens, started from the public introduction page.
+The work is done by the workflow "Setup" in your own repository, with the permissions of the person who signed in ([ADR-0051](../adr/ADR-0051-setup-from-the-introduction-page.en.md)). The same can be done with commands. The steps are in [OPS-001](../operations/OPS-001-initial-setup.en.md).
 
 The person who runs it needs Global Administrator in Entra ID, and Owner at the topmost scope of the tenant.
-In the screens, the app assigns Owner only while it works, and removes it when it is done.
+On the screens, "Setup" assigns Owner only while it works, and removes it when it is done.
 
 ```bash
 uv run alzkit seed plan
@@ -355,12 +355,12 @@ The result is written to `config/seed.yaml`. It holds things such as the client 
 After the merge, the `bootstrap` stack creates the remaining identities and state locations, and the portal's pipeline deploys the portal.
 
 Seeding gives the same result however many times it runs. Run it again when you change `config/platform.yaml` and when you change `src/alzkit/seed.py`.
-The reverse (deleting the whole always-on part) is `uv run alzkit seed remove`, and can also be done from "Delete everything" in the same initial setup app.
+The reverse (deleting the whole always-on part) is `uv run alzkit seed remove`, and can also be done by starting the workflow "Setup" by hand.
 
 ### GitHub App
 
 The portal, as a GitHub App, turns requests into PRs and starts the platform deployment and destruction.
-The App is created once in the screens of the initial setup app, and installed only on your own repository (when seeding was run with commands, it is created from the portal's "Administration").
+The App is created once on the setup screens, and installed only on your own repository (when seeding was run with commands, it is created from the portal's "Administration").
 
 The App's permissions are fixed by `PERMISSIONS` in [src/alzportal/github.py](../../src/alzportal/github.py).
 

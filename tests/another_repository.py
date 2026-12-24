@@ -29,7 +29,7 @@ ANSWERS = settings.Answers(
     contacts=["ops@fabrikam-sample.com"],
     budgets={"control_plane": 100, "management": 200, "connectivity": 300, "security": 400},
 )
-# 番号は、見本の画面（alzsetup.demo）のリポジトリと違うものにする。同じだと、見本が、
+# 番号は、見本の世界（tests/setup_world.py）のリポジトリと違うものにする。同じだと、見本が、
 # 初期設定を済ませた自分のリポジトリだと見なして、前の答えから始めてしまう。
 REPOSITORY = GitHubRepository(
     owner="fabrikam", owner_id=5151, repository="landing-zones", repository_id=123456

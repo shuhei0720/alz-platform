@@ -3,21 +3,21 @@ id: OPS-001
 title: Initial setup procedure
 status: approved
 updated: 2026-12-24
-source_hash: "f8924361e0f5"
+source_hash: "85ed98dc77f6"
 ---
 
 # Initial setup procedure
 
 How to create the portal and the base of the pipelines (the always-on part) in a tenant that has nothing yet. It is done once, at the beginning.
 What is created and its design are in [DES-002](../design/DES-002-control-plane.en.md). Why it is done on screens is in
-[ADR-0050](../adr/ADR-0050-setup-from-a-button.en.md).
+[ADR-0051](../adr/ADR-0051-setup-from-the-introduction-page.en.md).
 
 There are two ways. What gets built is the same.
 
 | Way | When it fits |
 |:--|:--|
 | **On screens** (1 to 5 below) | The first setup. No local tools are needed |
-| With commands ("With commands" further down) | When the screens cannot be used, and for running it again after a settings change |
+| With commands ("With commands" further down) | When your company blocks signing in with a code (step 2), and for running it again after a settings change |
 
 ## What you need
 
@@ -25,7 +25,6 @@ There are two ways. What gets built is the same.
 |:--|:--|
 | A Global Administrator account | "Roles & admins" in the Entra admin center |
 | Four active subscriptions (next section) | "Subscriptions" in the Azure portal |
-| Owner of one of them (the setup app is placed there) | "Access control (IAM)" of the subscription → "Check access" |
 | A GitHub account (an owner of the organization, if the repository belongs to an organization) | |
 
 ### Number of subscriptions
@@ -39,64 +38,60 @@ environment where this platform was verified, the limit was reached at five). On
 
 ## On screens
 
-### 1. Press the button
+![The setup screens: connect GitHub, sign in, choose the settings and run, and the portal is created](../../portal/public/media/setup.en.gif)
 
-Press "Deploy to Azure" in the [README](../../README.md#getting-started). The custom deployment page of Azure opens.
+Open the [introduction page](https://shuhei0720.github.io/alz-platform/) and press "Get started". It also works on a phone. The work continues even if you close the page.
+Open it again in the same browser to see where it is (for up to 24 hours).
 
-1. Sign in with the Global Administrator account.
-2. Choose a subscription (any will do; what is placed there is deleted later) and a region. Leave the other fields as they are.
-3. Press "Review + create" → "Create". It takes about 3 minutes.
-4. When it is done, open "Outputs" and open the value of `url` in the browser. The setup app appears
-   (it may not open for the first minute or two).
-
-### 2. Sign in
-
-Press "Sign in to Azure". Only the person who pressed "Create" in step 1 can use the app. The first time, you are asked to consent to the permissions the app uses.
-They are the following, which seeding and cleaning up need. The app is deleted in step 5, so they do not stay.
-
-| Permission | Used for |
-|:--|:--|
-| Access Azure as you | Creating the management groups, identities, role assignments and the place for the portal |
-| Manage app registrations, grant app permissions and consent | Creating the app for signing in to the portal, and giving the CI identities their Microsoft Graph permissions |
-| Change the authorization policy of the tenant | Keeping users from freely creating groups and app registrations |
-| Delete agent identities and their blueprints | Deleting the identities that the agents of the portal have in Entra ID, when everything is deleted |
-
-### 3. Connect a repository
+### 1. Connect a repository
 
 1. Press "Create the repository on GitHub" and create your own repository. On GitHub's free plan, choose Public
    (protecting `main` and approvals before a deployment need a paid plan in a private repository). In a public repository, anyone can read the configuration files.
 2. Press "Create the GitHub App". On GitHub, check the name and press "Create GitHub App". For a repository of an organization, enter the name of the organization first.
 3. Press "Install on GitHub". Choose "Only select repositories", select only the repository you created and press "Install".
-4. Back in the app, check the name of the repository and press "Use …".
+4. Back on the page, check the name of the repository and press "Use …". The workflow "Setup" starts in GitHub Actions of the repository.
+   The page moves on in a minute or two.
 
-The private key of the App stays in the memory of the setup app and is imported into the key vault during the run. It never appears on a screen or in a file.
+The private key of the App is passed from the browser to "Setup" encrypted, and is imported into the key vault. It is left neither in the repository nor in the log.
+When the setup is done, it is also deleted from the browser.
 
-### 4. Choose the settings and run
+### 2. Sign in to Azure
+
+1. Copy the code on the page, press "Open the Microsoft page" and enter it there.
+2. Sign in with the Global Administrator account. "Microsoft Azure CLI" is shown (you sign in with the same Microsoft app as the Azure CLI).
+3. Return to the setup page. If you can use two or more tenants, choose one.
+
+To use a personal Microsoft account, open "Use another account or another tenant", enter the name of the tenant and press "Get a new code".
+The sign-in exists only in the memory of the "Setup" run. It is never passed to the introduction page, and is gone when the run ends.
+
+### 3. Choose the settings
 
 Choose the role of each subscription, the regions, the contacts, the budgets and the names. The primary region and the name prefix cannot be changed later.
 Everything else can be changed later on the Admin page of the portal.
 
-Press "Check and continue". If there is a mistake, it is shown at the field. If not, press "Run". The app then does the following on its own.
+Press "Check and continue". If there is a mistake, it is shown at the field.
+
+### 4. Run
+
+Press "Run". The following is done automatically.
 
 | Step | What it does |
 |:--|:--|
 | Get the permissions for the work | Makes you Owner at the very top scope of the tenant, only for the duration of the work |
 | Create the always-on part | Seeding (the same as the command `alzkit seed apply`) |
-| Store the GitHub App key in the key vault | After this, the app no longer uses the key in its memory |
+| Store the GitHub App key in the key vault | After this, the key in memory is no longer used |
 | Remove the permissions for the work | Removes what was granted. Permissions that you already had are not removed |
 | Write the settings to the repository | Puts the settings you chose and the result of seeding into `main` in one commit. If `main` is already protected, a button to create the pull request appears. Create it, and merge it once the check passes |
 | Create the portal with the pipelines | Waits until the workflows "Landing zone" and "Portal" finish |
 | Check that the portal responds | |
 
-It takes about an hour in total. It continues even if you close the page. If it stops, the reason and the fix are shown; fix it and press "Retry". It continues from where it stopped.
+It takes about an hour in total. If it stops, the reason and the fix are shown; fix it and press "Retry". It continues from where it stopped.
 If a setting is the cause, press "Change the settings". What you chose is still there.
 
-### 5. Open the portal and delete the setup app
+### 5. Open the portal
 
 1. Press "Open the portal". The person who did the setup is the first platform administrator.
-2. Return to the setup page and press "Delete the setup app". The resource group `rg-alz-setup` and the app registration for signing in are deleted.
-   If you closed the page before that, delete the resource group `rg-alz-setup` and the app registration "Azure Landing Zones setup" by hand.
-3. Protect `main` from the Admin page of the portal (next section). Then deploy the platform ([OPS-002](OPS-002-landing-zone-lifecycle.en.md)).
+2. Protect `main` from the Admin page of the portal (next section). Then deploy the platform ([OPS-002](OPS-002-landing-zone-lifecycle.en.md)).
 
 ### Protect `main`
 
@@ -133,7 +128,7 @@ Copy this repository from the template and change two files to your own values.
 | `config/platform.yaml` | The top management group, the tenant, the subscriptions for the platform and the always-on part, the repository, whether new subscriptions can be created | Change it with a pull request and run seeding again |
 | `config/settings.yaml` | Regions and address spaces, address reservations, budgets, contacts, notifications, common tags, the composition of the platform (profile and toggles) | "Admin" → "Platform settings" and "Composition of the platform" in the portal (becomes a request). A pull request also works |
 
-Delete what belongs to the original environment (on screens, the setup app does this).
+Delete what belongs to the original environment (on screens, this is done automatically).
 
 - `config/seed.yaml` (the result of seeding the original environment. Seeding writes it again)
 - The landing zone definitions in `config/landing-zones/` (subscriptions of the original environment)
@@ -204,9 +199,12 @@ The portal acts as a GitHub App to turn requests into pull requests and to start
 
 The following links point to the original repository and environment. They do not affect how anything works.
 
-- `README.md` and `README.ja.md` (the CI badge, the button under "Getting started")
+- `README.md` and `README.ja.md` (the CI badge and the links to the introduction page)
 - `SECURITY.md`, `SECURITY.ja.md`, `.github/ISSUE_TEMPLATE/config.yml` (where to report vulnerabilities)
-- `REPOSITORY` in `portal/src/pages/Intro.tsx` (the link from the introduction page to the repository. `tests/unit/test_intro.py` has the same value)
+- `portal/src/template.ts` (the URL of the introduction page, and the template that the setup screens copy)
+
+To have the introduction page as your own too, make the repository a "template" and set the Source under Settings → Pages to "GitHub Actions".
+The workflow "Portal" publishes what is on `main`.
 
 To run the sample app (`samples/`), change the application ID in `samples/sales-portal/app.yaml` to that of the app
 created in your environment ([samples/README.md](../../samples/README.md)).
@@ -224,11 +222,12 @@ uv run pytest --live tests/spec/test_tenant.py tests/spec/test_bootstrap.py
 
 | What happens | Cause and fix |
 |:--|:--|
-| The setup app says "This account cannot use the app" | It is not the account that pressed "Create" on the Azure page. Sign in with that account |
-| The run of the setup app stops at "Get the permissions for the work" | You are not a Global Administrator, or preparing management groups takes time. Check your role in Entra ID, wait a little and press "Retry" |
-| The setup app starts over from signing in | The app restarted. Tokens and the key are kept only in memory, so sign in and create the GitHub App again. You can delete the earlier App on GitHub. What already exists in Azure is used as it is. Permissions granted only for the work are removed at the end of the continued work, even if they were left behind |
-| The setup app says "The permissions at the top of the tenant … are still there" | Press "Retry", and they are removed at the end. If you do not continue, remove them by hand: in the Azure portal, set "Access management for Azure resources" under "Properties" of Entra ID to "Yes" and reopen the portal; in "Access control (IAM)" of the management group "Tenant Root Group", delete your own "Owner" (scope `/`); finally set "Access management for Azure resources" back to "No" |
-| The setup app says "You cannot assign roles in the billing scope you chose" | You are not its owner. With "Change the settings", choose a billing scope that you own, or "Do not use this". Its owner can grant the role later with a command (`uv run alzkit seed apply --billing-scope <ID>`) |
+| The setup page says "Could not sign in" | The name of the tenant is wrong, or your company (Conditional Access) blocks signing in with a code. If it is blocked, use "With commands" |
+| The setup page says "The work ended before it finished" | There was no activity for an hour, or the run was stopped on GitHub. Press "Start again" and sign in again. What already exists in Azure is used as it is |
+| The setup page says that an earlier "Setup" is still running | One that was started in another browser is running. To continue it, open that browser. To give it up, press "Stop it and start again" |
+| It stops at "Get the permissions for the work" | You are not a Global Administrator, or preparing management groups takes time. Check your role in Entra ID, wait a little and press "Retry" |
+| "The permissions at the top of the tenant … are still there" appears | Press "Retry", and they are removed at the end. If you do not continue, remove them by hand: in the Azure portal, set "Access management for Azure resources" under "Properties" of Entra ID to "Yes" and reopen the portal; in "Access control (IAM)" of the management group "Tenant Root Group", delete your own "Owner" (scope `/`); finally set "Access management for Azure resources" back to "No" |
+| "You cannot assign roles in the billing scope you chose" appears | You are not its owner. With "Change the settings", choose a billing scope that you own, or "Do not use this". Its owner can grant the role later with a command (`uv run alzkit seed apply --billing-scope <ID>`) |
 | Many jobs are "skipped" in a repository that was just copied | This is normal. While the settings are not its own yet, the jobs that connect to Azure are skipped |
 | "Administration" shows "The initial setup state cannot be checked right now" | The portal cannot reach the key vault or GitHub. Right after the portal is deployed, wait a few minutes for the roles to take effect. If it continues, check that `bootstrap` in the "Landing zone" workflow succeeded (role assignments to the portal's identity) |
 | "The GitHub App could not be created" is shown | More than one hour passed since you started, or you came back from a different screen. If the App was created in GitHub's Settings → Developer settings → GitHub Apps, delete it and start again |
@@ -279,13 +278,12 @@ Only when you stop using it. First, destroy the platform with "Admin" → "Destr
 
 ### On screens
 
-1. Press "Deploy to Azure" in the [README](../../README.md#getting-started) and place the setup app (the same as 1 under "On screens").
-2. After you sign in, "This tenant already has a portal" appears. Press "Delete everything".
-3. Check what is deleted and what stays, type the name prefix (`root_id`) and press "Start deleting everything". It takes about 30 minutes.
-   If the platform is still there, nothing is deleted and you are told so. If the log archive or other parts are left, their names are shown before you start.
-4. When it is done, press "Delete the setup app".
-5. On GitHub, delete the App of the portal (Settings → Developer settings → GitHub Apps → your App → Advanced → Delete).
-   Delete the repository too if you do not need it. If you keep it, turn off Actions (the daily run would keep failing).
+1. On GitHub, open "Actions" → "Setup" → "Run workflow" of the repository. Enter the ID of the top-level management group (`root_id`) in `remove`
+   and press "Run workflow". Leave `key` empty.
+2. Open the run that started, and sign in as a Global Administrator with the URL and the code shown in the log of "Remove".
+3. It takes about 30 minutes. If the platform remains, nothing is deleted, and the run ends with the names of what remains in the log.
+4. On GitHub, delete the App of the portal (Settings → Developer settings → GitHub Apps → the App → Advanced → Delete).
+   Delete the repository too if you do not need it. If you keep it, disable Actions (the daily runs would keep failing).
 
 ### With commands
 

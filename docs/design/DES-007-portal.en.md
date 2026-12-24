@@ -3,7 +3,7 @@ id: DES-007
 title: Detailed design (portal)
 status: approved
 updated: 2026-12-22
-source_hash: "541fd7b9db5a"
+source_hash: "bb4157eca529"
 ---
 
 # Detailed design (portal)
@@ -107,7 +107,7 @@ There are 3 identities involved in the portal. All are managed identities and ha
 ## 4. Sign-in and permissions
 
 Sign-in is left to the built-in authentication of Container Apps. The app receives the information of the authenticated user in headers.
-Unauthenticated requests are sent to the sign-in screen before they reach the app (except the introduction page `/intro` and the screen files and recordings it reads; 9.7).
+Unauthenticated requests are sent to the sign-in screen before they reach the app, without exceptions.
 
 | What is decided | How it is decided |
 |:--|:--|
@@ -119,7 +119,7 @@ Unauthenticated requests are sent to the sign-in screen before they reach the ap
 - Platform administrators are not decided by Azure roles ([ADR-0031](../adr/ADR-0031-portal-on-container-apps.en.md)).
   The work of platform administrators (approval, starting deployments, changing settings) is completed in the portal and the pipeline,
   so people do not need to hold strong Azure roles permanently.
-- The first platform administrator is the person who ran the seeding (in the initial setup app, the person who signed in). Adding and removing is done in "Enterprise applications" in Entra ID.
+- The first platform administrator is the person who ran the seeding (on the setup screens, the person who signed in). Adding and removing is done in "Enterprise applications" in Entra ID.
 - User permissions are asked of Azure by the portal's managed identity (a query of role assignments per subscription).
   The portal has no ledger of permissions per user. If a role is removed in Azure, it can no longer be seen in the portal either.
 - The results of permission queries are kept for only 5 minutes per user.
@@ -843,15 +843,14 @@ The portal keeps no ledger, and overlays Resource Graph (`authorizationresources
 
 ### 9.7 Introduction page
 
-A page that shows people who have never used the portal what it can do (`/intro`). It is one of the portal's screens
-and opens without sign-in. Its look is separate from the portal itself (old blog style), and it is a clean single page.
+A page that shows people who have never used the portal what it can do, and leads to the initial setup ([ADR-0051](../adr/ADR-0051-setup-from-the-introduction-page.en.md)).
+It is outside the portal, on GitHub Pages, and anyone can open it. Its look is separate from the portal itself (old blog style), and it is a clean single page.
 
 | Item | How it is decided |
 |:--|:--|
-| Location | Inside the portal's screens (`portal/src/pages/Intro.tsx` and `portal/src/styles/intro.css`). No separate hosting. The screens show the introduction page before checking sign-in (`portal/src/app.tsx`) |
+| Location | `https://shuhei0720.github.io/alz-platform/`. The code is in `portal/site/` (`Intro.tsx` and `intro.css` for the introduction page, `setup/` for the setup screens). It uses the same components as the portal and is built separately (`portal/vite.site.config.ts`, `portal/dist/`). The portal pipeline on `main` of the template repository publishes what passed the screen tests. It is static files only, with no API |
 | Content | What it solves, what users can do, what platform administrators do, how it works (the flow from a request to Azure, and a diagram of the whole architecture), the three roles, security and governance, costs (monthly estimates of the two profiles), the operations that run by themselves, open source, frequently asked questions, and how to start. As on the other screens, the text is written in the Japanese and English dictionaries (ADR-0048). The language follows the portal's language switch. The title and the description (meta description) also follow the language |
-| Sign-in | Not needed. Only `/intro` and `/intro/*`, the screen files (`/assets/*`), the recordings (`/media/*`), and the icon (`/favicon.svg`) are put in `excludedPaths` of the built-in authentication. The API (`/api`) is not excluded. The only API the page calls is `/api/session`, to check whether the person is signed in, and it does not follow a response that sends to the sign-in screen (`redirect: "manual"`). People who are signed in see "Open the portal"; people who are not see "Sign in" (it reloads the top of the portal and leaves the rest to the built-in authentication). With sample data, the person is always signed in |
-| Entry points | The portal's footer (at the bottom of every screen), and the guidance on the home page for users who have no subscription yet |
+| Ways in and out | The ways in are the README, the portal's footer (at the bottom of every screen), and the guidance on the home page for users who have no subscription yet. The ways out are "Get started" (the setup screens) and GitHub |
 | Links to documents | They point to the files on GitHub (the portal's document screens need sign-in). Japanese screens link to the Japanese documents, English screens to the English documents |
 | Screen recordings | `portal/public/media/<name>.gif` (Japanese screens) and `<name>.en.gif` (English screens). Both languages are recorded (if the recording of the English screens cannot be loaded, the one of the Japanese screens is shown). `tests/e2e/record.py` starts the portal with sample data, operates it the way users do, and records it (for users: configuration advice, request and approval, architecture diagram, costs and compliance, smartphone; for platform administrators: approval, deployment, platform settings, recommendations, investigation from a notice). So that the operations can be followed, a mouse pointer and a ring that spreads where something is pressed (on smartphones, a finger circle where the screen is touched) are drawn on top of everything. The overlay does not take presses and does not change the layout of the screen. Only sample people and companies appear. The band that shows sample data is hidden only while recording. The width and height of each picture are written, so its place does not change before and after it loads. Below the picture, a caption and a stop / play button are shown |
 | Reduced motion setting | For people with `prefers-reduced-motion: reduce`, a PNG of the last frame (the result of the operation; the `<name>.png` next to it) is shown instead of the GIF. It moves only when "Play" is pressed |
@@ -1248,8 +1247,8 @@ The only things people do outside the portal are the following 2 (FR-PRT-26). Th
 
 | Work | Why a person is needed |
 |:--|:--|
-| Run seeding once, in the screens of the initial setup app (or with the command `alzkit seed apply`) | The first identity and place for state are needed before the pipeline can run. App registrations cannot be created with Azure Resource Manager |
-| Create and install the GitHub App (in the initial setup app, or in "Initial setup" in the portal), and protect `main` | GitHub requires a person to confirm creation and installation. Only a repository administrator can protect `main` (if the portal could, it would not be a protection) |
+| Run seeding once, on the setup screens (or with the command `alzkit seed apply`) | The first identity and place for state are needed before the pipeline can run. App registrations cannot be created with Azure Resource Manager |
+| Create and install the GitHub App (on the setup screens, or in "Initial setup" in the portal), and protect `main` | GitHub requires a person to confirm creation and installation. Only a repository administrator can protect `main` (if the portal could, it would not be a protection) |
 
 Seeding creates the following for the portal.
 

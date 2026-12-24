@@ -14,10 +14,11 @@ from alzkit.arm import ArmOperationFailed, ArmWriter
 from alzkit.graph import GraphClient
 from alzkit.paths import RepoPaths
 from alzkit.seed import CREATE, DELETE, Change, Result
-from alzsetup import demo, run, settings
+from alzsetup import run, settings
 from alzsetup.repository import Commit, MemoryKey, Workflow
 from alzsetup.run import DONE, FAILED, WAITING, Removal, Runner
 from alzsetup.settings import Answers
+from tests.setup_world import pem
 from tests.unit.setup.conftest import NEW, TENANT
 
 HOSTNAME = "ca-alz-portal.example.com"
@@ -46,7 +47,7 @@ class FakeHub:
 
     def __init__(self) -> None:
         self.key = MemoryKey()
-        self.key.import_pem(demo._pem(), {"app_id": "1"})
+        self.key.import_pem(pem(), {"app_id": "1"})
         self.committed: dict[str, str] = {}
         self.changed = True
         self.asked = ""
@@ -95,8 +96,8 @@ class Bench:
             access=self.access,  # type: ignore[arg-type]
             connect=lambda: ArmWriter(credential, transport=httpx.MockTransport(self._azure)),
             graph=GraphClient(credential, transport=httpx.MockTransport(self._azure)),
-            own_credential=credential,
-            own_principal_id="own",
+            credential=credential,
+            person_id="person",
             vault_transport=httpx.MockTransport(self._vault),
             portal_transport=httpx.MockTransport(lambda _: httpx.Response(401)),
             seeding=self._seed,
@@ -307,17 +308,17 @@ def test_removal_explains_that_the_platform_comes_first(source: RepoPaths, crede
 
 
 def test_refused_billing_scope_is_explained() -> None:
-    ja, en = run._explain(seed.BillingRoleRefused("403"))
+    ja, en = run.explain(seed.BillingRoleRefused("403"))
     assert "所有者" in ja and "設定を選び直す" in ja
     assert "owner" in en and "Change the settings" in en
 
 
 def test_failure_after_azure_accepted_the_request_shows_the_reason_of_azure() -> None:
     body = {"status": "Failed", "error": {"code": "Conflict", "message": "still in use"}}
-    ja, en = run._explain(ArmOperationFailed("https://management.azure.com/operations/1?t=s", body))
+    ja, en = run.explain(ArmOperationFailed("https://management.azure.com/operations/1?t=s", body))
     assert ja == en == "Azure: Conflict still in use"
 
 
 def test_unexpected_errors_do_not_show_their_contents() -> None:
-    ja, en = run._explain(RuntimeError("secret"))
+    ja, en = run.explain(RuntimeError("secret"))
     assert "secret" not in ja + en

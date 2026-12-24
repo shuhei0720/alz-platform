@@ -5,7 +5,7 @@ status: approved
 updated: 2026-12-22
 summary: What runs by itself and what people decide, notifications, deploy and destroy, keeping current
 minutes: 40
-source_hash: "69a8dbb269d5"
+source_hash: "f1d64b7a1b37"
 ---
 
 # Operations
@@ -362,14 +362,14 @@ The main things it creates:
 
 | Step | What to do |
 |:--|:--|
-| 1 | Press the button in the README, and press "Create" in the Azure screen. The initial setup app is created |
-| 2 | Sign in to the initial setup app. Only the person who pressed "Create" can use it |
-| 3 | Create your own repository from the template, and create and install a GitHub App |
+| 1 | Open the [introduction page](https://shuhei0720.github.io/alz-platform/) and press "Get started" |
+| 2 | Create your own repository from the template, and create and install a GitHub App. The workflow "Setup" starts in the repository |
+| 3 | Sign in to Azure by entering the code on the page in a Microsoft page |
 | 4 | Decide the settings and press "Run". Seeding, the commit of the settings, and the first pipelines (`bootstrap` and the portal) run in order |
-| 5 | Open the finished portal, delete the initial setup app, and protect `main` (import `.github/rulesets/main.json`) |
+| 5 | Open the finished portal, and protect `main` (import `.github/rulesets/main.json`) |
 | Optional | Set approvers for the apply in the GitHub environments |
 
-The same can be created with commands (`uv run alzkit seed apply`). The code that runs inside is the same ([ADR-0050](../adr/ADR-0050-setup-from-a-button.en.md)).
+The same can be created with commands (`uv run alzkit seed apply`). The code that runs inside is the same ([ADR-0051](../adr/ADR-0051-setup-from-the-introduction-page.en.md)).
 
 The key the portal's identity uses to operate GitHub has no expiry. It cannot be taken out of the key vault, so it is not rotated on a schedule.
 If the App is deleted in GitHub, "Administration" guides you to create it again.

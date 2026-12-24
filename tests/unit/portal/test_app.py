@@ -158,21 +158,10 @@ def test_screens_fall_back_to_the_same_page(client: TestClient) -> None:
     assert client.get("/favicon.svg").text == "<svg/>"
 
 
-@pytest.mark.req("FR-PRT-35")
-def test_intro_page_is_one_of_the_screens(client: TestClient, screens: Path) -> None:
-    """紹介ページは、画面（React）の中の 1 つ。録画は /media/ から出す。
-
-    サインインなしで開けるのは、組み込み認証が /intro、/assets、/media を除くから（stacks/portal）。
-    """
+def test_recordings_are_served_as_files(client: TestClient, screens: Path) -> None:
     (screens / "media").mkdir()
     (screens / "media" / "consult.gif").write_bytes(b"GIF89a")
 
-    for path in ("/intro", "/intro/"):
-        response = client.get(path)
-        assert response.status_code == 200
-        assert "<title>画面</title>" in response.text
-        assert response.headers["cache-control"] == "no-cache"
-        assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
     assert client.get("/media/consult.gif").content == b"GIF89a"
     # ほかのディレクトリは、画面に戻す。
     assert "<title>画面</title>" in client.get("/media").text

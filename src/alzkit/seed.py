@@ -260,8 +260,12 @@ class Result:
 # --- あるべき姿 -------------------------------------------------------------
 
 
+# 常設部分に付ける、目印のタグの値。
+DEPLOYED_BY = "alzkit-seed"
+
+
 def tags(platform: Platform) -> dict[str, str]:
-    return {**platform.tags, "deployed_by": "alzkit-seed"}
+    return {**platform.tags, "deployed_by": DEPLOYED_BY}
 
 
 def resource_group(platform: Platform, billing_scope: str | None = None) -> Resource:
