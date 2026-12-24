@@ -14,7 +14,7 @@
 | ADR-0004 | [入力は YAML にし、高額な部品はプロファイルで切り替える](adr/ADR-0004-yaml-and-profiles.md) | 承認済み | 2026-12-19 |
 | ADR-0005 | [ネットワークを Azure Virtual Network Manager で管理する](adr/ADR-0005-network-manager.md) | 承認済み | 2026-12-19 |
 | ADR-0006 | [Private DNS のインターネットへのフォールバックを有効にする](adr/ADR-0006-dns-internet-fallback.md) | 承認済み | 2026-12-18 |
-| ADR-0007 | [テストは pytest で書き、実環境テストを先に書く](adr/ADR-0007-testing.md) | 承認済み | 2026-12-17 |
+| ADR-0007 | [テストは pytest で書き、実環境テストを先に書く](adr/ADR-0007-testing.md) | 承認済み | 2026-12-24 |
 | ADR-0008 | [Terraform 以外のコードは Python で書く](adr/ADR-0008-python.md) | 承認済み | 2026-12-17 |
 | ADR-0009 | [ポータルは申請を PR にし、Azure を直接変更しない](adr/ADR-0009-portal-requests-become-pull-requests.md) | 承認済み | 2026-12-18 |
 | ADR-0010 | [認証はマネージド ID と OIDC で行い、シークレットを持たない](adr/ADR-0010-no-secrets.md) | 承認済み | 2026-12-17 |

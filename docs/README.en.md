@@ -14,7 +14,7 @@ The same content can also be read in the self-service portal ("Documents" and "L
 | ADR-0004 | [Input is written in YAML, and costly parts are switched with profiles](adr/ADR-0004-yaml-and-profiles.en.md) | Approved | 2026-12-19 |
 | ADR-0005 | [Manage the network with Azure Virtual Network Manager](adr/ADR-0005-network-manager.en.md) | Approved | 2026-12-19 |
 | ADR-0006 | [Enable fallback to the internet for Private DNS](adr/ADR-0006-dns-internet-fallback.en.md) | Approved | 2026-12-18 |
-| ADR-0007 | [Tests are written with pytest, and live specs are written first](adr/ADR-0007-testing.en.md) | Approved | 2026-12-17 |
+| ADR-0007 | [Tests are written with pytest, and live specs are written first](adr/ADR-0007-testing.en.md) | Approved | 2026-12-24 |
 | ADR-0008 | [Write code other than Terraform in Python](adr/ADR-0008-python.en.md) | Approved | 2026-12-17 |
 | ADR-0009 | [The portal turns requests into PRs and does not change Azure directly](adr/ADR-0009-portal-requests-become-pull-requests.en.md) | Approved | 2026-12-18 |
 | ADR-0010 | [Authenticate with managed identities and OIDC, and keep no secrets](adr/ADR-0010-no-secrets.en.md) | Approved | 2026-12-17 |
