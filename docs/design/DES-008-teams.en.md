@@ -3,7 +3,7 @@ id: DES-008
 title: Detailed design (teams and app registrations)
 status: approved
 updated: 2026-12-22
-source_hash: "1063902c0f18"
+source_hash: "b2375f36b82d"
 ---
 
 # Detailed design (teams and app registrations)
@@ -208,6 +208,15 @@ Do not delete groups and app registrations that the platform created in the Micr
 (its members do not come back). An app registration cannot be created with the same name while it remains in the deleted items, and apply fails.
 If it is permanently deleted in "App registrations" → "Deleted applications" in the Microsoft Entra admin center, the next run creates it anew
 ([OPS-004](../operations/OPS-004-vending.en.md)). Do not restore it. A restored app cannot be put back in the state, and apply keeps failing.
+
+Only its owner can permanently delete a deleted item, and the owner is the directory identity that created it.
+When the platform is removed completely and built again, this identity is new, and it cannot permanently delete
+the app registrations that the earlier platform deleted (apply stops with 403; confirmed in the live environment).
+So the two steps that run with a person's rights clean up. Removing the permanent part (`alzkit seed remove`) also
+removes the platform's team groups and app registrations from the deleted items. Seeding permanently deletes the
+platform's app registrations left in the deleted items. It does not tell apart who deleted them (the owner of a
+deleted item cannot be read; confirmed in the live environment). All that is lost is the 30 days in which they
+could be restored, and the platform never restores.
 
 ## 8. Pipelines
 
