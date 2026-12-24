@@ -1,9 +1,10 @@
 // 管理の画面の、初期設定（GitHub App を作って、リポジトリにインストールする）。
 
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowUpRight, Check, RotateCw } from "lucide-react";
+import { ArrowUpRight, Check, Download, RotateCw } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
+import ruleset from "../../../.github/rulesets/main.json?url&no-inline";
 import { post, type Registration, type Session, type Setup, useSetup } from "../api";
 import { Badge } from "../components/Badge";
 import { Callout } from "../components/Callout";
@@ -74,9 +75,12 @@ const TEXT = defineText(
       "ポータルが関わった変更は、払い出しの定義のほかを変えていると、検査（Static checks）が失敗します。この守りは、main に入れる前に、PR と、この検査の合格を必須にして、はじめて効きます。",
     step3Admins:
       "設定できるのは、リポジトリの管理者だけです。ポータルには、設定を変える権限を与えていません（乗っ取られたポータルに、外させないため）。",
-    step3Save: (file: ReactNode) => <>リポジトリの {file} を、手元に保存します。</>,
+    step3Save: (file: ReactNode) => (
+      <>「ルールのファイルを保存する」を押します。{file} が、この端末に保存されます。</>
+    ),
+    save: "ルールのファイルを保存する",
     step3Import:
-      "GitHub のルールの画面で「New ruleset」→「Import a ruleset」を選び、保存したファイルを選んで「Create」を押します。",
+      "「GitHub のルールの画面を開く」を押します。「New ruleset」→「Import a ruleset」で、保存したファイルを選び、いちばん下の「Create」を押します。",
     step3Back: "この画面に戻り、「確かめ直す」を押します。",
     step3Unknown: "いまは、設定を確かめられません。",
     step3UnknownBody: "少し待って、「確かめ直す」を押してください。",
@@ -152,9 +156,12 @@ const TEXT = defineText(
       "If a change made through the portal changes anything other than landing zone definitions, the checks (Static checks) fail. This protection takes effect only when a PR and passing these checks are required before anything goes into main.",
     step3Admins:
       "Only repository administrators can set this. The portal has no permission to change the setting (so that a compromised portal cannot remove it).",
-    step3Save: (file: ReactNode) => <>Save {file} from the repository on your computer.</>,
+    step3Save: (file: ReactNode) => (
+      <>Press "Save the rules file". {file} is saved on this device.</>
+    ),
+    save: "Save the rules file",
     step3Import:
-      'On the GitHub rules page, choose "New ruleset" → "Import a ruleset", select the saved file and press "Create".',
+      'Press "Open the GitHub rules page". Under "New ruleset" → "Import a ruleset", select the saved file, then press "Create" at the bottom.',
     step3Back: 'Come back to this screen and press "Check again".',
     step3Unknown: "The setting cannot be checked right now.",
     step3UnknownBody: 'Wait a little, then press "Check again".',
@@ -340,7 +347,7 @@ function SetupSteps({ platform }: { platform: Session["platform"] }) {
               <p>{text.step3Body}</p>
               <p>{text.step3Admins}</p>
               <ol>
-                <li>{text.step3Save(<code>.github/rulesets/main.json</code>)}</li>
+                <li>{text.step3Save(<code>main.json</code>)}</li>
                 <li>{text.step3Import}</li>
                 <li>{text.step3Back}</li>
               </ol>
@@ -351,6 +358,10 @@ function SetupSteps({ platform }: { platform: Session["platform"] }) {
                 </p>
               )}
               <p className="steps__actions">
+                <a className="button" href={ruleset} download="main.json">
+                  {text.save}
+                  <Download size={15} aria-hidden="true" />
+                </a>
                 <a className="button" href={rules_url} target="_blank" rel="noreferrer">
                   {text.rules}
                   <ArrowUpRight size={15} aria-hidden="true" />

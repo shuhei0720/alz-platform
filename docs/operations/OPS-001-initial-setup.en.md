@@ -3,7 +3,7 @@ id: OPS-001
 title: Initial setup procedure
 status: approved
 updated: 2026-12-24
-source_hash: "85ed98dc77f6"
+source_hash: "4c6ff614ed57"
 ---
 
 # Initial setup procedure
@@ -97,7 +97,7 @@ If a setting is the cause, press "Change the settings". What you chose is still 
 
 The same guidance appears in the initial setup on the Admin page of the portal.
 
-1. Save `.github/rulesets/main.json` of the repository to your computer.
+1. Press "Save the rules file" (it is `.github/rulesets/main.json` of the repository).
 2. On GitHub, open Settings → Rules → Rulesets of the repository, choose "New ruleset" → "Import a ruleset",
    select the file you saved and press "Create".
 3. Return to the portal and press "Check again". "The initial setup is complete" appears.

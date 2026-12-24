@@ -97,7 +97,7 @@ App の秘密鍵は、ブラウザーから「Setup」に暗号で渡し、キ�
 
 ポータルの「管理」の初期設定に、同じ案内が出る。
 
-1. リポジトリの `.github/rulesets/main.json` を、手元に保存する。
+1. 「ルールのファイルを保存する」を押す（中身は、リポジトリの `.github/rulesets/main.json`）。
 2. GitHub の、リポジトリの Settings → Rules → Rulesets で「New ruleset」→「Import a ruleset」を選び、
    保存したファイルを選んで「Create」を押す。
 3. ポータルに戻り、「確かめ直す」を押す。「初期設定は済んでいます」と出る。
