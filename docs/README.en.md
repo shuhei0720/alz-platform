@@ -65,7 +65,7 @@ The same content can also be read in the self-service portal ("Documents" and "L
 | DES-004 | [Detailed design (log platform, notifications, budgets)](design/DES-004-management.en.md) | Approved | 2026-12-23 |
 | DES-005 | [Detailed design (network)](design/DES-005-network.en.md) | Approved | 2026-12-23 |
 | DES-006 | [Detailed design (vending)](design/DES-006-vending.en.md) | Approved | 2026-12-22 |
-| DES-007 | [Detailed design (portal)](design/DES-007-portal.en.md) | Approved | 2026-12-22 |
+| DES-007 | [Detailed design (portal)](design/DES-007-portal.en.md) | Approved | 2026-12-24 |
 | DES-008 | [Detailed design (teams and app registrations)](design/DES-008-teams.en.md) | Approved | 2026-12-22 |
 | GUIDE-001 | [Using the portal](guide/GUIDE-001-portal.en.md) | Approved | 2026-12-21 |
 | GUIDE-002 | [Platform rules (guardrails) and exemptions](guide/GUIDE-002-guardrails.en.md) | Approved | 2026-12-21 |
@@ -81,7 +81,7 @@ The same content can also be read in the self-service portal ("Documents" and "L
 | OPS-001 | [Initial setup procedure](operations/OPS-001-initial-setup.en.md) | Approved | 2026-12-24 |
 | OPS-002 | [Deploying and destroying the platform](operations/OPS-002-landing-zone-lifecycle.en.md) | Approved | 2026-12-24 |
 | OPS-003 | [Operations design](operations/OPS-003-operations.en.md) | Approved | 2026-12-23 |
-| OPS-004 | [Vending procedures](operations/OPS-004-vending.en.md) | Approved | 2026-12-22 |
+| OPS-004 | [Vending procedures](operations/OPS-004-vending.en.md) | Approved | 2026-12-24 |
 | OPS-005 | [End-to-end check (mock users and a sample app)](operations/OPS-005-end-to-end-check.en.md) | Approved | 2026-12-20 |
 | REQ-001 | [Requirements](requirements/REQ-001-requirements.en.md) | Approved | 2026-12-24 |
 <!-- generated:index:end -->
