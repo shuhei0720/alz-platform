@@ -1,7 +1,8 @@
 ---
 id: ADR-0050
 title: Do the initial setup with a throw-away app that a README button creates
-status: approved
+status: superseded
+superseded_by: ADR-0051
 updated: 2026-12-24
 source_hash: "66fb3eef2204"
 ---

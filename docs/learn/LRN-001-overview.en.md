@@ -5,7 +5,7 @@ status: approved
 updated: 2026-12-21
 summary: What this platform is, and why it has this shape. The always-on part, stacks, profiles, and principles
 minutes: 30
-source_hash: "3fd3ab50f502"
+source_hash: "47c7426bb8b3"
 ---
 
 # Overview and philosophy
@@ -127,7 +127,7 @@ What remains is not only the always-on part. Inside the platform, too, there are
 | Teams and app registrations (Entra ID) | The `entra` stack | Platform (`destroy: on_request`) | Deleting a group loses its members and role assignments |
 | Reservation purchases | The `purchases` stack | Platform (`destroy: never`) | A reservation is a transaction that cannot be undone. So that a rebuilt platform does not treat reservations already bought as new purchases |
 
-**Seeding** is the initial setup done only once, with a person's permissions. It is done in the screens of the initial setup app opened from the button in the README
+**Seeding** is the initial setup done only once, with a person's permissions. It is done on the setup screens, started from the public introduction page
 (on the command line, `uv run alzkit seed apply`). It creates the base the pipelines need to run. [LRN-006](LRN-006-pipelines-and-identities.en.md) covers it in detail.
 
 The portal's "architecture diagram" reads the management groups, subscriptions, network, and main resources from the live environment and draws them.

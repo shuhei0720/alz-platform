@@ -36,8 +36,8 @@ from alzkit.paths import RepoPaths
 # Container App のイメージ（stacks/portal/main.tf）と合わせる。
 PYTHON_VERSION = "3.12"
 PYTHON_PLATFORM = "x86_64-manylinux_2_28"
-PACKAGES = ("alzkit", "alzportal", "alzsetup")
-SCREENS = ("alzportal/static/index.html", "alzsetup/static/setup.html")
+PACKAGES = ("alzkit", "alzportal")
+SCREEN = "alzportal/static/index.html"
 CONTENT = ("config", "schemas", "docs")
 SUFFIX = ".tar.gz"
 # ストレージに残す配布物の数。新しい順に残し、古いものは消す。前の版に戻すときは、作り直す。
@@ -74,7 +74,7 @@ def build(paths: RepoPaths, output: Path, *, run: Run = subprocess.run) -> None:
     依存ライブラリは、uv.lock に固定した版を、Container App の Python 用に入れる。
     """
     source = paths.root / "src"
-    if not all((source / screen).is_file() for screen in SCREENS):
+    if not (source / SCREEN).is_file():
         raise ScreensMissing
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)

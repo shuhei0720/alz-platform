@@ -32,7 +32,6 @@ def _project(root: Path, *, screens: bool = True) -> RepoPaths:
         "src/alzkit/naming.py": "",
         "src/alzkit/__pycache__/naming.cpython-313.pyc": "",
         "src/alzportal/app.py": "",
-        "src/alzsetup/web.py": "",
         "config/platform.yaml": "",
         "schemas/platform.schema.json": "",
         "docs/guide/GUIDE-001-portal.md": "",
@@ -40,7 +39,6 @@ def _project(root: Path, *, screens: bool = True) -> RepoPaths:
     }
     if screens:
         files["src/alzportal/static/index.html"] = "<!doctype html>"
-        files["src/alzsetup/static/setup.html"] = "<!doctype html>"
     for name, text in files.items():
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -74,8 +72,6 @@ def test_release_holds_the_app_its_libraries_and_the_documents(tmp_path: Path) -
     assert names == {
         "app/alzkit/naming.py",
         "app/alzportal/app.py",
-        "app/alzsetup/static/setup.html",
-        "app/alzsetup/web.py",
         "app/alzportal/static/index.html",
         "app/httpx/__init__.py",
         "repo/config/platform.yaml",

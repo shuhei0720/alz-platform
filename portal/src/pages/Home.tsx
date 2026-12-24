@@ -19,6 +19,7 @@ import { Module, Side } from "../components/Frame";
 import { Empty, ErrorState, Loading } from "../components/States";
 import { money } from "../format";
 import { defineText, locale, useText } from "../i18n";
+import { SITE_URL } from "../template";
 import { closedReason, nameOf, RequestBadge, UNFINISHED } from "./Requests";
 
 /** 英語の数え方（1 item / 2 items）。 */
@@ -453,7 +454,9 @@ function Subscriptions({ admin, open }: { admin: boolean; open: boolean }) {
         {!admin && (
           <p>
             {text.introLink.before}
-            <Link to="/intro">{text.introLink.link}</Link>
+            <a href={SITE_URL} target="_blank" rel="noreferrer">
+              {text.introLink.link}
+            </a>
             {text.introLink.after}
           </p>
         )}

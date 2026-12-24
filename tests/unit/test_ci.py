@@ -762,27 +762,37 @@ def test_portal_workflow_deploys_what_the_screen_tests_checked(repo: RepoPaths) 
     )
 
 
-@pytest.mark.req("FR-SET-01")
-def test_setup_package_is_published_only_from_the_template(repo: RepoPaths) -> None:
-    """README のボタンが読む配布物を、ひな形のリポジトリの main からだけ置くこと。
+@pytest.mark.req("FR-PRT-35", "FR-SET-01")
+def test_introduction_is_published_only_from_the_template(repo: RepoPaths) -> None:
+    """紹介ページは、画面のテストに通ったものを、ひな形のリポジトリの main からだけ置くこと。
 
     ひな形から作ったリポジトリでは動かない。Azure の用意がなくても、置ける。
     """
     jobs = _workflow(repo, "portal.yaml")["jobs"]
-    publish = jobs["setup"]
+    publish = jobs["site"]
 
     assert _needs(publish) == ["screens"]
     for condition in ("!= 'pull_request'", "== 'refs/heads/main'", "repository.is_template"):
         assert condition in publish["if"]
-    assert publish["permissions"] == {"contents": "write"}
-    assert "environment" not in publish
-    # ボタンが読むファイルと、置くファイルが、同じ名前であること。
-    template = json.loads((repo.root / "setup" / "azuredeploy.json").read_text(encoding="utf-8"))
-    package = template["parameters"]["packageUrl"]["defaultValue"]
-    release, name = package.split("/releases/download/")[1].split("/")
-    script = publish["steps"][-1]["run"]
-    assert f"gh release upload {release} " in script
-    assert f"/{name}" in script
+    assert publish["permissions"] == {"pages": "write", "id-token": "write"}
+    assert publish["environment"]["name"] == "github-pages"
+    names = [step.get("name") for step in jobs["screens"]["steps"]]
+    keep = names.index("Keep the introduction for the publish job")
+    assert names.index("Screen tests") < keep
+    assert jobs["screens"]["steps"][keep]["with"]["path"] == "portal/dist"
+
+
+@pytest.mark.req("FR-SET-03", "NFR-SEC-01")
+def test_setup_runs_only_when_a_person_starts_it(repo: RepoPaths) -> None:
+    """初期設定は、人が始めたときだけ動く。同時には 1 つだけで、途中のものを、勝手に止めない。"""
+    workflow = _workflow(repo, "setup.yaml")
+
+    assert set(workflow[True]) == {"workflow_dispatch"}
+    assert workflow["concurrency"] == {"group": "setup", "cancel-in-progress": False}
+    (job,) = workflow["jobs"].values()
+    assert job["permissions"] == {"contents": "write"}
+    # Azure へは、人がコードでサインインする。パイプラインの ID は使わない。
+    assert "environment" not in job
 
 
 @pytest.mark.req("FR-CICD-10", "FR-CICD-11")
@@ -1190,6 +1200,10 @@ def test_identities_that_change_azure_are_used_only_by_the_apply_job(repo: RepoP
         for name, job in yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"].items():
             environment = job.get("environment")
             if environment is None or environment == naming.READ_ONLY_IDENTITY:
+                continue
+            if name == "site":
+                # 紹介ページの置き場所（GitHub Pages）。ID を持たない。
+                assert environment["name"] == "github-pages"
                 continue
             if path.name == naming.EVALUATION_WORKFLOW:
                 assert (name, environment) == ("evaluate", naming.EVALUATION_IDENTITY)

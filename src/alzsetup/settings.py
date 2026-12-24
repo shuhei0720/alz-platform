@@ -10,7 +10,6 @@ from typing import Any
 
 import yaml
 
-import alzkit
 from alzkit import config, dns, library, validate
 from alzkit.config import GitHubRepository
 from alzkit.paths import RepoPaths
@@ -256,26 +255,6 @@ def _field(source: str, location: str, answers: Answers) -> str:
             kind = "address_space" if parts[-1] == "address_space" else "name"
             return f"regions.{names.index(parts[1])}.{kind}"
     return ""
-
-
-def mismatched(paths: RepoPaths) -> list[str]:
-    """このアプリに入っているコードと違う、リポジトリの中のファイル。
-
-    種まきは、このアプリのコードで行い、その後は、リポジトリのコードで動く。版が違うと、種まきが
-    作ったものと、パイプラインが期待するものが食い違う。
-    """
-    installed = Path(alzkit.__file__).parent
-    source = paths.root / "src" / "alzkit"
-    names = {path.name for path in installed.glob("*.py")} | {
-        path.name for path in source.glob("*.py")
-    }
-    return sorted(
-        f"src/alzkit/{name}" for name in names if _read(installed / name) != _read(source / name)
-    )
-
-
-def _read(path: Path) -> bytes | None:
-    return path.read_bytes() if path.is_file() else None
 
 
 def _dump(value: Mapping[str, Any]) -> str:

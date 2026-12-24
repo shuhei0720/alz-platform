@@ -1,16 +1,17 @@
-// リポジトリをつなぐ。ひな形から作り、GitHub App を作って入れ、使うリポジトリを選ぶ。
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+// リポジトリをつなぐ。ひな形から作り、GitHub App を作って入れ、使うリポジトリを選ぶ。選ぶと、作業が始まる。
+import { useQuery } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
-import { get, post, type Registration } from "../api";
-import { Callout } from "../components/Callout";
-import { defineText, useText } from "../i18n";
-import { STATE_KEY } from "./SetupApp";
-import type { Repository, SetupState } from "./types";
+import { Callout } from "../../src/components/Callout";
+import { defineText, useText } from "../../src/i18n";
+import { TEMPLATE } from "../../src/template";
+import { installUrl, type Repository, repositories } from "./github";
+import { StillRunning, session, type View } from "./session";
 
 const TEXT = defineText(
   {
     connected: "つないだリポジトリ: ",
-    change: "選び直す",
+    preparing:
+      "GitHub Actions で、作業の準備をしています（1〜2 分）。このまま待つと、次へ進みます。",
     create: "1. あなたのリポジトリを作る",
     createBody:
       "この基盤のひな形から、あなたの GitHub に、リポジトリを作ります。もう作ってあれば、次へ進んでください。",
@@ -28,20 +29,28 @@ const TEXT = defineText(
     appButton: "GitHub App を作る",
     appDone: (slug: string) => `作りました（${slug}）。`,
     appAgain: "作り直す",
+    receiving: "GitHub App を受け取っています",
     install: "3. GitHub App を、リポジトリに入れる",
     installBody:
       "GitHub の画面で「Only select repositories」を選び、作ったリポジトリだけを選んで「Install」を押します。",
     installButton: "GitHub で入れる",
     choose: "4. 使うリポジトリを選ぶ",
+    chooseBody:
+      "選ぶと、そのリポジトリの GitHub Actions で、初期設定の作業が始まります。Azure にサインインするのも、設定を書くのも、この作業です。",
     none: "まだ、どのリポジトリにも入っていません。",
     use: (name: string) => `${name} を使う`,
-    busy: "読んでいます",
+    again: "もう一度始める",
+    busy: "始めています",
+    active: "このリポジトリで、前に始めた「Setup」が、まだ動いています。",
+    activeOpen: "動いているものを見る（GitHub）",
+    replace: "止めて、始め直す",
     failed: "できませんでした。",
     refresh: "もう一度確かめる",
   },
   {
     connected: "Connected repository: ",
-    change: "Choose again",
+    preparing:
+      "Getting ready on GitHub Actions (1 to 2 minutes). Wait here, and the page moves on by itself.",
     create: "1. Create your repository",
     createBody:
       "Create a repository in your GitHub account from the template of this platform. If you already have one, move on.",
@@ -59,45 +68,51 @@ const TEXT = defineText(
     appButton: "Create the GitHub App",
     appDone: (slug: string) => `Created (${slug}).`,
     appAgain: "Create another",
+    receiving: "Receiving the GitHub App",
     install: "3. Install the GitHub App on the repository",
     installBody:
       "On GitHub, choose Only select repositories, select only the repository you created, and choose Install.",
     installButton: "Install on GitHub",
     choose: "4. Choose the repository",
+    chooseBody:
+      "The setup starts in GitHub Actions of the repository you choose. It is what signs in to Azure and writes the settings.",
     none: "It is not installed on any repository yet.",
     use: (name: string) => `Use ${name}`,
-    busy: "Reading",
+    again: "Start again",
+    busy: "Starting",
+    active: "An earlier Setup run is still active in this repository.",
+    activeOpen: "Open that run (GitHub)",
+    replace: "Stop it and start again",
     failed: "Could not do this.",
     refresh: "Check again",
   },
 );
 
-export function RepositoryStep({ state }: { state: SetupState }) {
+export function RepositoryStep({ view }: { view: View }) {
   const text = useText(TEXT);
-  const [changing, setChanging] = useState(false);
-  const { app, repository, run } = state;
-  if (repository && !changing) {
+  const { app, repository, work } = view;
+  if (app && repository && work !== "none") {
     return (
-      <p className="steps__actions">
-        <span>
+      <>
+        <p>
           {text.connected}
-          <a href={repository.url} target="_blank" rel="noreferrer">
+          <a href={`https://github.com/${repository.name}`} target="_blank" rel="noreferrer">
             {repository.name}
           </a>
-        </span>
-        {!run && (
-          <button type="button" className="button button--ghost" onClick={() => setChanging(true)}>
-            {text.change}
-          </button>
+        </p>
+        {work === "ended" ? (
+          <Start choices={[repository]} label={() => text.again} />
+        ) : (
+          !view.state?.connected && <p role="status">{text.preparing}</p>
         )}
-      </p>
+      </>
     );
   }
-  const [owner, name] = (state.template ?? "").split("/");
+  const [owner = "", name = ""] = TEMPLATE.split("/");
   const create = new URLSearchParams({
-    template_owner: owner ?? "",
-    template_name: name ?? "",
-    name: name ?? "",
+    template_owner: owner,
+    template_name: name,
+    name,
     visibility: "public",
   });
   return (
@@ -121,8 +136,24 @@ export function RepositoryStep({ state }: { state: SetupState }) {
       </section>
       <section>
         <h3>{text.app}</h3>
-        {app ? (
-          <p>{text.appDone(app.slug)}</p>
+        {view.problem && (
+          <p role="alert" className="form__error">
+            {view.problem}
+          </p>
+        )}
+        {view.loading ? (
+          <p role="status">{text.receiving}</p>
+        ) : app ? (
+          <p className="steps__actions">
+            <span>{text.appDone(app.slug)}</span>
+            <button
+              type="button"
+              className="button button--ghost"
+              onClick={() => session.forgetApp()}
+            >
+              {text.appAgain}
+            </button>
+          </p>
         ) : (
           <>
             <p>{text.appBody}</p>
@@ -136,14 +167,15 @@ export function RepositoryStep({ state }: { state: SetupState }) {
             <h3>{text.install}</h3>
             <p>{text.installBody}</p>
             <p className="steps__actions">
-              <a className="button" href={app.install_url}>
+              <a className="button" href={installUrl(app)}>
                 {text.installButton}
               </a>
             </p>
           </section>
           <section>
             <h3>{text.choose}</h3>
-            <Choose onChosen={() => setChanging(false)} />
+            <p>{text.chooseBody}</p>
+            <Choose view={view} />
           </section>
         </>
       )}
@@ -155,31 +187,10 @@ export function RepositoryStep({ state }: { state: SetupState }) {
 function CreateApp() {
   const text = useText(TEXT);
   const [organization, setOrganization] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
 
-  const start = async (event: FormEvent) => {
+  const start = (event: FormEvent) => {
     event.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      const { action, manifest } = await post<Registration>("/api/github/app", {
-        organization: organization ?? "",
-      });
-      const form = document.createElement("form");
-      form.method = "post";
-      form.action = action;
-      const input = document.createElement("input");
-      input.type = "hidden";
-      input.name = "manifest";
-      input.value = JSON.stringify(manifest);
-      form.append(input);
-      document.body.append(form);
-      form.submit();
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : text.failed);
-      setBusy(false);
-    }
+    session.createApp(organization?.trim() ?? "");
   };
 
   return (
@@ -220,13 +231,8 @@ function CreateApp() {
           </label>
         )}
       </fieldset>
-      {error && (
-        <p role="alert" className="form__error">
-          {error}
-        </p>
-      )}
       <p className="steps__actions">
-        <button type="submit" className="button" disabled={busy}>
+        <button type="submit" className="button">
           {text.appButton}
         </button>
       </p>
@@ -234,58 +240,99 @@ function CreateApp() {
   );
 }
 
-function Choose({ onChosen }: { onChosen: () => void }) {
+function Choose({ view }: { view: View }) {
   const text = useText(TEXT);
-  const queryClient = useQueryClient();
+  const { app } = view;
+  const found = useQuery({
+    queryKey: ["repositories", app?.id],
+    queryFn: () => (app ? repositories(app) : []),
+  });
+  return (
+    <>
+      {found.isSuccess && found.data.length === 0 && <p>{text.none}</p>}
+      <Start choices={found.data ?? []} label={(repository) => text.use(repository.name)} />
+      <p className="steps__actions">
+        <button
+          type="button"
+          className="button button--ghost"
+          disabled={found.isFetching}
+          onClick={() => void found.refetch()}
+        >
+          {text.refresh}
+        </button>
+      </p>
+      {found.error && (
+        <p role="alert" className="form__error">
+          {found.error.message}
+        </p>
+      )}
+    </>
+  );
+}
+
+/** 作業を始めるボタン。前の作業が動いていれば、止めるかを聞く。 */
+function Start({
+  choices,
+  label,
+}: {
+  choices: Repository[];
+  label: (repository: Repository) => string;
+}) {
+  const text = useText(TEXT);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const repositories = useQuery({
-    queryKey: ["repositories"],
-    queryFn: () => get<Repository[]>("/api/repositories"),
-  });
-  const found = repositories.data ?? [];
+  const [active, setActive] = useState<{ repository: Repository; url: string }>();
 
-  const choose = async (repository: Repository) => {
+  const start = async (repository: Repository, replace = false) => {
     setBusy(true);
     setError("");
     try {
-      const next = await post<SetupState>("/api/repository", { id: repository.id });
-      onChosen();
-      queryClient.removeQueries({ queryKey: ["options"] });
-      queryClient.setQueryData(STATE_KEY, next);
+      await session.start(repository, replace);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : text.failed);
-      setBusy(false);
+      if (failure instanceof StillRunning) setActive({ repository, url: failure.url });
+      else setError(failure instanceof Error ? failure.message : text.failed);
     }
+    setBusy(false);
   };
 
+  if (active) {
+    return (
+      <Callout tone="warn" title={text.active}>
+        <p className="steps__actions">
+          <button
+            type="button"
+            className="button"
+            disabled={busy}
+            onClick={() => void start(active.repository, true)}
+          >
+            {busy ? text.busy : text.replace}
+          </button>
+          <a href={active.url} target="_blank" rel="noreferrer">
+            {text.activeOpen}
+          </a>
+        </p>
+        {error && <p className="form__error">{error}</p>}
+      </Callout>
+    );
+  }
   return (
     <>
-      {repositories.isSuccess && found.length === 0 && <p>{text.none}</p>}
       <p className="steps__actions">
-        {found.map((repository) => (
+        {choices.map((repository) => (
           <button
             key={repository.id}
             type="button"
             className="button"
             disabled={busy}
-            onClick={() => void choose(repository)}
+            onClick={() => void start(repository)}
           >
-            {busy ? text.busy : text.use(repository.name)}
+            {busy ? text.busy : label(repository)}
           </button>
         ))}
-        <button
-          type="button"
-          className="button button--ghost"
-          disabled={repositories.isFetching}
-          onClick={() => void repositories.refetch()}
-        >
-          {text.refresh}
-        </button>
       </p>
-      {(error || repositories.error) && (
+      {error && (
         <p role="alert" className="form__error">
-          {error || repositories.error?.message}
+          {error}
         </p>
       )}
     </>

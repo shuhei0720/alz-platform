@@ -21,8 +21,9 @@
 - Azure が自動で置いたもの（NetworkWatcherRG など）と、GitHub の側のもの（リポジトリ、GitHub App）
 
 どの操作も、あるものだけを消す。途中で止まっても、もう一度実行すれば、続きから進む。
-常設部分のリソースグループは、最後に消す。残っているうちは、設定のファイルがなくても、
-初期設定アプリが見つけて、続きから消せる（`installed`）。
+常設部分のリソースグループは、最後に消す。
+
+ふだんは、ワークフロー「Setup」から動かす（src/alzsetup）。手元からは、次のコマンドでもできる。
 
     uv run alzkit seed remove                        消すものを表示する（読み取りだけ）
     uv run alzkit seed remove --confirm <ID>         消す。ID は、最上位の管理グループ
@@ -32,7 +33,6 @@
 
 from __future__ import annotations
 
-import dataclasses
 import re
 import time
 from collections.abc import Callable, Iterator
@@ -47,7 +47,7 @@ from alzkit.api_versions import (
     ROLE_ASSIGNMENT_API,
 )
 from alzkit.arm import ArmClient, ArmError, ArmOperationFailed, ArmWriter
-from alzkit.config import Platform, Region
+from alzkit.config import Platform
 from alzkit.graph import GraphClient
 from alzkit.seed import DELETE, NONE, UPDATE, Change, Result
 
@@ -70,38 +70,23 @@ AGENT_OBJECTS = (
         "#microsoft.graph.agentIdentityBlueprint",
     ),
 )
-CONTROL_GROUP = re.compile(r"rg-(?P<root>[a-z][a-z0-9]+)-control-(?P<short>[a-z0-9]+)")
+CONTROL_GROUP = re.compile(r"rg-(?P<root>[a-z][a-z0-9]+)-control-[a-z0-9]+")
 
 
 class StillDeployed(Exception):
     """基盤が、まだデプロイされている。常設部分を消すと、基盤を消す手段がなくなる。"""
 
 
-def installed(arm: ArmClient, base: Platform) -> list[Platform]:
-    """Azure にある常設部分を、目印のタグで探す。読む権限のあるサブスクリプションだけ。
+def installed(arm: ArmClient) -> list[str]:
+    """テナントにある常設部分の、最上位の管理グループの ID。
 
-    設定のファイルがなくても片付けられるように、片付けに要る項目だけを、見つけたものから埋める。
-    ほかの項目は `base`（どれでもよい、有効な設定）のまま。
+    読めるサブスクリプションだけを、目印のタグで探す。
     """
-    found = []
-    for group in arm.graph(
+    rows = arm.graph(
         "resourcecontainers | where type =~ 'microsoft.resources/subscriptions/resourcegroups'"
-        f" | where tags.deployed_by =~ '{seed.tags(base)['deployed_by']}'"
-        " | project name, location, subscriptionId, tenantId | order by name asc"
-    ):
-        if match := CONTROL_GROUP.fullmatch(group["name"]):
-            location = group["location"]
-            region = Region(location, "primary", match["short"], base.primary_region.address_space)
-            found.append(
-                dataclasses.replace(
-                    base,
-                    root_id=match["root"],
-                    tenant_id=group["tenantId"],
-                    control_plane_subscription_id=group["subscriptionId"],
-                    regions={location: region},
-                )
-            )
-    return found
+        f" | where tags.deployed_by =~ '{seed.DEPLOYED_BY}' | project name | order by name asc"
+    )
+    return [match["root"] for row in rows if (match := CONTROL_GROUP.fullmatch(row["name"]))]
 
 
 def remaining(arm: ArmClient, platform: Platform) -> list[str]:
@@ -342,7 +327,7 @@ class Remover:
         self._delete("常設部分の予算", path, BUDGET_API)
 
     def resource_groups(self) -> None:
-        """ポータル、常設部分の順。常設部分が残っているうちは、初期設定アプリから続けられる。"""
+        """ポータル、常設部分の順。常設部分が残っているうちは、初期設定の作業から続けられる。"""
         self._group("ポータルのリソースグループ", self._portal.resource_group_id)
         # エージェントの置き場所は、消した後も「削除済み」として残り、名前とモデルの枠を押さえる。
         self._delete(

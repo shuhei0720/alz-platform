@@ -1,4 +1,4 @@
-"""初期設定アプリの単体テストの共通部品。Azure にも GitHub にもつながない。"""
+"""初期設定の単体テストの共通部品。Azure にも GitHub にもつながない。"""
 
 from __future__ import annotations
 
@@ -10,8 +10,8 @@ import pytest
 from alzkit.config import GitHubRepository
 from alzkit.paths import RepoPaths
 from alzsetup.settings import Answers
+from tests.setup_world import TENANT as TENANT
 
-TENANT = "11111111-2222-4333-8444-555555555555"
 NEW = GitHubRepository(
     owner="fabrikam", owner_id=4242, repository="landing-zones", repository_id=987654
 )
@@ -26,8 +26,6 @@ class Token:
 class Credential:
     def get_token(self, *_: str, **__: Any) -> Token:
         return Token()
-
-    def forget_tokens(self) -> None: ...
 
 
 @pytest.fixture

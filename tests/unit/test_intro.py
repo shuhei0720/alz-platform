@@ -1,8 +1,8 @@
-"""紹介ページ（portal/src/pages/Intro.tsx）が使う録画と文書が、そろっていること（FR-PRT-35）。
+"""紹介ページ（portal/site/Intro.tsx）が使う録画と文書が、そろっていること（FR-PRT-35）。
 
-紹介ページは、ポータルの画面の一つ（/intro）。録画は tests/e2e/record.py が撮り、
-portal/public/media/ に置く。日本語の画面の録画は `<名前>.gif`、英語の画面の録画は
-`<名前>.en.gif`。動きを減らす設定の人には、隣の PNG（最後の絵）を出す。画面を変えたら、撮り直す。
+紹介ページは、GitHub Pages に置く。録画は tests/e2e/record.py が撮り、portal/public/media/ に置く。
+日本語の画面の録画は `<名前>.gif`、英語の画面の録画は `<名前>.en.gif`。動きを減らす設定の人には、
+隣の PNG（最後の絵）を出す。画面を変えたら、撮り直す。
 """
 
 from __future__ import annotations
@@ -14,8 +14,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 MEDIA = REPO / "portal" / "public" / "media"
-PAGE = (REPO / "portal" / "src" / "pages" / "Intro.tsx").read_text(encoding="utf-8")
-REPOSITORY = "https://github.com/shuhei0720/alz-platform"
+PAGE = (REPO / "portal" / "site" / "Intro.tsx").read_text(encoding="utf-8")
 MAX_BYTES = 1_500_000
 """GIF 1 つの大きさの上限。ページを開く人の通信量を抑える。"""
 
@@ -92,8 +91,8 @@ def test_linked_documents_exist_in_both_languages() -> None:
 
 
 def test_links_go_only_to_the_repository() -> None:
-    """外へのリンクは、このリポジトリだけ。ページは、ほかのサイトを読まない。"""
-    assert set(re.findall(r'"(https?://[^"/]+/[^"/]+/[^"/]+)', PAGE)) == {REPOSITORY}
+    """外へのリンクは、このリポジトリ（template.ts）だけ。ページは、ほかのサイトを読まない。"""
+    assert set(re.findall(r"https?://[^\s\"'`]+", PAGE)) == {"https://github.com/${TEMPLATE}"}
 
 
 def test_no_personal_information_is_written() -> None:

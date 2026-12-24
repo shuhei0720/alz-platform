@@ -229,29 +229,11 @@ def test_billing_roles_stay_when_the_person_cannot_read_them(
     assert [change.action for change in result.changes if "請求" in change.title] == [NONE]
 
 
-@pytest.mark.req("FR-SET-05")
-def test_installed_seed_is_found_without_the_settings(
-    platform: config.Platform, arm_writer: ArmWriter, fake_arm
-) -> None:
-    """設定のファイルがなくても、同じ名前と場所のものを指せること。"""
-    base = platform
-    fake_arm.rows = [
-        {
-            "name": "rg-other-control-krc",
-            "location": "koreacentral",
-            "subscriptionId": "00000000-0000-4000-8000-000000000009",
-            "tenantId": "00000000-0000-4000-8000-000000000008",
-        },
-        {"name": "rg-other-portal-krc", "location": "koreacentral"},
-    ]
+def test_installed_platforms_are_found_by_their_names(arm_writer: ArmWriter, fake_arm) -> None:
+    names = ("rg-alz-control-jpe", "rg-alz-portal-jpe", "rg-other-control-krc")
+    fake_arm.rows = [{"name": name} for name in names]
 
-    (found,) = unseed.installed(arm_writer, base)
-
-    assert (found.root_id, found.tenant_id) == ("other", "00000000-0000-4000-8000-000000000008")
-    assert found.primary_region.name == "koreacentral"
-    assert _control(found) == (
-        "/subscriptions/00000000-0000-4000-8000-000000000009/resourceGroups/rg-other-control-krc"
-    )
+    assert unseed.installed(arm_writer) == ["alz", "other"]
 
 
 def test_remaining_groups_of_the_platform_are_named(

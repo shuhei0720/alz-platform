@@ -1,91 +1,152 @@
-"""初期設定アプリを起動する。
+"""ワークフロー「Setup」（.github/workflows/setup.yaml）から動かす。
 
-    python -m alzsetup           デプロイ先での起動（setup/main.bicep が環境変数を渡す）
-    python -m alzsetup --demo    見本のデータで起動する。Azure も GitHub も要らない
+    python -m alzsetup page                 紹介ページの画面と一緒に、初期設定を進める
+    python -m alzsetup remove --confirm ID  常設部分とポータルを、全部消す
 
-環境変数:
+ID は、最上位の管理グループ。取り違えないように、書いてもらう。
 
-    ALZSETUP_TENANT_ID           テナントの ID
-    ALZSETUP_CLIENT_ID           サインイン用のアプリ登録
-    ALZSETUP_OWNER_ID            使ってよい人（ボタンを押した人）のオブジェクト ID
-    ALZSETUP_IDENTITY_CLIENT_ID, ALZSETUP_IDENTITY_PRINCIPAL_ID
-                                 このアプリのマネージド ID
-    ALZSETUP_RESOURCE_GROUP_ID   このアプリを置いたリソースグループ。終わったら消す
-    ALZSETUP_TEMPLATE            ひな形のリポジトリ（<所有者>/<名前>）
-    ALZPORTAL_REPO               config/ と schemas/ を持つディレクトリ
-    PORT                         待ち受けるポート。省略すると 8000
+`page` は、画面の公開鍵を環境変数 PAGE_KEY で、GitHub のトークンを GITHUB_TOKEN で受け取る。
 """
 
 from __future__ import annotations
 
 import argparse
+import json
+import logging
 import os
+import signal
+import sys
+import time
 from pathlib import Path
-
-import uvicorn
-from azure.identity import ManagedIdentityCredential
+from typing import NoReturn
 
 from alzkit import config
 from alzkit.arm import ArmWriter
+from alzkit.config import GitHubRepository
 from alzkit.graph import GraphClient
-from alzkit.paths import RepoPaths
-from alzsetup import demo
-from alzsetup.azure import remove_app
+from alzkit.paths import RepoPaths, find_repo_root
+from alzportal import github
+from alzsetup import run, settings
+from alzsetup.azure import RootAccess
+from alzsetup.channel import Channel
 from alzsetup.repository import Hub
-from alzsetup.signin import SignIn
-from alzsetup.web import Services, create_app
+from alzsetup.run import Removal
+from alzsetup.session import Services, Session, serve
+from alzsetup.signin import ANY_TENANT, SignIn
 
-# アプリの登録が、マネージド ID を信頼するときの宛先（setup/main.bicep）。
-ASSERTION_SCOPE = "api://AzureADTokenExchange/.default"
+STOPPING = (signal.SIGINT, signal.SIGTERM)
 
 
-def services() -> Services:
+def _repository() -> GitHubRepository:
+    """このワークフローが動いているリポジトリ。"""
     env = os.environ
-    # Container Apps が渡す。リビジョンが変わっても、同じ名前。
-    url = f"https://{env['CONTAINER_APP_NAME']}.{env['CONTAINER_APP_ENV_DNS_SUFFIX']}"
-    tenant_id, client_id = env["ALZSETUP_TENANT_ID"], env["ALZSETUP_CLIENT_ID"]
-    own = ManagedIdentityCredential(client_id=env["ALZSETUP_IDENTITY_CLIENT_ID"])
-    sign_in = SignIn(
-        tenant_id=tenant_id,
-        client_id=client_id,
-        owner_id=env["ALZSETUP_OWNER_ID"],
-        redirect_uri=f"{url}/signin/callback",
-        assertion=lambda: own.get_token(ASSERTION_SCOPE).token,
+    event = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+    owner, name = env["GITHUB_REPOSITORY"].split("/")
+    return GitHubRepository(
+        owner=owner,
+        owner_id=int(env["GITHUB_REPOSITORY_OWNER_ID"]),
+        repository=name,
+        repository_id=int(env["GITHUB_REPOSITORY_ID"]),
+        owner_type=event["repository"]["owner"]["type"],
     )
-    graph = GraphClient(sign_in)
+
+
+def page(paths: RepoPaths) -> int:
+    env, repository = os.environ, _repository()
+    own = settings.is_own(paths, repository)
+    http = github.client(f"{github.API_URL}/repos/{repository.owner}/{repository.repository}")
+    http.headers["Authorization"] = f"Bearer {env['GITHUB_TOKEN']}"
+    session = Session(
+        Services(
+            paths=paths,
+            hub=Hub(repository),
+            # やり直しなら、前と同じテナントに入る。
+            sign_in=SignIn(config.load(paths.config).tenant_id if own else ANY_TENANT),
+            run_url=(
+                f"{env['GITHUB_SERVER_URL']}/{env['GITHUB_REPOSITORY']}"
+                f"/actions/runs/{env['GITHUB_RUN_ID']}"
+            ),
+        )
+    )
+    done = serve(Channel(http, env["PAGE_KEY"]), session)
+    if done and session.runner:
+        print(f"ポータルができました: {session.runner.progress.portal_url}")
+    return 0 if done else 1
+
+
+def remove(paths: RepoPaths, confirm: str) -> int:
+    platform = config.load(paths.config)
+    if not settings.is_own(paths, _repository()):
+        return _refuse("このリポジトリは、まだ初期設定をしていません。")
+    if confirm != platform.root_id:
+        return _refuse(
+            f"確かめの文字が違います。最上位の管理グループの ID（{platform.root_id}）を書く"
+        )
+    sign_in = SignIn(platform.tenant_id)
+    sign_in.start()
+    shown = None
+    while sign_in.person is None:
+        if sign_in.problem:
+            return _refuse("サインインできませんでした。もう一度始めてください。")
+        if sign_in.prompt and sign_in.prompt != shown:
+            shown = sign_in.prompt
+            print(f"\n{shown.url} を開き、このコードを入れてください: {shown.code}\n", flush=True)
+        time.sleep(1)
+    print("サインインできました。", flush=True)
 
     def connect() -> ArmWriter:
-        sign_in.forget_tokens()
         return ArmWriter(sign_in)
 
-    def remove_self() -> None:
-        remove_app(connect(), graph, client_id, env["ALZSETUP_RESOURCE_GROUP_ID"])
-
-    return Services(
-        sign_in=sign_in,
-        hub=Hub(url),
-        tenant_id=tenant_id,
-        template=env["ALZSETUP_TEMPLATE"],
-        static_dir=Path(__file__).parent / "static",
+    removal = Removal(
+        platform,
+        access=RootAccess(connect, sign_in.person.object_id),
         connect=connect,
-        graph=graph,
-        own_credential=own,
-        own_principal_id=env["ALZSETUP_IDENTITY_PRINCIPAL_ID"],
-        base=config.load(RepoPaths(Path(env["ALZPORTAL_REPO"])).config),
-        remove_self=remove_self,
+        graph=GraphClient(sign_in),
     )
+    removal.work()
+    if removal.progress.state != run.DONE:
+        reasons = [step.error[0] for step in removal.progress.steps if step.error]
+        return _refuse("\n".join(reasons))
+    print(
+        "\n全部消えました。GitHub には、リポジトリと GitHub App が残っています。"
+        "使わないなら、GitHub の画面で消してください。"
+        "リポジトリを残すときは、Actions を止めてください（毎日の実行が、失敗し続けます）。"
+    )
+    return 0
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(prog="alzsetup", description="初期設定アプリ")
-    parser.add_argument("--demo", action="store_true", help="見本のデータで起動する")
+def _refuse(reason: str) -> int:
+    print(reason, file=sys.stderr)
+    return 1
+
+
+def _cancelled(*_: object) -> NoReturn:
+    """GitHub は、取り消しの合図を、数秒おきに 2 回送る。2 回目で、後始末を途切れさせない。"""
+    for name in STOPPING:
+        signal.signal(name, signal.SIG_IGN)
+    raise KeyboardInterrupt
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="alzsetup", description="初期設定と、全部の片付け")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("page", help="紹介ページの画面と一緒に、初期設定を進める")
+    removing = commands.add_parser("remove", help="常設部分とポータルを、全部消す")
+    removing.add_argument("--confirm", required=True, help="最上位の管理グループの ID")
     args = parser.parse_args()
-    port = int(os.environ.get("PORT", "8000"))
-    app = demo.create(f"http://127.0.0.1:{port}") if args.demo else create_app(services())
-    # 手元の見本は、この機械からだけ使える。デプロイ先では、Container Apps が前に立つ。
-    host = "127.0.0.1" if args.demo else "0.0.0.0"
-    uvicorn.run(app, host=host, port=port, log_level="info", proxy_headers=False)
+    logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stdout)
+    # 通信の記録には、サブスクリプションの ID などが入る。
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("azure").setLevel(logging.ERROR)
+    # 実行を取り消されても、後始末をしてから終わる。
+    for name in STOPPING:
+        signal.signal(name, _cancelled)
+    paths = RepoPaths(find_repo_root())
+    try:
+        return page(paths) if args.command == "page" else remove(paths, args.confirm)
+    except KeyboardInterrupt:
+        return _refuse("取り消されました。")
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

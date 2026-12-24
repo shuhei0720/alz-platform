@@ -5,6 +5,7 @@ import { Link, NavLink, useLocation, useNavigate, useNavigationType } from "reac
 import { type Demo, post, type Session, useDocuments } from "../api";
 import { defineText, LANGUAGES, type Language, useLanguage, useText } from "../i18n";
 import { KINDS } from "../kinds";
+import { SITE_URL } from "../template";
 import { Badge } from "./Badge";
 import { Module, SearchText, SideSlot } from "./Frame";
 
@@ -263,8 +264,10 @@ export function Shell({ session, children }: { session: Session; children: React
               {session.platform.repository}
             </a>
           </span>
-          {/* 紹介ページ（サインインなしでも開ける）。ほかの人に、ポータルを紹介するときに使う。 */}
-          <Link to="/intro">{text.intro}</Link>
+          {/* 公開の紹介ページ。ほかの人に、ポータルを紹介するときに使う。 */}
+          <a href={SITE_URL} target="_blank" rel="noreferrer">
+            {text.intro}
+          </a>
           <button
             type="button"
             className="button button--ghost"
