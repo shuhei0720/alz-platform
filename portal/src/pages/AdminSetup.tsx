@@ -10,6 +10,7 @@ import { Badge } from "../components/Badge";
 import { Callout } from "../components/Callout";
 import { ErrorState, Loading } from "../components/States";
 import { defineText, useText } from "../i18n";
+import { SITE_URL } from "../template";
 
 const TEXT = defineText(
   {
@@ -74,7 +75,10 @@ const TEXT = defineText(
     step3Body:
       "ポータルが関わった変更は、払い出しの定義のほかを変えていると、検査（Static checks）が失敗します。この守りは、main に入れる前に、PR と、この検査の合格を必須にして、はじめて効きます。",
     step3Admins:
-      "設定できるのは、リポジトリの管理者だけです。ポータルには、設定を変える権限を与えていません（乗っ取られたポータルに、外させないため）。",
+      "下のボタンから開く画面で、GitHub のボタンを 2 回押すと、設定できます。リポジトリの管理者が行ってください。ポータルには、設定を変える権限を与えていません（乗っ取られたポータルに、外させないため）。",
+    protect: "main を保護する",
+    step3Again: "終わったら、この画面に戻り、「確かめ直す」を押します。",
+    step3Hand: "自分で設定するとき",
     step3Save: (file: ReactNode) => (
       <>「ルールのファイルを保存する」を押します。{file} が、この端末に保存されます。</>
     ),
@@ -155,7 +159,10 @@ const TEXT = defineText(
     step3Body:
       "If a change made through the portal changes anything other than landing zone definitions, the checks (Static checks) fail. This protection takes effect only when a PR and passing these checks are required before anything goes into main.",
     step3Admins:
-      "Only repository administrators can set this. The portal has no permission to change the setting (so that a compromised portal cannot remove it).",
+      "The button below opens a page where two buttons on GitHub set this up. A repository administrator has to do it. The portal has no permission to change the setting (so that a compromised portal cannot remove it).",
+    protect: "Protect main",
+    step3Again: 'When it is done, come back to this screen and press "Check again".',
+    step3Hand: "To set it up by hand",
     step3Save: (file: ReactNode) => (
       <>Press "Save the rules file". {file} is saved on this device.</>
     ),
@@ -346,11 +353,7 @@ function SetupSteps({ platform }: { platform: Session["platform"] }) {
             <>
               <p>{text.step3Body}</p>
               <p>{text.step3Admins}</p>
-              <ol>
-                <li>{text.step3Save(<code>main.json</code>)}</li>
-                <li>{text.step3Import}</li>
-                <li>{text.step3Back}</li>
-              </ol>
+              <p>{text.step3Again}</p>
               {setup.data.protected === null && (
                 <p>
                   <strong>{text.step3Unknown}</strong>
@@ -358,16 +361,40 @@ function SetupSteps({ platform }: { platform: Session["platform"] }) {
                 </p>
               )}
               <p className="steps__actions">
-                <a className="button" href={ruleset} download="main.json">
-                  {text.save}
-                  <Download size={15} aria-hidden="true" />
-                </a>
-                <a className="button" href={rules_url} target="_blank" rel="noreferrer">
-                  {text.rules}
+                <a
+                  className="button"
+                  href={`${SITE_URL}protect.html#${repository}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {text.protect}
                   <ArrowUpRight size={15} aria-hidden="true" />
                 </a>
                 {again}
               </p>
+              <details>
+                <summary>{text.step3Hand}</summary>
+                <ol>
+                  <li>{text.step3Save(<code>main.json</code>)}</li>
+                  <li>{text.step3Import}</li>
+                  <li>{text.step3Back}</li>
+                </ol>
+                <p className="steps__actions">
+                  <a className="button button--ghost" href={ruleset} download="main.json">
+                    {text.save}
+                    <Download size={15} aria-hidden="true" />
+                  </a>
+                  <a
+                    className="button button--ghost"
+                    href={rules_url}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {text.rules}
+                    <ArrowUpRight size={15} aria-hidden="true" />
+                  </a>
+                </p>
+              </details>
               <p>{text.details(<Link to="/docs/OPS-001">{text.setupLink}</Link>)}</p>
             </>
           )}
