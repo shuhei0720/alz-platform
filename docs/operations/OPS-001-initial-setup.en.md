@@ -3,7 +3,7 @@ id: OPS-001
 title: Initial setup procedure
 status: approved
 updated: 2026-12-24
-source_hash: "078ebe0c139a"
+source_hash: "da483a04b73b"
 ---
 
 # Initial setup procedure
@@ -315,5 +315,5 @@ uv run alzkit seed remove --confirm <root_id>
 | The top management groups (`<root_id>`, `<root_id>-canary`) and the settings of management groups (kept if the place for new subscriptions points to another management group) | The subscriptions themselves (they move to the top of the tenant) and the resource provider registrations |
 | The resource groups of the portal, the storage for state and the CI identities | The key vault (it stays "deleted" for 7 days. During that time the same name cannot be created again. It can be recovered) |
 | Role assignments given to the CI identities and the portal, custom roles, the billing role | The default user permissions of the tenant (the original values are unknown, so they are not put back) |
-| The app registration for signing in to the portal, the identities of the agents in Entra ID and their blueprints, the budget of the always-on part | `NetworkWatcherRG` (created by Azure automatically. It costs nothing) |
+| The app registration for signing in to the portal, the identities of the agents in Entra ID and their blueprints, the budget of the always-on part, and the team groups and app registrations left in the "deleted items" | `NetworkWatcherRG` (created by Azure automatically. It costs nothing) |
 | | The repository and the App on GitHub |

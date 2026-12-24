@@ -935,3 +935,32 @@ def test_directory_identity_is_used_only_by_the_main_apply_job(
     assert expression == naming.oidc_main_only(platform, "directory")
     # Azure のロールは、種まきでは与えない（bootstrap スタックが、読むものと state だけを与える）。
     assert _assignments(fake_arm, "id-alz-cicd-directory") == []
+
+
+@pytest.mark.req("FR-IAM-08")
+def test_deleted_team_applications_of_an_earlier_platform_are_purged(
+    platform: config.Platform, arm_writer: ArmWriter, graph: GraphClient, fake_arm, fake_graph
+) -> None:
+    """作り直した基盤の ID は、前の基盤が消したアプリの登録を、消せない。種まきが消す。
+
+    残ると、同じ名前のアプリの登録を作れず、entra の apply が 403 で止まる（実環境で確認）。
+    いまの ID が所有者のものと、ほかの名前のものには、触らない。
+    """
+    seed.run(platform, arm_writer, graph, apply=True, sleep=lambda _: None)
+    directory = fake_arm.find("id-alz-cicd-directory")["properties"]["principalId"]
+    name = naming.application_unique_name(platform, "sales-portal", "web")
+    fake_graph.left = {
+        "stale": {"kind": "application", "uniqueName": name, "owners": []},
+        "own": {"kind": "application", "uniqueName": f"{name}2", "owners": [{"id": directory}]},
+        "other": {"kind": "application", "uniqueName": "contoso-app", "owners": []},
+    }
+
+    planned = seed.run(platform, arm_writer, graph, apply=False)
+
+    assert [change.path for change in planned.pending] == ["/directory/deletedItems/stale"]
+    assert set(fake_graph.left) == {"stale", "own", "other"}
+
+    seed.run(platform, arm_writer, graph, apply=True, sleep=lambda _: None)
+
+    assert set(fake_graph.left) == {"own", "other"}
+    assert seed.run(platform, arm_writer, graph, apply=False).pending == []
