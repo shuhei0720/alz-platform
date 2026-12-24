@@ -212,6 +212,7 @@ class Requests:
         deployed: Callable[[], bool] = lambda: False,
         estimate: Pricing | None = None,
         unknown: Callable[[list[str]], list[str]] = lambda upns: [],
+        sign_in_name: Callable[[Principal], str] = lambda who: who.email,
         accounts: Accounts | None = None,
         enroll: Callable[[Principal, str, Person], bool] = lambda who, team, person: False,
         landing_zones: Callable[[], Mapping[str, Mapping[str, Any]]] = dict,
@@ -235,6 +236,8 @@ class Requests:
         self._estimate_of = estimate
         self._unknown = unknown
         """サインインの名前のうち、テナントにいない人（teams.py の `unknown`）。"""
+        self._sign_in_name = sign_in_name
+        """この人の、テナントでのサインインの名前（teams.py の `sign_in_name`）。"""
         self._accounts = accounts
         self._enroll = enroll
         """作った人を、チームに入れる（teams.py の `enroll`）。"""
@@ -267,9 +270,11 @@ class Requests:
             return {"schema": self._forms.schema(kind), "value": {}}
         current = {} if kind.new else self._existing(kind, target)[0]
         value = self._forms.initial(kind, current)
-        if kind.new and kind.team and who and re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", who.email):
+        if kind.new and kind.team and who:
             # 新しいチームの管理者は、まず、申請する人。
-            value["admins"] = [who.email]
+            name = self._sign_in_name(who)
+            if re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", name):
+                value["admins"] = [name]
         schema = self._forms.schema(kind)
         if "networks" in kind.fields:
             # 大きさを選ぶところに、いまの空きを書き添える（FR-PRT-28）。
