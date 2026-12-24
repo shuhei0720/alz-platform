@@ -33,7 +33,7 @@ import {
 import { Badge } from "../components/Badge";
 import { Callout } from "../components/Callout";
 import { Confirm } from "../components/Confirm";
-import { ErrorState, Loading } from "../components/States";
+import { ErrorState, Loading, Stale } from "../components/States";
 import { timeName } from "../format";
 import { defineText, useText } from "../i18n";
 import { isKnownStack, STACK_NAMES } from "../stacks";
@@ -368,6 +368,7 @@ function Operations({ platform }: { platform: Session["platform"] }) {
 
   return (
     <>
+      <Stale query={pipeline} />
       <dl className="kv">
         <dt>{text.state}</dt>
         <dd>
