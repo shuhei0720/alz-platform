@@ -3,7 +3,7 @@ id: OPS-004
 title: Vending procedures
 status: approved
 updated: 2026-12-24
-source_hash: "1d49283e1e2c"
+source_hash: "ab7af240ae52"
 ---
 
 # Vending procedures
@@ -27,7 +27,7 @@ Normally, users request in the portal and platform administrators approve in the
 | It stays at "Checks failed" | Read "Why it failed" under the failed check in the list of checks (if nothing is shown, open that check in GitHub and look at the log). If the content of the request is the cause, reject it with the reason. If it is a temporary failure (such as a 503 from Azure), rerun the check in GitHub |
 | It became "Apply failed" | The request screen shows what failed, why, and what to do next (it also arrives as a GitHub Issue). First press "Retry what failed". If the failure was temporary, it goes on from where it stopped and becomes "Done". If it fails at the same place again, read the reason, and if the content of the request is the cause, submit a corrected request for the same target and approve it. Even without a retry, when the daily scheduled run (03:37) succeeds, it is applied and becomes "Done" |
 | Approval shows "Could not merge the PR" | After the request, the same file was changed by another PR. Reject it and ask the requester to submit again |
-| A vending request that uses an existing subscription | Before approval, do steps 1 and 2 of "Vend (use an existing subscription)" below. If they are not done, the portal refuses the approval and tells what is not done (the management group, or the owner assignment). Do them, then press "Approve" again |
+| A vending request that uses an existing subscription | Before approval, run the two commands shown under "Prepare the subscription before you approve" on the request page in Azure Cloud Shell (the values are filled in; they are the same as steps 1 and 2 of "Vend (use an existing subscription)" below). If they are not done, the portal refuses the approval and tells what is not done (the management group, or the owner assignment). Do them, then press "Approve" again |
 
 Do not merge or close request PRs directly in GitHub. If you merge one, the portal's records do not show who approved it.
 If you close one, the portal treats it as rejected.
@@ -40,6 +40,10 @@ If you close one, the portal treats it as rejected.
 | In the last run of the workflow "Landing zone" on `main`, `bootstrap` succeeded (the vending identity exists) | Actions in GitHub |
 
 ## Vend (use an existing subscription)
+
+When you approve a request in the portal, you do not need to rewrite the commands of steps 1 and 2. The request page
+shows them with the values filled in (only to platform administrators, until the approval). Use the steps below when
+you open a PR without the portal, and when you want to check what the commands do.
 
 1. Check that the subscription is under the top-level management group (`<root_id>`).
    New subscriptions are placed there by default. If it is somewhere else, move it.
