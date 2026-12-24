@@ -24,7 +24,14 @@ from azure.core.exceptions import AzureError
 from alzkit.config import Stack
 from alzportal.auth import Principal
 from alzportal.cache import TtlCache
-from alzportal.github import MAX_REASONS, GitHubApp, GitHubError, Reason, failure_reasons
+from alzportal.github import (
+    MAX_REASONS,
+    GitHubApp,
+    GitHubError,
+    Reason,
+    failure_reasons,
+    run_jobs,
+)
 from alzportal.i18n import t
 from alzportal.records import Records, RecordsError
 
@@ -353,15 +360,13 @@ class Pipeline:
             return []
         if run.id in self._finished_jobs:
             return self._finished_jobs[run.id]
-        params = {"per_page": "100", "filter": "latest"}
         try:
-            found = self._github.request("GET", f"/actions/runs/{run.id}/jobs", params=params)
+            jobs = run_jobs(self._github, run.id)
         except GitHubError as error:
             # 起動した直後は、GitHub が、まだその実行を知らないことがある。
             if error.status != 404:
                 raise
             return []
-        jobs: list[dict[str, Any]] = found["jobs"]
         if run.state not in ACTIVE:
             # 覚えておくのは、最近のものだけ。
             for old in sorted(self._finished_jobs)[:-20]:

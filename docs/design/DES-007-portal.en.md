@@ -3,7 +3,7 @@ id: DES-007
 title: Detailed design (portal)
 status: approved
 updated: 2026-12-24
-source_hash: "0818de205a04"
+source_hash: "1fc658724c21"
 ---
 
 # Detailed design (portal)
@@ -340,9 +340,13 @@ When a run has stopped, the reason and what to do next are shown above and below
 
 - The reason of a failure uses the same mechanism as the checks of a request (chapter 9). The portal reads the annotations (`::error::`) the pipeline wrote
   on the result of the job. When terraform plan or apply fails, `alzkit ci annotate-terraform` writes the summary and the description of the error.
+  When a live spec fails, the last retry writes the description of the failed check and the reason (`tests/spec/failure_notes.py`).
+  A reason is also written when `terraform init` fails three times in a row, and when an `alzkit` command ends unexpectedly.
   The ID of a job is the ID of its check run, so the annotations of a failed job can be read as they are.
   The annotations of a finished job do not change, so they are read once per job and kept for a day.
-- For failures without a written reason (such as live specs), and when the annotations cannot be read, only the link to the log is shown.
+- The jobs of a run are read 100 at a time, to the end. With many landing zones, the platform pipeline has more than 100 jobs
+  (each landing zone has several jobs).
+- For failures without a written reason, and when the annotations cannot be read, only the link to the log is shown.
 
 ## 8. Platform state
 
