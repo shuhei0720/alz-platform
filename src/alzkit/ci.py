@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -14,8 +15,8 @@ from typing import Any
 import httpx
 
 from alzkit import config, naming
-from alzkit.api_versions import IDENTITY_API
-from alzkit.arm import ArmClient, TokenCredential, send
+from alzkit.api_versions import IDENTITY_API, MANAGEMENT_GROUP_API, ROLE_ASSIGNMENT_API
+from alzkit.arm import ArmClient, ArmError, TokenCredential, send
 from alzkit.config import Platform, Stack
 
 STATE_KEY = "terraform.tfstate"
@@ -349,3 +350,152 @@ def vending_mode(*, event: str, ref: str, deployed: Callable[[], bool]) -> str:
     `deployed` は、基盤のスタックがすべてデプロイ済みかを Azure に問い合わせる。要るときだけ呼ぶ。
     """
     return "apply" if event == "push" and ref == MAIN_REF and deployed() else "plan"
+
+
+# --- 新しく作るサブスクリプション -----------------------------------------------
+#
+# 作った直後のサブスクリプションは、作った ID の権限（所有者）と、管理グループの階層との同期が、
+# まだ行き渡っていない。その間に、作ったのと同じ Terraform の実行で中に触ると、断られ（403）、
+# その実行は、30 分やり直しても断られたままだった。失敗したジョブをやり直すと（新しいサインイン）、
+# すぐ通った（2026-12-25、実環境で確認）。
+# そこで、払い出しのパイプラインは、作るところまでを先に適用し、ここで待ってから、残りを plan して
+# 適用する（.github/workflows/terraform.yaml）。残りの Terraform は、待った後のサインインで動く。
+
+SUBSCRIPTION_ALIAS_API = "2021-10-01"
+"""サブスクリプションの別名。Terraform（stacks/landing-zones）が作るときと同じ版。"""
+HIERARCHY_POLL = 15.0
+HIERARCHY_POLLS = 20
+"""作ったサブスクリプションが、管理グループの階層に出るのを待つ間隔（秒）と回数。5 分。"""
+SETTLE = 120.0
+"""階層に出てから、初めてサブスクリプションの中を読むまでに置く秒数。"""
+OWNER_WAITS = (30.0, 60.0, 120.0, 240.0, 300.0, 300.0, 300.0)
+"""所有者の権限が効いたかを確かめ直すまでの秒数。合わせて 24 分。
+
+断られた読み取りを短い間隔で繰り返さないように、間隔を広げていく。"""
+
+
+class SubscriptionNotReady(Exception):
+    """新しく作ったサブスクリプションを、まだ使えない。"""
+
+
+def new_subscription_step(
+    platform: Platform, definitions: Mapping[str, Mapping[str, Any]], arm: ArmClient, name: str
+) -> str:
+    """この払い出しの適用の前に、することを返す。
+
+    - `none`: 何もしない（定義がないか、既存のサブスクリプションを使う）
+    - `create`: 先に、サブスクリプションを作るところまでを適用する
+    - `created`: もう作ってある。使えることだけを確かめる
+
+    別名を読めるのは、作った ID だけ。ほかの ID が作った別名は、読めない（401）。
+    そのときは `create` を返し、Azure が断る理由を、Terraform の適用に言わせる。
+    """
+    definition = definitions.get(name)
+    if definition is None or definition.get("subscription_id"):
+        return "none"
+    return "create" if _alias(platform, arm, name) is None else "created"
+
+
+def wait_for_new_subscription(
+    platform: Platform,
+    connect: Callable[[], ArmClient],
+    name: str,
+    *,
+    settle: bool,
+    sleep: Callable[[float], None] = time.sleep,
+    report: Callable[[str], None] = print,
+) -> str:
+    """新しく作ったサブスクリプションで、作った ID の所有者の権限が効くまで待つ。ID を返す。
+
+    `connect` は、呼ぶたびに、サインインし直したクライアントを返す
+    （確かめるたびに、新しいトークンを使う）。
+    `settle` は、この実行で作ったとき。管理グループの階層に出るのを待ち、少し置いてから、
+    初めてサブスクリプションの中を読む。前の実行で作ったものは、すぐ確かめる。
+    """
+    with connect() as arm:
+        subscription_id = _alias(platform, arm, name)
+        if subscription_id is None:
+            raise SubscriptionNotReady(
+                "作ったはずのサブスクリプションの別名を、読めません。"
+                "別名を読めるのは、作った ID だけです。"
+                "基盤を初期設定からやり直した後なら、払い出しの定義に subscription_id を書いて、"
+                "既存のサブスクリプションとして使ってください。"
+            )
+        if settle:
+            _wait_for_hierarchy(platform, arm, subscription_id, sleep, report)
+    if settle:
+        report(f"{SETTLE:.0f} 秒おいてから、作った ID の権限を確かめる")
+        sleep(SETTLE)
+    # 前の実行で作ったものは、長くは待たない（権限が外されているなら、待っても効かない）。
+    waits = OWNER_WAITS if settle else OWNER_WAITS[:3]
+    for wait in (*waits, None):
+        with connect() as arm:
+            if _is_owner(arm, subscription_id):
+                report("作った ID の所有者の権限が、効いている")
+                return subscription_id
+        if wait is not None:
+            report(f"所有者の権限が、まだ効いていない。{wait:.0f} 秒待って、確かめ直す")
+            sleep(wait)
+    raise SubscriptionNotReady(
+        "払い出し用の ID の、このサブスクリプションでの権限（所有者）が、効いていません。"
+        "作った直後なら、しばらくして、失敗したジョブをやり直してください"
+        "（作ったサブスクリプションは、そのまま使われます）。"
+        "前に作ったものなら、所有者のロールが外されていないかを確かめてください。"
+    )
+
+
+def _alias(platform: Platform, arm: ArmClient, name: str) -> str | None:
+    """別名が指すサブスクリプションの ID。別名がないか、読めなければ None。"""
+    alias = naming.landing_zone_subscription_name(platform, name)
+    path = f"/providers/Microsoft.Subscription/aliases/{alias}"
+    try:
+        found = arm.get(path, SUBSCRIPTION_ALIAS_API)
+    except ArmError as error:
+        if error.status_code in (401, 403, 404):
+            return None
+        raise
+    return str(found["properties"]["subscriptionId"]).lower()
+
+
+def _wait_for_hierarchy(
+    platform: Platform,
+    arm: ArmClient,
+    subscription_id: str,
+    sleep: Callable[[float], None],
+    report: Callable[[str], None],
+) -> None:
+    """作ったサブスクリプションが、最上位の管理グループの直下に出るまで待つ。出なくても、先へ進む。
+
+    新しいサブスクリプションは、テナントの既定の管理グループ（種まきが、最上位にする）に置かれる。
+    管理グループの側から読む。サブスクリプションの中には、まだ触らない。
+    下の一覧（descendants）は使わない。払い出し用の ID のロールでは、何も返らなかった
+    （2026-12-25、実環境で確認）。
+    """
+    top = naming.management_group_resource_id(naming.management_group_ids(platform)["root"])
+    path = f"{top}/subscriptions/{subscription_id}"
+    for attempt in range(HIERARCHY_POLLS):
+        try:
+            arm.get(path, MANAGEMENT_GROUP_API)
+        except ArmError as error:
+            # 404 は、まだ出ていない。403 と 409 は、同期の途中に返ることがある。
+            if error.status_code not in (403, 404, 409):
+                raise
+        else:
+            report("作ったサブスクリプションが、管理グループの階層に出た")
+            return
+        if attempt == 0:
+            report("作ったサブスクリプションが、管理グループの階層に出るのを待つ")
+        sleep(HIERARCHY_POLL)
+    report("管理グループの階層に、まだ出ていない。先へ進んで、権限を確かめる")
+
+
+def _is_owner(arm: ArmClient, subscription_id: str) -> bool:
+    """このサインインが、サブスクリプションで何でもできるか（所有者）。断られたら、まだ。"""
+    path = f"/subscriptions/{subscription_id}/providers/Microsoft.Authorization/permissions"
+    try:
+        permissions = list(arm.list(path, ROLE_ASSIGNMENT_API))
+    except ArmError as error:
+        if error.status_code in (401, 403, 404):
+            return False
+        raise
+    return any("*" in item["actions"] and not item["notActions"] for item in permissions)
