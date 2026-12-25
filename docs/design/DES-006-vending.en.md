@@ -3,7 +3,7 @@ id: DES-006
 title: Detailed design (vending)
 status: approved
 updated: 2026-12-22
-source_hash: "5f653d9c9e9b"
+source_hash: "7922b50eaca0"
 ---
 
 # Detailed design (vending)
@@ -239,9 +239,14 @@ When creating a new one:
     1. Apply only the creation (the alias, and the record of the creation time).
     2. Wait (`uv run alzkit ci new-subscription <name> --wait --settle`). It waits for the subscription to appear
        directly under the top management group (up to 5 minutes; it goes on even if it does not appear), leaves
-       2 minutes, and then checks, signing in again each time, whether the owner role of the creating identity has
-       taken effect (with growing intervals, up to 24 minutes). Until then nothing touches the inside of the
-       subscription.
+       2 minutes, and then checks, signing in again each time, whether the creating identity passes as owner
+       (with growing intervals, up to 43 minutes). Until then nothing touches the inside of the subscription.
+       It checks two things: that the list of permissions has the owner, and that the inside can really be read
+       (the list of resource groups). The list of permissions alone is not enough: the owner assignment existed
+       from the second of creation, and operations on the inside were still refused. The vending identity
+       inherits no role from the management groups that reads the inside, so a read that passes has passed
+       through the owner assignment. One pass is not enough: it signs in again and waits for three passes in a
+       row.
     3. Plan the rest, check it, and apply it. From here Terraform runs with a sign-in made after the wait.
 
     When the subscription already exists (a rerun, the daily scheduled run, the next request), step 1 is skipped

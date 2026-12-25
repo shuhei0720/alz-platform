@@ -15,7 +15,12 @@ from typing import Any
 import httpx
 
 from alzkit import config, naming
-from alzkit.api_versions import IDENTITY_API, MANAGEMENT_GROUP_API, ROLE_ASSIGNMENT_API
+from alzkit.api_versions import (
+    IDENTITY_API,
+    MANAGEMENT_GROUP_API,
+    RESOURCE_GROUP_API,
+    ROLE_ASSIGNMENT_API,
+)
 from alzkit.arm import ArmClient, ArmError, TokenCredential, send
 from alzkit.config import Platform, Stack
 
@@ -366,12 +371,18 @@ SUBSCRIPTION_ALIAS_API = "2021-10-01"
 HIERARCHY_POLL = 15.0
 HIERARCHY_POLLS = 20
 """作ったサブスクリプションが、管理グループの階層に出るのを待つ間隔（秒）と回数。5 分。"""
+ALIAS_POLLS = 8
+"""作った直後の別名を読み直す回数。間隔は階層と同じで、2 分。"""
 SETTLE = 120.0
 """階層に出てから、初めてサブスクリプションの中を読むまでに置く秒数。"""
-OWNER_WAITS = (30.0, 60.0, 120.0, 240.0, 300.0, 300.0, 300.0)
-"""所有者の権限が効いたかを確かめ直すまでの秒数。合わせて 24 分。
+OWNER_WAITS = (30.0, 60.0, 120.0, 240.0, 360.0, 360.0, 360.0, 360.0, 360.0, 360.0)
+"""所有者の権限が効いたかを確かめ直すまでの秒数。合わせて 43 分。
 
-断られた読み取りを短い間隔で繰り返さないように、間隔を広げていく。"""
+断られた読み取りを短い間隔で繰り返さないように、間隔を広げていく。
+実環境では、断られ続けた実行が止まってから 5 分半あとの、新しいサインインが通った。"""
+READY_CHECKS = 3
+READY_GAP = 10.0
+"""権限が効いたと見るまでに、続けて通す回数と、その間隔（秒）。毎回、サインインし直す。"""
 
 
 class SubscriptionNotReady(Exception):
@@ -414,6 +425,12 @@ def wait_for_new_subscription(
     """
     with connect() as arm:
         subscription_id = _alias(platform, arm, name)
+        # 作った直後は、書いたものが、まだ読めないことがある。
+        for _ in range(ALIAS_POLLS if settle else 0):
+            if subscription_id is not None:
+                break
+            sleep(HIERARCHY_POLL)
+            subscription_id = _alias(platform, arm, name)
         if subscription_id is None:
             raise SubscriptionNotReady(
                 "作ったはずのサブスクリプションの別名を、読めません。"
@@ -429,10 +446,9 @@ def wait_for_new_subscription(
     # 前の実行で作ったものは、長くは待たない（権限が外されているなら、待っても効かない）。
     waits = OWNER_WAITS if settle else OWNER_WAITS[:3]
     for wait in (*waits, None):
-        with connect() as arm:
-            if _is_owner(arm, subscription_id):
-                report("作った ID の所有者の権限が、効いている")
-                return subscription_id
+        if _ready(connect, subscription_id, sleep):
+            report("作った ID の所有者の権限が、効いている")
+            return subscription_id
         if wait is not None:
             report(f"所有者の権限が、まだ効いていない。{wait:.0f} 秒待って、確かめ直す")
             sleep(wait)
@@ -489,13 +505,37 @@ def _wait_for_hierarchy(
     report("管理グループの階層に、まだ出ていない。先へ進んで、権限を確かめる")
 
 
+def _ready(
+    connect: Callable[[], ArmClient], subscription_id: str, sleep: Callable[[float], None]
+) -> bool:
+    """所有者の権限が、続けて効いているか。1 回通っただけでは、効いたと見ない。"""
+    for check in range(READY_CHECKS):
+        if check:
+            sleep(READY_GAP)
+        with connect() as arm:
+            if not _is_owner(arm, subscription_id):
+                return False
+    return True
+
+
 def _is_owner(arm: ArmClient, subscription_id: str) -> bool:
-    """このサインインが、サブスクリプションで何でもできるか（所有者）。断られたら、まだ。"""
-    path = f"/subscriptions/{subscription_id}/providers/Microsoft.Authorization/permissions"
+    """このサインインが、サブスクリプションの所有者として通るか。断られたら、まだ。
+
+    権限の一覧は、ロールの割り当ての台帳を読むだけで、作った瞬間から所有者と出る
+    （2026-12-25 の割り当ては、作成と同じ秒にできていた。それでも、中への操作は断られた）。
+    そこで、中を実際に読んで確かめる。払い出し用の ID は、管理グループからは、
+    サブスクリプションの中を読むロールを受け継がない。読めれば、所有者の割り当てで通っている。
+    """
+    scope = f"/subscriptions/{subscription_id}"
     try:
-        permissions = list(arm.list(path, ROLE_ASSIGNMENT_API))
+        permissions = arm.list(
+            f"{scope}/providers/Microsoft.Authorization/permissions", ROLE_ASSIGNMENT_API
+        )
+        if not any("*" in item["actions"] and not item["notActions"] for item in permissions):
+            return False
+        list(arm.list(f"{scope}/resourcegroups", RESOURCE_GROUP_API))
     except ArmError as error:
         if error.status_code in (401, 403, 404):
             return False
         raise
-    return any("*" in item["actions"] and not item["notActions"] for item in permissions)
+    return True

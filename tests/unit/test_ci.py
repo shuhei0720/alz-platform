@@ -1524,13 +1524,17 @@ CREATED = "99999999-9999-9999-9999-999999999999"
 OWNER = {"actions": ["*"], "notActions": [], "dataActions": [], "notDataActions": []}
 CONTRIBUTOR = {**OWNER, "notActions": ["Microsoft.Authorization/*/Write"]}
 READER = {**OWNER, "actions": ["*/read"]}
+# 権限が効いたと見るまでの、続けての確かめの間の待ち。
+CONFIRMED = [ci.READY_GAP] * (ci.READY_CHECKS - 1)
 
 
 class NewSubscription:
     """作ったばかりのサブスクリプションのまわりの Azure。
 
+    `readable` 回目の読み取りから、別名を読める。
     `appears` 回目の読み取りで、管理グループの階層に出る。
-    `owner` 回目の読み取りから、作った ID の所有者の権限が効く。
+    `owner` 回目の読み取りから、作った ID の所有者の権限が効く（権限の一覧に出る）。
+    `inside` 回目の読み取りから、所有者として、中を読める。
     """
 
     def __init__(
@@ -1538,17 +1542,21 @@ class NewSubscription:
         platform: config.Platform,
         *,
         alias: int = 200,
+        readable: int = 1,
         appears: int = 1,
         owner: int = 1,
+        inside: int = 1,
         before: httpx.Response | None = None,
     ) -> None:
         self._alias = f"/providers/Microsoft.Subscription/aliases/{platform.root_id}-shop"
         top = naming.management_group_ids(platform)["root"]
         self._placed = f"{naming.management_group_resource_id(top)}/subscriptions/{CREATED}"
         self._status, self._appears, self._owner = alias, appears, owner
-        self._before = before or httpx.Response(
+        self._readable, self._inside = readable, inside
+        self._refused = httpx.Response(
             403, json={"error": {"code": "AuthorizationFailed", "message": "no"}}
         )
+        self._before = before or self._refused
         self.paths: list[str] = []
         self.slept: list[float] = []
         self.connections = 0
@@ -1564,8 +1572,9 @@ class NewSubscription:
         path = request.url.path
         self.paths.append(path)
         if path == self._alias:
-            if self._status != 200:
-                return httpx.Response(self._status, json={"error": {"code": "x", "message": "x"}})
+            status = 404 if self.paths.count(path) < self._readable else self._status
+            if status != 200:
+                return httpx.Response(status, json={"error": {"code": "x", "message": "x"}})
             return httpx.Response(200, json={"properties": {"subscriptionId": CREATED.upper()}})
         if path == self._placed:
             if self.paths.count(path) >= self._appears:
@@ -1573,6 +1582,10 @@ class NewSubscription:
             # 実環境の応答（2026-12-25）。
             message = f"'/subscriptions/{CREATED}' not found"
             return httpx.Response(404, json={"error": {"code": "NotFound", "message": message}})
+        if path == f"/subscriptions/{CREATED}/resourcegroups":
+            if self.paths.count(path) < self._inside:
+                return self._refused
+            return httpx.Response(200, json={"value": []})
         assert path == f"/subscriptions/{CREATED}/providers/Microsoft.Authorization/permissions"
         if self.paths.count(path) < self._owner:
             return self._before
@@ -1636,7 +1649,7 @@ def test_a_new_subscription_is_not_touched_until_it_is_in_the_hierarchy(
     inside = next(i for i, path in enumerate(azure.paths) if path.startswith("/subscriptions/"))
     before = [path for path in azure.paths[:inside] if "/managementGroups/" in path]
     assert len(before) == 3
-    assert azure.slept == [ci.HIERARCHY_POLL, ci.HIERARCHY_POLL, ci.SETTLE]
+    assert azure.slept == [ci.HIERARCHY_POLL, ci.HIERARCHY_POLL, ci.SETTLE, *CONFIRMED]
 
 
 def test_a_subscription_created_by_an_earlier_run_is_checked_at_once(
@@ -1649,7 +1662,7 @@ def test_a_subscription_created_by_an_earlier_run_is_checked_at_once(
     azure = NewSubscription(platform, appears=1000)
 
     assert azure.wait(platform, settle=False) == CREATED
-    assert azure.slept == []
+    assert azure.slept == CONFIRMED
     assert not [path for path in azure.paths if "/managementGroups/" in path]
 
 
@@ -1659,9 +1672,9 @@ def test_owner_access_is_checked_with_a_new_sign_in_each_time(platform: config.P
     azure = NewSubscription(platform, owner=4)
 
     assert azure.wait(platform, settle=True) == CREATED
-    assert azure.slept == [ci.SETTLE, *ci.OWNER_WAITS[:3]]
-    # 階層を読む 1 回と、権限を確かめる 4 回。
-    assert azure.connections == 5
+    assert azure.slept == [ci.SETTLE, *ci.OWNER_WAITS[:3], *CONFIRMED]
+    # 階層を読む 1 回と、断られた 3 回と、続けて通った 3 回。
+    assert azure.connections == 1 + 3 + ci.READY_CHECKS
 
 
 @pytest.mark.parametrize("status", [401, 403, 404])
@@ -1672,7 +1685,30 @@ def test_a_refused_read_of_the_permissions_means_not_yet(
     azure = NewSubscription(platform, owner=2, before=refused)
 
     assert azure.wait(platform, settle=False) == CREATED
-    assert azure.slept == [ci.OWNER_WAITS[0]]
+    assert azure.slept == [ci.OWNER_WAITS[0], *CONFIRMED]
+
+
+@pytest.mark.req("FR-VND-02")
+def test_owner_in_the_list_is_not_enough_until_the_inside_can_be_read(
+    platform: config.Platform,
+) -> None:
+    """権限の一覧は、作った瞬間から所有者と出る。それでも、中への操作は断られた（2026-12-25）。
+
+    中を実際に読めるまで待つ。読めた後も、サインインし直して、続けて通ることを確かめる。
+    """
+    azure = NewSubscription(platform, inside=3)
+
+    assert azure.wait(platform, settle=False) == CREATED
+    assert azure.slept == [*ci.OWNER_WAITS[:2], *CONFIRMED]
+    assert azure.paths[-1] == f"/subscriptions/{CREATED}/resourcegroups"
+
+
+def test_an_alias_written_a_moment_ago_is_read_again(platform: config.Platform) -> None:
+    """作った直後は、書いた別名が、まだ読めないことがある。この実行で作ったときは、読み直す。"""
+    azure = NewSubscription(platform, readable=3)
+
+    assert azure.wait(platform, settle=True) == CREATED
+    assert azure.slept[:3] == [ci.HIERARCHY_POLL, ci.HIERARCHY_POLL, ci.SETTLE]
 
 
 def test_less_than_owner_is_not_enough(platform: config.Platform) -> None:
@@ -1681,7 +1717,7 @@ def test_less_than_owner_is_not_enough(platform: config.Platform) -> None:
     azure = NewSubscription(platform, owner=2, before=less)
 
     assert azure.wait(platform, settle=False) == CREATED
-    assert azure.slept == [ci.OWNER_WAITS[0]]
+    assert azure.slept == [ci.OWNER_WAITS[0], *CONFIRMED]
 
 
 @pytest.mark.parametrize(("settle", "waits"), [(True, ci.OWNER_WAITS), (False, ci.OWNER_WAITS[:3])])
@@ -1703,7 +1739,7 @@ def test_a_subscription_that_does_not_show_in_the_hierarchy_is_still_checked(
     azure = NewSubscription(platform, appears=1000)
 
     assert azure.wait(platform, settle=True) == CREATED
-    assert azure.slept == [*[ci.HIERARCHY_POLL] * ci.HIERARCHY_POLLS, ci.SETTLE]
+    assert azure.slept == [*[ci.HIERARCHY_POLL] * ci.HIERARCHY_POLLS, ci.SETTLE, *CONFIRMED]
     assert azure.paths[-1].startswith("/subscriptions/")
 
 
