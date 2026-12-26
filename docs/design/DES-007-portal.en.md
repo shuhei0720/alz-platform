@@ -3,7 +3,7 @@ id: DES-007
 title: Detailed design (portal)
 status: approved
 updated: 2026-12-24
-source_hash: "71b998268df3"
+source_hash: "7503d6975253"
 ---
 
 # Detailed design (portal)
@@ -1084,6 +1084,8 @@ The kind of a request is decided by which items of a configuration file it chang
 - While a screen is open, the portal asks GitHub. The same request is asked at most once every 10 seconds, however many people are looking.
 - Only those "Waiting for approval" can be approved. The merge specifies the PR content (commit) at the time of approval, so
   a PR that was rewritten after it was looked at is not merged.
+- For a landing zone that creates a new subscription, the applying and done screens say that applying can take long (it waits until the
+  permissions take effect; [DES-006](DES-006-vending.en.md)) and that the budget is added later.
 - For a landing zone that uses an existing subscription, approval checks that the platform administrator has prepared it
   (steps 1 and 2 of "Vend (use an existing subscription)" in [OPS-004](../operations/OPS-004-vending.en.md)):
   whether the subscription is under the top management group (Azure Resource Graph), and whether the vending identity is
