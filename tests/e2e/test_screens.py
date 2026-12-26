@@ -1124,6 +1124,53 @@ def test_person_without_subscriptions_gets_one_through_a_request(
     expect(card).to_contain_text("Online")
 
 
+@pytest.mark.req("FR-PRT-02", "FR-PRT-07", "FR-VND-01")
+@pytest.mark.browser_context_args(**PHONE)
+def test_new_subscription_is_created_when_no_existing_one_is_written(
+    page: Page, sign_in: Any, platform_state: Any
+) -> None:
+    """既存のサブスクリプションを書かなければ、新しく作る。作った後の権限が効くまで待つので、
+    適用に長くかかることと、予算が後から付くことを、画面が知らせる。"""
+    platform_state("deployed")
+    sign_in("yamada")
+    page.goto("/requests/new")
+    page.get_by_role("link", name="サブスクリプションの払い出し").tap()
+    expect(page.get_by_text("省略すると、新しく作る。")).to_be_visible()
+
+    page.get_by_label("名前", exact=False).first.fill("event-site")
+    page.get_by_label("表示名").fill("催しのサイト")
+    page.get_by_label("責任者").fill("yamada@example.com")
+    page.get_by_label("払い出し先").select_option("online")
+    page.get_by_label("月の予算").fill("20000")
+    page.get_by_role("button", name="使う人を足す").tap()
+    person = page.get_by_role("group", name="使う人").get_by_role("listitem").first
+    person.get_by_label("オブジェクト ID").fill("44444444-4444-4444-8444-444444444444")
+    person.get_by_label("相手の種類").select_option("User")
+    person.get_by_label("ロール").select_option("owner")
+    page.get_by_label("申請の理由").fill("催しのサイトを、新しく作るため。")
+    page.get_by_role("button", name="申請を出す").tap()
+    expect(page.get_by_text("承認を待っています")).to_be_visible(timeout=15_000)
+    number = page.url.rsplit("/", 1)[1]
+
+    # 新しく作るので、基盤管理者にも、承認の前の準備は出ない。
+    sign_in("tanaka")
+    page.goto(f"/requests/{number}")
+    page.get_by_role("button", name="承認する").tap()
+    page.get_by_role("dialog").get_by_role("button", name="承認する").tap()
+    expect(page.get_by_text("Azure に適用しています")).to_be_visible(timeout=15_000)
+    expect(page.get_by_text("権限が効くのが遅いと 2 時間ほどかかります")).to_be_visible()
+    expect(page.get_by_role("list", name="準備のコマンド")).to_have_count(0)
+
+    sign_in("yamada")
+    page.reload()
+    expect(page.get_by_text("適用が終わりました")).to_be_visible(timeout=15_000)
+    expect(page.get_by_text("作ってから 48 時間たった後の、毎日の実行で付きます")).to_be_visible()
+    page.goto("/")
+    card = _cards(page).filter(has_text="event-site")
+    expect(card).to_contain_text("所有者")
+    expect(card).to_contain_text("Online")
+
+
 EXISTING = {
     "name": "press-site",
     "display_name": "広報サイト",
