@@ -92,6 +92,10 @@ const TEXT = defineText(
     waitingAdmin:
       "検査に通りました。変わるところと理由を確かめて、承認するか、差し戻してください。承認すると、すぐに適用が始まります。",
     waitingUser: "検査に通りました。基盤管理者が承認すると、適用が始まります。",
+    lockTitle: (days: number) =>
+      `この構成は、ログの書き出し先を、${days} 日のあいだ、消せなくします`,
+    lockBody: (days: number) =>
+      `監査のログを残すために、適用のときに、書き出し先のストレージをロックします。ロックは取り消せません。構成を元に戻しても、基盤を全部削除しても、書き出し先だけは、最後のログから ${days} 日が過ぎるまで残ります。試すだけなら、この申請を取り下げて、「不変ストレージへのログ書き出し」を無効にして出し直してください。`,
     prepareTitle: "承認の前に、サブスクリプションの準備をしてください",
     prepareWhy:
       "この申請は、すでにあるサブスクリプションを使います。承認の前に、そのサブスクリプションの所有者が、下のコマンドを 1 回実行してください。値は、入れてあります。",
@@ -220,6 +224,10 @@ const TEXT = defineText(
     waitingAdmin:
       "The checks passed. Check the changes and the reason, then approve or reject. When you approve, applying starts right away.",
     waitingUser: "The checks passed. Applying starts when a platform administrator approves.",
+    lockTitle: (days: number) =>
+      `This configuration makes the log archive impossible to delete for ${days} days`,
+    lockBody: (days: number) =>
+      `To keep the audit logs, applying it locks the storage they are exported to. A lock cannot be undone. Even if you go back to the previous configuration or destroy the whole platform, the archive stays until ${days} days after the last log. If you are only trying it out, withdraw this request and submit it again with “Log export to immutable storage” disabled.`,
     prepareTitle: "Prepare the subscription before you approve",
     prepareWhy:
       "This request uses a subscription that already exists. Before you approve, an owner of that subscription runs the commands below once. The values are already filled in.",
@@ -595,6 +603,11 @@ export function RequestDetail({ session }: { session: Session }) {
             />
           )}
           {item.prepare && <Preparation commands={item.prepare} />}
+          {item.locks !== null && (item.state === "checking" || item.state === "waiting") && (
+            <Callout tone="danger" title={text.lockTitle(item.locks)}>
+              <p>{text.lockBody(item.locks)}</p>
+            </Callout>
+          )}
           <Actions item={item} admin={session.user.admin} onChanged={changed} />
         </div>
       </article>

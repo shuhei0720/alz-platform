@@ -3,7 +3,7 @@ id: DES-007
 title: Detailed design (portal)
 status: approved
 updated: 2026-12-24
-source_hash: "7503d6975253"
+source_hash: "3b22eff5e45a"
 ---
 
 # Detailed design (portal)
@@ -304,6 +304,11 @@ sequenceDiagram
 - While a deployment or destroy is running, the next one cannot be started. Destroy also cannot be started while the vending pipeline (`vending.yaml`)
   is running on `main` (because what was destroyed would be created again and left behind).
   On the workflow side too, runs on the same branch run one at a time in order.
+- When the configuration locks the log archive, the deploy confirmation shows for how many days it cannot be deleted and how to avoid that, because
+  a lock cannot be undone ([ADR-0042](../adr/ADR-0042-log-archive.en.md)). A deployment runs with the settings on `main`, so this is decided from the
+  settings on `main`, not from the ones shipped with the portal. When they cannot be read, the screen says so. Deploying is not blocked.
+  On a deployed platform, approving a request that changes the configuration applies it right away, so a request that newly locks the archive shows
+  the same before the approval.
 - The confirmation for destroy (the top-level management group ID) is checked in 3 places: the screen, the API, and the workflow.
 - The destroy confirmation lists the resources that users placed in the network resource groups of the vended subscriptions
   (`rg-<landing zone>-network-<region>`). Destroying the platform makes the vending stack delete these resource groups with everything in them.

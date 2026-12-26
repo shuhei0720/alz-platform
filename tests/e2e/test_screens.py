@@ -2216,13 +2216,37 @@ def test_administrator_chooses_the_composition_of_the_platform(
     expect(changes).to_contain_text("プロファイル")
     expect(changes).to_contain_text("切り替え項目 › VM Insights")
     expect(changes).not_to_contain_text("変更履歴とインベントリ")
+    # デプロイ済みの基盤には、承認するとすぐに適用される。取り消せないロックは、承認の前に知らせる。
+    lock = page.get_by_text("この構成は、ログの書き出し先を、365 日のあいだ、消せなくします")
+    expect(lock).to_be_visible()
     _approve(page)
+    expect(lock).to_have_count(0)
 
     # 次に開くと、選んだ構成が入っている。
     page.goto("/requests/new/toggles")
     expect(page.get_by_label("プロファイル")).to_have_value("production")
     expect(toggles.get_by_role("checkbox", name="VM Insights")).to_be_checked()
     expect(toggles.get_by_role("checkbox", name="変更履歴とインベントリ")).not_to_be_checked()
+
+    # この構成のデプロイは、ログの書き出し先をロックする。取り消せないことを、押す前に知らせる。
+    page.goto("/admin")
+    page.get_by_role("button", name="基盤をデプロイする").click()
+    dialog = page.get_by_role("dialog", name="基盤をデプロイしますか")
+    expect(dialog).to_contain_text("ログの書き出し先を、365 日のあいだ、消せなくします")
+    expect(dialog).to_contain_text("ロックは取り消せません")
+    dialog.get_by_role("link", name="「基盤の構成を変える」").click()
+    expect(page.get_by_role("heading", level=1)).to_have_text("基盤の構成")
+
+
+@pytest.mark.req("FR-PRT-12")
+def test_deploy_dialog_stays_quiet_when_nothing_is_locked(page: Page, sign_in: Any) -> None:
+    sign_in("tanaka")
+    page.goto("/admin")
+    page.get_by_role("button", name="基盤をデプロイする").click()
+    dialog = page.get_by_role("dialog", name="基盤をデプロイしますか")
+    expect(dialog.get_by_role("button", name="デプロイを始める")).to_be_enabled()
+    expect(dialog).not_to_contain_text("取り消せない設定がないかを確かめています")
+    expect(dialog).not_to_contain_text("ロック")
 
 
 @pytest.mark.req("FR-PRT-19", "FR-PRT-27")
