@@ -133,6 +133,8 @@ class Request:
     prepare: str = ""
     """既存のサブスクリプションを使う払い出しで、承認の前に、その所有者が実行するコマンド。
     基盤管理者にだけ、承認の前の間だけ出す。要らなければ、空。"""
+    creates: bool = False
+    """サブスクリプションを新しく作る払い出しの申請か。適用に、ふだんより長くかかる。"""
 
 
 class Progress(NamedTuple):
@@ -1380,6 +1382,7 @@ class Requests:
             estimate=_estimate_from(row.get("Estimate")),
             joined=row.get("Joined"),
             stuck=stuck,
+            creates=kind == "subscription" and not (after or {}).get("subscription_id"),
         )
 
     # --- 進み具合 -----------------------------------------------------------

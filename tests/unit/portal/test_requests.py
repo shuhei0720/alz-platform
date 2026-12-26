@@ -747,6 +747,30 @@ def test_new_subscription_is_a_new_file(
     ]
 
 
+@pytest.mark.req("FR-VND-01")
+def test_request_without_a_subscription_creates_one(
+    requests: Requests, hub: demo.DemoGitHub, later: Any
+) -> None:
+    created = {key: value for key, value in NEW.items() if key != "subscription_id"}
+
+    found = requests.submit(YAMADA, "subscription", "", created, REASON)
+
+    (pull,) = hub.pulls.values()
+    written = config.parse_yaml(pull["changed"]["config/landing-zones/press-site.yaml"])
+    assert "subscription_id" not in written
+    # 適用に長くかかることを、画面が知らせる。既存のサブスクリプションの準備は、要らない。
+    assert found.creates
+    later(5)
+    seen = requests.get(TANAKA, found.id)
+    assert seen is not None and seen.creates and seen.prepare == ""
+    assert requests.approve(TANAKA, found.id).creates
+
+
+def test_only_a_new_subscription_takes_long(requests: Requests) -> None:
+    assert not requests.submit(YAMADA, "subscription", "", NEW, REASON).creates
+    assert not requests.submit(SATO, "budget", "sales-portal", {"budget": 6000}, REASON).creates
+
+
 def test_request_must_change_something_and_pass_the_checks(
     requests: Requests, hub: demo.DemoGitHub, table: demo.DemoTable
 ) -> None:
