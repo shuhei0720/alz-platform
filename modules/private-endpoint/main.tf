@@ -28,6 +28,12 @@ resource "azapi_resource" "endpoint" {
   # 同じサブネットへの変更は、1 つずつ。相手が、ほかの変更の途中だと断られるので、待ってやり直す。
   locks = [var.subnet_id]
   retry = { error_message_regex = concat(var.retry_errors, local.retry_busy) }
+
+  # 相手（Cosmos DB など）によっては、10 分を超える（実環境で確認）。
+  timeouts {
+    create = "60m"
+    delete = "60m"
+  }
 }
 
 resource "azapi_resource_action" "dns" {

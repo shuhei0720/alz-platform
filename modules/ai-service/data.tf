@@ -102,6 +102,12 @@ resource "azapi_resource" "cosmos" {
     }
   }
 
+  # 消すのに 12 分かかった（実環境で確認）。
+  timeouts {
+    create = "60m"
+    delete = "60m"
+  }
+
   # リージョンの名前は、Azure が表示名（Japan East）にして返す。
   lifecycle {
     ignore_changes = [body.properties.locations]
@@ -151,6 +157,12 @@ resource "azapi_resource" "search" {
         }
       }
     }
+  }
+
+  # 作るのに 17 分かかった（実環境で確認）。
+  timeouts {
+    create = "90m"
+    delete = "60m"
   }
 
   # サービス全体の鍵は、azapi が持つ定義にまだない（プレビュー）。
