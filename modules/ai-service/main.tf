@@ -52,6 +52,9 @@ locals {
   # 同じ Foundry や API Management の中の変更は、1 つずつしか通らない。
   retry_foundry = ["RequestConflict", "AnotherOperationInProgress"]
   retry_gateway = ["ServiceLocked", "PreconditionFailed", "AnotherOperationInProgress"]
+  # 適用除外（stacks/landing-zones の exemptions.tf）を作った直後は、効いたり効かなかったりする（実環境で確認）。
+  # 除外した 1 本に断られたときだけ、待ってやり直す。
+  retry_exempted = ["Deny-Apim-Sku-Vnet"]
 }
 
 # 作った時刻。名前の番号に使う。後から変えない。

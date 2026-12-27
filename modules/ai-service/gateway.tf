@@ -117,7 +117,7 @@ resource "azapi_resource" "gateway" {
   }
 
   response_export_values = ["identity.principalId", "properties.gatewayUrl"]
-  retry                  = { error_message_regex = var.retry_errors }
+  retry                  = { error_message_regex = concat(var.retry_errors, local.retry_exempted) }
 
   timeouts {
     create = "90m"
@@ -162,7 +162,7 @@ resource "azapi_update_resource" "gateway_closed" {
   }
 
   response_export_values = []
-  retry                  = { error_message_regex = concat(var.retry_errors, local.retry_gateway) }
+  retry                  = { error_message_regex = concat(var.retry_errors, local.retry_gateway, local.retry_exempted) }
 
   timeouts {
     create = "60m"
