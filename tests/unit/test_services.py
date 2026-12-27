@@ -123,12 +123,13 @@ def test_users_are_read_from_the_place_they_are_written() -> None:
 
 
 @pytest.mark.req("FR-VND-11", "FR-GOV-04")
-def test_the_gateway_exemption_covers_one_policy_in_the_ai_resource_group() -> None:
-    """AI の入口に要る適用除外は、AI のリソースグループの、1 本のポリシーだけであること。"""
+def test_the_gateway_exemption_covers_two_policies_in_the_ai_resource_group() -> None:
+    """AI の入口に要る適用除外は、AI のリソースグループの、2 本のポリシーだけであること。"""
     zone = _zone({"users": [_user()]}, exemptions=[{"name": "mine"}])
     [exemption] = services.exemptions("shop", zone)
     assert exemption["resource_group"] == naming.ai_resource_group("shop") == "rg-shop-ai"
-    assert len(exemption["policies"]) == 1
+    # 1 本は SKU の一覧にない。もう 1 本は、この SKU にない口を閉じる修復で、毎回失敗する。
+    assert exemption["policies"] == ["Deny-Apim-Sku-Vnet", "Dine-Apim-Public-NetworkAccess"]
     assert [item["name"] for item in services.with_exemptions("shop", zone)["exemptions"]] == [
         "mine",
         exemption["name"],
