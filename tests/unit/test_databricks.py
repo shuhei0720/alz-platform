@@ -263,8 +263,14 @@ def test_a_policy_that_stays_is_reported(
     monkeypatch.setattr("alzkit.databricks.remove_policies", lambda *_: left)
     monkeypatch.setattr("alzkit.credential.default_credential", lambda tenant: Credential())
     command = ["databricks", "remove-policies", "shop", "--account", ACCOUNT]
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"resources": []})))
     assert main(["--root", str(scratch_repo.root), *command]) == 0
     assert "::warning::" in capsys.readouterr().out
+
+    # 一式がまだあれば、触らない（一式だけを外したときも、払い出しごと消したときも、同じ手順が動く）。
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(_state(attached=True))))
+    assert main(["--root", str(scratch_repo.root), *command]) == 0
+    assert capsys.readouterr().out == ""
 
 
 @pytest.mark.req("FR-VND-16")

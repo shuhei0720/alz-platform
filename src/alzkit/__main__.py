@@ -364,7 +364,11 @@ def _databricks(paths: RepoPaths, args: argparse.Namespace) -> int:
     from alzkit import databricks
     from alzkit.credential import default_credential
 
+    # まだ何も適用していない払い出しの state は、空。
+    state = json.loads(sys.stdin.read() or "{}")
     if args.databricks_command == "remove-policies":
+        if databricks.workspace(state) is not None:
+            return 0  # 一式は、まだある。
         platform = config.load(paths.config)
         credential = default_credential(platform.tenant_id)
         if left := databricks.remove_policies(credential, args.account, args.instance):
@@ -373,8 +377,6 @@ def _databricks(paths: RepoPaths, args: argparse.Namespace) -> int:
                 f"（{', '.join(left)}）。残っても、何にも効きません。"
             )
         return 0
-    # まだ何も適用していない払い出しの state は、空。
-    state = json.loads(sys.stdin.read() or "{}")
     if args.databricks_command == "step":
         definition = config.read_landing_zones(paths.config).get(args.instance, {})
         print(databricks.step(definition, state))
@@ -728,7 +730,7 @@ def _parser() -> argparse.ArgumentParser:
         "wait-account: パイプラインの ID が、アカウントの管理者になるまで待つ。"
         "wait-workspace: 通信の決まりが、ワークスペースに行き渡るまで待つ。"
         "tainted: 作りかけの印が付いたもの（作った直後の読み取りを断られたもの）のアドレス。"
-        "remove-policies: 消した払い出しの、通信の決まりを消す（state は読まない）",
+        "remove-policies: 一式を消した払い出しの、通信の決まりを消す（あれば何もしない）",
     )
     databricks_parser.add_argument("instance", help="払い出しの名前")
     databricks_parser.add_argument(

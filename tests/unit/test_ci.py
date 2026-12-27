@@ -1832,10 +1832,12 @@ def test_databricks_account_is_waited_for_before_the_rest_is_planned(repo: RepoP
         ("databricks_workspace_network_option", "this"),
     ):
         assert f'resource "{kind}" "{name}" {{' in text
-    # 削除では、待たない。通信の決まりは、最後に消す。
+    # 削除では、待たない。通信の決まりは、最後に消す。一式だけを外した適用でも、消す。
     assert run.index('"$MODE" = destroy') < run.index(order[0])
-    cleanup = steps[names.index("Clean up what the destroy leaves behind")]["run"]
-    assert "alzkit databricks remove-policies" in cleanup
+    cleanup = steps[names.index("Clean up the network rules of Databricks")]
+    assert names.index("Apply") < steps.index(cleanup)
+    assert cleanup["if"] == "env.TF_VAR_databricks_account_id != ''"
+    assert "alzkit databricks remove-policies" in cleanup["run"]
 
 
 def test_new_subscription_command_prints_the_step(

@@ -3,7 +3,7 @@ id: DES-006
 title: Detailed design (vending)
 status: approved
 updated: 2026-12-27
-source_hash: "7aca0a14fe21"
+source_hash: "9abd32ebf029"
 ---
 
 # Detailed design (vending)
@@ -616,7 +616,7 @@ services:
 - The identity used for the plan of a pull request cannot read inside Databricks. For landing zones that already have the set, the plan
   compares the state with the definition. Differences from the real resources are checked before applying and by the daily run.
 - The network rules cannot be deleted for a while after the workspace is deleted. Terraform leaves them, and the pipeline deletes them at the
-  end of a cancellation.
+  end of a cancellation, or of an apply that removes the set.
 - A request can neither remove the set, switch it between shared and dedicated, nor stop a team from using it, because the data inside would
   be lost.
 

@@ -552,15 +552,19 @@ jobs:
           WOKEN: ${{ steps.capacity.outputs.woken }}
         run: uv run alzkit capacity sleep "$WOKEN"
 
-      # Defender for Cloud が有料のプランの間に自分で作ったもの、払い出しのタグ、Databricks のアカウントにある
-      # 通信の決まり。スタックを消しても残る。
+      # Defender for Cloud が有料のプランの間に自分で作ったものと、払い出しのタグ。スタックを消しても残る。
       - name: Clean up what the destroy leaves behind
         if: inputs.mode == 'destroy'
+        run: uv run alzkit leftovers after "$STACK" --instance "$INSTANCE"
+
+      # Databricks の通信の決まりは、会社のアカウントにあり、一式だけを外しても、払い出しごと消しても残る。
+      # ワークスペースがまだあれば、何もしない。
+      - name: Clean up the network rules of Databricks
+        if: env.TF_VAR_databricks_account_id != ''
+        working-directory: stacks/${{ inputs.stack }}
         run: |
-          uv run alzkit leftovers after "$STACK" --instance "$INSTANCE"
-          if [ -n "${TF_VAR_databricks_account_id:-}" ]; then
+          terraform state pull |
             uv run alzkit databricks remove-policies "$INSTANCE" --account "$TF_VAR_databricks_account_id"
-          fi
 
       # 割り当てより前からあるリソース（サブスクリプションそのものを含む）を、修復タスクで直す。
       - name: Remediate
