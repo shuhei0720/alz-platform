@@ -3,7 +3,7 @@ id: DES-006
 title: Detailed design (vending)
 status: approved
 updated: 2026-12-27
-source_hash: "9abd32ebf029"
+source_hash: "0fb6a7271409"
 ---
 
 # Detailed design (vending)
@@ -567,7 +567,8 @@ services:
 
 - The teams that use it are written as `data: true` in the team definition for the shared set, and in `services.data.users` for a dedicated
   set. In both cases, each team gets one workspace, "`<display name of the team> (<name of the landing zone>)`", with the group of the team
-  as its administrator. What is made inside belongs to the team.
+  as its administrator. What is made inside belongs to the team. Two workspaces cannot have the same name, so a request is refused when two
+  teams that use the same set have the same display name.
 - When hours are written, Logic Apps start the capacity at the start time on weekdays and stop it at the stop time every day. The capacity
   is not charged while it is stopped.
 - While the capacity is stopped, creating workspaces and changing the size are refused. The vending pipeline reads the plan it is going to
@@ -598,7 +599,7 @@ services:
 |:--|:--|
 | Workspace | Serverless. Neither virtual machines nor a VNet are created in the subscription |
 | Storage | One container for each team. Access with keys is turned off, the data is encrypted with the company's own key, and a network security perimeter closes it |
-| Catalog of the team | The place for data. `<team>` in the shared set, `<landing zone>_<team>` in a dedicated one (`-` becomes `_`). Only the group of the team can use it |
+| Catalog of the team | The place for data. `<team>` in the shared set, `<landing zone>_<team>` in a dedicated one (`-` becomes `_`). A request whose name is already used in the company is refused. Only the group of the team can use it |
 | SQL compute of the team | Named after the team. One cluster only; it stops after 5 minutes without use |
 | Network rules | From the compute to the outside, only `hosts`. From tools on users' computers, only `client_ranges`. The screens open from anywhere (sign-in is needed) |
 
