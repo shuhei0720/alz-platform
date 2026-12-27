@@ -3,7 +3,7 @@ id: DES-006
 title: Detailed design (vending)
 status: approved
 updated: 2026-12-27
-source_hash: "7859a7f41b98"
+source_hash: "a1a1c760f5af"
 ---
 
 # Detailed design (vending)
@@ -613,7 +613,7 @@ services:
   stops with the reason, and "Retry what failed" goes on from there.
 - Until the network rules have taken effect everywhere (usually within an hour, according to the Databricks documentation), the same call is
   refused at one time and accepted at another. Only when it is refused, the pipeline waits a minute and repeats the plan, the checks and the
-  apply from where it stopped (`uv run alzkit ci retry-databricks`, for up to an hour).
+  apply from where it stopped (`uv run alzkit ci reapply`, for up to an hour).
 - The identity used for the plan of a pull request cannot read inside Databricks. For landing zones that already have the set, the plan
   compares the state with the definition. Differences from the real resources are checked before applying and by the daily run.
 - The network rules cannot be deleted for a while after the workspace is deleted. Terraform leaves them, and the pipeline deletes them at the
