@@ -420,10 +420,10 @@ jobs:
               exit "$code"
             fi
           }
-          # none（一式がない）、first（通信の決まりを、まだ付けていない）、ready（付けてある）
+          # none（一式がない）、first（通信の決まりを、まだ付けていない）、ready（付けてある）、remove（定義から外した）
           step=$(databricks step)
           if [ "$step" = none ]; then exit 0; fi
-          if [ "$MODE" = destroy ]; then databricks account >> "$GITHUB_ENV"; exit 0; fi
+          if [ "$MODE" = destroy ] || [ "$step" = remove ]; then databricks account >> "$GITHUB_ENV"; exit 0; fi
           if [ "$step" = first ]; then first azapi_resource.workspace; fi
           account=$(databricks wait-account)
           echo "$account" >> "$GITHUB_ENV"

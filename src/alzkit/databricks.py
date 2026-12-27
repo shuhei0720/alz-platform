@@ -81,17 +81,17 @@ def workspace(state: Mapping[str, Any]) -> Workspace | None:
 def step(definition: Mapping[str, Any], state: Mapping[str, Any]) -> str:
     """適用の前にすること。
 
-    none（一式がない）、first（通信の決まりを、まだ付けていない）、ready（付けてある）。
-    定義にはないが、まだ作ったものが残っているときも、ready（消すのに、アカウントが要る）。
+    none（一式がない）、first（通信の決まりを、まだ付けていない）、ready（付けてある）、
+    remove（定義から外したが、まだ残っている。最初の設定が済む前に外したときも、待たずに消せる）。
     """
-    if any(
+    if "databricks" not in definition.get("services", {}):
+        return "none" if workspace(state) is None else "remove"
+    attached = any(
         resource["type"] == "databricks_workspace_network_option"
         for resource in state.get("resources", [])
         if str(resource.get("module", "")).startswith(MODULE)
-    ):
-        return "ready"
-    wanted = "databricks" in definition.get("services", {})
-    return "first" if wanted or workspace(state) is not None else "none"
+    )
+    return "ready" if attached else "first"
 
 
 def tainted(state: Mapping[str, Any]) -> list[str]:

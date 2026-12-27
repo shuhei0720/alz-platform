@@ -94,9 +94,10 @@ def _client(company: Callable[[httpx.Request], httpx.Response], waits: list[floa
         (WANTED, {}, "first"),
         # ワークスペースを作ったところで止まった（人の手続きが、時間までに終わらなかった）。
         (WANTED, _state(), "first"),
-        ({}, _state(), "first"),
         (WANTED, _state(attached=True), "ready"),
-        ({}, _state(attached=True), "ready"),
+        # 外したときは、待たずに消す。最初の設定が済む前でも、同じ。
+        ({}, _state(), "remove"),
+        ({}, _state(attached=True), "remove"),
     ],
 )
 def test_step_tells_how_far_the_first_setup_went(
@@ -190,7 +191,7 @@ def test_command_writes_only_the_variable_to_standard_output(
     assert run("account", "") == ""
     assert made == []
     state = json.dumps(_state())
-    assert run("step", state) == "first\n"
+    assert run("step", state) == "remove\n"
     assert run("account", state) == f"TF_VAR_databricks_account_id={ACCOUNT}\n"
     assert run("wait-account", state) == f"TF_VAR_databricks_account_id={ACCOUNT}\n"
     assert run("wait-workspace", state) == ""
