@@ -41,7 +41,7 @@ _CLOSED: tuple[tuple[str, str, Mapping[str, Any]], ...] = (
     (
         "Microsoft.Storage/storageAccounts",
         "2026-09-01",
-        {"publicNetworkAccess": "SecuredByPerimeter", "allowSharedKeyAccess": False},
+        {"publicNetworkAccess": "Disabled", "allowSharedKeyAccess": False},
     ),
     ("Microsoft.KeyVault/vaults", "2026-02-01", {"publicNetworkAccess": "Disabled"}),
 )

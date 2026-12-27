@@ -3,7 +3,7 @@ id: ADR-0053
 title: Build a complete set of AI services from the landing zone definition. Share one in the company, and place dedicated ones where needed
 status: approved
 updated: 2026-12-27
-source_hash: "90725bb36765"
+source_hash: "8e69f31234e5"
 ---
 
 # ADR-0053: Build a complete set of AI services from the landing zone definition. Share one in the company, and place dedicated ones where needed
@@ -95,7 +95,8 @@ it costs money even when nobody uses it.
   identity of the project. If the storage account is only set to "no public access", this write is refused and files
   cannot be added (confirmed in a real environment).
 - The storage account is surrounded by a network security perimeter (free of charge). Only managed identities of the
-  same subscription get through. The guardrails accept this form (`SecuredByPerimeter`), so no exemption is added.
+  same subscription get through. The storage account itself stays set to no public access, so no
+  exemption is added.
 
 ### Records of what agents do
 

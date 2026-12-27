@@ -76,6 +76,16 @@ locals {
       { for id in project.builders : "${name}/builder/${id}" => { project = name, principal = id, type = "ServicePrincipal" } },
     )
   ]...)
+  # 場所で絞る操作。ロールにない操作を条件に書くと、割り当てが断られる（実環境で確認）。
+  # 置き場にある名前の一覧（catalog）は、取り込みのロールにだけある。
+  registry_scoped = {
+    repository_reader = ["Microsoft.ContainerRegistry/registries/repositories/*"]
+    repository_writer = ["Microsoft.ContainerRegistry/registries/repositories/*"]
+    registry_importer = [
+      "Microsoft.ContainerRegistry/registries/repositories/*",
+      "Microsoft.ContainerRegistry/registries/catalog/read",
+    ]
+  }
   registry_roles = var.registry ? merge(
     { for item in flatten([
       for key, writer in local.registry_writers : [
@@ -106,8 +116,7 @@ resource "azapi_resource" "registry_role" {
       {
         conditionVersion = "2.0"
         condition = join(" ", [
-          "(!(ActionMatches{'Microsoft.ContainerRegistry/registries/repositories/*'})",
-          "AND !(ActionMatches{'Microsoft.ContainerRegistry/registries/catalog/read'}))",
+          "(${join(" AND ", [for action in local.registry_scoped[each.value.role] : "!(ActionMatches{'${action}'})"])})",
           "OR (@Request[Microsoft.ContainerRegistry/registries/repositories:name]",
           "StringStartsWithIgnoreCase '${each.value.project}/')",
         ])

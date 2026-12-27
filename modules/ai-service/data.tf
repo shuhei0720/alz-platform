@@ -26,8 +26,9 @@ resource "azapi_resource" "storage" {
       defaultToOAuthAuthentication = true
       allowCrossTenantReplication  = false
       allowedCopyScope             = "AAD"
-      # 閉じたまま、Foundry の通信だけを通す境界（perimeter.tf）で守る。
-      publicNetworkAccess = "SecuredByPerimeter"
+      # Foundry の通信だけは、ストレージを囲む境界（perimeter.tf）が通す。
+      # SecuredByPerimeter と書いても、ガードレールが Disabled に書き換える（実環境で確認）。
+      publicNetworkAccess = "Disabled"
       isSftpEnabled       = false
       isLocalUserEnabled  = false
       # キーは使わない（共有キーは禁止）が、ガードレールがキーの期限を求める。
