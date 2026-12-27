@@ -730,7 +730,7 @@ def _parser() -> argparse.ArgumentParser:
         "wait-account: パイプラインの ID が、アカウントの管理者になるまで待つ。"
         "wait-workspace: 通信の決まりが、ワークスペースに行き渡るまで待つ。"
         "tainted: 作りかけの印が付いたもの（作った直後の読み取りを断られたもの）のアドレス。"
-        "remove-policies: 一式を消した払い出しの、通信の決まりを消す（あれば何もしない）",
+        "remove-policies: 一式を消した後に、残った通信の決まりを消す",
     )
     databricks_parser.add_argument("instance", help="払い出しの名前")
     databricks_parser.add_argument(

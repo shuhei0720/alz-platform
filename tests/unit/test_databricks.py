@@ -267,7 +267,7 @@ def test_a_policy_that_stays_is_reported(
     assert main(["--root", str(scratch_repo.root), *command]) == 0
     assert "::warning::" in capsys.readouterr().out
 
-    # 一式がまだあれば、触らない（一式だけを外したときも、払い出しごと消したときも、同じ手順が動く）。
+    # 一式がまだあれば、触らない（ふつうの適用の最後にも、同じ手順が動く）。
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(_state(attached=True))))
     assert main(["--root", str(scratch_repo.root), *command]) == 0
     assert capsys.readouterr().out == ""
