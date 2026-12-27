@@ -314,10 +314,18 @@ def _remediate(paths: RepoPaths, *, skip_evaluation: bool) -> int:
         print(f"{result.state:<10} {result.target.label}（{count}）")
     for target in outcome.held_back:
         print(f"{'後回し':<10} {target.label}（{target.resources} 件。AMBA の置き場所がまだない）")
-    failed = [result for result in results if not result.succeeded]
-    later = len(outcome.held_back)
-    print(f"\n修復タスク: {len(results)} 件（失敗 {len(failed)} 件、次の実行に回す {later} 件）")
-    return 1 if failed else 0
+    ours, others = outcome.failures(platform)
+    for result in others:
+        print(
+            "::warning title=払い出したサブスクリプションの修復::"
+            f"ポリシーの修復で直せないものがありました: {result.target.label}。"
+            "基盤の実行は、このまま進めます。"
+            "理由は、Azure portal の「ポリシー」→「修復」で読めます。"
+            "利用者のリソースの作り方が理由なら、ポータルのポリシーの画面を見て、利用者が直します。"
+        )
+    failed, later = len(ours) + len(others), len(outcome.held_back)
+    print(f"\n修復タスク: {len(results)} 件（失敗 {failed} 件、次の実行に回す {later} 件）")
+    return 1 if ours else 0
 
 
 def _capacity(paths: RepoPaths, args: argparse.Namespace) -> int:

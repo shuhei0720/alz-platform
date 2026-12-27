@@ -3,7 +3,7 @@ id: DES-006
 title: Detailed design (vending)
 status: approved
 updated: 2026-12-27
-source_hash: "9bcd473befda"
+source_hash: "0a8937c1c4dc"
 ---
 
 # Detailed design (vending)
@@ -542,8 +542,9 @@ Unlike other resources of the users, the platform keeps its configuration after 
   reach it through the firewall (the platform adds a rule that allows HTTPS to the AI endpoints). It can be used from landing zones in the
   same region that are connected to the hub, and from on-premises.
 - The cost limit counts calls from apps and agents built on the Foundry screens together, per project.
-- API Management is Standard v2. One policy of the assignment `Enforce-GR-APIM0` allows only the SKUs that can join a VNet and does not
-  know this SKU, so that one policy is exempted, only for `rg-<name>-ai`.
+- API Management is Standard v2. Two policies of the assignment `Enforce-GR-APIM0` are exempted, only for `rg-<name>-ai`. The policy that
+  allows only the SKUs that can join a VNet does not know this SKU. The automatic remediation that closes the old management endpoint
+  always fails, because this SKU does not have that endpoint.
 - A request can neither remove the set nor switch it between shared and dedicated, because conversations and files would be lost. To remove
   it, a platform administrator writes it in `config/destroy-allowlist.yaml`.
 - Azure decides the quota of the models (tokens per minute) for each subscription. In a new subscription, the quota of many models can be 0.
