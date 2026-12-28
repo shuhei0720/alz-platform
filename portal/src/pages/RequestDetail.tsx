@@ -162,6 +162,9 @@ const TEXT = defineText(
     prepareCopyFailed: "コピーできませんでした。上のコマンドを選んで、コピーしてください。",
     applyingEntra: "Entra ID に適用しています",
     applyingAzure: "Azure に適用しています",
+    savingTitle: "設定を変えています",
+    savingPlatform:
+      "基盤はデプロイされていないので、Azure には何も作りません。パイプラインが、新しい設定で動くかだけを確かめています。10 分ほどかかります。",
     approved: (who: string) => `${who} が承認しました。`,
     applyingPlatform:
       "基盤のパイプラインが、適用しています。変わるところが多いと、30 分ほどかかります。",
@@ -172,8 +175,14 @@ const TEXT = defineText(
       "払い出しのパイプラインが、サブスクリプションを新しく作り、作ったものの権限が Azure で効くのを待ってから、残りを適用しています。ふつうは 15 分ほど、権限が効くのが遅いと 2 時間ほどかかります。待っていれば、自動で進みます。",
     doneTitle: "適用が終わりました",
     approvedAnd: (who: string) => `${who} が承認し、`,
-    donePlatform:
-      "基盤の設定が変わりました。基盤がデプロイされていれば、Azure にも適用されています（されていなければ、次のデプロイで反映されます）。",
+    donePlatform: "基盤の設定が変わりました。Azure にも適用されています。",
+    savedTitle: "設定を変えました（基盤はデプロイされていません）",
+    savedPlatform: (link: ReactNode) => (
+      <>
+        基盤の設定が変わりました。基盤がないので、Azure にはまだ反映していません。{link}
+        の画面で「基盤をデプロイする」を押すと、この設定で作られます。
+      </>
+    ),
     doneTeam: "Entra ID に適用されました。チームの画面で確かめられます。",
     doneLandingZone: "Azure に適用されました。",
     doneNew:
@@ -344,6 +353,9 @@ const TEXT = defineText(
     prepareCopyFailed: "Could not copy. Select the commands above and copy them.",
     applyingEntra: "Applying to Entra ID",
     applyingAzure: "Applying to Azure",
+    savingTitle: "Changing the settings",
+    savingPlatform:
+      "The platform is not deployed, so nothing is created in Azure. The pipeline only checks that the new settings work. It takes about 10 minutes.",
     approved: (who: string) => `${who} approved it. `,
     applyingPlatform:
       "The platform pipeline is applying it. With many changes, it takes about 30 minutes.",
@@ -355,8 +367,15 @@ const TEXT = defineText(
       "The vending pipeline creates the new subscription, waits until its permissions take effect in Azure, and then applies the rest. It usually takes about 15 minutes, or about 2 hours if the permissions take effect slowly. It goes on by itself while you wait.",
     doneTitle: "Applying finished",
     approvedAnd: (who: string) => `${who} approved it, and `,
-    donePlatform:
-      "the platform settings were changed. If the platform is deployed, the change is also applied to Azure (if not, it is applied at the next deployment). ",
+    donePlatform: "the platform settings were changed. The change is also applied to Azure. ",
+    savedTitle: "Settings changed (the platform is not deployed)",
+    savedPlatform: (link: ReactNode) => (
+      <>
+        the platform settings were changed. There is no platform, so nothing is changed in Azure
+        yet. Choose “Deploy the platform” on the {link} page to create the platform with these
+        settings.{" "}
+      </>
+    ),
     doneTeam: "it was applied to Entra ID. You can check it on the team page. ",
     doneLandingZone: "it was applied to Azure. ",
     doneNew:
@@ -697,6 +716,7 @@ export function RequestDetail({ session }: { session: Session }) {
               item={item}
               admin={session.user.admin}
               repository={session.platform.repository}
+              deployed={session.platform.deployed}
               onReceive={receive}
               onChanged={changed}
             />
@@ -819,6 +839,7 @@ function Guide({
   item,
   admin,
   repository,
+  deployed,
   onReceive,
   onChanged,
 }: {
@@ -826,6 +847,8 @@ function Guide({
   admin: boolean;
   /** GitHub のリポジトリ（owner/name）。 */
   repository: string;
+  /** 基盤がデプロイされているか。されていなければ、設定の申請は、Azure を変えない。 */
+  deployed: boolean;
   onReceive: () => Promise<void>;
   onChanged: (item: RequestItem) => void;
 }) {
@@ -895,6 +918,16 @@ function Guide({
         </Callout>
       );
     case "applying":
+      if (item.platform && !deployed) {
+        return (
+          <Callout title={text.savingTitle}>
+            <p>
+              {text.approved(item.decided_by)}
+              {text.savingPlatform}
+            </p>
+          </Callout>
+        );
+      }
       return (
         <Callout title={item.team ? text.applyingEntra : text.applyingAzure}>
           <p>
@@ -910,6 +943,17 @@ function Guide({
         </Callout>
       );
     case "done":
+      if (item.platform && !deployed) {
+        return (
+          <Callout title={text.savedTitle}>
+            <p>
+              {text.approvedAnd(item.decided_by)}
+              {text.savedPlatform(<Link to="/admin">{text.adminLink}</Link>)}
+              {admin && github}
+            </p>
+          </Callout>
+        );
+      }
       return (
         <Callout title={text.doneTitle}>
           <p>
