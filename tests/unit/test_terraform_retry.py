@@ -596,3 +596,28 @@ def test_links_to_shared_network_resources_wait_for_other_changes(repo: RepoPath
     assert failing == set()
     # 探し方が合っていることの確認。
     assert waiting >= {"dns_link", "custom_dns_link", "forwarding_link", "member"}
+
+
+# ハブの VNet と、そこに付くもの。1 つを変えている途中は、ほかの変更と削除が断られることがある。
+ON_THE_HUB = re.compile(
+    r"Microsoft\.Network/(virtualNetworks|networkSecurityGroups|routeTables|publicIPAddresses"
+    r"|azureFirewalls|virtualNetworkGateways|bastionHosts|dnsResolvers/[a-z]+Endpoints"
+    r"|[A-Za-z]+/virtualNetworkLinks)[/@]"
+)
+
+
+def test_everything_on_the_hub_waits_for_other_changes(repo: RepoPaths) -> None:
+    waiting: set[str] = set()
+    failing: set[str] = set()
+    for path in sorted((repo.root / "stacks" / "connectivity").glob("*.tf")):
+        lines = path.read_text(encoding="utf-8").splitlines()
+        for index, line in enumerate(lines):
+            if found := re.match(r'^resource "azapi_resource" "([a-z0-9_]+)"', line):
+                block = _statement(lines, index)
+                if ON_THE_HUB.search(block):
+                    waits = "local.retry_vnet_busy" in block
+                    (waiting if waits else failing).add(found.group(1))
+
+    assert failing == set()
+    # 探し方が合っていることの確認。
+    assert waiting >= {"hub", "hub_subnet", "hub_nsg", "gateway_routes", "public_ip", "firewall"}
