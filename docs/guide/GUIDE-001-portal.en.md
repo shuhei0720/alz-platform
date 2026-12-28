@@ -3,7 +3,7 @@ id: GUIDE-001
 title: Using the portal
 status: approved
 updated: 2026-12-27
-source_hash: "8282c0c6b299"
+source_hash: "6445cebbc240"
 ---
 
 # Using the portal
@@ -501,6 +501,10 @@ If you check "Shared in the company", it becomes the one shared by the company. 
 - For apps: set the endpoint to `https://<AI gateway>/openai/v1` and use the OpenAI SDK as is.
   Instead of a key, pass a token obtained with a managed identity (or an app registration). The scope is `https://ai.azure.com/.default`.
   Apps not written in the request are refused with 403.
+- To call from an app on a VM: name the client ID of the managed identity you wrote in the request when you get the token
+  (the environment variable `AZURE_CLIENT_ID`, or `ManagedIdentityCredential(client_id="…")`). The platform's policy adds a
+  system-assigned identity to VMs, for attestation. Without the client ID, that one is used, and the call is refused
+  with 403.
 - To run agents as containers: build the image in GitHub Actions and import it into the registry of the AI services ("Store a container image" below).
 - When something goes wrong: open "Traces" of the agent in the Foundry portal to see what it did and why it failed. You see only what belongs to your team.
 

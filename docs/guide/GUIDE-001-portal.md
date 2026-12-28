@@ -500,6 +500,9 @@ az network private-dns record-set a add-record --subscription <接続用サブ�
 - アプリから呼ぶとき: 接続先を `https://<AI の入口>/openai/v1` にして、OpenAI の SDK をそのまま使います。
   鍵の代わりに、マネージド ID（かアプリの登録）で取ったトークンを渡します（スコープは `https://ai.azure.com/.default`）。
   申請に書いていないアプリは、403 で断られます。
+- VM のアプリから呼ぶとき: 申請に書いたマネージド ID のクライアント ID を指定して、トークンを取ります
+  （環境変数 `AZURE_CLIENT_ID` か、`ManagedIdentityCredential(client_id="…")`）。VM には、基盤のポリシーが、
+  証明のためのシステム割り当ての ID を足します。指定しないと、そちらの ID で呼ぶことになり、403 で断られます。
 - エージェントをコンテナーで動かすとき: GitHub Actions でイメージを作り、AI の一式の置き場に取り込みます（下の「コンテナーのイメージを置く」）。
 - うまくいかないとき: Foundry の画面で、エージェントの「Traces」を開くと、動きと失敗の理由を見られます。見られるのは、自分のチームの分だけです。
 
