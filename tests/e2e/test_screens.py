@@ -2152,6 +2152,8 @@ def test_shared_databricks_is_requested_with_its_first_setup_and_a_team_starts_t
     expect(steps.nth(0).get_by_role("link")).to_have_attribute(
         "href", "https://adb-1234567890123456.7.azuredatabricks.net"
     )
+    # ワークスペースの権限がない管理者には、断りの画面が出る。止まらずに、次へ進めること。
+    expect(steps.nth(0)).to_contain_text("Unable to view page")
     expect(steps.nth(1).get_by_role("link")).to_have_attribute(
         "href", "https://accounts.azuredatabricks.net"
     )
