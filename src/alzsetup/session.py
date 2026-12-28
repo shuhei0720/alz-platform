@@ -173,6 +173,7 @@ class Session:
             scopes = azure.billing_scopes(arm)
             scope = self._billing_scope(arm)
             installed = [] if self.own or not subscriptions else unseed.installed(arm)
+        domains = azure.domains(self.graph)
         if scope and scope not in {item["id"] for item in scopes}:
             scopes.append({"id": scope, "name": t("いまの請求先", "The current billing scope")})
         found = settings.current_answers(paths) | {"billing_scope": scope}
@@ -184,13 +185,15 @@ class Session:
                 "subscriptions": dict.fromkeys(settings.ROLES, ""),
                 "regions": [{"name": first, "address_space": "10.10.0.0/16"}],
                 "contacts": [person.contact] if "@" in person.contact else [],
-                "user_domain": "",
+                # 「使わない」のまま、気づかずに進ませない。選べるものがあれば、選んでもらう。
+                "user_domain": None if domains else "",
+                "billing_scope": None if scopes else "",
             }
         return {
             "subscriptions": subscriptions,
             "regions": regions,
             "billing_scopes": scopes,
-            "domains": azure.domains(self.graph),
+            "domains": domains,
             "installed": installed,
             "answers": asdict(self.answers) if self.answers else found,
         }
