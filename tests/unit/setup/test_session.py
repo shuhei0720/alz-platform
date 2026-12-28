@@ -36,9 +36,9 @@ def _answers(page: PageSide) -> dict[str, Any]:
     answers: dict[str, Any] = page.ask("options")["answers"]
     ids = list(SUBSCRIPTIONS)
     answers["subscriptions"] = dict(zip(answers["subscriptions"], ids, strict=False))
-    # 請求先とドメインも、選ぶまで進めない。ここでは「使わない」を選ぶ。
-    unset = [name for name in ("billing_scope", "user_domain") if answers[name] is None]
-    return answers | dict.fromkeys(unset, "")
+    if answers["user_domain"] is None:  # 選ぶまで進めない。ここでは「使わない」を選ぶ。
+        answers["user_domain"] = ""
+    return answers
 
 
 @pytest.mark.req("FR-SET-02", "FR-SET-04")
@@ -86,8 +86,9 @@ def test_values_of_the_original_environment_are_not_offered(
     answers = start().ask("options")["answers"]
     assert set(answers["subscriptions"].values()) == {""}
     assert answers["contacts"] == ["admin@contoso.onmicrosoft.com"]
-    # 「使わない」のまま、気づかずに進ませない。選ぶものがあれば、選ぶまで進めない。
-    assert answers["user_domain"] is None and answers["billing_scope"] is None
+    # 「使わない」のまま、気づかずに進ませない。1 つしかない請求先は、入れておく。
+    assert answers["user_domain"] is None
+    assert answers["billing_scope"] == SECTION
 
 
 @pytest.mark.req("FR-SET-02")
@@ -98,6 +99,12 @@ def test_billing_scope_and_domain_are_not_left_unchosen(
     unchosen = dict.fromkeys(("billing_scope", "user_domain"))
     faults = page.ask("check", **(_answers(page) | unchosen))["faults"]
     assert [fault["field"] for fault in faults] == ["billing_scope", "user_domain"]
+
+
+@pytest.mark.parametrize(("names", "chosen"), [("", ""), ("a", "a"), ("ab", None)])
+def test_only_billing_scope_is_chosen_from_the_start(names: str, chosen: str | None) -> None:
+    """2 つ以上あるときは、払う相手を勝手に決めない。"""
+    assert module._default_scope([{"id": name, "name": name} for name in names]) == chosen
 
 
 @pytest.mark.req("FR-SET-02")

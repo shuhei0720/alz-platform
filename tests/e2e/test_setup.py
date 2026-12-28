@@ -67,12 +67,11 @@ DOMAIN = "ポータルから作るアカウントのドメイン"
 
 
 def _choose_settings(page: Page) -> None:
-    """選ぶまで進めないものを、選ぶ。請求先とドメインは、選んでいなければ「使わない」にする。"""
+    """選ぶまで進めないものを、選ぶ。ドメインは、選んでいなければ「使わない」にする。"""
     _choose_subscriptions(page)
-    for name in (BILLING, DOMAIN):
-        choice = page.get_by_label(name)
-        if choice.input_value() == "unset":
-            choice.select_option(value="")
+    domain = page.get_by_label(DOMAIN)
+    if domain.input_value() == "unset":
+        domain.select_option(value="")
 
 
 def _choose_subscriptions(page: Page) -> None:
@@ -270,17 +269,18 @@ def test_billing_scope_and_domain_are_not_left_unchosen(page: Page, site: str) -
     _connect_repository(page)
     _sign_in(page)
     _choose_subscriptions(page)
-    for name in (BILLING, DOMAIN):
-        choice = page.get_by_label(name)
-        expect(choice.locator("option:checked")).to_have_text("選んでください")
-        page.get_by_role("button", name="確かめて、次へ").click()
-        expect(page.get_by_text("直すところがあります")).to_be_visible(timeout=30_000)
-        field = page.locator(".form__field").filter(has=choice)
-        expect(field.locator(".form__error")).to_have_text("選んでください")
-        expect(page.get_by_role("button", name="実行する")).to_have_count(0)
-        # 「使わない」も、選んだことになる。選んだ後は、選んでいない状態に戻せない。
-        choice.select_option(value="")
-        expect(choice.get_by_role("option", name="選んでください")).to_have_count(0)
+    # 1 つしかない請求先は、はじめから選んである。
+    expect(page.get_by_label(BILLING)).to_have_value(SECTION)
+    domain = page.get_by_label(DOMAIN)
+    expect(domain.locator("option:checked")).to_have_text("選んでください")
+    page.get_by_role("button", name="確かめて、次へ").click()
+    expect(page.get_by_text("直すところがあります")).to_be_visible(timeout=30_000)
+    field = page.locator(".form__field").filter(has=domain)
+    expect(field.locator(".form__error")).to_have_text("選んでください")
+    expect(page.get_by_role("button", name="実行する")).to_have_count(0)
+    # 「使わない」も、選んだことになる。選んだ後は、選んでいない状態に戻せない。
+    domain.select_option(value="")
+    expect(domain.get_by_role("option", name="選んでください")).to_have_count(0)
     page.get_by_role("button", name="確かめて、次へ").click()
     expect(page.get_by_role("button", name="実行する")).to_be_visible(timeout=30_000)
 

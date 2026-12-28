@@ -50,7 +50,7 @@ from alzkit.paths import RepoPaths
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
-from tests.setup_world import SECTION, SUBSCRIPTIONS, World, published  # noqa: E402
+from tests.setup_world import SUBSCRIPTIONS, World, published  # noqa: E402
 
 MEDIA = REPO / "portal" / "public" / "media"
 DESKTOP = {"width": 1100, "height": 700}
@@ -929,8 +929,6 @@ def setup(film: Film) -> None:
         (say("セキュリティ", "Security"), "contoso-security"),
     ):
         film.choose(roles.get_by_label(role, exact=True), ids[name])
-    billing = say("新しいサブスクリプションの請求先", "Billing scope for new subscriptions")
-    film.choose(page.get_by_label(billing), SECTION)
     domain = say(
         "ポータルから作るアカウントのドメイン", "Domain of accounts created from the portal"
     )

@@ -185,9 +185,10 @@ class Session:
                 "subscriptions": dict.fromkeys(settings.ROLES, ""),
                 "regions": [{"name": first, "address_space": "10.10.0.0/16"}],
                 "contacts": [person.contact] if "@" in person.contact else [],
-                # 「使わない」のまま、気づかずに進ませない。選べるものがあれば、選んでもらう。
+                # 「使わない」のまま、気づかずに進ませない。請求先は 1 つなら入れておき、
+                # 2 つ以上なら選んでもらう。ドメインは公開のファイルに入るので、選んでもらう。
                 "user_domain": None if domains else "",
-                "billing_scope": None if scopes else "",
+                "billing_scope": _default_scope(scopes),
             }
         return {
             "subscriptions": subscriptions,
@@ -352,3 +353,10 @@ def serve(
             session.close()
         finally:
             channel.close()
+
+
+def _default_scope(scopes: list[dict[str, str]]) -> str | None:
+    """初めての画面に入れておく請求先。`None` は、選ぶまで進めない。"""
+    if len(scopes) > 1:
+        return None
+    return scopes[0]["id"] if scopes else ""
