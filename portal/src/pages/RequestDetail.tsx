@@ -129,7 +129,9 @@ const TEXT = defineText(
       <>
         {link}
         を開き、グローバル管理者の、仕事用のアカウントでサインインします（個人用の Microsoft
-        アカウントでは、2 の画面に入れません）。会社の名前を聞かれたら、分かる名前を入れて進みます。
+        アカウントでは、2
+        の画面に入れません）。会社の名前を聞かれたら、分かる名前を入れて進みます。「Unable to view
+        page」（権限がない）と出たら、ここは済んでいます。同じブラウザーで、そのまま 2 へ進みます。
       </>
     ),
     databricksOpenLink: "できたワークスペース",
@@ -320,7 +322,8 @@ const TEXT = defineText(
       <>
         Open {link} and sign in with the work account of a Global Administrator (a personal
         Microsoft account cannot open the screen in step 2). If you are asked for the name of the
-        company, type a name you recognize and go on.
+        company, type a name you recognize and go on. If it says “Unable to view page” (no
+        permission), this step is already done: go on to step 2 in the same browser.
       </>
     ),
     databricksOpenLink: "the new workspace",
