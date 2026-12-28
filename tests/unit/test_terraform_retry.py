@@ -167,7 +167,9 @@ def test_transport_errors_are_retried(repo: RepoPaths, error: str) -> None:
     [
         "FirewallPolicyUpdateNotAllowedWhenUpdatingOrDeleting",
         "FirewallPolicyRuleCollectionGroupUpdateNotAllowedWhenUpdatingOrDeleting",
-        # 消すとき（2026-12-28 に、払い出しを 3 つ同時に消して、1 つが失敗した）。
+        # 消すとき（2026-12-28 に、払い出しを 3 つ同時に消して、1 つが失敗した）。親のポリシーが
+        # 変わる途中と、ルールのまとまり自身が変わる途中で、コードが違う。
+        "FirewallPolicyRuleCollectionGroupDeleteNotAllowed",
         "FirewallPolicyRuleCollectionGroupDeleteNotAllowedWhenUpdatingOrDeleting",
         "AnotherOperationInProgress",
     ],
@@ -176,7 +178,11 @@ def test_firewall_changes_wait_for_each_other(repo: RepoPaths, code: str) -> Non
     """ファイアウォールのポリシーは、同時に 1 つしか変えられない。変えるときも消すときも待つ。"""
     error = ERROR.format(method="DELETE").replace("ResourceGroupNotFound", code)
 
-    assert any(re.search(pattern, error) for pattern in _patterns(repo, "policy_busy"))
+    text = (repo.root / "modules" / "config" / "outputs.tf").read_text(encoding="utf-8")
+    found = re.search(r"^\s*policy_busy\s*=\s*\[(.*)\]$", text, re.MULTILINE)
+    assert found is not None
+
+    assert any(re.search(pattern, error) for pattern in re.findall(r'"([^"]+)"', found.group(1)))
 
 
 @pytest.mark.parametrize("method", ["GET", "PUT", "POST", "PATCH", "DELETE", "HEAD"])
