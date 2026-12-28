@@ -291,7 +291,13 @@ output "retry" {
     # 作ったばかりのリソースグループや、登録したばかりのリソースプロバイダーは、反映されるまで少し時間がかかる。
     not_ready = concat(local.retry_registering, ["${local.retry_on_write}ResourceGroupNotFound"])
     # ファイアウォールのポリシーとルールのまとまりは、同時に 1 つしか変えられない（接続のスタックと、払い出しごとのルール）。
-    policy_busy = ["FirewallPolicyUpdateNotAllowed", "FirewallPolicyRuleCollectionGroupUpdateNotAllowed", "AnotherOperationInProgress"]
+    # 消すときの断り方は、変えるときと違う（2026-12-28 に、払い出しを 3 つ同時に消して確認）。
+    policy_busy = [
+      "FirewallPolicyUpdateNotAllowed",
+      "FirewallPolicyRuleCollectionGroupUpdateNotAllowed",
+      "NotAllowedWhenUpdatingOrDeleting",
+      "AnotherOperationInProgress",
+    ]
     # 子（ARM が一覧に持つ、location のある種類）を消した直後に親を消すと、少しの間「子が残っている」と
     # 断られる（2026-12-28 に、DNS Private Resolver で確認。入口を消してから 2 秒後）。待ってやり直す。
     # azapi の子を持つ親には、必ずこれを入れる（tests/unit/test_terraform_retry.py が確かめる）。
