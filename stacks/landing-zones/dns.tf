@@ -83,6 +83,8 @@ resource "azapi_resource" "custom_dns_link" {
       virtualNetwork      = { id = each.value.network_id }
     }
   }
+
+  retry = { error_message_regex = concat(module.config.retry.transport, local.retry_network_busy) }
 }
 
 resource "azapi_resource" "custom_dns_access" {

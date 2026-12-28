@@ -550,3 +550,26 @@ def test_parents_wait_for_their_children_to_disappear(repo: RepoPaths) -> None:
     assert unguarded == set()
     # 探し方が合っていることの確認（2026-12-28 の時点で 6）。
     assert len(guarded) >= 6
+
+
+# 払い出しどうしで共有しているもの（DNS のゾーン、転送ルールセット、ネットワークグループ）に、
+# VNet をつなぐ種類。
+SHARED_LINKS = ("/virtualNetworkLinks@", "/staticMembers@")
+
+
+def test_links_to_shared_network_resources_wait_for_other_changes(repo: RepoPaths) -> None:
+    """払い出しは同時に進む。共有のものに VNet をつなぐ操作は、ほかの変更を待ってやり直す。"""
+    waiting: set[str] = set()
+    failing: set[str] = set()
+    for path in sorted((repo.root / "stacks" / "landing-zones").glob("*.tf")):
+        lines = path.read_text(encoding="utf-8").splitlines()
+        for index, line in enumerate(lines):
+            if found := re.match(r'^resource "azapi_resource" "([a-z0-9_]+)"', line):
+                block = _statement(lines, index)
+                if any(kind in block for kind in SHARED_LINKS):
+                    waits = "local.retry_network_busy" in block
+                    (waiting if waits else failing).add(found.group(1))
+
+    assert failing == set()
+    # 探し方が合っていることの確認。
+    assert waiting >= {"dns_link", "custom_dns_link", "forwarding_link", "member"}
