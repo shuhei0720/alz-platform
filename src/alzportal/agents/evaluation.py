@@ -102,7 +102,7 @@ class Case:
     id: str
     agent: str
     persona: str
-    """質問する人（alzportal.demo の見本の人の名前）。"""
+    """質問する人（alzportal.demo_personas の見本の人の名前）。"""
     question: str
     rubric: str
     """採点の基準文。"""

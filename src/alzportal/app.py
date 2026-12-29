@@ -24,7 +24,7 @@ from alzportal.api import (
     teams,
 )
 from alzportal.api.common import Services
-from alzportal.demo import GITHUB_WEB
+from alzportal.demo_github import GITHUB_WEB
 from alzportal.i18n import t
 
 # 状態を変えるリクエストに必須のヘッダー。ブラウザーは、別のサイトからこのヘッダーを付けて送れない。

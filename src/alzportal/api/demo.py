@@ -9,7 +9,8 @@ from fastapi.responses import RedirectResponse
 
 from alzportal.api.common import Served
 from alzportal.api.platform import SETUP_PATH
-from alzportal.demo import GITHUB_WEB, Demo, DemoGitHub
+from alzportal.demo import Demo
+from alzportal.demo_github import GITHUB_WEB, DemoGitHub
 
 router = APIRouter()
 

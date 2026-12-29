@@ -520,7 +520,7 @@ Azure の外（事業所など）で使っている範囲は、「アドレス�
 | 色は 1 か所で決める | [portal/src/styles/tokens.css](../../portal/src/styles/tokens.css) |
 | キーボードだけで操作できる。状態は、色だけでなく記号と文字でも示す | 画面を通したテスト |
 | 新しい画面は、スマートフォンのテストにも足す | [tests/e2e/test_screens.py](../../tests/e2e/test_screens.py) |
-| 画面を通したテストと GIF は、見本のデータで動かす | `src/alzportal/demo.py` と `demo_*.py` |
+| 画面を通したテストと GIF は、見本のデータで動かす | `src/alzportal/demo*.py` |
 | 状態を変える API は、専用のヘッダーを必須にする | `app.py` の `REQUEST_MARK` |
 
 画面を変えたら、`(cd portal && npm run check)` で検査します。章の録画は `uv run --group e2e python tests/e2e/record.py learn` で撮り直します。
