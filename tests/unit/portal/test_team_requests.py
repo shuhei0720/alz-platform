@@ -11,7 +11,8 @@ from alzkit import config
 from alzportal import demo
 from alzportal.demo_teams import TEAMS
 from alzportal.forms import Invalid
-from alzportal.requests import APPLYING, DONE, Refused, Requests
+from alzportal.request_states import APPLYING, DONE, Refused
+from alzportal.requests import Requests
 
 SATO = demo.BY_KEY["sato"].principal
 TANAKA = demo.BY_KEY["tanaka"].principal

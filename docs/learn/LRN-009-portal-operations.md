@@ -47,7 +47,7 @@ API には、2 つの決まりがあります（[DES-007](../design/DES-007-port
 | 費用 | `/costs` | `Allocation.tsx` | `costs.py` |
 | IP アドレス | `/addresses` | `Addresses.tsx` | `addresses.py` |
 | チーム | `/teams` | `Teams.tsx` | `teams.py`、`accounts.py` |
-| 申請 | `/requests` ほか | `Requests.tsx`、`RequestNew.tsx`、`RequestDetail.tsx`、`RequestPurchase.tsx` | `requests.py`、`forms.py` |
+| 申請 | `/requests` ほか | `Requests.tsx`、`RequestNew.tsx`、`RequestDetail.tsx`、`RequestPurchase.tsx` | `requests.py`、`request_checks.py`、`request_progress.py`、`forms.py` |
 | 相談 | `/consult` | `Agents.tsx` | `agents/` |
 | 文書 | `/docs` | `Docs.tsx` | `documents.py` |
 | 管理 | `/admin` ほか | `Admin.tsx` と `Admin*.tsx` | `pipeline.py`、`github.py`、`notices.py`、`entra_logs.py`、`posture.py`、`agents/` |
@@ -138,7 +138,7 @@ Azure でロールを外せば、ポータルでも見えなくなります。�
 「承認する」「差し戻す」のボタンが出ます。予約の購入では、金額の概算も出ます。
 
 申請の進み具合は、保存しません。表示のたびに、PR、検査、適用するパイプラインの状態から決めます
-（[src/alzportal/requests.py](../../src/alzportal/requests.py) と、DES-007 の 10.3）。
+（[src/alzportal/request_progress.py](../../src/alzportal/request_progress.py) と、DES-007 の 10.3）。
 
 | 状態 | 決め方 | 次に動く人 |
 |:--|:--|:--|

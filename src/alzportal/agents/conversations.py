@@ -45,7 +45,7 @@ from alzportal.directory import Directory, Subscription
 from alzportal.forms import Invalid
 from alzportal.i18n import t
 from alzportal.records import Records, newest_first
-from alzportal.requests import Refused
+from alzportal.request_states import Refused
 
 log = logging.getLogger("alzportal")
 

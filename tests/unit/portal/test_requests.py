@@ -23,7 +23,8 @@ from alzportal.demo_insights import CUSTOM_RBAC, SHARED_KEY
 from alzportal.forms import Forms, Invalid
 from alzportal.github import GitHubApp, GitHubError, Reason
 from alzportal.records import REQUEST, Records
-from alzportal.requests import (
+from alzportal.request_checks import fixed_networks, fixed_services
+from alzportal.request_states import (
     ANSWERED,
     APPLY_FAILED,
     APPLYING,
@@ -41,10 +42,8 @@ from alzportal.requests import (
     WITHDRAWN,
     Check,
     Refused,
-    Requests,
-    _fixed_networks,
-    _fixed_services,
 )
+from alzportal.requests import Requests
 
 from .conftest import PORTAL_URL
 
@@ -469,7 +468,7 @@ def test_the_first_databricks_setup_is_shown_while_the_apply_waits_for_it(
 
     inner = hub._actions
     now = datetime(2026, 12, 27, 9, 0, tzinfo=UTC)
-    requests._clock = now.timestamp
+    requests._tracker._clock = now.timestamp
     step = {"name": SETUP_STEP, "status": "in_progress", "started_at": "2026-12-27T08:58:00Z"}
     run = {"status": "in_progress", "conclusion": None}
 
@@ -502,14 +501,14 @@ def test_the_first_databricks_setup_is_shown_while_the_apply_waits_for_it(
 
     # 待ちきれずに止まった。理由の注釈で見分ける。
     run.update(status="completed", conclusion="failure")
-    requests._failed_jobs = lambda _: [  # type: ignore[method-assign, assignment]
+    requests._tracker._failed_jobs = lambda _: [  # type: ignore[method-assign, assignment]
         Check("sales-portal / Apply", "failed", "job/1", [Reason("Databricks", SETUP_PENDING)])
     ]
     found = _shown(requests, number)
     assert (found.state, found.stuck) == (APPLY_FAILED, DATABRICKS)
     assert found.databricks is not None
     # ほかの理由で止まったときは、出さない。
-    requests._failed_jobs = lambda _: []  # type: ignore[method-assign, assignment]
+    requests._tracker._failed_jobs = lambda _: []  # type: ignore[method-assign, assignment]
     assert _shown(requests, number).stuck == ""
 
 
@@ -532,7 +531,7 @@ def test_apply_that_never_starts_is_told_and_finishes_with_the_next_platform_run
 
     hub._actions = missing  # type: ignore[method-assign]
     now = time.time()
-    requests._clock = lambda: now
+    requests._tracker._clock = lambda: now
 
     # マージの直後は、まだ始まっていないだけ。
     found = _shown(requests, number)
@@ -647,7 +646,7 @@ def test_checks_that_never_start_are_told(
 
     hub._repo = unchecked  # type: ignore[method-assign]
     now = time.time()
-    requests._clock = lambda: now
+    requests._tracker._clock = lambda: now
 
     found = _shown(requests, number)
     assert (found.state, found.stuck) == (CHECKING, "")
@@ -912,7 +911,7 @@ def test_growing_a_network_needs_room_for_what_is_added(
     """
     sales = demo.LANDING_ZONES["sales-portal"]["networks"]["japaneast"]
     room = {"japaneast": {"name": "east", "available": 1024, "largest": 25}}
-    requests._room_of = lambda: room
+    requests._prechecks._room_of = lambda: room
     wanted = {"networks": {"japaneast": {**sales, "size": 23}}}
 
     with pytest.raises(Invalid) as caught:
@@ -1214,7 +1213,7 @@ def test_changing_the_kind_of_a_given_vnet_tells_what_to_do_instead() -> None:
     plain = {"size": 23}
     ai = {"size": 21, "ai": True}
 
-    (alone,) = _fixed_networks({"networks": {"japaneast": plain}}, {"networks": {"japaneast": ai}})
+    (alone,) = fixed_networks({"networks": {"japaneast": plain}}, {"networks": {"japaneast": ai}})
     assert alone == {
         "location": "/networks/japaneast/ai",
         "message": "japaneast の VNet は、普通の VNet として払い出してあり、"
@@ -1224,10 +1223,10 @@ def test_changing_the_kind_of_a_given_vnet_tells_what_to_do_instead() -> None:
     }
     # ほかのリージョンに AI ワークロード用の VNet があれば、そちらを案内する。
     both = {"networks": {"japaneast": plain, "japanwest": ai}}
-    (other,) = _fixed_networks(both, {"networks": {"japaneast": ai, "japanwest": ai}})
+    (other,) = fixed_networks(both, {"networks": {"japaneast": ai, "japanwest": ai}})
     assert "この払い出しでは、japanwest の VNet が AI ワークロード用です。" in other["message"]
     # AI ワークロード用から戻すときは、チェックを入れたままにしてもらう。
-    (back,) = _fixed_networks(both, {"networks": {"japaneast": plain, "japanwest": {"size": 21}}})
+    (back,) = fixed_networks(both, {"networks": {"japaneast": plain, "japanwest": {"size": 21}}})
     assert back["location"] == "/networks/japanwest/ai"
     assert back["message"].endswith("「AI ワークロード用」のチェックを入れたままにしてください")
 
@@ -1256,7 +1255,7 @@ def test_network_larger_than_the_free_room_is_refused_before_the_pull_request(
         "japaneast": {"name": "east", "available": 8192, "largest": 19},
         "japanwest": {"name": "west", "available": 256, "largest": 24},
     }
-    requests._room_of = lambda: room
+    requests._prechecks._room_of = lambda: room
     wanted = {"networks": {**GROWN["networks"], "japanwest": {"size": 22}}}
 
     with pytest.raises(Invalid) as caught:
@@ -1281,7 +1280,7 @@ def test_request_goes_on_when_the_free_room_cannot_be_read(requests: Requests) -
         asked = httpx.Request("POST", "https://management.azure.com/x/getPoolUsage")
         raise ArmError(httpx.Response(403, json={"error": {"code": "Denied"}}, request=asked))
 
-    requests._room_of = broken
+    requests._prechecks._room_of = broken
     wanted = {"networks": {**GROWN["networks"], "japanwest": {"size": 24}}}
 
     form = requests.form("network", "sales-portal")
@@ -1392,7 +1391,7 @@ def test_reservation_must_be_free_and_inside_a_pool(
         asked = httpx.Request("POST", "https://management.azure.com/x/getPoolUsage")
         raise ArmError(httpx.Response(403, json={"error": {"code": "Denied"}}, request=asked))
 
-    requests._free_of = broken
+    requests._prechecks._free_of = broken
     assert _reserve(requests, {**NAGOYA, "prefix": "10.10.128.0/23"}).url
 
 
@@ -1526,7 +1525,7 @@ def test_regions_in_use_keep_their_names_and_addresses(
     # 使っていなくても、デプロイ済みの基盤からは外せない（基盤の削除が要る）。
     spare = {"short_name": "krc", "address_space": "10.40.0.0/16"}
     three = {**current, "regions": {**current["regions"], "koreacentral": spare}}
-    (removed,) = requests._in_use(three, current)
+    (removed,) = requests._prechecks._in_use(three, current)
     assert removed["location"] == "/regions"
     assert removed["message"].startswith(
         "デプロイ済みの基盤からは、リージョン koreacentral を外せません"
@@ -1534,7 +1533,7 @@ def test_regions_in_use_keep_their_names_and_addresses(
     assert hub.pulls == {}
 
     # 基盤がない間は、変えられる。リージョンを足すのは、デプロイ済みでもできる。
-    requests._deployed = lambda: False
+    requests._prechecks._deployed = lambda: False
     assert requests.submit(
         TANAKA,
         "settings",
@@ -1758,15 +1757,15 @@ def test_ai_service_is_not_removed_or_switched_with_a_request() -> None:
     shared = {"services": {"ai": {"shared": True, "models": models}}}
     dedicated = {"services": {"ai": {"models": models}}}
 
-    assert _fixed_services(None, shared) == []
-    assert _fixed_services({}, dedicated) == []
+    assert fixed_services(None, shared) == []
+    assert fixed_services({}, dedicated) == []
     more = {"services": {"ai": {"shared": True, "models": [*models, {"name": "gpt-6"}]}}}
-    assert _fixed_services(shared, more) == []
-    (gone,) = _fixed_services(shared, {})
+    assert fixed_services(shared, more) == []
+    (gone,) = fixed_services(shared, {})
     assert gone["location"] == "/services/ai"
     assert "申請では外せません" in gone["message"]
     for before, after in ((shared, dedicated), (dedicated, shared)):
-        (switched,) = _fixed_services(before, after)
+        (switched,) = fixed_services(before, after)
         assert switched["location"] == "/services/ai/shared"
 
 
@@ -1779,25 +1778,25 @@ def test_data_is_not_removed_with_a_request() -> None:
         return {"services": {"data": {"capacity": "F2", "users": users, **changes}}}
 
     both = zone("sales", "factory")
-    assert _fixed_services(both, zone("sales", "factory", "lab", capacity="F4")) == []
-    assert _fixed_services(both, zone("sales", "factory", hours={"start": 9, "stop": 18})) == []
-    (gone,) = _fixed_services(both, zone("sales"))
+    assert fixed_services(both, zone("sales", "factory", "lab", capacity="F4")) == []
+    assert fixed_services(both, zone("sales", "factory", hours={"start": 9, "stop": 18})) == []
+    (gone,) = fixed_services(both, zone("sales"))
     assert gone["location"] == "/services/data/users"
-    (removed,) = _fixed_services(both, {})
+    (removed,) = fixed_services(both, {})
     assert removed["location"] == "/services/data"
-    (switched,) = _fixed_services(both, {"services": {"data": {"shared": True, "capacity": "F2"}}})
+    (switched,) = fixed_services(both, {"services": {"data": {"shared": True, "capacity": "F2"}}})
     assert switched["location"] == "/services/data/shared"
 
     # チームの定義。
-    assert _fixed_services({}, {"data": True}) == []
+    assert fixed_services({}, {"data": True}) == []
     for after in ({}, {"data": False}):
-        (stopped,) = _fixed_services({"data": True}, after)
+        (stopped,) = fixed_services({"data": True}, after)
         assert stopped["location"] == "/data"
     # Databricks も同じ。
     lab = {"databricks": {"sql_size": "Small", "users": [{"team": "lab"}]}}
-    (removed,) = _fixed_services({"services": lab}, {})
+    (removed,) = fixed_services({"services": lab}, {})
     assert removed["location"] == "/services/databricks"
-    (stopped,) = _fixed_services({"databricks": True}, {})
+    (stopped,) = fixed_services({"databricks": True}, {})
     assert stopped["location"] == "/databricks"
     # AI をやめるのは、できる。
-    assert _fixed_services({"ai": {"monthly_limit_usd": 5}}, {}) == []
+    assert fixed_services({"ai": {"monthly_limit_usd": 5}}, {}) == []

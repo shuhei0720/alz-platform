@@ -15,7 +15,8 @@ from alzportal.forms import ACCOUNT, KINDS
 from alzportal.github import INSTALLED
 from alzportal.i18n import t
 from alzportal.prices import Unsupported
-from alzportal.requests import INQUIRY, PURCHASE, Refused, Request
+from alzportal.request_states import INQUIRY, PURCHASE, Refused
+from alzportal.requests import Request
 
 log = logging.getLogger("alzportal")
 router = APIRouter()

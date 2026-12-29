@@ -119,7 +119,7 @@ module "config" {
 
 ## 3. alzkit のコマンド
 
-コマンドの一覧は [src/alzkit/__main__.py](../../src/alzkit/__main__.py) にあります。`uv run alzkit <コマンド>` で動かします。
+コマンドの一覧は [src/alzkit/__main__.py](../../src/alzkit/__main__.py) の先頭に、中身は `src/alzkit/cli/` にあります。`uv run alzkit <コマンド>` で動かします。
 
 ### 手元で使うもの
 
@@ -289,7 +289,7 @@ exemptions:
 | 順 | ファイル | 例で見るところ |
 |:--|:--|:--|
 | 1 | `src/alzportal/<話題>.py` | 中身。[src/alzportal/ledger.py](../../src/alzportal/ledger.py) の `dns` |
-| 2 | [src/alzportal/app.py](../../src/alzportal/app.py) | 経路。`@app.get("/api/ledger/dns")`。サインインした人なら `Signed`、基盤管理者だけなら `Admin` を引数の型にする |
+| 2 | `src/alzportal/api/<話題>.py` | 経路。[src/alzportal/api/ledger.py](../../src/alzportal/api/ledger.py) の `@router.get("/api/ledger/dns")`。新しいファイルは、[src/alzportal/app.py](../../src/alzportal/app.py) に足す。サインインした人なら `Signed`、基盤管理者だけなら `Admin` を引数の型にする |
 | 3 | `src/alzportal/demo*.py` | 見本のデータ。`uv run alzportal --demo` と画面のテストは、Azure と GitHub の代わりに、これを読む |
 | 4 | `tests/unit/portal/test_<話題>.py` | API の単体テスト |
 | 5 | [portal/src/api.ts](../../portal/src/api.ts) | 型と、読み込みのフック。`useDnsLedger` |
@@ -299,13 +299,13 @@ exemptions:
 | 9 | 文書 | [DES-007](../design/DES-007-portal.md)、利用者の画面なら [GUIDE-001](../guide/GUIDE-001-portal.md)、要件の ID |
 
 ```python
-    @app.get("/api/ledger/dns")
-    def dns_ledger(principal: Signed) -> dict[str, Any]:
-        """Private DNS ゾーンの台帳（FR-PRT-31）。共有のゾーンと、見られる払い出しのゾーン。"""
-        return ledger.dns(principal)
+@router.get("/api/ledger/dns")
+def dns_ledger(services: Served, principal: Signed) -> dict[str, Any]:
+    """Private DNS ゾーンの台帳（FR-PRT-31）。共有のゾーンと、見られる払い出しのゾーン。"""
+    return services.ledger.dns(principal)
 ```
 
-（[src/alzportal/app.py](../../src/alzportal/app.py) の 575〜578 行目）
+（[src/alzportal/api/ledger.py](../../src/alzportal/api/ledger.py) の 32〜35 行目）
 
 ![台帳（サブスクリプション、権限、DNS、ファイアウォール、適用除外）](../../portal/public/media/ledger.gif)
 

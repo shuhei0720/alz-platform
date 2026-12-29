@@ -144,7 +144,7 @@ def test_subnet_removal_waits_when_the_vnet_cannot_be_read(
     requests: Requests, hub: demo.DemoGitHub
 ) -> None:
     """空かを確かめられないうちは、消す申請を受け付けない。足すだけなら、進める。"""
-    requests._networks = _broken
+    requests._prechecks._networks = _broken
     sales = _sales()
 
     problems = _refused(
@@ -333,7 +333,7 @@ def test_requests_in_progress_share_the_free_space(
             "free": ["10.10.200.0/24", "10.10.201.0/24"],
         }
     }
-    requests._room_of = lambda: room
+    requests._prechecks._room_of = lambda: room
     first = requests.submit(
         YAMADA,
         "subscription",

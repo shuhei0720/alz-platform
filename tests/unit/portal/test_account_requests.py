@@ -19,7 +19,7 @@ from alzportal.demo_teams import TEAMS, object_id
 from alzportal.forms import Forms, Invalid
 from alzportal.github import GitHubApp
 from alzportal.records import REQUEST, Records
-from alzportal.requests import (
+from alzportal.request_states import (
     APPLY_FAILED,
     DONE,
     READY,
@@ -27,8 +27,8 @@ from alzportal.requests import (
     WAITING,
     WITHDRAWN,
     Refused,
-    Requests,
 )
+from alzportal.requests import Requests
 from alzportal.teams import Teams
 
 SATO = demo.BY_KEY["sato"].principal

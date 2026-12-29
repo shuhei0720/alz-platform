@@ -17,7 +17,8 @@ from alzportal import demo
 from alzportal.demo_insights import CUSTOM_RBAC
 from alzportal.demo_teams import object_id
 from alzportal.forms import Invalid
-from alzportal.requests import Refused, Requests
+from alzportal.request_states import Refused
+from alzportal.requests import Requests
 
 SATO = demo.BY_KEY["sato"].principal
 TANAKA = demo.BY_KEY["tanaka"].principal

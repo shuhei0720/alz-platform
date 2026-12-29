@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 
 from alzkit.arm import ArmError
 from alzkit.graph import GraphError
-from alzportal import requests, teams
+from alzportal import request_states, teams
 from alzportal.agents import conversations
 from alzportal.agents.foundry import Crowded, FoundryError, NoProject
 from alzportal.api.common import Services
@@ -127,7 +127,7 @@ async def invalid(request: Request, error: Invalid) -> JSONResponse:
     return JSONResponse({"detail": detail, "problems": error.problems}, status_code=422)
 
 
-async def refused(request: Request, error: requests.Refused) -> JSONResponse:
+async def refused(request: Request, error: request_states.Refused) -> JSONResponse:
     return JSONResponse({"detail": str(error)}, status_code=409)
 
 
@@ -182,7 +182,7 @@ def install(app: FastAPI) -> None:
         GitHubError: github_failed,
         RecordsError: records_failed,
         Invalid: invalid,
-        requests.Refused: refused,
+        request_states.Refused: refused,
         conversations.NotFound: not_found,
         conversations.Forbidden: forbidden,
         conversations.Limited: limited,

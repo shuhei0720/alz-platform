@@ -965,7 +965,8 @@ sequenceDiagram
 - 承認は、ポータルで基盤管理者が行う。承認 = PR のマージ。だれが承認したかは、ポータルの記録に残す。
 - GitHub の環境に承認者を設定している場合は、apply の前に、GitHub でもう 1 回承認が要る。
 
-コードは、`src/alzportal/forms.py`（フォームと、定義の読み書き）と `src/alzportal/requests.py`（記録、PR、進み具合、承認）。
+コードは、`src/alzportal/forms.py`（フォームと、定義の読み書き）、`src/alzportal/requests.py`（記録、PR、承認）、
+`src/alzportal/request_checks.py`（出す前の確かめ）、`src/alzportal/request_progress.py`（進み具合）。
 
 ### 10.1 種類
 
