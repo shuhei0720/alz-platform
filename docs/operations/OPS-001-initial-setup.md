@@ -2,7 +2,7 @@
 id: OPS-001
 title: 初期設定の手順
 status: approved
-updated: 2026-12-24
+updated: 2026-12-29
 ---
 
 # 初期設定の手順
@@ -273,7 +273,7 @@ uv run pytest --live tests/spec/test_tenant.py tests/spec/test_bootstrap.py
 
 - `config/platform.yaml`（サブスクリプション、リポジトリ、サブスクリプションを新しく作れるかなど）を変えた。
   `config/settings.yaml` の変更では、要らない（パイプラインが反映する）。
-- 種まきが作るものが変わった（`src/alzkit/seed.py` の変更）。`seed plan` が差分を出す。
+- 種まきが作るものが変わった（`src/alzkit/seed.py` か `src/alzkit/seed_resources.py` の変更）。`seed plan` が差分を出す。
   新しいものを作ってから、要らなくなったものを消す。`main` にマージする前に実行する
   （マージ後のパイプラインが、新しい権限を前提に動くため）。
 

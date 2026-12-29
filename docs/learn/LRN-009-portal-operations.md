@@ -2,7 +2,7 @@
 id: LRN-009
 title: ポータルの操作
 status: approved
-updated: 2026-12-21
+updated: 2026-12-29
 summary: 基盤管理者から見たポータルの画面と、その裏で動くコード
 minutes: 40
 ---
@@ -43,11 +43,11 @@ API には、2 つの決まりがあります（[DES-007](../design/DES-007-port
 | ホーム | `/` | `Home.tsx` | `directory.py`、`notices.py` |
 | 構成図 | `/diagram` | `Diagram.tsx` | `diagram.py` |
 | サブスクリプション | `/subscriptions/:id` | `Subscription.tsx`、`SubscriptionCosts.tsx`、`SubscriptionFindings.tsx` | `posture.py`、`costs.py` |
-| 台帳 | `/ledger` ほか | `Ledger.tsx`、`DnsLedger.tsx`、`FirewallLedger.tsx`、`ExemptionLedger.tsx`、`AccessLedger.tsx` | `ledger.py`、`access.py` |
+| 台帳 | `/ledger` ほか | `Ledger.tsx`、`DnsLedger.tsx`、`FirewallLedger.tsx`、`ExemptionLedger.tsx`、`AccessLedger.tsx`（一覧の形は `components/LedgerList.tsx`） | `ledger.py`、`access.py` |
 | 費用 | `/costs` | `Allocation.tsx` | `costs.py` |
 | IP アドレス | `/addresses` | `Addresses.tsx` | `addresses.py` |
 | チーム | `/teams` | `Teams.tsx` | `teams.py`、`accounts.py` |
-| 申請 | `/requests` ほか | `Requests.tsx`、`RequestNew.tsx`、`RequestDetail.tsx`、`RequestPurchase.tsx` | `requests.py`、`forms.py` |
+| 申請 | `/requests` ほか | `Requests.tsx`、`RequestNew.tsx`、`RequestDetail.tsx`（中身は `RequestGuide.tsx` ほか）、`RequestPurchase.tsx` | `requests.py`、`request_checks.py`、`request_progress.py`、`forms.py` |
 | 相談 | `/consult` | `Agents.tsx` | `agents/` |
 | 文書 | `/docs` | `Docs.tsx` | `documents.py` |
 | 管理 | `/admin` ほか | `Admin.tsx` と `Admin*.tsx` | `pipeline.py`、`github.py`、`notices.py`、`entra_logs.py`、`posture.py`、`agents/` |
@@ -138,7 +138,7 @@ Azure でロールを外せば、ポータルでも見えなくなります。�
 「承認する」「差し戻す」のボタンが出ます。予約の購入では、金額の概算も出ます。
 
 申請の進み具合は、保存しません。表示のたびに、PR、検査、適用するパイプラインの状態から決めます
-（[src/alzportal/requests.py](../../src/alzportal/requests.py) と、DES-007 の 10.3）。
+（[src/alzportal/request_progress.py](../../src/alzportal/request_progress.py) と、DES-007 の 10.3）。
 
 | 状態 | 決め方 | 次に動く人 |
 |:--|:--|:--|
@@ -221,7 +221,7 @@ GitHub の環境に承認者を設定していれば、apply の前に、GitHub 
 
 払い出したサブネットの名前と大きさは、フォームで押せません（スキーマの `x-kept`）。作った後のサブネットは、利用者に任せているためです。
 
-申請の種類と、変える項目は、[src/alzportal/forms.py](../../src/alzportal/forms.py) の `KINDS` に並んでいます。
+申請の種類と、変える項目は、[src/alzportal/request_kinds.py](../../src/alzportal/request_kinds.py) の `KINDS` に並んでいます。
 
 ## 5. 管理
 
@@ -355,7 +355,7 @@ inputs = {"action": action, "confirm": confirm, "request": operation}
   「ALZ と重なる」ものは自動で除外しています。「基盤の設計」のものは `config/policy.yaml` にあり、変えるときは PR です
   （[DES-003](../design/DES-003-governance.md) の 3.9 節）。
 
-基盤全体の適用除外は、すべてのサブスクリプションで推奨事項を消すので、基盤管理者だけが出せる申請にしてあります（`forms.py` の `admin=True`）。
+基盤全体の適用除外は、すべてのサブスクリプションで推奨事項を消すので、基盤管理者だけが出せる申請にしてあります（`request_kinds.py` の `admin=True`）。
 
 ![すべてのサブスクリプションの推奨事項をまとめて見て、受け入れるものを基盤全体で除外する](../../portal/public/media/recommendations.gif)
 
@@ -519,8 +519,8 @@ Azure の外（事業所など）で使っている範囲は、「アドレス�
 | 読み込み中、0 件、失敗、権限なしの表示は、すべての画面で同じ部品にする | [portal/src/components/States.tsx](../../portal/src/components/States.tsx) |
 | 色は 1 か所で決める | [portal/src/styles/tokens.css](../../portal/src/styles/tokens.css) |
 | キーボードだけで操作できる。状態は、色だけでなく記号と文字でも示す | 画面を通したテスト |
-| 新しい画面は、スマートフォンのテストにも足す | [tests/e2e/test_screens.py](../../tests/e2e/test_screens.py) |
-| 画面を通したテストと GIF は、見本のデータで動かす | `src/alzportal/demo.py` と `demo_*.py` |
+| 新しい画面は、スマートフォンのテストにも足す | [tests/e2e/test_navigation.py](../../tests/e2e/test_navigation.py) |
+| 画面を通したテストと GIF は、見本のデータで動かす | `src/alzportal/demo*.py` |
 | 状態を変える API は、専用のヘッダーを必須にする | `app.py` の `REQUEST_MARK` |
 
 画面を変えたら、`(cd portal && npm run check)` で検査します。章の録画は `uv run --group e2e python tests/e2e/record.py learn` で撮り直します。
@@ -573,7 +573,7 @@ Azure の外（事業所など）で使っている範囲は、「アドレス�
 - サインインは組み込み認証に任せ、サイドカーから届いたものだけを信じます。基盤管理者はアプリロール、利用者の範囲は Azure のロールで決まります。
 - 承認は、記録を書いてからのマージです。適用はパイプラインが行い、進み具合は GitHub から読みます。
 - 「管理」には、初期設定、デプロイと削除、基盤の設定と構成、推奨事項、調査、定期通知、Entra ID のログ、エージェントの利用状況が並びます。変える操作は、どれも申請かワークフローの起動になります。
-- エージェントの読める範囲は ID のロールで強制し、利用者には使える量の上限があります。言語の切り替えは決めてありますが、画面のコードには、まだありません。
+- エージェントの読める範囲は ID のロールで強制し、利用者には使える量の上限があります。画面も、文書も、日本語と英語を切り替えられます。
 
 ## もっと詳しく
 

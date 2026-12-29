@@ -2,10 +2,10 @@
 id: LRN-008
 title: Operations
 status: approved
-updated: 2026-12-24
+updated: 2026-12-29
 summary: What runs by itself and what people decide, notifications, deploy and destroy, keeping current
 minutes: 40
-source_hash: "00a807872dbf"
+source_hash: "c4536a71ae16"
 ---
 
 # Operations
@@ -305,8 +305,8 @@ When you fix a Japanese document, fix the English version as well, in the same P
 The hash is never written by hand. The documents at the repository root (README, CONTRIBUTING, SECURITY, MAINTAINING) have English as `<name>.md` and
 Japanese as `<name>.ja.md`; they are not tracked by hash, and both are fixed in the same PR.
 
-Switching the language of the portal's screens was also decided in ADR-0048, but as of 2026-12-20 this repository's code has no screen dictionaries yet,
-and the screens are Japanese only. This is covered in LRN-009 (portal operations).
+The portal's screens can also be switched between Japanese and English (ADR-0048). The text of a screen is written in the file that uses it, Japanese and English side by side.
+How to use it is covered in LRN-009 (portal operations).
 
 ## 8. Keeping versions current
 
@@ -385,7 +385,7 @@ If the App is deleted in GitHub, "Administration" guides you to create it again.
 Run seeding again in these cases:
 
 - When `config/platform.yaml` changed (subscriptions, repository and so on). It is not needed for changes to `config/settings.yaml`
-- When what seeding creates (`src/alzkit/seed.py`) changed. Run it before merging into `main` (the pipelines after the merge assume the new permissions)
+- When what seeding creates (`src/alzkit/seed.py` and `src/alzkit/seed_resources.py`) changed. Run it before merging into `main` (the pipelines after the merge assume the new permissions)
 
 The primary region and its short name cannot be changed after seeding. They are part of the location and names of the always-on part, and the
 validation does not accept settings that differ from the record in `config/seed.yaml`.

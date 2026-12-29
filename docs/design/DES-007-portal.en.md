@@ -2,8 +2,8 @@
 id: DES-007
 title: Detailed design (portal)
 status: approved
-updated: 2026-12-24
-source_hash: "fd0a3483f3f5"
+updated: 2026-12-29
+source_hash: "51feb031fed3"
 ---
 
 # Detailed design (portal)
@@ -14,8 +14,6 @@ The overall approach is in [DES-001](DES-001-architecture.en.md), and the base o
 
 The portal is the same in `free` and `production`. There is no difference by profile.
 It is outside the platform (in the always-on part), and works even when the platform is not deployed.
-
-The order in which it was built, and what was verified in the live environment, are in chapter 13.
 
 ## 1. Structure
 
@@ -148,7 +146,9 @@ Unauthenticated requests are sent to the sign-in screen before they reach the ap
 | Location | Content |
 |:--|:--|
 | `src/alzportal/` | API (Python, FastAPI). Uses `alzkit` for reading the configuration, validation, and naming |
+| `src/alzportal/api/` | The routes of the API, one file per topic (ledgers, requests, costs and so on) |
 | `src/alzportal/agents/` | Agents (9.5). Communication with Foundry, definitions and instructions, the portal's tools, advice records, usage limits |
+| `src/alzportal/demo*.py` | Sample data, used by the tests through the screens and by the screen recordings |
 | `portal/` | Screens (TypeScript, React). The API returns the built result |
 | `stacks/portal/` | The portal's Azure resources |
 | `tests/unit/portal/` | API unit tests |
@@ -375,7 +375,7 @@ This keeps the permission to rewrite workflows away from the portal (10.5).
 
 Files under `config/` are the settings the user writes, so when the template changed them too, the user's files are kept. Other files
 are set to the template's version. The code is `portal/site/setup/update.ts` (the rules and the calls to GitHub) and `UpdateApp.tsx`
-(the page). The flow of the throwaway app (create, install, work, remove) is the one the protection of `main` uses (`throwaway.ts`).
+(the page). The flow of the throwaway app (create, install, work, remove) is the one the protection of `main` uses (`throwaway.ts` and `ThrowawaySteps.tsx`).
 
 ## 8. Platform state
 
@@ -443,7 +443,7 @@ Rules for smartphones: there is one set of screens, and only the arrangement cha
 | Charts | Shrink to fit the width. No horizontal scrolling. Pressing a bar with a finger shows its value |
 | Notches at the edges | On devices with notches or rounded corners at the edges of the screen, content is moved inward by that amount |
 
-New screens also follow these rules. Add the screen to the smartphone tests in `tests/e2e/test_screens.py`.
+New screens also follow these rules. Add the screen to the smartphone tests in `tests/e2e/test_navigation.py`.
 
 The look of the screens is the style of an old personal blog. It is a place people open every day, so friendliness as something to read comes before the plainness of an admin screen.
 
@@ -970,7 +970,8 @@ sequenceDiagram
 - Approval is done in the portal by platform administrators. Approval = merging the PR. Who approved is kept in the portal's records.
 - If approvers are set on the GitHub environment, one more approval on GitHub is needed before apply.
 
-The code is `src/alzportal/forms.py` (forms, and reading and writing definitions) and `src/alzportal/requests.py` (records, PRs, progress, approval).
+The code is `src/alzportal/request_kinds.py` (the kinds of request), `src/alzportal/forms.py` (forms, and reading and writing definitions), `src/alzportal/requests.py` (records, PRs, approval),
+`src/alzportal/request_checks.py` (checks before sending) and `src/alzportal/request_progress.py` (progress).
 
 ### 10.1 Kinds
 
@@ -1025,7 +1026,7 @@ The kind of a request is decided by which items of a configuration file it chang
 - The choices of selection fields are the values written in the schema, as they are (their meaning is written in the field description).
 - Items that you add with a name of your own (regions, common tags) are added with a name field and an "Add" button, and removed with "Remove".
   Fixed values (`deployed_by` of the common tags) are shown as fields that cannot be changed.
-- When granting permissions, the principal is written as an Entra ID object ID. There is no field to search by name and choose yet (chapter 13).
+- When granting permissions, the principal is written as an Entra ID object ID. There is no field to search by name and choose yet.
 - At submission, the server side checks in the following order. What to fix is returned all together, field by field.
   1. Whether it matches the schema. Whether a reason is written.
   2. Whether anything changes compared with the current definition.
@@ -1357,18 +1358,3 @@ They are not secrets. They are committed.
 
 Key Vault and the roles are created by seeding, not by Terraform, so that the CI identities are not given the right to create
 Key Vaults or role definitions. If a CI identity could recreate the place where the key is kept, there would be one more way to reach the key.
-
-## 13. Build order
-
-Each step is deployed to the live environment, and the next step starts only after the browser tests pass.
-
-| Order | Content | Status |
-|:--|:--|:--|
-| 1 | The base. Sign-in, permission checks, Home, documents, pipeline, 2 kinds of tests | Done (deployed to the live environment; the live specs and the browser tests of the deployed portal passed) |
-| 2 | GitHub App initial setup, deploying and destroying the platform, progress | Built. Passed up to the browser tests with sample data. In the live environment, the GitHub App was created and installed from the setup page, and the deploy button started the pipeline, which passed on the first attempt (2026-12-21). The destroy button has not been pressed live yet |
-| 3 | Requests (forms, PRs, approval, progress), questions | Built. Passed up to the browser tests with sample data. Reading and writing records was checked with the live table. The communication with GitHub was also checked in the live environment. A request (to vend and grow a VNet) submitted and approved in the portal made the GitHub App create and merge the PR, and the vending pipeline applied it (2026-12-21) |
-| 4 | Architecture diagram | Built. Passed up to the browser tests with sample data. Reads from Azure were checked in the live environment. Reading the run status (showing a deployment in progress) was also checked live (2026-12-21) |
-| 5 | Costs (including cost allocation), security, compliance, recommendations | Done (the browser tests with sample data and the browser tests of the deployed portal passed. The portal's identity could read the costs, scores, non-compliance, and recommendations of the live environment). The score trend was added in 7. The screen of platform-wide recommendations and exemptions (platform administrators) passed up to the browser tests with sample data. Reading management group exemptions will be checked in the live environment |
-| 6 | IP address management, platform settings | Built. The IP addresses screen passed the browser tests with sample data and the browser tests of the deployed portal (reading with the portal's identity). Platform settings and address reservation requests passed up to the browser tests with sample data. Reservations (static allocations in IPAM) will be checked with live specs by placing one sample in the live environment. The communication with GitHub will be checked after a platform administrator creates the GitHub App. The screen for choosing the platform configuration (profile and toggles) passed up to the browser tests with sample data. There is no field yet to search for the principal by name when granting permissions |
-| 7 | Scheduled notifications | Done (the browser tests with sample data passed. In the live environment, the scheduled notification job ran, and a test email sent from the job arrived. 2026-12-20) |
-| 8 | Agents (configuration advice, questions, investigation), usage limits, usage | Built. Passed up to the browser tests with sample data. The evaluations (`tests/agents/`) are run by the pipeline before release and once a week, and the last result is shown on the administration screen. They were run locally with the real models (gpt-6-luna for all 3, gpt-6.1-sol for grading), and all 7 questions passed (2026-12-20; one evaluation costs about JPY 13) |

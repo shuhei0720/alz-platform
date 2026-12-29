@@ -2,8 +2,8 @@
 id: OPS-001
 title: Initial setup procedure
 status: approved
-updated: 2026-12-24
-source_hash: "a68f5f66dc91"
+updated: 2026-12-29
+source_hash: "8773e2f9cdd3"
 ---
 
 # Initial setup procedure
@@ -274,7 +274,7 @@ Run it again in these cases.
 
 - You changed `config/platform.yaml` (subscriptions, repository, whether new subscriptions can be created, and so on).
   It is not needed for changes to `config/settings.yaml` (the pipeline applies them).
-- What seeding creates changed (a change to `src/alzkit/seed.py`). `seed plan` shows the difference.
+- What seeding creates changed (a change to `src/alzkit/seed.py` or `src/alzkit/seed_resources.py`). `seed plan` shows the difference.
   New things are created before unneeded ones are deleted. Run it before merging into `main`
   (the pipeline after the merge assumes the new permissions).
 

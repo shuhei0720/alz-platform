@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from alzkit.seed import ARM_MCP_CONNECTION, ARM_MCP_URL
+from alzkit.seed_resources import ARM_MCP_CONNECTION, ARM_MCP_URL
 from alzportal.i18n import Language, pick
 
 CONSULT = "consult"
