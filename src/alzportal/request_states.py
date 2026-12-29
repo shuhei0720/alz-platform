@@ -9,9 +9,9 @@ from datetime import UTC, datetime
 from typing import Any, NamedTuple
 
 from alzportal import i18n
-from alzportal.forms import KINDS
 from alzportal.github import Reason
 from alzportal.i18n import t
+from alzportal.request_kinds import KINDS
 
 INQUIRY = "inquiry"
 PURCHASE = "purchase"

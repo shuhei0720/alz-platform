@@ -11,10 +11,10 @@ from fastapi import APIRouter, HTTPException, Response
 
 from alzportal.api.common import Admin, Served, Services, Signed, operation
 from alzportal.auth import Principal
-from alzportal.forms import ACCOUNT, KINDS
 from alzportal.github import INSTALLED
 from alzportal.i18n import t
 from alzportal.prices import Unsupported
+from alzportal.request_kinds import ACCOUNT, KINDS
 from alzportal.request_states import INQUIRY, PURCHASE, Refused
 from alzportal.requests import Request
 

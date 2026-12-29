@@ -5,7 +5,7 @@ status: approved
 updated: 2026-12-29
 summary: A map of the repository, how settings connect to deployment, the test layers, and examples of changes
 minutes: 40
-source_hash: "91c8c3830dd8"
+source_hash: "c9329f072399"
 ---
 
 # Finding your way around the code
@@ -113,7 +113,7 @@ If you do not, the plan checks ([tests/plan/test_resource_types.py](../../tests/
 
 ### From the portal to the settings
 
-The portal does not write settings files directly. The request forms (`KINDS` in [src/alzportal/forms.py](../../src/alzportal/forms.py))
+The portal does not write settings files directly. The request forms (`KINDS` in [src/alzportal/request_kinds.py](../../src/alzportal/request_kinds.py))
 decide which files may be changed (landing zone and team definitions, `config/settings.yaml`) and which fields.
 [src/alzportal/requests.py](../../src/alzportal/requests.py) turns a request into a PR (chapter 7 of [LRN-006](LRN-006-pipelines-and-identities.en.md)).
 The input fields of a form are built from the schemas in `schemas/` by the screen component [portal/src/components/SchemaForm.tsx](../../portal/src/components/SchemaForm.tsx).
@@ -311,7 +311,7 @@ def dns_ledger(services: Served, principal: Signed) -> dict[str, Any]:
 ![The ledgers (subscriptions, permissions, DNS, firewall, exemptions)](../../portal/public/media/ledger.en.gif)
 
 Do not add an API through which the portal changes Azure. The portal's identity only reads ([ADR-0009](../adr/ADR-0009-portal-requests-become-pull-requests.en.md)).
-When you want to change Azure, add a kind of request (`KINDS` in `forms.py`), and make it a PR as a change to a settings file.
+When you want to change Azure, add a kind of request (`KINDS` in `request_kinds.py`), and make it a PR as a change to a settings file.
 
 How to check:
 
@@ -408,7 +408,7 @@ The tag is a marker for people; what gets deployed is `main`.
 ```quiz
 ? You want to add a button to the portal that lets users create a VNet subnet on the spot. How do you build it?
 - PUT to Azure from the portal's API, with the portal's managed identity
-+ Build it as a kind of request (KINDS in forms.py), and make it a PR that changes the landing zone definition
++ Build it as a kind of request (KINDS in request_kinds.py), and make it a PR that changes the landing zone definition
 - Have users create it in the Azure portal
 > The portal's identity only reads, and has no permission to change Azure (ADR-0009).
 > Every change goes through checks, approval, and the pipelines as a PR to a settings file. Subnets can already be added with the "VNet vending and expansion" request.

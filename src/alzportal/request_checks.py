@@ -20,9 +20,10 @@ from alzkit import dns, naming, roles
 from alzkit.arm import ArmError
 from alzkit.graph import GraphError
 from alzportal import access, spokes
-from alzportal.forms import Forms, Kind
+from alzportal.forms import Forms
 from alzportal.i18n import t
 from alzportal.records import REQUEST, Records
+from alzportal.request_kinds import Kind
 from alzportal.request_progress import Tracker
 from alzportal.request_states import BY_KEY
 from alzportal.targets import Targets

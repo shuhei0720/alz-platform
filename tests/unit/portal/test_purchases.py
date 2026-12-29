@@ -18,9 +18,10 @@ from alzportal.demo_config import LANDING_ZONES
 from alzportal.demo_github import DemoGitHub, DemoVault
 from alzportal.demo_personas import BY_KEY
 from alzportal.demo_purchases import PRODUCTS
-from alzportal.forms import KINDS, Forms, Invalid
+from alzportal.forms import Forms, Invalid
 from alzportal.prices import GLOBAL_TYPES, REGIONAL_TYPES, Prices, Unsupported
 from alzportal.records import REQUEST
+from alzportal.request_kinds import KINDS
 from alzportal.requests import Requests
 from alzportal.vault import jwk
 

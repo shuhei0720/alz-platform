@@ -77,7 +77,7 @@
 | LRN-002 | [管理グループとポリシー](learn/LRN-002-management-groups-and-policy.md) | 承認済み | 2026-12-29 |
 | LRN-003 | [ログとセキュリティ](learn/LRN-003-logs-and-security.md) | 承認済み | 2026-12-22 |
 | LRN-004 | [ネットワーク](learn/LRN-004-network.md) | 承認済み | 2026-12-27 |
-| LRN-005 | [払い出しとチーム](learn/LRN-005-vending-and-teams.md) | 承認済み | 2026-12-27 |
+| LRN-005 | [払い出しとチーム](learn/LRN-005-vending-and-teams.md) | 承認済み | 2026-12-29 |
 | LRN-006 | [パイプラインと ID](learn/LRN-006-pipelines-and-identities.md) | 承認済み | 2026-12-29 |
 | LRN-007 | [コードの歩き方](learn/LRN-007-code-walkthrough.md) | 承認済み | 2026-12-29 |
 | LRN-008 | [運用](learn/LRN-008-operations.md) | 承認済み | 2026-12-29 |

@@ -2,7 +2,7 @@
 id: LRN-005
 title: 払い出しとチーム
 status: approved
-updated: 2026-12-27
+updated: 2026-12-29
 summary: 払い出しの定義とチームの定義から、サブスクリプション、VNet、権限ができるまで
 minutes: 40
 ---
@@ -465,7 +465,7 @@ sequenceDiagram
 
 ### 7.2 申請の種類
 
-申請の種類は [src/alzportal/forms.py](../../src/alzportal/forms.py) の `KINDS` にあります。種類は、どのファイルのどの項目を変えるかで決まります。
+申請の種類は [src/alzportal/request_kinds.py](../../src/alzportal/request_kinds.py) の `KINDS` にあります。種類は、どのファイルのどの項目を変えるかで決まります。
 
 | 変えるファイル | 種類 |
 |:--|:--|

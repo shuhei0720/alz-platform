@@ -221,7 +221,7 @@ GitHub の環境に承認者を設定していれば、apply の前に、GitHub 
 
 払い出したサブネットの名前と大きさは、フォームで押せません（スキーマの `x-kept`）。作った後のサブネットは、利用者に任せているためです。
 
-申請の種類と、変える項目は、[src/alzportal/forms.py](../../src/alzportal/forms.py) の `KINDS` に並んでいます。
+申請の種類と、変える項目は、[src/alzportal/request_kinds.py](../../src/alzportal/request_kinds.py) の `KINDS` に並んでいます。
 
 ## 5. 管理
 
@@ -355,7 +355,7 @@ inputs = {"action": action, "confirm": confirm, "request": operation}
   「ALZ と重なる」ものは自動で除外しています。「基盤の設計」のものは `config/policy.yaml` にあり、変えるときは PR です
   （[DES-003](../design/DES-003-governance.md) の 3.9 節）。
 
-基盤全体の適用除外は、すべてのサブスクリプションで推奨事項を消すので、基盤管理者だけが出せる申請にしてあります（`forms.py` の `admin=True`）。
+基盤全体の適用除外は、すべてのサブスクリプションで推奨事項を消すので、基盤管理者だけが出せる申請にしてあります（`request_kinds.py` の `admin=True`）。
 
 ![すべてのサブスクリプションの推奨事項をまとめて見て、受け入れるものを基盤全体で除外する](../../portal/public/media/recommendations.gif)
 

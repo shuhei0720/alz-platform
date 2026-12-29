@@ -46,10 +46,10 @@ from alzportal.demo_agents import DemoFoundry
 from alzportal.demo_azure import DemoAzure, DemoCredential
 from alzportal.demo_github import DRIFTED_STACK, DemoGitHub, DemoVault
 from alzportal.demo_personas import BY_KEY
-from alzportal.forms import KINDS as REQUEST_KINDS
 from alzportal.forms import Forms
 from alzportal.notices import Notices
 from alzportal.records import Records
+from alzportal.request_kinds import KINDS as REQUEST_KINDS
 from alzportal.vault import jwk
 
 from .conftest import sign_in

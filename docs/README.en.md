@@ -77,7 +77,7 @@ The same content can also be read in the self-service portal ("Documents" and "L
 | LRN-002 | [Management groups and policy](learn/LRN-002-management-groups-and-policy.en.md) | Approved | 2026-12-29 |
 | LRN-003 | [Logs and security](learn/LRN-003-logs-and-security.en.md) | Approved | 2026-12-22 |
 | LRN-004 | [Network](learn/LRN-004-network.en.md) | Approved | 2026-12-27 |
-| LRN-005 | [Vending and teams](learn/LRN-005-vending-and-teams.en.md) | Approved | 2026-12-27 |
+| LRN-005 | [Vending and teams](learn/LRN-005-vending-and-teams.en.md) | Approved | 2026-12-29 |
 | LRN-006 | [Pipelines and identities](learn/LRN-006-pipelines-and-identities.en.md) | Approved | 2026-12-29 |
 | LRN-007 | [Finding your way around the code](learn/LRN-007-code-walkthrough.en.md) | Approved | 2026-12-29 |
 | LRN-008 | [Operations](learn/LRN-008-operations.en.md) | Approved | 2026-12-29 |

@@ -5,7 +5,7 @@ status: approved
 updated: 2026-12-29
 summary: The portal screens seen by a platform administrator, and the code behind them
 minutes: 40
-source_hash: "3f004708fdae"
+source_hash: "c2b98329d8f8"
 ---
 
 # Using the portal
@@ -222,7 +222,7 @@ The plan of vending does not read inside the subscription, so it passes even whe
 
 The names and sizes of vended subnets cannot be pressed in the form (`x-kept` in the schema). This is because subnets are left to the users after they are made.
 
-The kinds of request and the items each one changes are listed in `KINDS` in [src/alzportal/forms.py](../../src/alzportal/forms.py).
+The kinds of request and the items each one changes are listed in `KINDS` in [src/alzportal/request_kinds.py](../../src/alzportal/request_kinds.py).
 
 ## 5. Administration
 
@@ -356,7 +356,7 @@ in one place (`GET /api/platform/security`, [src/alzportal/posture.py](../../src
   "Overlaps with ALZ" ones are exempted automatically. "Platform design" ones are in `config/policy.yaml` and are changed by a PR
   ([DES-003](../design/DES-003-governance.en.md), section 3.9).
 
-A platform-wide exemption removes a recommendation from every subscription, so only platform administrators can request it (`admin=True` in `forms.py`).
+A platform-wide exemption removes a recommendation from every subscription, so only platform administrators can request it (`admin=True` in `request_kinds.py`).
 
 ![See the recommendations of all subscriptions together, and exempt what you accept across the platform](../../portal/public/media/recommendations.en.gif)
 

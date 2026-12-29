@@ -112,7 +112,7 @@ module "config" {
 
 ### ポータルから設定へ
 
-ポータルは設定ファイルを直接書きません。申請のフォーム（[src/alzportal/forms.py](../../src/alzportal/forms.py) の `KINDS`）が、
+ポータルは設定ファイルを直接書きません。申請のフォーム（[src/alzportal/request_kinds.py](../../src/alzportal/request_kinds.py) の `KINDS`）が、
 変えてよいファイル（払い出しとチームの定義、`config/settings.yaml`）と項目を決めています。
 申請は [src/alzportal/requests.py](../../src/alzportal/requests.py) が PR にします（[LRN-006](LRN-006-pipelines-and-identities.md) の 7 章）。
 フォームの入力欄は、`schemas/` のスキーマから、画面の [portal/src/components/SchemaForm.tsx](../../portal/src/components/SchemaForm.tsx) が作ります。
@@ -310,7 +310,7 @@ def dns_ledger(services: Served, principal: Signed) -> dict[str, Any]:
 ![台帳（サブスクリプション、権限、DNS、ファイアウォール、適用除外）](../../portal/public/media/ledger.gif)
 
 ポータルが Azure を変える API を足してはいけません。ポータルの ID は読むだけです（[ADR-0009](../adr/ADR-0009-portal-requests-become-pull-requests.md)）。
-Azure を変えたいときは、申請の種類（`forms.py` の `KINDS`）を足し、設定ファイルの変更として PR にします。
+Azure を変えたいときは、申請の種類（`request_kinds.py` の `KINDS`）を足し、設定ファイルの変更として PR にします。
 
 確かめ方は次のとおりです。
 
@@ -407,7 +407,7 @@ GitHub Actions は、コミットの SHA で固定し、版をコメントに書
 ```quiz
 ? ポータルに、利用者が VNet のサブネットをその場で作れるボタンを足したくなりました。どう作りますか。
 - ポータルの API から、ポータルのマネージド ID で Azure に PUT する
-+ 申請の種類（forms.py の KINDS）として作り、払い出しの定義を変える PR にする
++ 申請の種類（request_kinds.py の KINDS）として作り、払い出しの定義を変える PR にする
 - 利用者に、Azure ポータルで作ってもらう
 > ポータルの ID は読むだけで、Azure を変える権限を持ちません（ADR-0009）。
 > 変更はすべて、設定ファイルの PR として、検査、承認、パイプラインを通します。サブネットは、いまも「VNet の払い出しと拡張」の申請で足せます。

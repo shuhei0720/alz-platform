@@ -3,7 +3,7 @@ id: DES-007
 title: Detailed design (portal)
 status: approved
 updated: 2026-12-29
-source_hash: "0f60c98a40e8"
+source_hash: "51feb031fed3"
 ---
 
 # Detailed design (portal)
@@ -970,7 +970,7 @@ sequenceDiagram
 - Approval is done in the portal by platform administrators. Approval = merging the PR. Who approved is kept in the portal's records.
 - If approvers are set on the GitHub environment, one more approval on GitHub is needed before apply.
 
-The code is `src/alzportal/forms.py` (forms, and reading and writing definitions), `src/alzportal/requests.py` (records, PRs, approval),
+The code is `src/alzportal/request_kinds.py` (the kinds of request), `src/alzportal/forms.py` (forms, and reading and writing definitions), `src/alzportal/requests.py` (records, PRs, approval),
 `src/alzportal/request_checks.py` (checks before sending) and `src/alzportal/request_progress.py` (progress).
 
 ### 10.1 Kinds

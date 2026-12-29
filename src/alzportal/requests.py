@@ -38,12 +38,13 @@ from alzportal.accounts import Accounts, conflict, refusal
 from alzportal.auth import Principal
 from alzportal.data import ALLOW_WORKSPACES
 from alzportal.databricks import Setup
-from alzportal.forms import ACCOUNT, Change, Forms, Invalid, Kind
+from alzportal.forms import Change, Forms, Invalid
 from alzportal.github import GitHubApp, GitHubError
 from alzportal.i18n import t
 from alzportal.prices import Estimate, Priced
 from alzportal.records import REQUEST, Records
 from alzportal.request_checks import Prechecks, fixed, largest
+from alzportal.request_kinds import ACCOUNT, Kind
 from alzportal.request_progress import Tracker
 from alzportal.request_states import (
     ANSWERED,

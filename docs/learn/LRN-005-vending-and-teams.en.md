@@ -2,10 +2,10 @@
 id: LRN-005
 title: Vending and teams
 status: approved
-updated: 2026-12-27
+updated: 2026-12-29
 summary: From landing zone and team definitions to subscriptions, VNets and access
 minutes: 40
-source_hash: "f66476f872ad"
+source_hash: "a177ef62960d"
 ---
 
 # Vending and teams
@@ -479,7 +479,7 @@ sequenceDiagram
 
 ### 7.2 Kinds of request
 
-The kinds of request are in `KINDS` in [src/alzportal/forms.py](../../src/alzportal/forms.py). A kind is decided by which items of which file it changes.
+The kinds of request are in `KINDS` in [src/alzportal/request_kinds.py](../../src/alzportal/request_kinds.py). A kind is decided by which items of which file it changes.
 
 | File it changes | Kinds |
 |:--|:--|

@@ -18,7 +18,8 @@ from alzportal import i18n
 from alzportal.demo_config import LANDING_ZONES
 from alzportal.demo_github import DemoGitHub, DemoVault
 from alzportal.demo_teams import TEAMS
-from alzportal.forms import KINDS, Change, Forms, Invalid, localized, path
+from alzportal.forms import Change, Forms, Invalid, localized, path
+from alzportal.request_kinds import KINDS
 from alzportal.vault import jwk
 
 from .conftest import sign_in
