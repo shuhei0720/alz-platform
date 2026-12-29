@@ -16,7 +16,7 @@ from alzkit.arm import ArmClient
 from alzkit.config import Platform
 from alzkit.paths import RepoPaths
 from alzportal import demo, i18n
-from alzportal.app import Services
+from alzportal.api.common import Services
 from alzportal.diagram import (
     CONNECTED,
     MISSING,

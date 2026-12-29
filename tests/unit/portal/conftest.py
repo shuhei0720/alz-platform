@@ -23,7 +23,8 @@ from alzportal.agents.conversations import Agents
 from alzportal.agents.evaluation import LastEvaluation
 from alzportal.agents.foundry import Foundry
 from alzportal.agents.tools import Tools
-from alzportal.app import REQUEST_MARK, Services, create_app
+from alzportal.api.common import Services
+from alzportal.app import REQUEST_MARK, create_app
 from alzportal.costs import Costs
 from alzportal.diagram import Diagram
 from alzportal.directory import Directory

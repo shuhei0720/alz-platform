@@ -18,6 +18,7 @@ from alzkit import __main__ as cli
 from alzkit import arm, ci, config, databricks, naming
 from alzkit.__main__ import main
 from alzkit.arm import ArmClient
+from alzkit.cli import arguments
 from alzkit.paths import RepoPaths
 
 from .conftest import FakeCredential
@@ -1522,7 +1523,7 @@ def test_every_command_is_listed_at_the_top_of_the_module() -> None:
         ]
 
     listed = cli.__doc__
-    missing = [command for command in leaves(cli._parser(), ()) if command not in listed]
+    missing = [command for command in leaves(arguments.parser(""), ()) if command not in listed]
     assert not missing, f"先頭の一覧にないコマンド: {missing}"
 
 

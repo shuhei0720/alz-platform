@@ -48,7 +48,8 @@ from alzportal.agents.conversations import Agents
 from alzportal.agents.evaluation import LastEvaluation
 from alzportal.agents.foundry import Foundry
 from alzportal.agents.tools import Tools
-from alzportal.app import Services, create_app
+from alzportal.api.common import Services
+from alzportal.app import create_app
 from alzportal.auth import Principal, encode_principal
 from alzportal.costs import Costs
 from alzportal.diagram import Diagram

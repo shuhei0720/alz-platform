@@ -33,7 +33,7 @@ from alzportal import demo
 from alzportal.__main__ import build
 from alzportal.agents import evaluation
 from alzportal.agents.foundry import Foundry
-from alzportal.app import Services
+from alzportal.api.common import Services
 
 PATHS = RepoPaths(Path(__file__).resolve().parents[2])
 OUTCOMES = pytest.StashKey[list[evaluation.Outcome]]()

@@ -16,7 +16,8 @@ from alzkit.arm import ArmClient, ArmError
 from alzkit.config import Platform
 from alzkit.paths import RepoPaths
 from alzportal import demo
-from alzportal.app import Services, create_app
+from alzportal.api.common import Services
+from alzportal.app import create_app
 from alzportal.auth import PRINCIPAL_HEADER, encode_principal
 from alzportal.directory import Directory
 from alzportal.github import GitHubError
