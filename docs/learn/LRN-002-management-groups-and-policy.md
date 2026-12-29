@@ -2,7 +2,7 @@
 id: LRN-002
 title: 管理グループとポリシー
 status: approved
-updated: 2026-12-22
+updated: 2026-12-29
 summary: 管理グループの階層、ALZ ライブラリ、ガードレール、修復、適用除外、MCSB の扱い
 minutes: 35
 ---
@@ -539,7 +539,7 @@ state のストレージの下には、スタックごとのコンテナーと�
                 },
 ```
 
-（[src/alzkit/seed.py](../../src/alzkit/seed.py) の 378〜392 行目）
+（[src/alzkit/seed_resources.py](../../src/alzkit/seed_resources.py) の 189〜203 行目）
 
 | もの | 名前 | 置き場所 |
 |:--|:--|:--|

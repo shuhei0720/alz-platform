@@ -150,7 +150,7 @@ module "config" {
 | `policy remediate`、`policy exemptions` | ポリシーの修復、期限が近いか過ぎた適用除外 |
 | `amba cleanup`、`vm-monitoring cleanup`、`detach <側>` | 部品を外すときの後片付けと、手放す手順（[ADR-0047](../adr/ADR-0047-detach-before-removal.md)） |
 
-`src/alzkit/` のファイルは、1 つが 1 つの話題です。たとえば `plan.py` は plan の検査の中身、`seed.py` は種まき、
+`src/alzkit/` のファイルは、1 つが 1 つの話題です。たとえば `plan.py` は plan の検査の中身、`seed.py` は種まき（作るものは `seed_resources.py`）、
 `docs.py` は文書の検証、`arm.py` と `graph.py` は Azure と Microsoft Graph のクライアントです。
 
 ## 4. テストの層
@@ -295,7 +295,7 @@ exemptions:
 | 5 | [portal/src/api.ts](../../portal/src/api.ts) | 型と、読み込みのフック。`useDnsLedger` |
 | 6 | `portal/src/pages/<画面>.tsx` | 画面。[portal/src/pages/DnsLedger.tsx](../../portal/src/pages/DnsLedger.tsx)。台帳の一覧（絞り込み、CSV、開く行）は、共通の `portal/src/components/LedgerList.tsx` |
 | 7 | [portal/src/app.tsx](../../portal/src/app.tsx) と [portal/src/components/Shell.tsx](../../portal/src/components/Shell.tsx) | 画面の経路（`/ledger/dns`）と、メニュー（`ITEMS`） |
-| 8 | [tests/e2e/test_screens.py](../../tests/e2e/test_screens.py) | 見本のデータで、画面を通して確かめる |
+| 8 | [tests/e2e/test_ledgers.py](../../tests/e2e/test_ledgers.py) | 見本のデータで、画面を通して確かめる |
 | 9 | 文書 | [DES-007](../design/DES-007-portal.md)、利用者の画面なら [GUIDE-001](../guide/GUIDE-001-portal.md)、要件の ID |
 
 ```python

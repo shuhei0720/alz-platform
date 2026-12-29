@@ -70,19 +70,19 @@
 | DES-005 | [詳細設計書（ネットワーク）](design/DES-005-network.md) | 承認済み | 2026-12-24 |
 | DES-006 | [詳細設計書（払い出し）](design/DES-006-vending.md) | 承認済み | 2026-12-27 |
 | DES-007 | [詳細設計書（ポータル）](design/DES-007-portal.md) | 承認済み | 2026-12-29 |
-| DES-008 | [詳細設計書（チームとアプリの登録）](design/DES-008-teams.md) | 承認済み | 2026-12-22 |
+| DES-008 | [詳細設計書（チームとアプリの登録）](design/DES-008-teams.md) | 承認済み | 2026-12-29 |
 | GUIDE-001 | [ポータルの使い方](guide/GUIDE-001-portal.md) | 承認済み | 2026-12-27 |
 | GUIDE-002 | [基盤の決まり（ガードレール）と適用除外](guide/GUIDE-002-guardrails.md) | 承認済み | 2026-12-21 |
 | LRN-001 | [全体像と思想](learn/LRN-001-overview.md) | 承認済み | 2026-12-21 |
-| LRN-002 | [管理グループとポリシー](learn/LRN-002-management-groups-and-policy.md) | 承認済み | 2026-12-22 |
+| LRN-002 | [管理グループとポリシー](learn/LRN-002-management-groups-and-policy.md) | 承認済み | 2026-12-29 |
 | LRN-003 | [ログとセキュリティ](learn/LRN-003-logs-and-security.md) | 承認済み | 2026-12-22 |
 | LRN-004 | [ネットワーク](learn/LRN-004-network.md) | 承認済み | 2026-12-27 |
 | LRN-005 | [払い出しとチーム](learn/LRN-005-vending-and-teams.md) | 承認済み | 2026-12-27 |
-| LRN-006 | [パイプラインと ID](learn/LRN-006-pipelines-and-identities.md) | 承認済み | 2026-12-27 |
+| LRN-006 | [パイプラインと ID](learn/LRN-006-pipelines-and-identities.md) | 承認済み | 2026-12-29 |
 | LRN-007 | [コードの歩き方](learn/LRN-007-code-walkthrough.md) | 承認済み | 2026-12-29 |
 | LRN-008 | [運用](learn/LRN-008-operations.md) | 承認済み | 2026-12-29 |
 | LRN-009 | [ポータルの操作](learn/LRN-009-portal-operations.md) | 承認済み | 2026-12-29 |
-| OPS-001 | [初期設定の手順](operations/OPS-001-initial-setup.md) | 承認済み | 2026-12-24 |
+| OPS-001 | [初期設定の手順](operations/OPS-001-initial-setup.md) | 承認済み | 2026-12-29 |
 | OPS-002 | [基盤のデプロイと削除の手順](operations/OPS-002-landing-zone-lifecycle.md) | 承認済み | 2026-12-24 |
 | OPS-003 | [運用設計](operations/OPS-003-operations.md) | 承認済み | 2026-12-23 |
 | OPS-004 | [払い出しの手順](operations/OPS-004-vending.md) | 承認済み | 2026-12-24 |

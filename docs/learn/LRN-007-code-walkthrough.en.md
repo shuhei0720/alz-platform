@@ -5,7 +5,7 @@ status: approved
 updated: 2026-12-29
 summary: A map of the repository, how settings connect to deployment, the test layers, and examples of changes
 minutes: 40
-source_hash: "0b46e11a2297"
+source_hash: "91c8c3830dd8"
 ---
 
 # Finding your way around the code
@@ -151,7 +151,7 @@ The list of commands is at the top of [src/alzkit/__main__.py](../../src/alzkit/
 | `policy remediate`, `policy exemptions` | Policy remediation, exemptions that are close to or past expiry |
 | `amba cleanup`, `vm-monitoring cleanup`, `detach <side>` | Cleanup when a part is removed, and the steps that let go of it ([ADR-0047](../adr/ADR-0047-detach-before-removal.en.md)) |
 
-Each file in `src/alzkit/` is one topic. For example, `plan.py` is the content of the plan checks, `seed.py` is seeding,
+Each file in `src/alzkit/` is one topic. For example, `plan.py` is the content of the plan checks, `seed.py` is seeding (what it creates is in `seed_resources.py`),
 `docs.py` is document validation, and `arm.py` and `graph.py` are the clients for Azure and Microsoft Graph.
 
 ## 4. The test layers
@@ -296,7 +296,7 @@ Using the "Private DNS zones" ledger as an example, we follow the path from the 
 | 5 | [portal/src/api.ts](../../portal/src/api.ts) | Types, and the loading hook. `useDnsLedger` |
 | 6 | `portal/src/pages/<screen>.tsx` | The screen. [portal/src/pages/DnsLedger.tsx](../../portal/src/pages/DnsLedger.tsx). The list of a ledger (filters, CSV, rows that open) is the shared `portal/src/components/LedgerList.tsx` |
 | 7 | [portal/src/app.tsx](../../portal/src/app.tsx) and [portal/src/components/Shell.tsx](../../portal/src/components/Shell.tsx) | The screen's route (`/ledger/dns`), and the menu (`ITEMS`) |
-| 8 | [tests/e2e/test_screens.py](../../tests/e2e/test_screens.py) | Checks through the screen, with sample data |
+| 8 | [tests/e2e/test_ledgers.py](../../tests/e2e/test_ledgers.py) | Checks through the screen, with sample data |
 | 9 | Documents | [DES-007](../design/DES-007-portal.en.md), [GUIDE-001](../guide/GUIDE-001-portal.en.md) for a user's screen, and requirement IDs |
 
 ```python

@@ -25,7 +25,7 @@ from alzkit import naming
 from alzkit.arm import ArmClient, ArmError
 from alzkit.config import Agents as AgentSettings
 from alzkit.config import Platform
-from alzkit.seed import COGNITIVE_SERVICES_API
+from alzkit.seed_resources import COGNITIVE_SERVICES_API
 from alzportal import i18n
 from alzportal.agents import usage
 from alzportal.agents.definitions import (

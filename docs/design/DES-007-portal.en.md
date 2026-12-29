@@ -3,7 +3,7 @@ id: DES-007
 title: Detailed design (portal)
 status: approved
 updated: 2026-12-29
-source_hash: "ed179d9f279a"
+source_hash: "0f60c98a40e8"
 ---
 
 # Detailed design (portal)
@@ -443,7 +443,7 @@ Rules for smartphones: there is one set of screens, and only the arrangement cha
 | Charts | Shrink to fit the width. No horizontal scrolling. Pressing a bar with a finger shows its value |
 | Notches at the edges | On devices with notches or rounded corners at the edges of the screen, content is moved inward by that amount |
 
-New screens also follow these rules. Add the screen to the smartphone tests in `tests/e2e/test_screens.py`.
+New screens also follow these rules. Add the screen to the smartphone tests in `tests/e2e/test_navigation.py`.
 
 The look of the screens is the style of an old personal blog. It is a place people open every day, so friendliness as something to read comes before the plainness of an admin screen.
 

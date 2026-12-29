@@ -10,7 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from alzkit import config, seed
+from alzkit import config, seed, seed_resources
 from alzkit.cli.checks import report
 from alzkit.paths import RepoPaths
 from alzkit.problems import has_errors
@@ -37,7 +37,7 @@ def _seed(paths: RepoPaths, billing_scope: str | None, *, apply: bool) -> int:
     if has_errors(problems):
         return report(problems, "")
     platform = config.load(paths.config)
-    if billing_scope is not None and not seed.BILLING_SCOPE.fullmatch(billing_scope):
+    if billing_scope is not None and not seed_resources.BILLING_SCOPE.fullmatch(billing_scope):
         print("--billing-scope は、請求セクションか登録アカウントの ID です", file=sys.stderr)
         return 1
     credential = default_credential(platform.tenant_id)

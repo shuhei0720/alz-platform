@@ -519,7 +519,7 @@ Azure の外（事業所など）で使っている範囲は、「アドレス�
 | 読み込み中、0 件、失敗、権限なしの表示は、すべての画面で同じ部品にする | [portal/src/components/States.tsx](../../portal/src/components/States.tsx) |
 | 色は 1 か所で決める | [portal/src/styles/tokens.css](../../portal/src/styles/tokens.css) |
 | キーボードだけで操作できる。状態は、色だけでなく記号と文字でも示す | 画面を通したテスト |
-| 新しい画面は、スマートフォンのテストにも足す | [tests/e2e/test_screens.py](../../tests/e2e/test_screens.py) |
+| 新しい画面は、スマートフォンのテストにも足す | [tests/e2e/test_navigation.py](../../tests/e2e/test_navigation.py) |
 | 画面を通したテストと GIF は、見本のデータで動かす | `src/alzportal/demo*.py` |
 | 状態を変える API は、専用のヘッダーを必須にする | `app.py` の `REQUEST_MARK` |
 

@@ -70,19 +70,19 @@ The same content can also be read in the self-service portal ("Documents" and "L
 | DES-005 | [Detailed design (network)](design/DES-005-network.en.md) | Approved | 2026-12-24 |
 | DES-006 | [Detailed design (vending)](design/DES-006-vending.en.md) | Approved | 2026-12-27 |
 | DES-007 | [Detailed design (portal)](design/DES-007-portal.en.md) | Approved | 2026-12-29 |
-| DES-008 | [Detailed design (teams and app registrations)](design/DES-008-teams.en.md) | Approved | 2026-12-22 |
+| DES-008 | [Detailed design (teams and app registrations)](design/DES-008-teams.en.md) | Approved | 2026-12-29 |
 | GUIDE-001 | [Using the portal](guide/GUIDE-001-portal.en.md) | Approved | 2026-12-27 |
 | GUIDE-002 | [Platform rules (guardrails) and exemptions](guide/GUIDE-002-guardrails.en.md) | Approved | 2026-12-21 |
 | LRN-001 | [Overview and philosophy](learn/LRN-001-overview.en.md) | Approved | 2026-12-21 |
-| LRN-002 | [Management groups and policy](learn/LRN-002-management-groups-and-policy.en.md) | Approved | 2026-12-22 |
+| LRN-002 | [Management groups and policy](learn/LRN-002-management-groups-and-policy.en.md) | Approved | 2026-12-29 |
 | LRN-003 | [Logs and security](learn/LRN-003-logs-and-security.en.md) | Approved | 2026-12-22 |
 | LRN-004 | [Network](learn/LRN-004-network.en.md) | Approved | 2026-12-27 |
 | LRN-005 | [Vending and teams](learn/LRN-005-vending-and-teams.en.md) | Approved | 2026-12-27 |
-| LRN-006 | [Pipelines and identities](learn/LRN-006-pipelines-and-identities.en.md) | Approved | 2026-12-24 |
+| LRN-006 | [Pipelines and identities](learn/LRN-006-pipelines-and-identities.en.md) | Approved | 2026-12-29 |
 | LRN-007 | [Finding your way around the code](learn/LRN-007-code-walkthrough.en.md) | Approved | 2026-12-29 |
 | LRN-008 | [Operations](learn/LRN-008-operations.en.md) | Approved | 2026-12-29 |
 | LRN-009 | [Using the portal](learn/LRN-009-portal-operations.en.md) | Approved | 2026-12-29 |
-| OPS-001 | [Initial setup procedure](operations/OPS-001-initial-setup.en.md) | Approved | 2026-12-24 |
+| OPS-001 | [Initial setup procedure](operations/OPS-001-initial-setup.en.md) | Approved | 2026-12-29 |
 | OPS-002 | [Deploying and destroying the platform](operations/OPS-002-landing-zone-lifecycle.en.md) | Approved | 2026-12-24 |
 | OPS-003 | [Operations design](operations/OPS-003-operations.en.md) | Approved | 2026-12-23 |
 | OPS-004 | [Vending procedures](operations/OPS-004-vending.en.md) | Approved | 2026-12-24 |

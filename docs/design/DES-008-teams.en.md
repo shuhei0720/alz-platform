@@ -2,8 +2,8 @@
 id: DES-008
 title: Detailed design (teams and app registrations)
 status: approved
-updated: 2026-12-22
-source_hash: "9f2132d6a814"
+updated: 2026-12-29
+source_hash: "8b61955ed3ef"
 ---
 
 # Detailed design (teams and app registrations)
@@ -245,7 +245,7 @@ could be restored, and the platform never restores.
 | `tests/unit/portal/test_teams.py` | In the portal: what is visible, adding and removing members and their history, permissions, handling of propagation delay |
 | `tests/unit/portal/test_team_requests.py` | Team requests (new files, overlapping names, administrators not in the tenant, that app registrations cannot be deleted) |
 | `tests/unit/portal/test_account_requests.py` | Account requests (nothing appears in the repository, receiving and the password, overlapping names, the delay until joining the team, when there is no domain) |
-| `tests/e2e/test_screens.py` | Team screens (adding and removing, what is visible, choosing a team when granting permissions, team, app registration, and account requests, smartphones) |
+| `tests/e2e/test_teams.py` | Team screens (adding and removing, what is visible, choosing a team when granting permissions, team, app registration, and account requests, smartphones) |
 | `tests/e2e/test_deployed.py` | That the real portal reads teams through Graph, and does not show them to or let them be changed by identities outside the team |
 
 ## 10. Team screens of the portal

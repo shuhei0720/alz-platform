@@ -2,10 +2,10 @@
 id: LRN-002
 title: Management groups and policy
 status: approved
-updated: 2026-12-22
+updated: 2026-12-29
 summary: The management group hierarchy, the ALZ library, guardrails, remediation, exemptions, and MCSB
 minutes: 35
-source_hash: "ca1b71632453"
+source_hash: "82a775d4738b"
 ---
 
 # Management groups and policy
@@ -541,7 +541,7 @@ With the lock, a person had to remove the lock each time. A policy can stop only
                 },
 ```
 
-(Lines 378 to 392 of [src/alzkit/seed.py](../../src/alzkit/seed.py))
+(Lines 189 to 203 of [src/alzkit/seed_resources.py](../../src/alzkit/seed_resources.py))
 
 | Item | Name | Location |
 |:--|:--|:--|

@@ -2,7 +2,7 @@
 id: LRN-006
 title: パイプラインと ID
 status: approved
-updated: 2026-12-27
+updated: 2026-12-29
 summary: 変更が Azure に届くまで。ワークフロー、plan と apply、CI 用の ID、種まき
 minutes: 40
 ---
@@ -356,7 +356,7 @@ uv run alzkit seed apply
 結果は `config/seed.yaml` に書かれます。plan 用の ID のクライアント ID や、ポータルのホスト名などで、秘密ではありません。PR でコミットします。
 マージすると、`bootstrap` スタックが残りの ID と state の置き場所を作り、ポータルのパイプラインがポータルをデプロイします。
 
-種まきは、何度実行しても同じ結果になります。`config/platform.yaml` を変えたときと、`src/alzkit/seed.py` を変えたときに、もう一度実行します。
+種まきは、何度実行しても同じ結果になります。`config/platform.yaml` を変えたときと、種まきのコード（`src/alzkit/seed.py` と `src/alzkit/seed_resources.py`）を変えたときに、もう一度実行します。
 逆の操作（常設部分を全部消す）は `uv run alzkit seed remove` で、ワークフロー「Setup」を手で始めてもできます。
 
 ### GitHub App

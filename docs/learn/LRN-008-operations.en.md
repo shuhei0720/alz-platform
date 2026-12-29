@@ -5,7 +5,7 @@ status: approved
 updated: 2026-12-29
 summary: What runs by itself and what people decide, notifications, deploy and destroy, keeping current
 minutes: 40
-source_hash: "b25596679504"
+source_hash: "c4536a71ae16"
 ---
 
 # Operations
@@ -385,7 +385,7 @@ If the App is deleted in GitHub, "Administration" guides you to create it again.
 Run seeding again in these cases:
 
 - When `config/platform.yaml` changed (subscriptions, repository and so on). It is not needed for changes to `config/settings.yaml`
-- When what seeding creates (`src/alzkit/seed.py`) changed. Run it before merging into `main` (the pipelines after the merge assume the new permissions)
+- When what seeding creates (`src/alzkit/seed.py` and `src/alzkit/seed_resources.py`) changed. Run it before merging into `main` (the pipelines after the merge assume the new permissions)
 
 The primary region and its short name cannot be changed after seeding. They are part of the location and names of the always-on part, and the
 validation does not accept settings that differ from the record in `config/seed.yaml`.

@@ -2,10 +2,10 @@
 id: LRN-006
 title: Pipelines and identities
 status: approved
-updated: 2026-12-24
+updated: 2026-12-29
 summary: How a change reaches Azure. Workflows, plan and apply, CI identities, and seeding
 minutes: 40
-source_hash: "1c500f6af3d4"
+source_hash: "97dcd65c4840"
 ---
 
 # Pipelines and identities
@@ -358,7 +358,7 @@ uv run alzkit seed apply
 The result is written to `config/seed.yaml`. It holds things such as the client ID of the plan identity and the portal's host name, and none of it is secret. It is committed through a PR.
 After the merge, the `bootstrap` stack creates the remaining identities and state locations, and the portal's pipeline deploys the portal.
 
-Seeding gives the same result however many times it runs. Run it again when you change `config/platform.yaml` and when you change `src/alzkit/seed.py`.
+Seeding gives the same result however many times it runs. Run it again when you change `config/platform.yaml` and when you change the seeding code (`src/alzkit/seed.py` and `src/alzkit/seed_resources.py`).
 The reverse (deleting the whole always-on part) is `uv run alzkit seed remove`, and can also be done by starting the workflow "Setup" by hand.
 
 ### GitHub App

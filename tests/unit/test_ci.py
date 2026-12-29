@@ -756,7 +756,7 @@ def test_portal_changes_do_not_start_the_other_pipelines(repo: RepoPaths, event:
     portal = _workflow(repo, "portal.yaml")
     others = [_workflow(repo, name) for name in ("landing-zone.yaml", "vending.yaml")]
 
-    for path in ("portal/src/app.tsx", "src/alzportal/app.py", "tests/e2e/test_screens.py"):
+    for path in ("portal/src/app.tsx", "src/alzportal/app.py", "tests/e2e/test_admin.py"):
         assert _starts(portal, event, path), path
         assert not any(_starts(other, event, path) for other in others), path
 

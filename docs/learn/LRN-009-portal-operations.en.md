@@ -5,7 +5,7 @@ status: approved
 updated: 2026-12-29
 summary: The portal screens seen by a platform administrator, and the code behind them
 minutes: 40
-source_hash: "630f7714c5a7"
+source_hash: "3f004708fdae"
 ---
 
 # Using the portal
@@ -520,7 +520,7 @@ When you add or change a screen, follow these rules (DES-007, chapter 9).
 | Loading, empty, failure and no-permission views use the same components on every screen | [portal/src/components/States.tsx](../../portal/src/components/States.tsx) |
 | Colors are decided in one place | [portal/src/styles/tokens.css](../../portal/src/styles/tokens.css) |
 | Everything works with the keyboard alone. States are shown with symbols and words, not only color | Tests through the screens |
-| A new screen is added to the smartphone tests too | [tests/e2e/test_screens.py](../../tests/e2e/test_screens.py) |
+| A new screen is added to the smartphone tests too | [tests/e2e/test_navigation.py](../../tests/e2e/test_navigation.py) |
 | Tests through the screens and the GIFs run on sample data | `src/alzportal/demo*.py` |
 | APIs that change state require the dedicated header | `REQUEST_MARK` in `app.py` |
 
