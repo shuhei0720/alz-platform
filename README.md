@@ -113,17 +113,17 @@ addresses written there can be read by anyone.
 | File | What to write | How to change it |
 |:--|:--|:--|
 | `config/platform.yaml` | Tenant, platform and control plane subscriptions, repository, whether new subscriptions can be created | The initial setup screens. Later, a pull request, then seed again |
-| `config/settings.yaml` | Regions and address spaces, address reservations, budgets, contacts, notifications, common tags, the platform configuration (profile and toggles) | A request in the portal (a pull request also works) |
+| `config/settings.yaml` | Regions and address spaces, address reservations, budgets, contacts, notifications, common tags, common firewall rules, agent limits, the platform configuration (profile and toggles), and so on | A request in the portal (a pull request also works) |
 
 There are two profiles. They differ only in the parts that cost money; no-cost settings such as policy
 enforcement are the same. After choosing one, each part and SKU can be changed one by one (portal:
-**Administration → Change the platform configuration**). The differences per part are in
+**Administration → Change platform configuration**). The differences per part are in
 [chapter 3 of the architecture document](docs/design/DES-001-architecture.en.md).
 
 | Profile | Content | Monthly estimate (list prices, December 2026) |
 |:--|:--|:--|
 | `free` | Leaves out the costly parts (Azure Firewall, gateways, Bastion, and so on) | About USD 65–75, plus about USD 5 per landing zone (about USD 20 with a virtual network) |
-| `production` | All parts | About USD 7,800, plus log ingestion |
+| `production` | All parts | About USD 8,200 (two regions), plus log ingestion |
 
 ## Checks and tests
 

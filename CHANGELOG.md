@@ -18,7 +18,7 @@ First public version. No version has been tagged yet.
   `production` profile.
 - Subscription vending from YAML, with teams, app registrations and accounts in Entra ID; a landing zone
   type for AI workloads, VNets that can be expanded later, custom Private DNS zones, policy exemptions,
-  firewall rules, and purchases of reservations and savings plans, each as a request.
+  firewall rules, and purchases of reservations, each as a request.
 - AI services (Microsoft Foundry, AI Search, Cosmos DB, API Management, Container Registry; private and
   keyless), data services (Microsoft Fabric) and Databricks (serverless, with its data in closed storage),
   created by a request and ready to use. One set can be shared by the whole company, with a separate place
