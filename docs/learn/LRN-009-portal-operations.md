@@ -300,19 +300,9 @@ App に与える権限は、`github.py` の `permissions` にあるものだけ�
 ボタンを押すと、何が起きるかを書いた確かめの窓が出ます。削除の窓では、最上位の管理グループ ID を入力するまで「削除を始める」を押せません。
 この確かめは、画面、API、ワークフローの 3 か所で行います。
 
-起動の前に、ポータルは次を確かめ、記録を書きます。
+起動の前に、ポータルは、ほかのデプロイか削除が動いていないか（`self.current()`）を確かめます。その後、次を確かめ、記録を書きます。
 
 ```python
-        with self._starting:
-            self._remembered.clear()
-            if self.current():
-                raise Busy(
-                    t(
-                        "基盤のデプロイか削除が、いま動いています。終わってから、試してください。",
-                        "A deploy or destroy of the platform is running. Try again after it "
-                        "finishes.",
-                    )
-                )
             if action == DESTROY and self._vending():
                 # 払い出しの適用と、基盤の削除が重なると、消したものが作り直されて残る。
                 raise Busy(
@@ -329,7 +319,7 @@ App に与える権限は、`github.py` の `permissions` にあるものだけ�
                 inputs["everything"] = "true"
 ```
 
-（[src/alzportal/pipeline.py](../../src/alzportal/pipeline.py) の 294〜317 行目）
+（[src/alzportal/pipeline.py](../../src/alzportal/pipeline.py) の 304〜317 行目）
 
 - GitHub に渡すのは、意味のない番号（`operation`）だけです。名前は渡しません。番号は、ワークフローの実行の題（`run-name`）に
   `deploy 1a2b3c4d` の形で出ます。ポータルは、題から種類を読み、番号から記録を引いて、起動した人を出します。

@@ -5,7 +5,7 @@ status: approved
 updated: 2026-12-29
 summary: The portal screens seen by a platform administrator, and the code behind them
 minutes: 40
-source_hash: "f0cf2ac1b223"
+source_hash: "40f8ff0f7af9"
 ---
 
 # Using the portal
@@ -302,19 +302,9 @@ The section shows the current state, the "Deploy the platform" and "Destroy the 
 Pressing a button opens a confirmation window that says what will happen. In the destroy window, "Start destroying" cannot be pressed until you type the top management group ID.
 This confirmation is checked in three places: the screen, the API and the workflow.
 
-Before starting, the portal checks the following and writes a record.
+Before starting, the portal checks that no other deploy or destroy is running (`self.current()`). Then it checks the following and writes a record.
 
 ```python
-        with self._starting:
-            self._remembered.clear()
-            if self.current():
-                raise Busy(
-                    t(
-                        "基盤のデプロイか削除が、いま動いています。終わってから、試してください。",
-                        "A deploy or destroy of the platform is running. Try again after it "
-                        "finishes.",
-                    )
-                )
             if action == DESTROY and self._vending():
                 # If vending applies while the platform is destroyed, what was deleted is created again and left behind.
                 raise Busy(
@@ -331,7 +321,7 @@ Before starting, the portal checks the following and writes a record.
                 inputs["everything"] = "true"
 ```
 
-(Lines 294 to 317 of [src/alzportal/pipeline.py](../../src/alzportal/pipeline.py))
+(Lines 304 to 317 of [src/alzportal/pipeline.py](../../src/alzportal/pipeline.py))
 
 - Only a meaningless number (`operation`) is passed to GitHub. No names are passed. The number appears in the workflow run's title (`run-name`)
   in the form `deploy 1a2b3c4d`. The portal reads the kind from the title, looks the number up in the record, and shows who started the run.
