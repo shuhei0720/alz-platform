@@ -85,7 +85,7 @@ def test_every_tool_has_a_name_for_the_screen(repo: RepoPaths) -> None:
     names = re.findall(r'"(\w+)": self\._', handlers[: handlers.index("\n        }")])
     assert "retail_prices" in names
 
-    screen = (repo.root / "portal/src/pages/Agents.tsx").read_text(encoding="utf-8")
+    screen = (repo.root / "portal/src/pages/AgentAnswer.tsx").read_text(encoding="utf-8")
     block = screen[screen.index("const FUNCTIONS = defineText") :]
     japanese, english = block[: block.index("\n);")].split("\n  },\n  {\n")
     for labels in (japanese, english):
