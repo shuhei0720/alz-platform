@@ -2,10 +2,10 @@
 id: LRN-007
 title: Finding your way around the code
 status: approved
-updated: 2026-12-22
+updated: 2026-12-29
 summary: A map of the repository, how settings connect to deployment, the test layers, and examples of changes
 minutes: 40
-source_hash: "0d0a0884eec3"
+source_hash: "0b46e11a2297"
 ---
 
 # Finding your way around the code
@@ -120,7 +120,7 @@ The input fields of a form are built from the schemas in `schemas/` by the scree
 
 ## 3. The alzkit commands
 
-The list of commands is in [src/alzkit/__main__.py](../../src/alzkit/__main__.py). Run them with `uv run alzkit <command>`.
+The list of commands is at the top of [src/alzkit/__main__.py](../../src/alzkit/__main__.py), and the commands themselves are in `src/alzkit/cli/`. Run them with `uv run alzkit <command>`.
 
 ### Used locally
 
@@ -290,23 +290,23 @@ Using the "Private DNS zones" ledger as an example, we follow the path from the 
 | Step | File | What to look at in the example |
 |:--|:--|:--|
 | 1 | `src/alzportal/<topic>.py` | The content. `dns` in [src/alzportal/ledger.py](../../src/alzportal/ledger.py) |
-| 2 | [src/alzportal/app.py](../../src/alzportal/app.py) | The route. `@app.get("/api/ledger/dns")`. Make the argument type `Signed` for anyone signed in, or `Admin` for platform administrators only |
+| 2 | `src/alzportal/api/<topic>.py` | The route. `@router.get("/api/ledger/dns")` in [src/alzportal/api/ledger.py](../../src/alzportal/api/ledger.py). Add a new file to [src/alzportal/app.py](../../src/alzportal/app.py). Make the argument type `Signed` for anyone signed in, or `Admin` for platform administrators only |
 | 3 | `src/alzportal/demo*.py` | Sample data. `uv run alzportal --demo` and the screen tests read this instead of Azure and GitHub |
 | 4 | `tests/unit/portal/test_<topic>.py` | Unit tests for the API |
 | 5 | [portal/src/api.ts](../../portal/src/api.ts) | Types, and the loading hook. `useDnsLedger` |
-| 6 | `portal/src/pages/<screen>.tsx` | The screen. [portal/src/pages/DnsLedger.tsx](../../portal/src/pages/DnsLedger.tsx) |
+| 6 | `portal/src/pages/<screen>.tsx` | The screen. [portal/src/pages/DnsLedger.tsx](../../portal/src/pages/DnsLedger.tsx). The list of a ledger (filters, CSV, rows that open) is the shared `portal/src/components/LedgerList.tsx` |
 | 7 | [portal/src/app.tsx](../../portal/src/app.tsx) and [portal/src/components/Shell.tsx](../../portal/src/components/Shell.tsx) | The screen's route (`/ledger/dns`), and the menu (`ITEMS`) |
 | 8 | [tests/e2e/test_screens.py](../../tests/e2e/test_screens.py) | Checks through the screen, with sample data |
 | 9 | Documents | [DES-007](../design/DES-007-portal.en.md), [GUIDE-001](../guide/GUIDE-001-portal.en.md) for a user's screen, and requirement IDs |
 
 ```python
-    @app.get("/api/ledger/dns")
-    def dns_ledger(principal: Signed) -> dict[str, Any]:
-        """Private DNS ゾーンの台帳（FR-PRT-31）。共有のゾーンと、見られる払い出しのゾーン。"""
-        return ledger.dns(principal)
+@router.get("/api/ledger/dns")
+def dns_ledger(services: Served, principal: Signed) -> dict[str, Any]:
+    """Private DNS ゾーンの台帳（FR-PRT-31）。共有のゾーンと、見られる払い出しのゾーン。"""
+    return services.ledger.dns(principal)
 ```
 
-(lines 575 to 578 of [src/alzportal/app.py](../../src/alzportal/app.py))
+(lines 32 to 35 of [src/alzportal/api/ledger.py](../../src/alzportal/api/ledger.py))
 
 ![The ledgers (subscriptions, permissions, DNS, firewall, exemptions)](../../portal/public/media/ledger.en.gif)
 

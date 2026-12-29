@@ -2,8 +2,8 @@
 id: REQ-001
 title: Requirements
 status: approved
-updated: 2026-12-27
-source_hash: "ef14f448c9ea"
+updated: 2026-12-29
+source_hash: "060465a0ef1b"
 ---
 
 # Requirements
@@ -364,6 +364,7 @@ Items that have been confirmed:
 
 | Item | Result |
 |:--|:--|
+| Creating new subscriptions in a Microsoft Customer Agreement (MCA) billing account | It works. Right after creation, Azure returns 409 (still synchronizing with the management groups) and 403 until the permissions take effect, so the subscription is created first, and the rest is applied after waiting for them. A budget cannot be added for 48 hours after creation (2026-12-25 to 28, live environment. [DES-006](../design/DES-006-vending.en.md)) |
 | Whether an identity with Contributor can enable all the protection of Defender for Cloud | It cannot. Only "sensitive data discovery" stays disabled, without an error, unless the identity that places it can assign roles. An Owner identity can enable it (2026-12-20, live environment. [ADR-0016](../adr/ADR-0016-defender-for-cloud.en.md)) |
 | Whether subscriptions can be moved between management groups with a conditioned role assignment permission | They cannot (refused with a message that permission to write and delete `Microsoft.Authorization/roleAssignments` is required). The bootstrap identity, which has User Access Administrator on `alz` (no condition), moves them (2026-12-17, live environment; [ADR-0021](../adr/ADR-0021-hierarchy-is-built-by-bootstrap.en.md)) |
 | Whether the Owner role given automatically to the identity that created a management group is also given when it creates child management groups | It is. The identity that creates a management group becomes its Owner (it takes a little time to take effect) (2026-12-17, live environment; [ADR-0021](../adr/ADR-0021-hierarchy-is-built-by-bootstrap.en.md)) |

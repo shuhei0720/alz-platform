@@ -2,10 +2,10 @@
 id: LRN-008
 title: Operations
 status: approved
-updated: 2026-12-24
+updated: 2026-12-29
 summary: What runs by itself and what people decide, notifications, deploy and destroy, keeping current
 minutes: 40
-source_hash: "00a807872dbf"
+source_hash: "b25596679504"
 ---
 
 # Operations
@@ -305,8 +305,8 @@ When you fix a Japanese document, fix the English version as well, in the same P
 The hash is never written by hand. The documents at the repository root (README, CONTRIBUTING, SECURITY, MAINTAINING) have English as `<name>.md` and
 Japanese as `<name>.ja.md`; they are not tracked by hash, and both are fixed in the same PR.
 
-Switching the language of the portal's screens was also decided in ADR-0048, but as of 2026-12-20 this repository's code has no screen dictionaries yet,
-and the screens are Japanese only. This is covered in LRN-009 (portal operations).
+The portal's screens can also be switched between Japanese and English (ADR-0048). The text of a screen is written in the file that uses it, Japanese and English side by side.
+How to use it is covered in LRN-009 (portal operations).
 
 ## 8. Keeping versions current
 

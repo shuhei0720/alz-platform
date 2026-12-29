@@ -29,6 +29,10 @@ First public version. No version has been tagged yet.
 - `free` and `production` profiles, switchable per component; both verified on a live tenant.
 - The portal refuses requests that the pipeline would reject (address conflicts, removing a VNet in
   use, unknown principals) before a pull request is made, and shows why a check failed.
+- Initial setup from the introduction page, with no local tools; changes of this template are taken into a
+  repository made from it as a pull request.
+- A deploy, a destroy or a request that fails halfway waits and continues by itself, up to a limit, and the
+  portal shows the reason and the next step when it stops.
 - Portal and documents in Japanese and English; an introduction page with screen recordings and learning
   material for platform administrators inside the portal.
 - MIT license, code of conduct, security policy, contribution and maintenance guides, issue and pull

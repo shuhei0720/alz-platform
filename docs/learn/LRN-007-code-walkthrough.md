@@ -2,7 +2,7 @@
 id: LRN-007
 title: コードの歩き方
 status: approved
-updated: 2026-12-22
+updated: 2026-12-29
 summary: リポジトリの地図、設定からデプロイまでのつながり、テストの層、変更の例
 minutes: 40
 ---
@@ -293,7 +293,7 @@ exemptions:
 | 3 | `src/alzportal/demo*.py` | 見本のデータ。`uv run alzportal --demo` と画面のテストは、Azure と GitHub の代わりに、これを読む |
 | 4 | `tests/unit/portal/test_<話題>.py` | API の単体テスト |
 | 5 | [portal/src/api.ts](../../portal/src/api.ts) | 型と、読み込みのフック。`useDnsLedger` |
-| 6 | `portal/src/pages/<画面>.tsx` | 画面。[portal/src/pages/DnsLedger.tsx](../../portal/src/pages/DnsLedger.tsx) |
+| 6 | `portal/src/pages/<画面>.tsx` | 画面。[portal/src/pages/DnsLedger.tsx](../../portal/src/pages/DnsLedger.tsx)。台帳の一覧（絞り込み、CSV、開く行）は、共通の `portal/src/components/LedgerList.tsx` |
 | 7 | [portal/src/app.tsx](../../portal/src/app.tsx) と [portal/src/components/Shell.tsx](../../portal/src/components/Shell.tsx) | 画面の経路（`/ledger/dns`）と、メニュー（`ITEMS`） |
 | 8 | [tests/e2e/test_screens.py](../../tests/e2e/test_screens.py) | 見本のデータで、画面を通して確かめる |
 | 9 | 文書 | [DES-007](../design/DES-007-portal.md)、利用者の画面なら [GUIDE-001](../guide/GUIDE-001-portal.md)、要件の ID |

@@ -2,7 +2,7 @@
 id: LRN-009
 title: ポータルの操作
 status: approved
-updated: 2026-12-21
+updated: 2026-12-29
 summary: 基盤管理者から見たポータルの画面と、その裏で動くコード
 minutes: 40
 ---
@@ -43,11 +43,11 @@ API には、2 つの決まりがあります（[DES-007](../design/DES-007-port
 | ホーム | `/` | `Home.tsx` | `directory.py`、`notices.py` |
 | 構成図 | `/diagram` | `Diagram.tsx` | `diagram.py` |
 | サブスクリプション | `/subscriptions/:id` | `Subscription.tsx`、`SubscriptionCosts.tsx`、`SubscriptionFindings.tsx` | `posture.py`、`costs.py` |
-| 台帳 | `/ledger` ほか | `Ledger.tsx`、`DnsLedger.tsx`、`FirewallLedger.tsx`、`ExemptionLedger.tsx`、`AccessLedger.tsx` | `ledger.py`、`access.py` |
+| 台帳 | `/ledger` ほか | `Ledger.tsx`、`DnsLedger.tsx`、`FirewallLedger.tsx`、`ExemptionLedger.tsx`、`AccessLedger.tsx`（一覧の形は `components/LedgerList.tsx`） | `ledger.py`、`access.py` |
 | 費用 | `/costs` | `Allocation.tsx` | `costs.py` |
 | IP アドレス | `/addresses` | `Addresses.tsx` | `addresses.py` |
 | チーム | `/teams` | `Teams.tsx` | `teams.py`、`accounts.py` |
-| 申請 | `/requests` ほか | `Requests.tsx`、`RequestNew.tsx`、`RequestDetail.tsx`、`RequestPurchase.tsx` | `requests.py`、`request_checks.py`、`request_progress.py`、`forms.py` |
+| 申請 | `/requests` ほか | `Requests.tsx`、`RequestNew.tsx`、`RequestDetail.tsx`（中身は `RequestGuide.tsx` ほか）、`RequestPurchase.tsx` | `requests.py`、`request_checks.py`、`request_progress.py`、`forms.py` |
 | 相談 | `/consult` | `Agents.tsx` | `agents/` |
 | 文書 | `/docs` | `Docs.tsx` | `documents.py` |
 | 管理 | `/admin` ほか | `Admin.tsx` と `Admin*.tsx` | `pipeline.py`、`github.py`、`notices.py`、`entra_logs.py`、`posture.py`、`agents/` |
@@ -573,7 +573,7 @@ Azure の外（事業所など）で使っている範囲は、「アドレス�
 - サインインは組み込み認証に任せ、サイドカーから届いたものだけを信じます。基盤管理者はアプリロール、利用者の範囲は Azure のロールで決まります。
 - 承認は、記録を書いてからのマージです。適用はパイプラインが行い、進み具合は GitHub から読みます。
 - 「管理」には、初期設定、デプロイと削除、基盤の設定と構成、推奨事項、調査、定期通知、Entra ID のログ、エージェントの利用状況が並びます。変える操作は、どれも申請かワークフローの起動になります。
-- エージェントの読める範囲は ID のロールで強制し、利用者には使える量の上限があります。言語の切り替えは決めてありますが、画面のコードには、まだありません。
+- エージェントの読める範囲は ID のロールで強制し、利用者には使える量の上限があります。画面も、文書も、日本語と英語を切り替えられます。
 
 ## もっと詳しく
 

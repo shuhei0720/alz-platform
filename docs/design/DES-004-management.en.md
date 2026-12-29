@@ -2,8 +2,8 @@
 id: DES-004
 title: Detailed design (log platform, notifications, budgets)
 status: approved
-updated: 2026-12-24
-source_hash: "89867ee7b3d5"
+updated: 2026-12-29
+source_hash: "9e5f294323a9"
 ---
 
 # Detailed design (log platform, notifications, budgets)
@@ -264,7 +264,7 @@ A monthly budget is placed on each platform subscription. The amounts are `budge
   the identity of this stack is given only permission to handle budgets (chapter 8).
 - The budget of the subscription of the always-on part is created by the `bootstrap` stack, only when an amount is written in `budgets.control_plane`.
   The notifications are the same as above. The costs of the portal and the state storage continue even when the platform is destroyed, so the budget is kept too.
-- Budgets of vended subscriptions are created from the landing zone definitions (phase 5).
+- Budgets of vended subscriptions are created from the landing zone definitions.
 
 ## 8. Identities and permissions
 

@@ -2,10 +2,10 @@
 id: LRN-009
 title: Using the portal
 status: approved
-updated: 2026-12-21
+updated: 2026-12-29
 summary: The portal screens seen by a platform administrator, and the code behind them
 minutes: 40
-source_hash: "96c4945ba9da"
+source_hash: "630f7714c5a7"
 ---
 
 # Using the portal
@@ -44,11 +44,11 @@ Screens and their code. The URLs are the `Route` entries in [portal/src/app.tsx]
 | Home | `/` | `Home.tsx` | `directory.py`, `notices.py` |
 | Architecture diagram | `/diagram` | `Diagram.tsx` | `diagram.py` |
 | Subscription | `/subscriptions/:id` | `Subscription.tsx`, `SubscriptionCosts.tsx`, `SubscriptionFindings.tsx` | `posture.py`, `costs.py` |
-| Ledger | `/ledger` and others | `Ledger.tsx`, `DnsLedger.tsx`, `FirewallLedger.tsx`, `ExemptionLedger.tsx`, `AccessLedger.tsx` | `ledger.py`, `access.py` |
+| Ledger | `/ledger` and others | `Ledger.tsx`, `DnsLedger.tsx`, `FirewallLedger.tsx`, `ExemptionLedger.tsx`, `AccessLedger.tsx` (the list itself is `components/LedgerList.tsx`) | `ledger.py`, `access.py` |
 | Costs | `/costs` | `Allocation.tsx` | `costs.py` |
 | IP addresses | `/addresses` | `Addresses.tsx` | `addresses.py` |
 | Teams | `/teams` | `Teams.tsx` | `teams.py`, `accounts.py` |
-| Requests | `/requests` and others | `Requests.tsx`, `RequestNew.tsx`, `RequestDetail.tsx`, `RequestPurchase.tsx` | `requests.py`, `forms.py` |
+| Requests | `/requests` and others | `Requests.tsx`, `RequestNew.tsx`, `RequestDetail.tsx` (made of `RequestGuide.tsx` and others), `RequestPurchase.tsx` | `requests.py`, `request_checks.py`, `request_progress.py`, `forms.py` |
 | Advice | `/consult` | `Agents.tsx` | `agents/` |
 | Documents | `/docs` | `Docs.tsx` | `documents.py` |
 | Administration | `/admin` and others | `Admin.tsx` and `Admin*.tsx` | `pipeline.py`, `github.py`, `notices.py`, `entra_logs.py`, `posture.py`, `agents/` |
@@ -139,7 +139,7 @@ The screen for one request (`RequestDetail.tsx`) shows the progress, what change
 and the "Approve" and "Reject" buttons. For a reservation purchase it also shows the estimate.
 
 The progress of a request is not stored. Each time it is shown, it is worked out from the state of the PR, its checks and the pipeline that applies it
-([src/alzportal/requests.py](../../src/alzportal/requests.py), and DES-007 section 10.3).
+([src/alzportal/request_progress.py](../../src/alzportal/request_progress.py), and DES-007 section 10.3).
 
 | State | How it is decided | Who acts next |
 |:--|:--|:--|
@@ -521,7 +521,7 @@ When you add or change a screen, follow these rules (DES-007, chapter 9).
 | Colors are decided in one place | [portal/src/styles/tokens.css](../../portal/src/styles/tokens.css) |
 | Everything works with the keyboard alone. States are shown with symbols and words, not only color | Tests through the screens |
 | A new screen is added to the smartphone tests too | [tests/e2e/test_screens.py](../../tests/e2e/test_screens.py) |
-| Tests through the screens and the GIFs run on sample data | `src/alzportal/demo.py` and `demo_*.py` |
+| Tests through the screens and the GIFs run on sample data | `src/alzportal/demo*.py` |
 | APIs that change state require the dedicated header | `REQUEST_MARK` in `app.py` |
 
 After changing a screen, check it with `(cd portal && npm run check)`. Record the chapters' recordings again with `uv run --group e2e python tests/e2e/record.py learn`.
@@ -574,7 +574,7 @@ After changing a screen, check it with `(cd portal && npm run check)`. Record th
 - Sign-in is left to the built-in authentication, and only requests from the sidecar are trusted. Platform administrators are decided by an app role; what a user can see is decided by Azure roles.
 - Approval writes the record first, then merges. A pipeline does the applying, and the progress is read from GitHub.
 - Administration holds initial setup, deploy and destroy, platform settings and configuration, recommendations, investigation, scheduled notifications, Entra ID logs and agent usage. Every action that changes something becomes either a request or a workflow start.
-- The agents' read scope is enforced by identity roles, and users have usage limits. Language switching has been decided, but the screen code does not have it yet.
+- The agents' read scope is enforced by identity roles, and users have usage limits. The screens and the documents can be switched between Japanese and English.
 
 ## Learn more
 
