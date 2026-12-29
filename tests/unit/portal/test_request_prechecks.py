@@ -213,17 +213,19 @@ def test_subnet_to_add_does_not_take_the_name_of_one_a_user_made(
     sales = _sales()
     added = {**sales, "subnets": [*sales["subnets"], {"name": "snet-batch", "size": 28}]}
 
-    problems = _refused(requests, {"networks": {"japaneast": added}})
+    # VNet を同じ申請で広げるときも、名前の重なりは変わらない。
+    for network in (added, {**added, "size": sales["size"] - 1}):
+        problems = _refused(requests, {"networks": {"japaneast": network}})
 
-    assert problems == [
-        {
-            "location": "/networks/japaneast/subnets",
-            "message": (
-                "サブネット snet-batch は、Azure の VNet に、もうあります（利用者が作ったもの）。"
-                "別の名前にしてください"
-            ),
-        }
-    ]
+        assert problems == [
+            {
+                "location": "/networks/japaneast/subnets",
+                "message": (
+                    "サブネット snet-batch は、Azure の VNet に、もうあります"
+                    "（利用者が作ったもの）。別の名前にしてください"
+                ),
+            }
+        ]
     assert hub.pulls == {}
 
 

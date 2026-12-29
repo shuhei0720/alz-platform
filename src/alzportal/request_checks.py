@@ -275,7 +275,7 @@ class Prechecks:
 
         消すのは、中が空のときだけ受け付ける。読めなければ、確かめられないので、断る。足す分は、
         読めなければ、分からないものとして進める（パイプラインが確かめる）。VNet を同じ申請で
-        広げるときは、空きが増えるので、足す分は確かめない（設定の検証が、定義の上で確かめる）。
+        広げるときは、空きが増えるので、空きに入るかは確かめない（設定の検証が、定義の上で確かめる）。
         """
         before = (current or {}).get("networks", {})
         problems = []
@@ -288,7 +288,7 @@ class Prechecks:
             new = [subnet for subnet in wanted if subnet not in had]
             added = [wanted[subnet] for subnet in new]
             grows = network["size"] < before[region]["size"]
-            if not gone and (not added or grows):
+            if not gone and not added:
                 continue
             location = f"/networks/{region}/subnets"
             try:

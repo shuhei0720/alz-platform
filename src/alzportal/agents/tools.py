@@ -399,7 +399,7 @@ class Tools:
                 for name, description in MANAGEMENT_GROUPS.items()
             ],
             "network": {
-                "vnet_prefix_lengths": "20〜28（払い出した後は変えられない）",
+                "vnet_prefix_lengths": "20〜28（払い出した後は、申請で広げられるが、狭められない）",
                 "subnet_prefix_lengths": "21〜29",
                 "addresses": (
                     "基盤のアドレスのプール（AVNM の IPAM）から、空いている範囲を割り当てる"

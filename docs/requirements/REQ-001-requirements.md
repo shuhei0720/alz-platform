@@ -34,7 +34,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | 利用者 | 払い出しを受けてワークロードを動かす社内のチーム |
 | チーム | 利用者のまとまり。Entra ID のセキュリティグループとして作り、払い出しの権限を付ける。メンバーはチームの管理者が変える |
 | 基盤管理者 | 基盤を管理し、申請を承認する人 |
-| 模擬利用者 | 通しの確認のために検証用テナントに作る、利用者役のアカウント |
+| 模擬利用者 | 通しの確認のために検証用テナントに作る、利用者役のチームのアプリ（人のアカウントではない） |
 | 配賦 | 基盤の費用を、利用者のサブスクリプションに割り振ること |
 | 構成図 | ポータルが実環境から読んで描く、管理グループ、サブスクリプション、ネットワーク、主要なリソースの図。要素ごとに状態を表示する |
 | 差分あり | 設定（リポジトリ）と実環境が食い違っている状態。ドリフトともいう |
@@ -65,7 +65,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 |:--|:--|
 | FR-IAM-01 | CI/CD は OIDC で Azure に認証する |
 | FR-IAM-02 | plan 用と apply 用の ID を分け、PR では plan 用の ID だけを使う |
-| FR-IAM-03 | apply 用の ID を、信頼境界（階層と CI 用の ID、ポリシー、管理・セキュリティ、接続、払い出し）ごとに分ける |
+| FR-IAM-03 | apply 用の ID を、信頼境界（階層と CI 用の ID、ポリシー、管理・セキュリティ、接続、チーム〔Entra ID〕、払い出し、予約の購入、ポータル）ごとに分ける |
 | FR-IAM-04 | 人にもパイプラインにも、テナントルートの所有者ロールを常設しない。ロール割り当てを作れる ID は、割り当て先とロールを条件で絞る。例外は、管理グループの階層を作る ID（範囲は、基盤の最上位の管理グループ）と、サブスクリプションを受け持つ ID（範囲は、受け持つ基盤用サブスクリプションと、払い出したサブスクリプションだけ）に限る |
 | FR-IAM-05 | apply 用の ID は、その ID 専用の GitHub の環境で動くジョブからしか使えないようにする。apply は `main` ブランチからだけ行う。環境に承認者を設定すれば、apply の前に承認を挟める |
 | FR-IAM-06 | 人が行う初期作業は、最初の ID・フェデレーション・ロール割り当ての作成（種まき）と、GitHub の側の承認に限る。画面から進められ、手元の道具は要らない（4.11）。それ以降の初期構築はパイプラインで行う |
@@ -87,8 +87,8 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-NET-06 | ゲートウェイを置くときは、GatewaySubnet に、スポークごとの正確なプレフィックスでファイアウォール向けのルートを置く |
 | FR-NET-07 | 組織共通の拒否ルール（インターネットからの管理ポートなど）を、AVNM のセキュリティ管理ルールで強制する |
 | FR-NET-08 | Azure Firewall はゾーン冗長にし、管理 NIC と DNS プロキシを有効にする。ポリシーはリージョンごとに持ち、同じ定義から生成する |
-| FR-NET-09 | Private Link 用の Private DNS ゾーンは 1 組だけ作る。ゾーンの一覧は、ポリシーが Private Endpoint のレコードを登録する先と同じにする。名前解決をする VNet（ファイアウォールがあればハブ、なければスポーク）にリンクし、リンクではインターネットへのフォールバックを有効にする |
-| FR-NET-10 | ファイアウォールがあるリージョンでは、スポークの DNS をファイアウォールの DNS プロキシに向ける。ないリージョンでは、Azure の既定の DNS を使う |
+| FR-NET-09 | Private Link 用の Private DNS ゾーンは 1 組だけ作る。ゾーンの一覧は、ポリシーが Private Endpoint のレコードを登録する先と同じにする。名前解決をする VNet（ファイアウォールがあればハブ、なければスポーク。AI ワークロード用の VNet には、いつも）にリンクし、リンクではインターネットへのフォールバックを有効にする |
+| FR-NET-10 | ファイアウォールがあるリージョンでは、スポークの DNS をファイアウォールの DNS プロキシに向ける。ないリージョンと、AI ワークロード用の VNet では、Azure の既定の DNS を使う |
 | FR-NET-11 | DNS Private Resolver は、オンプレミスとの名前解決と、Foundry Agent Service を閉域で使う払い出しのために置く |
 | FR-NET-12 | Azure Firewall、Bastion、DNS Private Resolver、ExpressRoute ゲートウェイ、VPN ゲートウェイは、切り替え項目で有効・無効を切り替えられる。Azure Firewall の SKU は、1 回の実行で切り替えられる（その間、払い出しごとのルールで許した通信は、最長で 35 分ほど止まる） |
 | FR-NET-13 | VNet フローログを、すべての VNet（ハブと払い出したスポーク）で、プロファイルによらず取得する。`production` では Traffic Analytics で分析する |
@@ -132,7 +132,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-VND-03 | 管理グループへの配置、Entra ID のグループなどへのロール割り当て、予算と通知、基盤が決めたリソースプロバイダーの登録を構成する |
 | FR-VND-04 | VNet はサイズを指定して IPAM から割り当てる。最初のサブネットを、基盤が作るか利用者が作るかを選べる。作った後の VNet の中は、利用者が変えてよい |
 | FR-VND-05 | 払い出しごとのファイアウォールルールを、その払い出しの IP グループを参照して定義する |
-| FR-VND-06 | AI ワークロード用の種別を用意する。/21 以上の VNet、エージェント用と MCP サーバー用のサブネット、DNS Private Resolver のルールセットのリンクを含む |
+| FR-VND-06 | AI ワークロード用の種別を用意する。/21 以上の VNet、エージェント用と MCP サーバー用のサブネット、Private DNS ゾーンのリンクと、DNS Private Resolver があれば転送ルールセットのリンクを含む |
 | FR-VND-07 | 払い出し 1 件につき、state を 1 つにする。定義で取り消しを指定すると、その払い出しのために作ったものを消す（サブスクリプションそのものは消さない）。取り消しも、定義のファイル 1 つの変更で済む |
 | FR-VND-08 | 廃止は、リソースの削除ではなく、廃止用の管理グループへの移動で行う |
 | FR-VND-09 | 払い出しの定義に、予約の購入を書ける。種類は、仮想マシン、App Service、SQL Database、PostgreSQL、MySQL、Redis、マネージドディスク、専用ホスト、Microsoft Fabric の容量、Foundry のモデルのプロビジョニング済みスループット、Synapse の専用 SQL プール、Data Factory、Blob Storage、Azure Files、Azure NetApp Files、Cosmos DB、Azure Databricks、Data Explorer、Defender for Cloud の事前購入。SKU、リージョン（種類による）、数、期間（1 か月、1 年か 3 年。種類と SKU による）、支払い（月払いか前払い）、理由を書く。予約は、その払い出しのサブスクリプションにだけ効き、そのサブスクリプションに請求する。承認（PR のマージ）の後に、自動で買う。自動更新はしない |
@@ -150,7 +150,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | ID | 要件 |
 |:--|:--|
 | FR-PRT-01 | 利用者が Entra ID でサインインして使える。インターネットから利用できる |
-| FR-PRT-02 | 申請の種類: サブスクリプションの払い出し（通常、AI 用）、VNet の払い出しと拡張、ファイアウォールの穴あけ、ポリシーの適用除外、Defender for Cloud のプランの変更、Defender for Cloud の推奨事項の適用除外、権限の付与、予算の変更、表示名と責任者の変更、予約の購入、Private DNS ゾーンの作成、廃止、チームの作成と変更、アプリの登録、アカウントの作成、問い合わせ |
+| FR-PRT-02 | 申請の種類: サブスクリプションの払い出し（通常、AI 用）、VNet の払い出しと拡張、ファイアウォールの穴あけ、ポリシーの適用除外、Defender for Cloud のプランの変更、Defender for Cloud の推奨事項の適用除外、権限の付与、予算の変更、表示名と責任者の変更、予約の購入、Private DNS ゾーンの作成、AI・データ・Databricks の一式を作る、廃止、チームの作成と変更、アプリの登録、共有の AI・データ・Databricks をチームで使う、アカウントの作成、アドレスの予約と解放、問い合わせ。基盤管理者だけのもの: 基盤の設定、基盤の構成（プロファイルと部品）、基盤全体の適用除外、ファイアウォールの共通ルール |
 | FR-PRT-03 | 申請フォームは、CI の検証に使うものと同じ JSON Schema から生成する |
 | FR-PRT-04 | ポータルは Azure のリソースを直接変更しない。申請は設定ファイルの変更として PR になり、検査・承認・適用の同じ経路を通る。例外は、チームのメンバーの足し引き（FR-IAM-07）と、アカウントの作成（FR-IAM-11）だけで、ポータルが Entra ID を直接変える |
 | FR-PRT-05 | すべての申請は、基盤管理者の承認を必要とする |
@@ -174,8 +174,8 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-PRT-23 | 構成図は、操作なしで最新の状態に更新する。デプロイ中と削除中は、進み具合が追える間隔で更新する |
 | FR-PRT-24 | 構成図は、拡大・縮小、移動、検索、状態での絞り込みができる。状態は色だけでなく記号と文字でも示す。同じ内容を一覧表でも見られる |
 | FR-PRT-25 | 構成図に表示する範囲は、基盤の共有部分と、利用者が権限を持つサブスクリプション。基盤管理者は全体を見られる |
-| FR-PRT-26 | 基盤管理者の操作は、ポータルで完結する。基盤（プロジェクト）の設定、デプロイと削除、申請の承認と差し戻し、通知と更新の確認を、ポータルの画面から行える。ポータルの外に残る操作は、最初の 1 回の初期設定だけにし、何が残るかを手順書に書く |
-| FR-PRT-27 | 基盤管理者は、基盤の設定をポータルで選べる。リージョンとアドレス空間、通知先、予算、共通タグ、プロファイルと、部品の有無と SKU（切り替え項目）。フォームは設定のスキーマから生成し、選んだ内容は設定ファイルの変更として PR になる。種まきで決めるもの（テナント、サブスクリプション、リポジトリ、課金の形態）は、ポータルを作る前に要るので、ポータルでは選ばない（設定ファイルに書いて、種まきをやり直す） |
+| FR-PRT-26 | 基盤管理者の操作は、ポータルで完結する。基盤（プロジェクト）の設定、デプロイと削除、申請の承認と差し戻し、通知と更新の確認を、ポータルの画面から行える。ポータルの外に残る操作は、初期設定など、ポータルではできないものだけにし、何が残るかを手順書に書く |
+| FR-PRT-27 | 基盤管理者は、基盤の設定をポータルで選べる。リージョンとアドレス空間、通知先、予算、共通タグ、プロファイルと、部品の有無と SKU（切り替え項目）。フォームは設定のスキーマから生成し、選んだ内容は設定ファイルの変更として PR になる。種まきで決めるもの（テナント、サブスクリプション、リポジトリ、請求先）は、ポータルを作る前に要るので、ポータルでは選ばない（初期設定の画面か、設定ファイルとコマンドで決める。請求先の ID は公開しないので、設定ファイルには書かない） |
 | FR-PRT-28 | IP アドレスの管理の画面を持つ。AVNM の IPAM から、プールの階層、使用量と空き、割り当て済みの VNet（サブスクリプション、アドレス範囲）を読んで表示する。VNet の払い出しと拡張の申請では、空きを見てサイズを選べる。アドレスの予約（オンプレミスなど、Azure の外で使っている範囲）と解放は申請で行い、ほかの申請と同じ経路を通る。利用者には全体の使用量と自分のサブスクリプションの割り当てを、基盤管理者にはすべてを表示する |
 | FR-PRT-29 | チームの画面を持つ。チームの管理者とメンバーは自分のチームを、基盤管理者はすべてのチームを見られる。メンバー、チームの管理者、アプリの登録（クライアント ID と、アプリとして動けるもの）、ロールを付けている払い出し、メンバーの変更の履歴を表示する。チームの管理者と基盤管理者は、申請なしでメンバーを足し引きできる。払い出しの権限の付与の申請では、相手にチームを選べる |
 | FR-PRT-30 | 台帳の画面を持つ。サブスクリプションの台帳は、払い出しの定義（GitHub）、Azure の状態、IP アドレスの割り当て、承認された申請を、サブスクリプションごとに 1 行にまとめる。区分、払い出し先、状態、責任者、予算と今月の費用、使う人、VNet、Defender のプラン、適用除外、予約を載せる。基盤管理者はすべて（定義だけあって、Azure にまだないものも）を、利用者は権限を持つものだけを見られる。検索と絞り込み、CSV での保存ができる。台帳の内容は申請で変え、台帳の項目ごとに、それを変える申請に進める。ポータルは台帳の控えを持たない |
@@ -185,6 +185,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-PRT-34 | ファイアウォールのルールの台帳を持つ。基盤の共通ルールと、払い出しごとのルール（穴あけ）を並べ、目的、種類、向き、送信元、宛先、プロトコルとポート、リージョン、状態（効いている、反映待ち、効いていない、削除待ち）を載せる。共通ルールはだれでも見られ、変えられるのは基盤管理者だけ。利用者は、共通ルールと、権限を持つ払い出しのルールを見られ、払い出しのルールを変える申請に進める。検索と絞り込み、CSV での保存ができる |
 | FR-PRT-35 | 紹介ページを持つ。ポータルの外（GitHub Pages）に置き、ポータルがまだなくても、だれでも開ける。解決すること、利用者と基盤管理者ができること、仕組み、役、安全と統制、費用、自動で動く運用、オープンソースであること、よくある質問を、日本語と英語で見せ、初期設定へ案内する。主な画面の操作は、見本のデータで撮った動く画面（GIF。画面の言語で撮ったもの）で見せ、止めたり動かしたりできる。人の名前やメールアドレスなど、実際の情報は写さない。動きを減らす設定の人には、止まった画面を出す。スマホでも読める |
 | FR-PRT-36 | 基盤管理者の学習資料を持つ。基盤の仕組み、設定、そう決めた理由、コードを章ごとに説明する文書（`docs/learn/` の LRN。日本語が正本で、英語版を置く。`alzkit docs` がほかの文書と同じく検査する）を、ポータルの学習の画面で、章の一覧と本文として見せる。章には、見本のデータで撮った画面の録画（GIF）と、確かめの問題（選んで確かめると、正しいかどうかと説明が出る）を置く。読み終えた章と正解した問題は、ブラウザーに覚えておく。サインインが要る。管理の画面から入れる。動きを減らす設定の人には、止まった画面を出す。スマホでも読める |
+| FR-PRT-37 | ポータルの画面、お知らせ、エラーの文、エージェントの答えと、文書（決定の記録を含む）は、日本語と英語で読める。画面の言語は、はじめはブラウザーの言語に合わせ、画面で切り替えられる。文書は日本語が正本で、英語版が古くなったら知らせる |
 
 ### 4.8 エージェント
 
@@ -199,11 +200,11 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-AGT-07 | 基盤管理者用に、調査用のエージェントを置く。問い合わせエージェントと同じ仕組みで、読み取りしか行わない。テナント全体の構成、ログ（アクティビティログ、リソースとサービスの正常性、アラート、Log Analytics のログ、Defender for Cloud のアラート）、基盤のデプロイと申請の履歴を読み、いつ何が起きたか、影響の範囲、考えられる原因、次にやることを答える。お知らせやアラートから、その件の調査として開ける。利用者は使えない |
 | FR-AGT-08 | 利用者向けに、構成の相談のエージェントを置く。利用を始める前も後も使える。作りたいもの（用途、使う人と数、扱うデータ、つなぐ先、インターネットへの公開、可用性、予算、期限）を聞き取り、基盤の決まり（管理グループ、ネットワーク、ガードレール、費用の配賦）と Microsoft Learn の文書を踏まえて、推奨の構成を出す |
 | FR-AGT-09 | 推奨の構成には、払い出しの種類（管理グループ）と VNet の大きさ、使う Azure のサービスと SKU とその理由、守る必要のある基盤の決まり、月額の概算（小売価格）、根拠の文書、決まっていないことを含める。推奨の構成から、払い出しの申請の下書きを作れる。申請は、ほかの申請と同じく基盤管理者の承認を経る |
-| FR-AGT-10 | 自分のサブスクリプションを選んで相談すると、エージェントはそのサブスクリプションの今の構成も踏まえて答える。選ばないときは、Azure の資源を読まずに答える（ポータルの画面に出ている情報は、選ばなくても読む。FR-AGT-14） |
+| FR-AGT-10 | 自分のサブスクリプションを選んで相談すると、エージェントはそのサブスクリプションの今の構成も踏まえて答える。選ばないときは、Azure の資源を読まずに答える（ポータルの画面に出ている情報は、問い合わせなら、選ばなくても読む。構成の相談は、基盤の構成と文書だけを読む。FR-AGT-14） |
 | FR-AGT-11 | 利用者は、自分の相談の履歴を読み、続きから相談できる。回答ごとに、役に立ったかを付けられる。基盤管理者は、全員の相談と評価を読める |
 | FR-AGT-12 | 基盤管理者は、エージェントの利用状況（エージェントとモデルごと、利用者ごとの回数、トークン数、費用の目安）、使っているモデルの版と廃止の予定、最後の評価の結果を、ポータルで見られる |
 | FR-AGT-13 | 基盤管理者ではない利用者には、エージェントを使える量に上限を置く。量は、使ったトークン数をモデルの単価で円に換算して数える。枠は、短い枠（決めた時間）と週の枠の 2 つで、それぞれ、最初に質問したときから数え、時間がたつと戻る。使い切ると、戻るまで質問できない。画面に、それぞれの枠で使った割合と、戻る時刻を出す。枠の長さと量は、基盤管理者がポータルの「基盤の設定」で変える。基盤管理者には掛けない |
-| FR-AGT-14 | どのエージェントも、ポータルの画面に出ている情報（申請と問い合わせとその進み具合、お知らせ、払い出しの定義（予算、権限、ネットワーク、適用除外、Defender for Cloud のプラン）、台帳（サブスクリプション、Private DNS ゾーン、ポリシーの適用除外、権限）、IP アドレスの割り当て、基盤の設定と部品の切り替え、費用・セキュリティ・準拠・推奨事項、文書）を、質問した人と同じ権限で読める。利用者は、自分が権限を持つサブスクリプションと自分の申請の分だけ、基盤管理者はすべてを読める。画面を作る処理をそのまま使い、読むだけで変えない |
+| FR-AGT-14 | どのエージェントも、ポータルの画面に出ている情報（申請と問い合わせとその進み具合、お知らせ、払い出しの定義（予算、権限、ネットワーク、適用除外、Defender for Cloud のプラン）、台帳（サブスクリプション、Private DNS ゾーン、ファイアウォールのルール、ポリシーの適用除外、権限）、IP アドレスの割り当て、基盤の設定と部品の切り替え、費用・セキュリティ・準拠・推奨事項、文書）を、質問した人と同じ権限で読める。サブスクリプションを選ばない構成の相談だけは、基盤の構成と文書に絞る。利用者は、自分が権限を持つサブスクリプションと自分の申請の分だけ、基盤管理者はすべてを読める。画面を作る処理をそのまま使い、読むだけで変えない |
 | FR-AGT-15 | 問い合わせのエージェントも、構成の相談と同じく、基盤の設計と決まり、利用者ガイド、Microsoft Learn の文書を踏まえて答える。どう作ればよいか（使うサービス、払い出し先、ネットワークの大きさなど）を聞かれたら、推奨の構成（FR-AGT-09）を出し、そこから払い出しの申請の下書きを作れる |
 
 ### 4.9 文書
@@ -211,7 +212,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | ID | 要件 |
 |:--|:--|
 | FR-DOC-01 | 要件定義書、設計書、設計判断の記録、運用手順書、利用者ガイドを、このリポジトリで管理する |
-| FR-DOC-02 | 各文書に ID、状態、読者、更新日を持たせ、CI で検証する |
+| FR-DOC-02 | 各文書に ID、題名、状態、更新日を持たせ、CI で検証する |
 | FR-DOC-03 | 設定から決まる内容（切り替え項目の一覧など）は、設定とスキーマから生成する |
 | FR-DOC-04 | 利用者ガイドは、申請の種類ごとの手順、ネットワークとポリシーの決まり、よくある質問を含む |
 
@@ -286,7 +287,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | ID | 要件 |
 |:--|:--|
 | NFR-CST-01 | `free` は高額な部品を置かない。月額の目安は約 65〜75 ドルと、払い出し 1 件あたり約 5 ドル（VNet つきなら約 20 ドル）（2026 年 12 月の定価） |
-| NFR-CST-02 | `production` は、すべての部品を、上位の SKU で置く（月額の目安は、約 7,800 ドルとログの従量分。2026 年 12 月の定価）。部品の有無と SKU は切り替え項目なので、費用を下げたいときは、項目ごとに選び直す |
+| NFR-CST-02 | `production` は、すべての部品を、上位の SKU で置く（ほかの機能と同時に使えない、ログのリージョン複製と仮想マシンの自動バックアップを除く。月額の目安は、2 つのリージョンで約 8,200 ドルと、ログの従量分。2026 年 12 月の定価）。部品の有無と SKU は切り替え項目なので、費用を下げたいときは、項目ごとに選び直す |
 | NFR-CST-03 | 切り替え項目の値の組（プロファイル）は、ファイルを足せば増やせる |
 | NFR-CST-04 | 同じ要件を満たす方式が複数あるときは、安いほうを選ぶ。使わない間は課金が止まる方式（従量課金、0 までの縮小、無料枠）を優先する |
 | NFR-CST-05 | ポータルを含む常設部分は、固定費のかかる部品を使わない。アクセスがなければ 0 まで縮小する従量課金の部品と、無料枠で組む。利用がない間の費用が 0 にならないものがあれば、設計書に金額つきで書く |
@@ -311,7 +312,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 
 | ID | 要件 |
 |:--|:--|
-| NFR-MNT-01 | Terraform のプロバイダーは `azapi` だけを使う。例外として、ポリシーライブラリの読み込みに `alz` をデータソースとしてだけ使う |
+| NFR-MNT-01 | Azure のリソースは、Terraform の `azapi` プロバイダーだけで作る。例外は、ポリシーライブラリの読み込みの `alz`（データソースとしてだけ）と、Azure Resource Manager では作れないものの `msgraph`（Entra ID）、`fabric`、`databricks` だけ（[ADR-0002](../adr/ADR-0002-azapi-only.md)） |
 | NFR-MNT-02 | テスト、検証、補助スクリプト、ポータルの API は Python で書く。ポータルの画面だけは TypeScript で書き、表示のほかの決まりを持たせない |
 | NFR-MNT-03 | 入力は `config/` の YAML だけにし、JSON Schema で検証する |
 | NFR-MNT-04 | リポジトリとコードは、できる限り単純に保つ。スタック、設定ファイル、設定項目、抽象化を足す前に、いまあるもので足りないかを確かめる。使う場面がまだない仕組みは作らず、使わなくなったものは残さない |
@@ -345,7 +346,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 - 費用の社内精算（請求書の発行、振替）。ポータルは配賦後の金額を表示するところまでを行う。
 - 予約の返品、交換、更新。基盤管理者が Azure portal で行う。
 - 節約プランの購入（8 章）。
-- Microsoft Sentinel の事前購入。Sentinel は払い出しではなく基盤（管理用のサブスクリプション）に置くので、払い出しの申請では買わない。
+- Microsoft Sentinel の事前購入。Sentinel は払い出しではなく基盤（セキュリティ用のサブスクリプション）に置くので、払い出しの申請では買わない。
 
 ## 8. 未確認の事項
 
@@ -354,7 +355,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | 事項 | いまの扱い |
 |:--|:--|
 | リージョンの名前が入る Private DNS ゾーン（西日本の Backup 用など）を、リージョンごとに分けること | 主リージョンの分だけを作る（ポリシーと同じ規則。[DES-005](../design/DES-005-network.md)）。もう一方のリージョンでの、これらのサービスのプライベート エンドポイントの名前解決は、確かめていない |
-| 払い出しの中の Foundry で、OpenAI 向けのガードレール（外向き通信の制限）と、MCP ツールの呼び出しが両立するか | ポータルのエージェントは、常設部分のサブスクリプション（階層の外。ガードレールが効かない）にあるので、関係しない。ARM と Learn の MCP の呼び出しは、実環境で動いた（2026-12-20）。払い出しの中では確かめていない |
+| 払い出しの中の Foundry で、OpenAI 向けのガードレール（外向き通信の制限）と、MCP ツールの呼び出しが両立するか | ポータルのエージェントは、常設部分のサブスクリプション（階層の外。ガードレールが効かない）にあるので、関係しない。ARM と Learn の MCP の呼び出しは、実環境で動いた（2026-12-20）。払い出しの AI の一式では、エージェントが使う外のツールの接続先を定義に書くと、そこだけを通す。その MCP ツールの呼び出しは、払い出しの中では確かめていない |
 | Container Apps の環境管理料金がかかる条件 | 従量課金のプロファイルだけを使い、プライベート エンドポイントを付けない（使っていないときに費用がかからない作り）。請求での確認はしていない |
 | 節約プランを、払い出しのサブスクリプションを請求先にして買えるか。購入の事前確認（`Microsoft.BillingBenefits/validate`）が、節約プランの購入者のロールを直接付けても `InvalidSubscriptionId` を返す（2026-12-19、実環境。予約は買える） | 買えると分かるまで、申請にしない |
 | EA の課金アカウントでのサブスクリプションの新規作成 | 確かめられる環境がない。実装はするが、確認は EA の環境を持つ人に頼る |
@@ -375,7 +376,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | 模擬利用者のサインインに、セキュリティの既定値群（多要素認証の登録）がどう影響するか | 人の模擬利用者は作らないことにした。Azure の管理操作には多要素認証が要り、自動にできない。模擬利用者は、フェデレーション資格情報を持つチームのアプリにした（[ADR-0019](../adr/ADR-0019-mock-users-and-sample-apps.md)） |
 | plan 用の ID を読み取り専用にしたときの、state のロックの扱い | ロックは Blob のリースで行われ、書き込み権限が要る。plan 用の ID は読み取り専用のままにし、PR の plan はロックを取らずに実行する |
 | ロール割り当ての条件で、ポリシー用の ID が割り当てられるロールをどこまで絞れるか | 割り当て先の種類（サービスプリンシパル）とロールの一覧で絞れる。ALZ のライブラリ 2026.12.1 が要求するロールは 39 種類で、所有者とユーザー アクセス管理者を含む |
-| ロール割り当ての照会が、グループ経由の権限を含むか | 含む。サブスクリプションの範囲で、利用者を指定して照会すると、所属するグループへの割り当ても返る（人の権限で照会して確認。ポータルのマネージド ID での照会は、デプロイの後に確かめる） |
+| ロール割り当ての照会が、グループ経由の権限を含むか | 含む。サブスクリプションの範囲で、利用者を指定して照会すると、所属するグループへの割り当ても返る（人の権限で照会して確認。ポータルも同じ照会を使う） |
 | Entra ID の診断設定に必要な権限と、ライセンスのないテナントで送れるログ | グローバル管理者で作れる（公式文書では、セキュリティ管理者でもよい）。送り先のワークスペースがないと `ResourceNotFound` で断られる。監査ログ、人のサインイン、操作のいらないサインイン、マネージド ID のサインインが、ライセンスがなくても届く（2026-12-19、実環境） |
 | Privileged Identity Management に必要なライセンス | Entra ID P2 が要る。検証用テナントにはないので使わない（6 章の制約） |
 | Foundry リソース 1 つあたりのプロジェクト数の上限 | 250（公式文書） |
@@ -403,7 +404,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 テストのない要件は、対応するフェーズで実環境テストを先に書いて追加する。
 
 <!-- generated:traceability:start -->
-テストが対応している要件: 160 / 186
+テストが対応している要件: 161 / 187
 
 | 要件 | テスト |
 |:--|:--|
@@ -513,6 +514,7 @@ Azure の基盤（管理グループ、ポリシー、共有ネットワーク�
 | FR-PRT-34 | `tests/e2e/test_ledgers.py::test_administrator_reads_every_firewall_rule`, `tests/e2e/test_ledgers.py::test_person_requests_a_firewall_rule_from_the_ledger`, `tests/e2e/test_ledgers.py::test_phone_reads_the_firewall_ledger_as_cards`, `tests/unit/portal/test_firewall_ledger.py::test_admin_sees_the_common_rules_and_every_landing_zone_rule`, `tests/unit/portal/test_firewall_ledger.py::test_ai_networks_carry_the_rules_the_platform_adds`, `tests/unit/portal/test_firewall_ledger.py::test_people_see_the_common_rules_and_those_of_their_landing_zones`, `tests/unit/portal/test_firewall_ledger.py::test_rules_carry_what_they_let_through`, `tests/unit/portal/test_firewall_ledger.py::test_rules_in_the_firewall_policy_are_in_effect`, `tests/unit/portal/test_firewall_ledger.py::test_rules_of_a_cancelled_landing_zone_go_away`, `tests/unit/portal/test_firewall_ledger.py::test_rules_wait_while_the_hub_is_not_there` |
 | FR-PRT-35 | `tests/e2e/test_intro.py::test_dark_setting_gives_a_dark_intro`, `tests/e2e/test_intro.py::test_intro_follows_the_language_of_the_screen`, `tests/e2e/test_intro.py::test_intro_holds_still_for_people_who_reduce_motion`, `tests/e2e/test_intro.py::test_intro_shows_the_real_screens_and_leads_to_the_setup`, `tests/e2e/test_intro.py::test_keyboard_alone_reads_the_intro`, `tests/e2e/test_intro.py::test_phone_reads_the_intro_without_scrolling_sideways`, `tests/unit/test_ci.py::test_introduction_is_published_only_from_the_template`, `tests/unit/test_intro.py` |
 | FR-PRT-36 | `tests/e2e/test_deployed.py::test_nothing_opens_without_signing_in`, `tests/e2e/test_documents.py::test_administrator_opens_the_course_from_the_admin_page`, `tests/e2e/test_documents.py::test_course_follows_the_language_of_the_screen`, `tests/e2e/test_documents.py::test_course_is_in_the_menu_of_administrators_and_opens_for_everyone`, `tests/e2e/test_documents.py::test_documents_list_the_course_and_open_chapters_in_it`, `tests/e2e/test_documents.py::test_marking_a_chapter_done_moves_the_course_on`, `tests/e2e/test_documents.py::test_phone_reads_the_course_without_scrolling_sideways`, `tests/e2e/test_documents.py::test_quiz_says_whether_the_answer_is_right_and_remembers_it`, `tests/e2e/test_documents.py::test_recordings_hold_still_for_people_who_reduce_motion`, `tests/unit/portal/test_app.py::test_course_is_one_of_the_screens`, `tests/unit/portal/test_documents.py::test_chapters_carry_their_summary_and_reading_time`, `tests/unit/portal/test_documents.py::test_translation_without_a_summary_falls_back_to_the_original`, `tests/unit/test_learn.py` |
+| FR-PRT-37 | `tests/unit/portal/test_i18n.py` |
 | FR-SEC-01 | `tests/spec/test_management.py::test_entra_id_logs_go_to_workspaces_that_follow_the_profile`, `tests/spec/test_management.py::test_sentinel_follows_the_profile`, `tests/unit/test_naming.py::test_platform_resources_are_named_by_convention` |
 | FR-SEC-02 | `tests/spec/policy_checks.py::test_assignments_the_platform_does_not_use_are_absent`, `tests/spec/test_connectivity.py::test_defender_plans_and_contacts_follow_the_config`, `tests/spec/test_destroyed.py::test_no_defender_setting_is_left`, `tests/spec/test_destroyed.py::test_nothing_is_left_that_terraform_does_not_delete`, `tests/spec/test_landing_zones.py::test_defender_plans_and_contacts_follow_the_definition`, `tests/spec/test_management.py::test_defender_plans_and_contacts_follow_the_config`, `tests/spec/test_policy.py::test_policy_leaves_the_defender_settings_alone`, `tests/unit/test_leftovers.py::test_a_policy_assignment_a_person_made_is_left_alone`, `tests/unit/test_leftovers.py::test_defender_is_left_alone_while_a_paid_plan_is_on`, `tests/unit/test_leftovers.py::test_what_defender_made_for_itself_is_deleted_when_no_paid_plan_is_left`, `tests/unit/test_naming.py::test_defender_plans_default_to_the_profile_and_follow_the_definition`, `tests/unit/test_naming.py::test_defender_plans_of_each_profile`, `tests/unit/test_validate.py::test_defender_plan_tiers_are_exclusive` |
 | FR-SEC-06 | `tests/unit/portal/test_request_targets.py::test_benchmark_exemption_names_policies_in_mcsb` |

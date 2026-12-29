@@ -66,14 +66,14 @@ API には、2 つの決まりがあります（[DES-007](../design/DES-007-port
 
 アプリは、そのヘッダーを、サイドカーから届いたリクエストのときだけ信じます。
 
-[src/alzportal/auth.py](../../src/alzportal/auth.py) の `from_sign_in` から。
-
 ```python
     client, server = scope.get("client"), scope.get("server")
     if not client or not server or client[0] != server[0]:
         return None
     return headers.get(PRINCIPAL_HEADER)
 ```
+
+（[src/alzportal/auth.py](../../src/alzportal/auth.py) の 109〜112 行目）
 
 サイドカーからの接続は、相手のアドレスが自分のアドレスと同じになります。違うものは、組み込み認証を通らずに届いたリクエストです。
 組み込み認証の設定が入る前や、同じ環境のほかのアプリから直接届いたときに、ヘッダーを偽って別の人になりすませないようにしています。
@@ -188,7 +188,7 @@ sequenceDiagram
 
 マージした後の適用は、パイプラインが行います。払い出しとチームの申請は「Vending」（`vending.yaml`）、
 基盤の設定の申請は「Landing zone」（`landing-zone.yaml`）です。
-GitHub の環境に承認者を設定していれば、apply の前に、GitHub でもう 1 回承認が要ります（OPS-001 の 7）。
+GitHub の環境に承認者を設定していれば、apply の前に、GitHub でもう 1 回承認が要ります（OPS-001 の「GitHub の環境に承認者を設定する」）。
 
 アカウントの作成の申請だけは、PR になりません。名前をリポジトリに出さないためです。承認すると「受け取り待ち」になり、
 申請した人が受け取るときに、ポータルが Entra ID にアカウントを作ります（LRN-005（払い出しとチーム）の 6 章）。
@@ -206,8 +206,8 @@ GitHub の環境に承認者を設定していれば、apply の前に、GitHub 
 
 1. スキーマに合っているか。理由が書いてあるか。
 2. いまの定義と、変わるところがあるか。
-3. 申請では、どう直しても通らないもの（取り消しか廃止をした払い出し、払い出した VNet を外す、払い出したサブネットの大きさを変えるなど）。
-   見つかれば、それだけを知らせます（`_retired`、`_fixed_networks`）。
+3. 申請では、どう直しても通らないもの（取り消しか廃止をした払い出し、払い出した VNet を外す、払い出したサブネットの大きさを変える、
+   AI・データ・Databricks の一式を外すなど）。見つかれば、それだけを知らせます（`_retired`、`fixed_networks`、`fixed_services`）。
 4. CI と同じ検証（`alzkit validate`）。
 5. Azure のいまの様子と合うか。新しく払い出す VNet がいまの空きに入るか、消すサブネットが空か、足すサブネットが VNet の空きに入るか
    （[src/alzportal/spokes.py](../../src/alzportal/spokes.py)）、ほかの払い出しへの進行中の申請と取り合わないか（`_contended`）。
@@ -238,27 +238,43 @@ GitHub の環境に承認者を設定していれば、apply の前に、GitHub 
 | 定期通知 | `AdminNotifications.tsx` | `GET /api/platform/notifications` ほか |
 | Entra ID のログ | `AdminEntraLogs.tsx` | `GET /api/platform/entra-logs` |
 | エージェントの利用状況 | `AdminAgents.tsx` | `GET /api/agents/stats` |
+| ひな形の更新 | `Admin.tsx` | なし（紹介ページの、ひな形の直しを取り込む画面を開く） |
 | 初期設定（GitHub との連携） | `AdminSetup.tsx` | `GET /api/setup` ほか |
 
 ### 5.1 初期設定（GitHub との連携）
 
-ポータルは、GitHub App として、申請を PR にし、基盤のデプロイと削除を起動します。App は、基盤管理者が、この画面から 1 回だけ作ります
-（`AdminSetup.tsx`、[src/alzportal/github.py](../../src/alzportal/github.py)、DES-007 の 7.1）。
+ポータルは、GitHub App として、申請を PR にし、基盤のデプロイと削除を起動します。App は、紹介ページの初期設定の画面で、1 回だけ作ります。
+コマンドで種まきをしたときと、作り直すときは、この画面から作ります（`AdminSetup.tsx`、[src/alzportal/github.py](../../src/alzportal/github.py)、DES-007 の 7.1）。
 App の設定（名前、権限、戻り先）はポータルが決めて渡すので、GitHub の画面で入力するものはありません。
 
-App に与える権限は、`github.py` の `PERMISSIONS` にあるものだけです。初期設定の画面にも、同じ一覧が出ます。
-
-[src/alzportal/github.py](../../src/alzportal/github.py) から。
+App に与える権限は、`github.py` の `permissions` にあるものだけです。初期設定の画面にも、同じ一覧が出ます。
 
 ```python
-PERMISSIONS = {
-    "actions": ("write", "基盤のデプロイと削除のワークフローを起動する。実行状況を読む"),
-    "checks": ("read", "申請の PR の、検査の結果を読む"),
-    "contents": ("write", "申請を、ブランチとコミットにする。承認された PR をマージする"),
-    "metadata": ("read", "どの App にも付く"),
-    "pull_requests": ("write", "申請を PR にする"),
-}
+    return {
+        "actions": (
+            "write",
+            t(
+                "基盤のデプロイと削除のワークフローを起動する。実行状況を読む",
+                "Start the workflow that deploys and destroys the platform. Read its runs",
+            ),
+        ),
+        "checks": (
+            "read",
+            t("申請の PR の、検査の結果を読む", "Read the check results of request pull requests"),
+        ),
+        "contents": (
+            "write",
+            t(
+                "申請を、ブランチとコミットにする。承認された PR をマージする",
+                "Turn requests into branches and commits. Merge approved pull requests",
+            ),
+        ),
+        "metadata": ("read", t("どの App にも付く", "Given to every app")),
+        "pull_requests": ("write", t("申請を PR にする", "Turn requests into pull requests")),
+    }
 ```
+
+（[src/alzportal/github.py](../../src/alzportal/github.py) の 47〜68 行目）
 
 ワークフローのファイルを変える権限は与えません。GitHub は、この権限のない App からの `.github/workflows/` の変更を拒否します。
 秘密鍵は、引き換えた直後にキーコンテナーに取り込み、画面にも記録にも出しません。ポータルは、署名だけをキーコンテナーに頼みます。
@@ -284,21 +300,26 @@ PERMISSIONS = {
 ボタンを押すと、何が起きるかを書いた確かめの窓が出ます。削除の窓では、最上位の管理グループ ID を入力するまで「削除を始める」を押せません。
 この確かめは、画面、API、ワークフローの 3 か所で行います。
 
-起動の前に、ポータルは次を確かめ、記録を書きます。
-
-[src/alzportal/pipeline.py](../../src/alzportal/pipeline.py) の `start` から。
+起動の前に、ポータルは、ほかのデプロイか削除が動いていないか（`self.current()`）を確かめます。その後、次を確かめ、記録を書きます。
 
 ```python
-if self.current():
-    raise Busy("基盤のデプロイか削除が、いま動いています。終わってから、試してください。")
-if action == DESTROY and self._vending():
-    # 払い出しの適用と、基盤の削除が重なると、消したものが作り直されて残る。
-    raise Busy("払い出しの適用が、いま動いています。終わってから、削除を始めてください。")
-operation = secrets.token_hex(4)
-# 記録を残せないなら、起動しない。
-self._records.add_event(who, action, operation)
-inputs = {"action": action, "confirm": confirm, "request": operation}
+            if action == DESTROY and self._vending():
+                # 払い出しの適用と、基盤の削除が重なると、消したものが作り直されて残る。
+                raise Busy(
+                    t(
+                        "払い出しの適用が、いま動いています。終わってから、削除を始めてください。",
+                        "Vending is being applied. Start the destroy after it finishes.",
+                    )
+                )
+            operation = secrets.token_hex(4)
+            # 記録を残せないなら、起動しない。
+            self._records.add_event(who, action, operation)
+            inputs = {"action": action, "confirm": confirm, "request": operation}
+            if everything:
+                inputs["everything"] = "true"
 ```
+
+（[src/alzportal/pipeline.py](../../src/alzportal/pipeline.py) の 304〜317 行目）
 
 - GitHub に渡すのは、意味のない番号（`operation`）だけです。名前は渡しません。番号は、ワークフローの実行の題（`run-name`）に
   `deploy 1a2b3c4d` の形で出ます。ポータルは、題から種類を読み、番号から記録を引いて、起動した人を出します。
@@ -364,7 +385,7 @@ inputs = {"action": action, "confirm": confirm, "request": operation}
 | 欄 | 画面のコード | できること |
 |:--|:--|:--|
 | 定期通知 | `AdminNotifications.tsx`（`notices.py`） | 設定と、最近の 10 回の実行の記録を見る。「いますぐ実行する」（前の実行が終わっていなければ断る。同じメールが 2 通届かないように）。メールを送る設定なら「試しのメール」 |
-| Entra ID のログ | `AdminEntraLogs.tsx`（`entra_logs.py`） | Entra ID の監査ログとサインインログが、運用ログのワークスペースに届いているか（過去 7 日の量と最後の時刻）を見る。送る設定は、テナントの管理者が種まき（`uv run alzkit seed apply`）で作る |
+| Entra ID のログ | `AdminEntraLogs.tsx`（`entra_logs.py`） | Entra ID の監査ログとサインインログが、運用ログのワークスペースに届いているか（過去 7 日の量と最後の時刻）を見る。送る設定は、基盤のデプロイ（`management` スタック）が作る |
 | エージェントの利用状況 | `AdminAgents.tsx` | 今月の、エージェントとモデルごと、利用者ごとの回答の数、トークン数、費用の目安。モデルの版と廃止の予定。最後の評価。利用者が付けた評価。最近の相談 |
 
 ## 6. 台帳、IP アドレス、チーム
@@ -572,7 +593,7 @@ Azure の外（事業所など）で使っている範囲は、「アドレス�
 - ポータルは、FastAPI と React を 1 つのコンテナーで動かします。読み取りはサーバー側でまとめ、見られる範囲で絞ってから返します。
 - サインインは組み込み認証に任せ、サイドカーから届いたものだけを信じます。基盤管理者はアプリロール、利用者の範囲は Azure のロールで決まります。
 - 承認は、記録を書いてからのマージです。適用はパイプラインが行い、進み具合は GitHub から読みます。
-- 「管理」には、初期設定、デプロイと削除、基盤の設定と構成、推奨事項、調査、定期通知、Entra ID のログ、エージェントの利用状況が並びます。変える操作は、どれも申請かワークフローの起動になります。
+- 「管理」には、初期設定、デプロイと削除、基盤の設定と構成、推奨事項、調査、定期通知、Entra ID のログ、エージェントの利用状況、ひな形の更新が並びます。変える操作は、どれも申請かワークフローの起動になります。
 - エージェントの読める範囲は ID のロールで強制し、利用者には使える量の上限があります。画面も、文書も、日本語と英語を切り替えられます。
 
 ## もっと詳しく

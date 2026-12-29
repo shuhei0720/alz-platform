@@ -14,6 +14,8 @@ from alzportal.i18n import t
 
 from .conftest import sign_in
 
+pytestmark = pytest.mark.req("FR-PRT-37")
+
 SOURCE = Path(__file__).resolve().parents[3] / "src" / "alzportal"
 JAPANESE = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]")
 
